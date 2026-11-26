@@ -7142,7 +7142,7 @@ function shCard() {
     ["Рейтинг", `${shVal("rating", p)} · отзывов ${fmt(p.reviews)}`, shHint("rating")]];
   const gone = shOzon() ? ["ABC по сумме", "Возвращено", "Индекс цен", "ДРР", "Рейтинг"] : ["Отказ при получении", "Выкуплено на"];
   $("#sh-card").innerHTML = `<div class="mk-card-h"><h3>${esc(p.name)}</h3></div><dl>${rows.filter((r) => !gone.includes(r[0])).map(([k, v, t]) => `<dt${t ? mkTip(k, t) : ""}>${k}</dt><dd>${k === "SKU" ? shOzonSKU(p.sku) : k === "Артикул" && p.article ? esc(v) + shCopyBtn(p.article) : esc(v)}</dd>`).join("")}</dl>` +
-    shMoneyCard(p) + shTitleCard(p) + shTagsCard(p) + shPlacesCard(p) + shReviewsCard(p) + shDescCard(p) + shRichCard(p) + shPhotosCard(p) + shInfoCard(p) + `<ul>${shWhy(p).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;
+    shMoneyCard(p) + shUnitEconomicsCard(p) + shTitleCard(p) + shTagsCard(p) + shPlacesCard(p) + shReviewsCard(p) + shDescCard(p) + shRichCard(p) + shPhotosCard(p) + shInfoCard(p) + `<ul>${shWhy(p).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;
 }
 // «Название» в карточке (#607): главный запрос ниши MPStats и что добавить или
 // убрать; ответ хранится по SKU, чтобы перерисовка таблицы его не стирала.
@@ -7641,6 +7641,78 @@ $("#mk-shop").addEventListener("input", (e) => {
   shPrices.set(inp.dataset.shPrice, inp.value);
   const p = sh.v.products.find((x) => x.sku === inp.dataset.shPrice), out = $("#sh-price-out");
   if (p && out) out.outerHTML = shPriceCalc(p).replace(/^[\s\S]*?(<div class="note" id="sh-price-out">)/, "$1"); // поле не перерисовываем: курсор остается
+});
+// ponytail: один сценарий на карточку до закрытия окна. Для сравнения нескольких
+// сценариев понадобятся именованные черновики и сохранение отдельно от себестоимости.
+const shUnitScenarios = new Map();
+const shUnitFields = [
+  ["price", "Цена продажи", "₽", true], ["cost", "Себестоимость", "₽", true],
+  ["commission", "Комиссия", "%"], ["acquiring", "Эквайринг", "%"],
+  ["logistics", "Логистика", "₽"], ["lastMile", "Последняя миля", "₽"],
+  ["storage", "Хранение", "₽"], ["returns", "Резерв на возвраты", "₽"],
+  ["advertising", "Реклама (ДРР)", "%"], ["tax", "Налог", "%"],
+];
+const shUnitDecimal = (value) => String(value).replace(".", ",");
+const shUnitDefault = (value) => Number.isFinite(value) ? shUnitDecimal(Number(value.toFixed(2))) : "";
+const shUnitResult = (result) => result
+  ? `Прибыль на штуку: ${shUnitDecimal(result.profit)} ₽ · Маржа: ${shUnitDecimal(result.margin)} %`
+  : "";
+
+function shUnitEconomicsCard(p) {
+  const key = JSON.stringify([sh.v.path, p.sku, p.article, p.scheme]);
+  const state = shUnitScenarios.get(key);
+  const fields = state?.fields ?? {
+    price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
+    cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
+  };
+  const inputs = shUnitFields.map(([name, label, unit, required]) =>
+    `<label class="sh-cost">${label}, ${unit}<input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="0"'}></label>`).join("");
+  return `<details class="sh-unit"${state ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
+    <form data-sh-unit="${esc(key)}">
+      <div class="sh-unit-fields">${inputs}</div>
+      <p class="note">Расчёт на одну продажу. Цена из карточки — средняя за период. Проценты считаются от цены, суммы в рублях — на штуку. Пустые расходы считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <button class="btn" type="submit">Рассчитать</button>
+      <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitResult(state?.result))}</output>
+    </form></details>`;
+}
+
+$("#mk-shop").addEventListener("input", (e) => {
+  const form = e.target.closest("form[data-sh-unit]");
+  if (!form) return;
+  shUnitScenarios.set(form.dataset.shUnit, { fields: Object.fromEntries(new FormData(form)) });
+  form.querySelector("[data-sh-unit-output]").textContent = "";
+});
+
+$("#mk-shop").addEventListener("submit", async (e) => {
+  const form = e.target.closest("form[data-sh-unit]");
+  if (!form) return;
+  e.preventDefault();
+  const output = form.querySelector("[data-sh-unit-output]");
+  const app = native();
+  if (!app?.MarketsUnitEconomics) {
+    output.textContent = "Расчёт доступен в окне приложения.";
+    return;
+  }
+  const key = form.dataset.shUnit;
+  const state = { fields: Object.fromEntries(new FormData(form)) };
+  shUnitScenarios.set(key, state);
+  const button = form.querySelector("button");
+  button.disabled = true;
+  output.textContent = "";
+  const show = (text) => {
+    const current = $("#sh-card form[data-sh-unit]");
+    if (current?.dataset.shUnit === key) current.querySelector("[data-sh-unit-output]").textContent = text;
+  };
+  try {
+    const result = await app.MarketsUnitEconomics(state.fields);
+    if (shUnitScenarios.get(key) !== state) return;
+    state.result = result;
+    show(shUnitResult(result));
+  } catch (err) {
+    if (shUnitScenarios.get(key) === state) show(errText(err));
+  } finally {
+    button.disabled = false;
+  }
 });
 // Себестоимость из карточки: сохраняется по Enter или уходу из поля, прибыль пересчитывается на месте.
 $("#mk-shop").addEventListener("change", async (e) => {
