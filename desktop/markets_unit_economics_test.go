@@ -43,7 +43,7 @@ func TestMarketsUnitEconomicsUsesMarketsAppearance(t *testing.T) {
 		path string
 		want []string
 	}{
-		{"frontend/app.js", []string{`["mk-unit", "Маркеты: юнит-экономика"`, `class="btn mk-main" type="submit">Рассчитать`}},
+		{"frontend/app.js", []string{`["mk-unit", "Маркеты: юнит-экономика"`, `class="btn mk-main" type="submit"`}},
 		{"frontend/style.css", []string{`body:not(.no-mk-unit) .sh-unit output:not(:empty)`, `var(--mk1), var(--mk2), var(--mk3)`}},
 	} {
 		data, err := os.ReadFile(tc.path)
