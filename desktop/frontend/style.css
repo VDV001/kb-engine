@@ -1919,8 +1919,8 @@ body:not(.no-mk-score) .mk-sc.lo { background: linear-gradient(100deg, color-mix
 .sh-cost { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--z-ink-2); }
 .sh-cost input { width: 90px; height: 26px; font: 12px var(--z-font); background: var(--z-bg-2); color: var(--z-ink); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 0 6px; text-align: right; }
 .sh-unit summary { cursor: pointer; }
-.sh-unit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 0 12px; }
-.sh-unit-fields label { flex-direction: column; align-items: stretch; }
+.sh-unit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: 0 12px; }
+.sh-unit-fields label { flex-direction: column; align-items: stretch; justify-content: space-between; }
 .sh-unit-fields input { box-sizing: border-box; width: 100%; min-width: 0; }
 .sh-unit-fields input:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 1px; }
 .sh-unit output { display: block; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); font-variant-numeric: tabular-nums; color: var(--z-ink); overflow-wrap: anywhere; }
