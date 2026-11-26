@@ -2430,6 +2430,7 @@ const ACCENTS = [
   ["mk-buttons", "Маркеты: главные кнопки", "«Открыть выгрузку» и «Сравнить» рамкой градиента"],
   ["mk-advice", "Маркеты: советы", "плашка совета цветом его вида: рамка градиентом, заливка и заголовок; без нее — тонкая рамка, цвет остается у значка"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
+  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчёта по товару градиентом"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -7666,12 +7667,12 @@ function shUnitEconomicsCard(p) {
     cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
   };
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<label class="sh-cost">${label}, ${unit}<input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="0"'}></label>`).join("");
+    `<label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="0"'}></label>`).join("");
   return `<details class="sh-unit"${state ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
       <p class="note">Расчёт на одну продажу. Цена из карточки — средняя за период. Проценты считаются от цены, суммы в рублях — на штуку. Пустые расходы считаются нулём. Для налога укажите эффективную долю от цены.</p>
-      <button class="btn" type="submit">Рассчитать</button>
+      <button class="btn mk-main" type="submit">Рассчитать</button>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitResult(state?.result))}</output>
     </form></details>`;
 }
