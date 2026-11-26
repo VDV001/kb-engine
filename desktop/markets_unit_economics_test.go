@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -32,6 +33,27 @@ func TestMarketsUnitEconomicsReportsInputErrors(t *testing.T) {
 		_, err := (&App{}).MarketsUnitEconomics(tc.in)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {
 			t.Errorf("input %+v: got %v, want %q", tc.in, err, tc.want)
+		}
+	}
+}
+
+func TestMarketsUnitEconomicsUsesMarketsAppearance(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path string
+		want []string
+	}{
+		{"frontend/app.js", []string{`["mk-unit", "Маркеты: юнит-экономика"`, `class="btn mk-main" type="submit">Рассчитать`}},
+		{"frontend/style.css", []string{`body:not(.no-mk-unit) .sh-unit output:not(:empty)`, `var(--mk1), var(--mk2), var(--mk3)`}},
+	} {
+		data, err := os.ReadFile(tc.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(string(data), want) {
+				t.Errorf("%s: missing %s", tc.path, want)
+			}
 		}
 	}
 }
