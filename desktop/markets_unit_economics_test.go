@@ -29,6 +29,7 @@ func TestMarketsUnitEconomicsReportsInputErrors(t *testing.T) {
 		{in: unitEconomicsInput{Price: "0", Cost: "0"}, want: "цена"},
 		{in: unitEconomicsInput{Price: "100", Cost: "0", Advertising: "NaN"}, want: "реклама"},
 		{in: unitEconomicsInput{Price: "100", Cost: "0", Commission: "0,005"}, want: "комиссия"},
+		{in: unitEconomicsInput{Price: "1000", Cost: "350", Logistics: "100.-1"}, want: "логистика"},
 	} {
 		_, err := (&App{}).MarketsUnitEconomics(tc.in)
 		if err == nil || !strings.Contains(err.Error(), tc.want) {

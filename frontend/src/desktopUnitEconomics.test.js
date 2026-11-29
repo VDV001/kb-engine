@@ -27,6 +27,22 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
+  it('сохраняет ручной сценарий, когда в новом периоде у товара нет схемы доставки', () => {
+    const { edit, product, render, select } = setup()
+    render()
+    select('details').open = true
+    edit('commission', '5')
+    product.scheme = ''
+    expect(render().elements.commission.value).toBe('5')
+    expect(select('details').open).toBe(true)
+  })
+
+  it('поясняет, что автоподстановка учитывает и отменённые заказы', () => {
+    const { render, select } = setup()
+    render()
+    expect(select('form .note').textContent).toContain('по заказам за период, включая отменённые')
+  })
+
   it('обновляет автоподстановки и сохраняет только изменённые вручную поля', async () => {
     const { edit, product, render, select, submit } = setup()
     render()
