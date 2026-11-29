@@ -1986,6 +1986,11 @@ body:not(.no-mk-advice) .sh-adv[aria-current="true"] { border-color: transparent
 .mk-model th:first-child, .mk-model td:first-child { text-align: left; }
 .mk-model th { color: var(--z-muted); font-weight: 400; }
 .mk-model .far { color: var(--z-bad); }
+.mk-ads-summary { padding: 8px 12px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); color: var(--z-ink); background: var(--z-bg); overflow-wrap: anywhere; }
+body:not(.no-mk-ads) .mk-ads-summary { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
+#ads-form select { max-width: min(100%, 260px); }
+#ads-form input[type="date"] { width: 135px; }
+#ads-result .mk-plan-table th[scope="row"] { color: var(--z-ink); }
 .mk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 .mk-kpi { padding: 12px 14px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); }
 .mk-kpi .k { font-size: 12px; color: var(--z-muted); }

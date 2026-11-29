@@ -14,6 +14,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 	"github.com/daniil/kb-engine/internal/adapter/mpstats"
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
+	"github.com/daniil/kb-engine/internal/adapter/ozonads"
 )
 
 // «Проверить» у каждого подключения (отзыв владельца 13.11): живой запрос
@@ -25,12 +26,12 @@ const checkTimeout = 30 * time.Second
 
 // checkEndpoints — адреса API; в окне — настоящие, в тестах — поддельные.
 type checkEndpoints struct {
-	Ozon, MPStats string
-	HTTP          *http.Client
+	Ozon, OzonAds, MPStats string
+	HTTP                   *http.Client
 }
 
 func liveEndpoints() checkEndpoints {
-	return checkEndpoints{Ozon: ozon.DefaultURL, MPStats: mpstats.DefaultURL}
+	return checkEndpoints{Ozon: ozon.DefaultURL, OzonAds: ozonads.DefaultURL, MPStats: mpstats.DefaultURL}
 }
 
 // connCheck — итог «Проверить».
@@ -146,6 +147,12 @@ func (f *folderSettings) checkConn(ctx context.Context, id string, ep checkEndpo
 	switch c.Kind {
 	case desktopconfig.ConnOzon:
 		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name)
+	case desktopconfig.ConnOzonAds:
+		campaigns, err := adsClient(ep, c.Account, key).Campaigns(ctx)
+		if err != nil {
+			return failed(ozonAdsError(err))
+		}
+		return checked(fmt.Sprintf("ключ принят · кампаний с оплатой за клик: %d", len(campaigns)))
 	case desktopconfig.ConnMPStats:
 		l, err := (mpstats.Client{BaseURL: ep.MPStats, Token: key, HTTP: ep.HTTP}).Limits(ctx)
 		if err != nil {
