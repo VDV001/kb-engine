@@ -90,6 +90,15 @@ func TestShopTools(t *testing.T) {
 	}
 }
 
+func TestShopSummaryLastSevenDays(t *testing.T) {
+	sum := run(t, "shop_summary", `{"days":7}`)
+	for _, want := range []string{"09.11.2026 – 15.11.2026 (7 дн.)", "заказано 1 шт на 5 000 ₽"} {
+		if !strings.Contains(sum, want) {
+			t.Fatalf("missing %q in %q", want, sum)
+		}
+	}
+}
+
 func TestShopTools_unknownAndLoadError(t *testing.T) {
 	tools := markets.ShopTools{Load: func(context.Context, string) (markets.ShopData, error) {
 		return markets.ShopData{}, markets.ErrOzonPeriod
