@@ -148,11 +148,7 @@ func (f *folderSettings) checkConn(ctx context.Context, id string, ep checkEndpo
 	case desktopconfig.ConnOzon:
 		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name)
 	case desktopconfig.ConnOzonAds:
-		campaigns, err := adsClient(ep, c.Account, key).Campaigns(ctx)
-		if err != nil {
-			return failed(ozonAdsError(err))
-		}
-		return checked(fmt.Sprintf("ключ принят · кампаний с оплатой за клик: %d", len(campaigns)))
+		return checkOzonAds(ctx, adsClient(ep, c.Account, key))
 	case desktopconfig.ConnMPStats:
 		l, err := (mpstats.Client{BaseURL: ep.MPStats, Token: key, HTTP: ep.HTTP}).Limits(ctx)
 		if err != nil {
@@ -163,6 +159,14 @@ func (f *folderSettings) checkConn(ctx context.Context, id string, ep checkEndpo
 		return checkOpenAI(ctx, c.URL, key, ep.HTTP, "сервер распознавания")
 	}
 	return failed("этот вид подключения проверить нельзя")
+}
+
+func checkOzonAds(ctx context.Context, cl ozonads.Client) connCheck {
+	campaigns, err := cl.Campaigns(ctx)
+	if err != nil {
+		return failed(ozonAdsError(err))
+	}
+	return checked(fmt.Sprintf("ключ принят · кампаний с оплатой за клик: %d", len(campaigns)))
 }
 
 func checkOzon(ctx context.Context, cl ozon.Client, name string) connCheck {

@@ -122,7 +122,9 @@ func TestOzonAdsRejectsConcurrentReportsForSameAccount(t *testing.T) {
 	}
 	defer func() {
 		close(release)
-		<-loaded
+		if err := <-loaded; err == nil {
+			t.Error("first report unexpectedly succeeded")
+		}
 		if _, err := settings.loadAdsReport(ctx, ep, "ozads-second", "42", "2026-11-01", "2026-11-03", time.Now); err == nil || requests.Load() != 2 {
 			t.Errorf("retry must reach Ozon after failure: requests = %d, err = %v", requests.Load(), err)
 		}
