@@ -104,7 +104,10 @@ type campaignRecord struct {
 	PaymentType string      `json:"paymentType"`
 }
 
-const campaignPageSize = 100
+const (
+	campaignPageSize = 100
+	maxCampaignPages = 50
+)
 
 // Campaigns reads the account's product campaigns with payment per click.
 func (c Client) Campaigns(ctx context.Context) ([]Campaign, error) {
@@ -118,7 +121,7 @@ func (c Client) Campaigns(ctx context.Context) ([]Campaign, error) {
 	seen := make(map[string]bool)
 	// ponytail: at most 5,000 campaigns per account. For larger catalogues
 	// use the provider's filters to narrow the list before paging.
-	for page := range 50 {
+	for page := range maxCampaignPages {
 		records, err := s.campaignPage(ctx, page+1)
 		if err != nil {
 			return nil, err
@@ -137,6 +140,14 @@ func (c Client) Campaigns(ctx context.Context) ([]Campaign, error) {
 		if len(records) < campaignPageSize {
 			return out, nil
 		}
+	}
+	// A full last page can be the end of a catalogue with exactly 5,000 campaigns.
+	overflow, err := s.campaignPage(ctx, maxCampaignPages+1)
+	if err != nil {
+		return nil, err
+	}
+	if len(overflow) == 0 {
+		return out, nil
 	}
 	return nil, errors.New("сервер Ozon Performance API вернул слишком много страниц кампаний")
 }

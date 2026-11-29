@@ -6481,14 +6481,19 @@ function adsRenderRows() {
 
 async function openAds() {
   const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
+  select.disabled = true;
   $("#ads-load").disabled = true;
+  $("#ads-campaign").replaceChildren();
+  adsRenderReport(null);
   if (!app?.MarketsOzonAdsCampaigns) { note.textContent = "Статистика доступна в окне приложения."; return; }
+  note.textContent = "Читаю список кабинетов…";
   try {
     const rows = (await app.Connections()).filter((r) => r.kind === "ozon-ads" && r.enabled);
     if (seq !== adsSeq) return;
     const previous = select.value;
     select.replaceChildren(...rows.map((r) => new Option(r.name, r.id)));
     if (rows.some((r) => r.id === previous)) select.value = previous;
+    select.disabled = !rows.length;
     await adsSelectCabinet();
   } catch (err) {
     if (seq === adsSeq) note.textContent = errText(err);
