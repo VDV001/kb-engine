@@ -206,7 +206,10 @@ func (g *googleDesk) SetEnabled(id string, on bool) error {
 // уходит в любом случае; секреты, которые Связка не отдала, называются вслух
 // (ревью #466): иначе вход молча оставался бы на Маке.
 func (g *googleDesk) Remove(id string) error {
+	var ads bool
 	if err := g.settings.updateConfig(func(cfg *desktopconfig.Config) {
+		conn, _ := cfg.Connection(id)
+		ads = conn.Kind == desktopconfig.ConnOzonAds
 		cfg.Connections = slices.DeleteFunc(cfg.Connections, func(c desktopconfig.Connection) bool { return c.ID == id })
 		if cfg.Chat.Listen == id {
 			cfg.Chat.Listen = "" // удаленный сервер распознавания — назад к Apple Speech (ревью #468)
@@ -217,6 +220,14 @@ func (g *googleDesk) Remove(id string) error {
 	g.mu.Lock()
 	delete(g.access, id)
 	g.mu.Unlock()
+	if ads {
+		reportErr := g.settings.dropAdsReport(id)
+		keyErr := g.settings.tokens.Delete(connKeyAccount(id))
+		if keyErr != nil {
+			keyErr = fmt.Errorf("подключение убрано, но вход не удален из Связки ключей — удалите запись «conn:%s»: %w", id, keyErr)
+		}
+		return errors.Join(reportErr, keyErr)
+	}
 	if err := g.settings.dropShopLoad(id); err != nil { // загруженный «Магазин» кабинета — тоже его данные (ревью #604, #606)
 		return fmt.Errorf("подключение убрано, но последняя загрузка кабинета осталась на диске: %w", err)
 	}

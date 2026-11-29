@@ -10,7 +10,37 @@ import (
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
+	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
+
+func TestShopExtraUsesSavedCabinetWithoutNetwork(t *testing.T) {
+	s, _, _ := newServerSettings(t)
+	c, err := s.AddOzon("Пример", "1", "fixture-key", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 29, 16, 0, 0, 0, time.UTC)
+	from, to := ozonWindow(now)
+	err = s.saveShopLoad(c.ID, shopLoad{
+		Name: c.Name, From: from, To: to, At: now.Add(-time.Hour),
+		Posts: []markets.OzonPosting{{Scheme: "FBO", At: to.Add(time.Hour), Status: "delivered",
+			Items: []markets.OzonItem{{SKU: "1", Article: "a", Qty: 2, Price: 100}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := &http.Client{Transport: ozonAdsTestTransport(func(*http.Request) (*http.Response, error) {
+		t.Error("chat attempted a new Ozon request despite the saved cabinet")
+		return nil, context.DeadlineExceeded
+	})}
+	extra := shopExtras(s, "https://example.invalid", client, func() time.Time { return now }, nil)[0]
+	out, handled := extra.Exec(t.Context(), "shop_summary", []byte(`{"days":7}`))
+	for _, want := range []string{"22.11.2026 – 28.11.2026 (7 дн.)", "выкуплено 2 шт на 200 ₽", "29.11.2026 15:00"} {
+		if !handled || !strings.Contains(out, want) {
+			t.Fatalf("missing %q in %q", want, out)
+		}
+	}
+}
 
 // Инструменты магазина в чате (#580): только у кабинетов, которым человек
 // разрешил давать цифры модели (ревью #593); кабинет — по имени словами

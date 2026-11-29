@@ -1297,7 +1297,7 @@ $("#storage-list").addEventListener("click", async (e) => {
   } catch (err) { storageConfirm = null; showError(errText(err)); }
   renderStorage();
 });
-const CONN_KIND = { model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", mpstats: "MPStats" };
+const CONN_KIND = { model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
 // CHAT_CONN — подключения, которые чат спрашивает (кабинет Ozon, MPStats): у них
 // кнопка «Чату» и плашка в ряду «ищет в».
 const CHAT_CONN = { ozon: "Ozon", mpstats: "MPStats" };
@@ -1305,6 +1305,7 @@ function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
+  "ozon-ads": "Секрет и последний рекламный отчёт удалятся.",
   mpstats: "Ключ сотрется из Связки ключей, «Прогноз → Из MPStats» перестанет работать.",
   speech: "Ключ сотрется из Связки ключей, диктовка вернется к Apple Speech.",
   google: "Вход сотрется из Связки ключей, закрытые ссылки перестанут читаться.",
@@ -1317,9 +1318,9 @@ let connConfirm = null;
 // Подключения — одна страница на все окно (отзыв 15.11): карточки по макету
 // «Маркетов» — что дает ключ (плашки), последний обмен, проверка, разрешение чату;
 // вкладка «Подключения» в «Маркетах» ведет сюда же.
-const CONN_HEAD = { ozon: "Ozon", mpstats: "MPStats" };
+const CONN_HEAD = { ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
 const CONN_ABOUT = { ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
-const CONN_GIVES = { ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
+const CONN_GIVES = { "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
 async function renderConnections(fresh) {
@@ -1364,6 +1365,7 @@ async function renderConnections(fresh) {
   const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}${add ? `<div class="mk-cn-acts">${add}</div>` : ""}</div>`;
   list.innerHTML = rows.map(card).join("") +
     (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
+    (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
     stub("Wildberries", "ждет токен", "wait", "Токен API с категориями «Статистика» и «Аналитика», только чтение; подключение — в работе (#600)", ["продажи", "заказы", "остатки", "цены и скидки"]) +
     stub("Яндекс Маркет", "позже", "wait", "API-ключ кабинета; в первой версии не делаем", ["продажи", "остатки"]) +
@@ -1517,7 +1519,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (cab) { hideTip(); return connShop(cab.dataset.connShop); }
   if (e.target.closest("[data-conn-file]")) { hideTip(); connMarkets("niche"); return void $("#mk-open").click(); }
   const add = e.target.closest("[data-conn-add]");
-  if (add) { hideTip(); return void (add.dataset.connAdd === "ozon" ? showOzonForm() : showMPStatsForm()); }
+  if (add) {
+    hideTip();
+    if (add.dataset.connAdd === "ozon") return showOzonForm();
+    if (add.dataset.connAdd === "ozon-ads") return showOzonAdsForm(true);
+    return showMPStatsForm();
+  }
   const ph = e.target.closest("[data-conn-phones]");
   if (ph) {
     const id = ph.dataset.connPhones;
@@ -1596,7 +1603,7 @@ $("#conn-list").addEventListener("click", async (e) => {
 });
 // maskConnKeys прячет набранные ключи подключений: после «Добавить» (удачного
 // или нет), при сворачивании формы и закрытии настроек — открытым ключ не остается.
-function maskConnKeys() { for (const id of ["conn-s-key", "conn-o-key", "conn-g-secret", "conn-m-key"]) maskKey(id); }
+function maskConnKeys() { for (const id of ["conn-s-key", "conn-o-key", "conn-g-secret", "conn-m-key", "conn-ads-secret"]) maskKey(id); }
 // showMPStatsForm opens the MPStats form (не переключает: кнопка карточки только открывает, ревью #628).
 function showMPStatsForm() {
   $("#conn-mpstats").hidden = false;
@@ -1671,6 +1678,34 @@ $("#conn-ozon").addEventListener("submit", async (e) => {
   } catch (err) { $("#conn-o-note").textContent = errText(err); toast("Не добавлено", ` · Кабинет Ozon: ${errText(err)}`, null, "bad"); }
   maskConnKeys();
   renderConnections();
+});
+function showOzonAdsForm(open) {
+  maskConnKeys();
+  $("#conn-ozon-ads").hidden = !open;
+  $("#conn-add-ozon-ads").setAttribute("aria-expanded", String(open));
+  if (open) focusSoon("#conn-ads-id");
+}
+$("#conn-add-ozon-ads").addEventListener("click", () => showOzonAdsForm($("#conn-ozon-ads").hidden));
+$("#conn-ozon-ads").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget, fields = new FormData(form), note = $("#conn-ads-note");
+  const app = native();
+  if (!app?.AddOzonAdsConnection) { note.textContent = "Подключения меняются в окне приложения."; return; }
+  const button = form.querySelector("[type=submit]");
+  button.disabled = true;
+  maskConnKeys();
+  note.textContent = "Проверяю доступ к Ozon…";
+  try {
+    const row = await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
+    form.reset();
+    note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
+    toast("Добавлено", ` · «${row.name}»`);
+    await renderConnections();
+  } catch (err) {
+    note.textContent = errText(err);
+  } finally {
+    button.disabled = false;
+  }
 });
 $("#conn-add-google").addEventListener("click", () => {
   maskConnKeys();
@@ -2429,7 +2464,9 @@ const ACCENTS = [
   ["mk-row", "Маркеты: выбранная ниша", "черта градиентом у выбранной строки"],
   ["mk-buttons", "Маркеты: главные кнопки", "«Открыть выгрузку» и «Сравнить» рамкой градиента"],
   ["mk-advice", "Маркеты: советы", "плашка совета цветом его вида: рамка градиентом, заливка и заголовок; без нее — тонкая рамка, цвет остается у значка"],
+  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчёта градиентом"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
+  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчёта по товару градиентом"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -6393,7 +6430,7 @@ function mkTab(id) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
   const t = e.target.closest("[data-mk-tab]");
@@ -6414,6 +6451,112 @@ $("#markets-view").addEventListener("click", (e) => {
     return;
   }
 });
+// «Маркеты → Реклама»: окно показывает последний отчёт кабинета и выбранный период.
+let adsSeq = 0, adsReport = null;
+const adsPending = new Map();
+
+function adsRenderReport(report) {
+  adsReport = report;
+  const summary = $("#ads-summary");
+  summary.hidden = !report;
+  $("#ads-result").hidden = !report?.rows?.length;
+  if (!report) return;
+  const stamp = new Date(report.loadedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
+  const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
+  summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${stamp}`;
+  adsRenderRows();
+}
+
+function adsRenderRows() {
+  const query = $("#ads-q").value.trim();
+  const filtered = (adsReport?.rows || []).filter((r) => !query || r.sku.includes(query));
+  // ponytail: первые 200 строк в DOM; длинный отчёт можно сузить по SKU.
+  const rows = filtered.slice(0, 200);
+  const dec = (x) => esc(String(x).replace(".", ","));
+  $("#ads-rows").innerHTML = rows.map((r) =>
+    `<tr><th scope="row">${shOzonSKU(r.sku)}</th><td>${fmt(r.impressions)}</td><td>${fmt(r.clicks)}</td><td>${fmt(r.orders)}</td><td>${dec(r.spend)}</td><td>${dec(r.sales)}</td></tr>`
+  ).join("");
+  $("#ads-count").textContent = filtered.length ? `Показано ${rows.length} из ${filtered.length}` : "Товары с таким SKU не найдены.";
+}
+
+async function openAds() {
+  const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
+  select.disabled = true;
+  $("#ads-load").disabled = true;
+  $("#ads-campaign").replaceChildren();
+  adsRenderReport(null);
+  if (!app?.MarketsOzonAdsCampaigns) { note.textContent = "Статистика доступна в окне приложения."; return; }
+  note.textContent = "Читаю список кабинетов…";
+  try {
+    const rows = (await app.Connections()).filter((r) => r.kind === "ozon-ads" && r.enabled);
+    if (seq !== adsSeq) return;
+    const previous = select.value;
+    select.replaceChildren(...rows.map((r) => new Option(r.name, r.id)));
+    if (rows.some((r) => r.id === previous)) select.value = previous;
+    select.disabled = !rows.length;
+    await adsSelectCabinet();
+  } catch (err) {
+    if (seq === adsSeq) note.textContent = errText(err);
+  }
+}
+
+async function adsSelectCabinet() {
+  const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
+  campaigns.replaceChildren();
+  $("#ads-load").disabled = true;
+  $("#ads-q").value = "";
+  adsRenderReport(null);
+  if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
+  const app = native(), pending = adsPending.get(id);
+  note.textContent = pending ? "Ozon готовит отчёт…" : "Читаю список кампаний…";
+  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
+  if (seq !== adsSeq) return;
+  if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
+  const report = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  if (report) {
+    if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
+    $("#ads-from").value = report.from;
+    $("#ads-to").value = report.to;
+    adsRenderReport(report);
+  } else {
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+    const yesterday = new Date(Date.parse(today) - 86400000);
+    $("#ads-to").value = yesterday.toISOString().slice(0, 10);
+    $("#ads-from").value = new Date(yesterday.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  }
+  if (list.status === "rejected") note.textContent = errText(list.reason);
+  else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
+  else if (loading.status === "rejected") note.textContent = errText(loading.reason);
+  else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
+  else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
+  $("#ads-load").disabled = !campaigns.value;
+}
+
+$("#ads-cab").addEventListener("change", adsSelectCabinet);
+$("#ads-q").addEventListener("input", adsRenderRows);
+$("#ads-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const id = $("#ads-cab").value, button = $("#ads-load"), note = $("#ads-note");
+  if (button.disabled || adsPending.has(id)) return;
+  const seq = ++adsSeq, app = native();
+  button.disabled = true;
+  note.textContent = "Ozon готовит отчёт…";
+  try {
+    const pending = app.MarketsOzonAdsReport(id, $("#ads-campaign").value, $("#ads-from").value, $("#ads-to").value);
+    adsPending.set(id, pending);
+    const report = await pending;
+    if (seq !== adsSeq) return;
+    $("#ads-q").value = "";
+    adsRenderReport(report);
+    note.textContent = report.rows?.length ? "" : "За этот период нет статистики по товарам.";
+  } catch (err) {
+    if (seq === adsSeq) note.textContent = errText(err);
+  } finally {
+    adsPending.delete(id);
+    if (seq === adsSeq) button.disabled = false;
+  }
+});
+
 // Ниша из MPStats (#580): обе ниши — одним источником «mpstats:<id>|<путь>»;
 // путь — ниша из «Ниши» («Прогноз по этой нише») или вписанный вручную.
 const fcMpsPath = (p) => p.slice(p.indexOf("|") + 1);
@@ -7131,7 +7274,7 @@ async function shCopy(btn) {
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-sh-copy]"); if (b) { hideTip(); shCopy(b); } });
 function shCard() {
   const p = sh.v.products[sh.sel];
-  if (!p) { $("#sh-card").innerHTML = ""; return; }
+  if (!p) { shRememberUnitOpen(); $("#sh-card").innerHTML = ""; return; }
   const rows = [["SKU", p.sku || "—", "номер товара на Ozon"], ["Артикул", p.article || "—", "артикул продавца: размер и цвет обычно в нем"], ["Схема", p.scheme || "—", "FBO — со склада Ozon, FBS — со своего"], ["ABC по сумме", p.abc || "—", sh.v.hints.abc || "A — 80 % заказов, B — 15 %, C — 5 %"],
     ["Заказано", `${fmt(p.ordered)} шт на ${fmt(Math.round(p.orderedSum))} ₽ с отменами`, shHint("ordered")],
     ["Выкуплено на", p.boughtSum ? fmt(Math.round(p.boughtSum)) + " ₽" : "—", "по цене продажи, до комиссии и логистики Ozon"], ["Доставлено", fmt(p.delivered) + " шт", sh.v.hints.delivered || ""],
@@ -7142,7 +7285,7 @@ function shCard() {
     ["Рейтинг", `${shVal("rating", p)} · отзывов ${fmt(p.reviews)}`, shHint("rating")]];
   const gone = shOzon() ? ["ABC по сумме", "Возвращено", "Индекс цен", "ДРР", "Рейтинг"] : ["Отказ при получении", "Выкуплено на"];
   $("#sh-card").innerHTML = `<div class="mk-card-h"><h3>${esc(p.name)}</h3></div><dl>${rows.filter((r) => !gone.includes(r[0])).map(([k, v, t]) => `<dt${t ? mkTip(k, t) : ""}>${k}</dt><dd>${k === "SKU" ? shOzonSKU(p.sku) : k === "Артикул" && p.article ? esc(v) + shCopyBtn(p.article) : esc(v)}</dd>`).join("")}</dl>` +
-    shMoneyCard(p) + shTitleCard(p) + shTagsCard(p) + shPlacesCard(p) + shReviewsCard(p) + shDescCard(p) + shRichCard(p) + shPhotosCard(p) + shInfoCard(p) + `<ul>${shWhy(p).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;
+    shMoneyCard(p) + shUnitEconomicsCard(p) + shTitleCard(p) + shTagsCard(p) + shPlacesCard(p) + shReviewsCard(p) + shDescCard(p) + shRichCard(p) + shPhotosCard(p) + shInfoCard(p) + `<ul>${shWhy(p).map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`;
 }
 // «Название» в карточке (#607): главный запрос ниши MPStats и что добавить или
 // убрать; ответ хранится по SKU, чтобы перерисовка таблицы его не стирала.
@@ -7641,6 +7784,97 @@ $("#mk-shop").addEventListener("input", (e) => {
   shPrices.set(inp.dataset.shPrice, inp.value);
   const p = sh.v.products.find((x) => x.sku === inp.dataset.shPrice), out = $("#sh-price-out");
   if (p && out) out.outerHTML = shPriceCalc(p).replace(/^[\s\S]*?(<div class="note" id="sh-price-out">)/, "$1"); // поле не перерисовываем: курсор остается
+});
+// ponytail: один сценарий на карточку до закрытия окна. Для сравнения нескольких
+// сценариев понадобятся именованные черновики и сохранение отдельно от себестоимости.
+const shUnitScenarios = new Map();
+const shUnitFields = [
+  ["price", "Цена продажи", "₽", true], ["cost", "Себестоимость", "₽", true],
+  ["commission", "Комиссия", "%"], ["acquiring", "Эквайринг", "%"],
+  ["logistics", "Логистика", "₽"], ["lastMile", "Последняя миля", "₽"],
+  ["storage", "Хранение", "₽"], ["returns", "Резерв на возвраты", "₽"],
+  ["advertising", "Реклама (ДРР)", "%"], ["tax", "Налог", "%"],
+];
+const shUnitDecimal = (value) => String(value).replace(".", ",");
+const shUnitDefault = (value) => Number.isFinite(value) ? shUnitDecimal(Number(value.toFixed(2))) : "";
+const shUnitResult = (result) => result
+  ? `Прибыль на штуку: ${shUnitDecimal(result.profit)} ₽ · Маржа: ${shUnitDecimal(result.margin)} %`
+  : "";
+
+function shRememberUnitOpen() {
+  const form = $("#sh-card form[data-sh-unit]");
+  if (form) shUnitScenarios.get(form.dataset.shUnit).open = form.parentElement.open;
+}
+
+function shUnitAnswer(state, fields) {
+  const answer = state.answer;
+  return answer && shUnitFields.every(([name]) => answer.fields[name] === (fields[name] ?? ""))
+    ? answer.text : "";
+}
+
+function shUnitEconomicsCard(p) {
+  shRememberUnitOpen();
+  const key = JSON.stringify([sh.v.path, p.sku, p.article]);
+  const state = shUnitScenarios.get(key) ?? { overrides: {} };
+  shUnitScenarios.set(key, state);
+  const fields = {
+    price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
+    cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
+    ...state.overrides,
+  };
+  const inputs = shUnitFields.map(([name, label, unit, required]) =>
+    `<label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="0"'}></label>`).join("");
+  return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
+    <form data-sh-unit="${esc(key)}">
+      <div class="sh-unit-fields">${inputs}</div>
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
+      <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
+    </form></details>`;
+}
+
+$("#mk-shop").addEventListener("input", (e) => {
+  const form = e.target.closest("form[data-sh-unit]");
+  if (!form) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  state.overrides[e.target.name] = e.target.value;
+  state.answer = null;
+  if (state.pending) state.pending.edited = true;
+  form.querySelector("[data-sh-unit-output]").textContent = "";
+});
+
+$("#mk-shop").addEventListener("submit", async (e) => {
+  const form = e.target.closest("form[data-sh-unit]");
+  if (!form) return;
+  e.preventDefault();
+  const output = form.querySelector("[data-sh-unit-output]");
+  const app = native();
+  if (!app?.MarketsUnitEconomics) {
+    output.textContent = "Расчёт доступен в окне приложения.";
+    return;
+  }
+  const key = form.dataset.shUnit;
+  const state = shUnitScenarios.get(key);
+  if (state.pending) return;
+  const fields = Object.fromEntries(new FormData(form));
+  const pending = { edited: false };
+  state.pending = pending;
+  state.answer = null;
+  form.querySelector("button").disabled = true;
+  output.textContent = "";
+  let text;
+  try {
+    text = shUnitResult(await app.MarketsUnitEconomics(fields));
+  } catch (err) {
+    text = errText(err);
+  }
+  state.pending = null;
+  if (!pending.edited) state.answer = { fields, text };
+  const current = $("#sh-card form[data-sh-unit]");
+  if (current?.dataset.shUnit === key) {
+    current.querySelector("button").disabled = false;
+    current.querySelector("[data-sh-unit-output]").textContent = shUnitAnswer(state, Object.fromEntries(new FormData(current)));
+  }
 });
 // Себестоимость из карточки: сохраняется по Enter или уходу из поля, прибыль пересчитывается на месте.
 $("#mk-shop").addEventListener("change", async (e) => {

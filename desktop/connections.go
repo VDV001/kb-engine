@@ -57,6 +57,8 @@ func (f *folderSettings) Connections() []connRow {
 			rows = append(rows, f.speechConn(c))
 		case desktopconfig.ConnOzon:
 			rows = append(rows, f.ozonConn(c))
+		case desktopconfig.ConnOzonAds:
+			rows = append(rows, f.ozonAdsConn(c))
 		case desktopconfig.ConnMPStats:
 			rows = append(rows, f.mpstatsConn(c))
 		}

@@ -1,0 +1,84 @@
+package main
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/daniil/kb-engine/internal/domain"
+)
+
+type unitEconomicsInput struct {
+	Price       string `json:"price"`
+	Cost        string `json:"cost"`
+	Logistics   string `json:"logistics"`
+	LastMile    string `json:"lastMile"`
+	Storage     string `json:"storage"`
+	Returns     string `json:"returns"`
+	Commission  string `json:"commission"`
+	Acquiring   string `json:"acquiring"`
+	Advertising string `json:"advertising"`
+	Tax         string `json:"tax"`
+}
+
+type unitEconomicsView struct {
+	Profit string `json:"profit"`
+	Margin string `json:"margin"`
+}
+
+var unitPercent = regexp.MustCompile(`^[0-9]+([.,][0-9]{1,2})?$`)
+
+// MarketsUnitEconomics estimates one sale from the scenario in the product card.
+func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, error) {
+	var in domain.UnitEconomicsInput
+	for _, entry := range []struct {
+		name, text string
+		target     *domain.Money
+		required   bool
+	}{
+		{"цена", raw.Price, &in.Price, true},
+		{"себестоимость", raw.Cost, &in.Cost, true},
+		{"логистика", raw.Logistics, &in.Logistics, false},
+		{"последняя миля", raw.LastMile, &in.LastMile, false},
+		{"хранение", raw.Storage, &in.Storage, false},
+		{"резерв на возвраты", raw.Returns, &in.Returns, false},
+	} {
+		if strings.TrimSpace(entry.text) == "" && !entry.required {
+			continue
+		}
+		amount, err := domain.ParseMoney(entry.text)
+		if err != nil {
+			return unitEconomicsView{}, fmt.Errorf("%s: введите сумму в рублях, до двух знаков после запятой", entry.name)
+		}
+		*entry.target = amount
+	}
+	for _, entry := range []struct {
+		name, text string
+		target     *int64
+	}{
+		{"комиссия", raw.Commission, &in.CommissionBP},
+		{"эквайринг", raw.Acquiring, &in.AcquiringBP},
+		{"реклама", raw.Advertising, &in.AdvertisingBP},
+		{"налог", raw.Tax, &in.TaxBP},
+	} {
+		value := strings.TrimSpace(entry.text)
+		if value == "" {
+			continue
+		}
+		if !unitPercent.MatchString(value) {
+			return unitEconomicsView{}, fmt.Errorf("%s: введите процент с точностью до двух знаков", entry.name)
+		}
+		// Two decimal places in a percentage correspond to one basis point.
+		rate, err := domain.ParseMoney(value)
+		if err != nil {
+			return unitEconomicsView{}, fmt.Errorf("%s: введите процент от 0 до 100", entry.name)
+		}
+		*entry.target = rate.Kopecks()
+	}
+	result, err := domain.NewUnitEconomics(in)
+	if err != nil {
+		return unitEconomicsView{}, err
+	}
+	return unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}, nil
+}

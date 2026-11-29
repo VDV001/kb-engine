@@ -25,6 +25,7 @@ type ShopData struct {
 	Stock    []OzonStock
 	From, To time.Time
 	Loc      *time.Location // часовой пояс продавца: по нему дни и недели
+	LoadedAt time.Time      // время загрузки сохраненного снимка, ноль при живом чтении
 	// Деньги — только у загрузки Money: начисления — запрос на день, их не
 	// читают ради сводки.
 	Accruals []OzonAccrual
@@ -50,7 +51,7 @@ type ShopTools struct {
 
 // ShopToolsPrompt — правило для модели: откуда цифры и как о них говорить.
 const ShopToolsPrompt = `
-У человека подключен кабинет продавца Ozon. О его магазине (продажи, отмены, отказы, остатки, что довезти, почему упали продажи товара) спрашивай инструменты shop_*, а не угадывай. Сумма заказов включает отмены — это не выручка; выкуплено — по цене продажи, до комиссии и логистики Ozon. Сколько пришло на счет и куда ушли деньги — shop_money; «на счет» — до себестоимости товара, это не прибыль. Где могли потеряться деньги — shop_losses. Называй период и товары с артикулом. Кабинетов несколько — передай cabinet (имя, как его назвал человек), иначе берется первый, и сводка называет его.`
+У человека подключен кабинет продавца Ozon. О его магазине (продажи, отмены, отказы, остатки, что довезти, почему упали продажи товара) спрашивай инструменты shop_*, а не угадывай. Для сводки за последние N дней передай days=N, за последнюю неделю — days=7. Сумма заказов включает отмены — это не выручка; выкуплено — по цене продажи, до комиссии и логистики Ozon. Сколько пришло на счет и куда ушли деньги — shop_money; «на счет» — до себестоимости товара, это не прибыль. Где могли потеряться деньги — shop_losses. Называй период и товары с артикулом. Если инструмент сообщает, что цифры взяты из сохранённой загрузки, называй время загрузки. Кабинетов несколько — передай cabinet (имя, как его назвал человек), иначе берется первый, и сводка называет его.`
 
 // maxTop — сколько товаров отдает топ.
 const maxTop = 20
@@ -62,7 +63,7 @@ const skuWeeks = 8
 func (ShopTools) Specs() []ShopToolSpec {
 	return []ShopToolSpec{
 		{"shop_summary", "Сводка магазина за период: заказано (с отменами), выкуплено на сумму, отмены, отказы при получении, остаток и советы — что довезти, что лежит, где отказываются.",
-			`{"type":"object","properties":{"cabinet":{"type":"string","description":"имя кабинета, если их несколько"}}}`},
+			`{"type":"object","properties":{"cabinet":{"type":"string","description":"имя кабинета, если их несколько"},"days":{"type":"integer","minimum":1,"maximum":90,"description":"последние N завершённых дней, например 7 за неделю; если не указано, весь доступный период"}}}`},
 		{"shop_top", "Топ товаров по заказам, выкупу на сумму, отказам при получении или отменам. order: best — лучшие (больше заказов и выкупа, меньше отказов и отмен), worst — худшие (меньше заказов и выкупа — среди тех, что на складе; больше отказов и отмен); без order — самые заметные: больше всего заказов, выкупа, отказов или отмен.",
 			`{"type":"object","properties":{"cabinet":{"type":"string","description":"имя кабинета, если их несколько"},"by":{"type":"string","enum":["ordered","bought","refused","cancelled"]},"order":{"type":"string","enum":["best","worst"]},"n":{"type":"integer","minimum":1,"maximum":20}},"required":["by"]}`},
 		{"shop_supply", "Что довезти: товары, которых при нынешних продажах без отмен хватит меньше чем на две недели, и сколько штук на четыре.",
@@ -79,6 +80,7 @@ func (ShopTools) Specs() []ShopToolSpec {
 type shopArgs struct {
 	By, Order, Q, Cabinet string
 	N                     int
+	Days                  int
 }
 
 // Run runs one tool; ошибка загрузки кабинета — ошибка, плохие аргументы — ответ модели.
@@ -95,6 +97,10 @@ func (t ShopTools) Run(ctx context.Context, name string, args []byte) (string, e
 	if name == "shop_money" || name == "shop_losses" {
 		return t.runMoney(ctx, name, a.Cabinet)
 	}
+	return t.runSales(ctx, name, a)
+}
+
+func (t ShopTools) runSales(ctx context.Context, name string, a shopArgs) (string, error) {
 	d, err := t.Load(ctx, a.Cabinet)
 	if err != nil {
 		return "", err
@@ -102,19 +108,43 @@ func (t ShopTools) Run(ctx context.Context, name string, args []byte) (string, e
 	if d.Loc == nil {
 		d.Loc = time.UTC
 	}
+	if name == "shop_summary" && a.Days != 0 {
+		d, err = d.recentDays(a.Days)
+		if err != nil {
+			return "", err
+		}
+	}
 	r, err := OzonShop(d.Posts, d.Stock, d.From, d.To)
 	if err != nil {
 		return "", err
 	}
+	var out string
 	switch name {
 	case "shop_summary":
-		return shopSummary(d, r), nil
+		out = shopSummary(d, r)
 	case "shop_top":
-		return shopTop(r, a), nil
+		out = shopTop(r, a)
 	case "shop_supply":
-		return shopSupply(r), nil
+		out = shopSupply(r)
+	default:
+		out = shopSKU(d, r, a.Q)
 	}
-	return shopSKU(d, r, a.Q), nil
+	if !d.LoadedAt.IsZero() {
+		out = "Сохранённая загрузка магазина от " + d.LoadedAt.Format("02.01.2006 15:04") + "\n" + out
+	}
+	return out, nil
+}
+
+func (d ShopData) recentDays(days int) (ShopData, error) {
+	if days < 1 || days > 90 {
+		return ShopData{}, errors.New("сводка доступна за период от 1 до 90 дней")
+	}
+	from := d.To.AddDate(0, 0, 1-days)
+	if from.Before(d.From) {
+		return ShopData{}, fmt.Errorf("данные есть только с %s", d.From.Format("02.01.2006"))
+	}
+	d.Posts, d.From = PostingsIn(d.Posts, from, d.To), from
+	return d, nil
 }
 
 func shopSummary(d ShopData, r OzonReport) string {

@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+
+const app = readFileSync('../desktop/frontend/app.js', 'utf8')
+const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('// Себестоимость из карточки'))
+
+function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' }))) {
+  document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
+  const select = (selector) => document.querySelector(selector)
+  const escape = (value) => String(value).replaceAll('"', '&quot;')
+  const shop = { v: { path: 'ozon:test' } }
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', calculator + '\nreturn shUnitEconomicsCard')
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String)
+  const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
+  const render = () => {
+    select('#sh-card').innerHTML = renderCard(product)
+    return select('form')
+  }
+  const edit = (name, value) => {
+    const input = select(`input[name="${name}"]`)
+    input.value = value
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  const submit = () => select('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+  return { calculate, edit, product, render, select, submit }
+}
+
+describe('Юнит-экономика в карточке DVK', () => {
+  it('сохраняет ручной сценарий, когда в новом периоде у товара нет схемы доставки', () => {
+    const { edit, product, render, select } = setup()
+    render()
+    select('details').open = true
+    edit('commission', '5')
+    product.scheme = ''
+    expect(render().elements.commission.value).toBe('5')
+    expect(select('details').open).toBe(true)
+  })
+
+  it('поясняет, что автоподстановка учитывает и отменённые заказы', () => {
+    const { render, select } = setup()
+    render()
+    expect(select('form .note').textContent).toContain('по заказам за период, включая отменённые')
+  })
+
+  it('обновляет автоподстановки и сохраняет только изменённые вручную поля', async () => {
+    const { edit, product, render, select, submit } = setup()
+    render()
+    edit('commission', '5')
+    submit()
+    await Promise.resolve()
+    expect(select('output').textContent).toContain('600,00')
+    product.avgPrice = 1200
+    product.money.unitCost = 400
+    const form = render()
+    expect(form.elements.price.value).toBe('1200')
+    expect(form.elements.cost.value).toBe('400')
+    expect(form.elements.commission.value).toBe('5')
+    expect(select('output').textContent).toBe('')
+    edit('price', '1300')
+    product.avgPrice = 1350
+    expect(render().elements.price.value).toBe('1300')
+  })
+
+  it('сохраняет раскрытие и блокирует повторную отправку после перерисовки', async () => {
+    let finish
+    const calculate = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const { edit, render, select, submit } = setup(calculate)
+    render()
+    select('details').open = true
+    render()
+    expect(select('details').open).toBe(true)
+    submit()
+    render()
+    expect(select('button').disabled).toBe(true)
+    submit()
+    expect(calculate).toHaveBeenCalledTimes(1)
+    edit('commission', '5')
+    finish({ profit: '650.00', margin: '65.00' })
+    await Promise.resolve()
+    expect(select('button').disabled).toBe(false)
+    expect(select('output').textContent).toBe('')
+    select('details').open = false
+    render()
+    expect(select('details').open).toBe(false)
+  })
+})

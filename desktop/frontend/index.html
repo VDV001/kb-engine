@@ -188,6 +188,7 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
+          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчёт Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
@@ -253,6 +254,29 @@
         <div class="mk-kpis" id="mk-kpis" hidden></div>
         <div class="mk-chart" id="mk-chart" hidden></div>
         <div class="mk-how" id="mk-fc-how" hidden><b>Как посчитано.</b> Из файла 1 берется форма сезона: как продажи ниши по дням после этого периода в прошлом году соотносились с тем же периодом, что сейчас в файле 2. Из файла 2 — сколько ниша продает сейчас; отсюда рост к прошлому году. Из своих продаж — Ваша доля в нише по штукам за те же дни. Прогноз = продажи ниши сейчас × форма сезона × Ваша доля. Диапазон — насколько прошлый год прыгал вокруг своей средней за неделю. Пик — день с наибольшим прогнозом.</div>
+      </div>
+      <div class="mk-pl" id="mk-ads" data-mk-pane="ads" hidden>
+        <div class="mk-fc-run">
+          <p class="mk-intro">Ozon · расходы и заказы по товарам в кампаниях с оплатой за клик</p>
+          <button class="btn" type="button" data-mk-conn>Подключения</button>
+        </div>
+        <form class="mk-plan-in" id="ads-form">
+          <label>Кабинет <select class="mk-sel" id="ads-cab" required></select></label>
+          <label>Кампания <select class="mk-sel" id="ads-campaign" required></select></label>
+          <label>С <input type="date" id="ads-from" required></label>
+          <label>По <input type="date" id="ads-to" required></label>
+          <button class="btn mk-main" type="submit" id="ads-load" disabled>Загрузить статистику</button>
+        </form>
+        <p class="mk-fc-note" id="ads-note" role="status"></p>
+        <div class="mk-ads-summary" id="ads-summary" hidden></div>
+        <div class="mk-plan-wrap" id="ads-result" hidden>
+          <label class="sh-cost">Фильтр по SKU <input id="ads-q" inputmode="numeric"></label>
+          <table class="mk-plan-table">
+            <thead><tr><th scope="col">SKU</th><th scope="col">Показы</th><th scope="col">Клики</th><th scope="col">Заказы</th><th scope="col">Расход, ₽</th><th scope="col">Сумма заказов, ₽</th></tr></thead>
+            <tbody id="ads-rows"></tbody>
+          </table>
+          <p class="mk-fc-note" id="ads-count"></p>
+        </div>
       </div>
       <div class="mk-pl" id="mk-rv" data-mk-pane="rivals" hidden>
         <p class="mk-intro" data-tip="Конкуренты ниши" data-tip-b="топ-20 продавцов по выручке из MPStats; изменения — к такому же числу дней перед выбранными">Конкуренты ниши: кто продает больше всех и что у них изменилось</p>
@@ -488,7 +512,7 @@
     <div class="mk-cn-grid conn-grid" id="conn-list" data-view="conn"></div>
     <div class="conn-add" data-view="conn">
       <div class="row"><button class="btn" type="button" id="conn-add-google" aria-expanded="false" data-tip="Google Диск" data-tip-b="окно будет читать документы по ссылкам из чата; только чтение, вход хранится в Связке ключей">+ Подключить Google</button>
-      <button class="btn" type="button" id="conn-add-speech" aria-expanded="false" data-tip="Распознавание речи" data-tip-b="свой сервер для диктовки вместо Apple Speech: whisper.cpp, faster-whisper или OpenAI">+ Распознавание речи</button><button class="btn" type="button" id="conn-add-ozon" aria-expanded="false" data-tip="Кабинет Ozon" data-tip-b="ключ Seller API: «Маркеты» читают заказы, остатки и начисления; только чтение">+ Кабинет Ozon</button><button class="btn" type="button" id="conn-add-mpstats" aria-expanded="false" data-tip="MPStats" data-tip-b="ключ API MPStats: «Прогноз» берет продажи ниши по дням без выгрузки файлом">+ MPStats</button></div>
+      <button class="btn" type="button" id="conn-add-speech" aria-expanded="false" data-tip="Распознавание речи" data-tip-b="свой сервер для диктовки вместо Apple Speech: whisper.cpp, faster-whisper или OpenAI">+ Распознавание речи</button><button class="btn" type="button" id="conn-add-ozon" aria-expanded="false" data-tip="Кабинет Ozon" data-tip-b="ключ Seller API: «Маркеты» читают заказы, остатки и начисления; только чтение">+ Кабинет Ozon</button><button class="btn" type="button" id="conn-add-ozon-ads" aria-expanded="false" aria-controls="conn-ozon-ads">+ Ozon Реклама</button><button class="btn" type="button" id="conn-add-mpstats" aria-expanded="false" data-tip="MPStats" data-tip-b="ключ API MPStats: «Прогноз» берет продажи ниши по дням без выгрузки файлом">+ MPStats</button></div>
       <form class="conn-google" id="conn-mpstats" hidden>
         <p class="muted">Аналитика ниш MPStats для «Маркеты → Прогноз»: продажи ниши Ozon по дням за прошлый год и сейчас — без выгрузки файлом. Ключ — на сайте MPStats: Профиль → API (тариф с доступом к API). Окно проверит ключ, сохранит его в Связке ключей и отправит только в MPStats; каждый запрос тратит лимит тарифа.</p>
         <label data-tip="Название" data-tip-b="как подключение будет называться в списке; можно оставить пустым — будет «MPStats»">Название<input id="conn-m-name" placeholder="MPStats" autocomplete="off" spellcheck="false"></label>
@@ -514,6 +538,14 @@
         <label class="conn-check"><input id="conn-o-share" type="checkbox"> Давать цифры этого магазина модели чата: названия товаров, заказы и продажи уйдут провайдеру модели, когда Вы спросите о магазине</label>
         <button class="btn primary" type="submit">Добавить</button>
         <p class="muted" id="conn-o-note" role="status"></p>
+      </form>
+      <form class="conn-google" id="conn-ozon-ads" hidden>
+        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчёты. Секрет хранится в Связке ключей.</p>
+        <label>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
+        <label>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
+        <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>
+        <button class="btn primary" type="submit">Проверить и добавить</button>
+        <p class="muted" id="conn-ads-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-google" hidden>
         <p class="muted">Окно попросит у Google только чтение Диска. Нужен свой клиент OAuth — один раз, около трех минут:</p>

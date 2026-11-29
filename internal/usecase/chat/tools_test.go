@@ -198,7 +198,10 @@ func TestToolsMode_Remember(t *testing.T) {
 }
 
 // fakeExtra — инструменты модуля окна («Маркеты»): свои описания и ответы.
-type fakeExtra struct{ ran []string }
+type fakeExtra struct {
+	ran   []string
+	reply string
+}
 
 func (f *fakeExtra) Prompt() string {
 	return "\nМагазин продавца — инструменты shop_*."
@@ -217,7 +220,22 @@ func (f *fakeExtra) Exec(_ context.Context, name string, args []byte) (string, b
 		return "", false
 	}
 	f.ran = append(f.ran, string(args))
+	if f.reply != "" {
+		return f.reply, true
+	}
 	return "заказано 10 шт", true
+}
+
+func TestToolsModeFailedConnectionIsNotAUsedSource(t *testing.T) {
+	m := &scriptModel{replies: []chat.ModelReply{call("c1", "shop_summary", `{}`), {Content: "Данные недоступны."}}}
+	var steps []chat.Use
+	turn, err := chat.NewService(&fakeSearch{}, m, chat.WithReader(&fakeReader{})).Respond(t.Context(),
+		chat.Request{Question: "как магазин?", Mode: chat.ModeTools,
+			Extras: []chat.Extra{&fakeExtra{reply: "ошибка: кабинет не ответил"}},
+			Step:   func(u chat.Use) { steps = append(steps, u) }})
+	if err != nil || len(steps) != 1 || len(turn.Uses) != 0 {
+		t.Fatalf("steps = %+v, uses = %+v, err = %v", steps, turn.Uses, err)
+	}
 }
 
 // Инструменты модуля (#580): модель видит их рядом с поиском, окно исполняет

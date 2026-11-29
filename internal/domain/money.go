@@ -131,23 +131,25 @@ func ParseMoney(raw string) (Money, error) {
 	}
 
 	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(strings.TrimPrefix(s, "-"), "+")
+	if neg || strings.HasPrefix(s, "+") {
+		s = s[1:]
+	}
 
 	whole, frac, hasFrac := strings.Cut(s, ".")
 	if hasFrac && len(frac) > 2 {
 		return Money{}, fmt.Errorf("%w: %q has more precision than a kopeck", ErrInvalidMoney, raw)
 	}
 
-	rubles, err := strconv.ParseInt(whole, 10, 64)
+	rubles, err := strconv.ParseUint(whole, 10, 64)
 	if err != nil {
 		return Money{}, fmt.Errorf("%w: %q", ErrInvalidMoney, raw)
 	}
 
-	var kopecks int64
+	var kopecks uint64
 	if hasFrac {
 		// "5" means 50 kopecks, "05" means 5 — pad on the right, not the left.
 		padded := frac + strings.Repeat("0", 2-len(frac))
-		if kopecks, err = strconv.ParseInt(padded, 10, 64); err != nil {
+		if kopecks, err = strconv.ParseUint(padded, 10, 64); err != nil {
 			return Money{}, fmt.Errorf("%w: %q", ErrInvalidMoney, raw)
 		}
 	}
@@ -164,11 +166,10 @@ func ParseMoney(raw string) (Money, error) {
 	if neg {
 		maxMag++
 	}
-	mag := uint64(rubles)
-	if mag > (maxMag-uint64(kopecks))/100 {
+	if rubles > (maxMag-kopecks)/100 {
 		return Money{}, fmt.Errorf("%w: %q is larger than an amount in kopecks can hold", ErrInvalidMoney, raw)
 	}
-	mag = mag*100 + uint64(kopecks)
+	mag := rubles*100 + kopecks
 
 	if neg {
 		// Stepping down from -1 rather than negating, so the intermediate stays
