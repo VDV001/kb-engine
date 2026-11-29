@@ -158,21 +158,7 @@ func (r *toolRun) exec(ctx context.Context, c ToolCall) string {
 	if err := json.Unmarshal([]byte(c.Arguments), &args); err != nil {
 		return "ошибка: аргументы не разобраны: " + err.Error()
 	}
-	if u, ok := r.describe(c, args); ok {
-		if r.step != nil {
-			r.step(u)
-		}
-		if u.Kind == UseConnection {
-			out := r.execExtra(ctx, c)
-			// ponytail: Extras return text and use this prefix for transport errors.
-			// Extend Extra with a structured result if it needs richer outcomes.
-			if !strings.HasPrefix(out, "ошибка") {
-				r.note(u)
-			}
-			return out
-		}
-		r.note(u)
-	}
+	u := r.startStep(c, args)
 	switch c.Name {
 	case "search":
 		docs, err := r.s.search.Search(ctx, args.Q, MaxDocs)
@@ -202,7 +188,7 @@ func (r *toolRun) exec(ctx context.Context, c ToolCall) string {
 		}
 		return "предложено: ждет одобрения человека, в портрет без него не попадет"
 	default:
-		return r.execExtra(ctx, c)
+		return r.execExtra(ctx, c, u)
 	}
 }
 
@@ -234,6 +220,21 @@ func (r *toolRun) describe(c ToolCall, a toolArgs) (Use, bool) {
 	return Use{}, false
 }
 
+// startStep reports where the tool is going before it starts reading.
+func (r *toolRun) startStep(c ToolCall, args toolArgs) Use {
+	u, ok := r.describe(c, args)
+	if !ok {
+		return Use{}
+	}
+	if r.step != nil {
+		r.step(u)
+	}
+	if u.Kind != UseConnection {
+		r.note(u)
+	}
+	return u
+}
+
 // note keeps u among the turn's uses once.
 func (r *toolRun) note(u Use) {
 	if !slices.Contains(r.uses, u) {
@@ -242,9 +243,14 @@ func (r *toolRun) note(u Use) {
 }
 
 // execExtra runs a module's tool; ничей — неизвестный инструмент.
-func (r *toolRun) execExtra(ctx context.Context, c ToolCall) string {
+func (r *toolRun) execExtra(ctx context.Context, c ToolCall, u Use) string {
 	for _, x := range r.extras {
 		if out, ok := x.Exec(ctx, c.Name, []byte(c.Arguments)); ok {
+			// ponytail: Extras return text and use this prefix for transport errors.
+			// Extend Extra with a structured result if it needs richer outcomes.
+			if u.Kind == UseConnection && !strings.HasPrefix(out, "ошибка") {
+				r.note(u)
+			}
 			return out
 		}
 	}

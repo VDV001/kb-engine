@@ -97,6 +97,10 @@ func (t ShopTools) Run(ctx context.Context, name string, args []byte) (string, e
 	if name == "shop_money" || name == "shop_losses" {
 		return t.runMoney(ctx, name, a.Cabinet)
 	}
+	return t.runSales(ctx, name, a)
+}
+
+func (t ShopTools) runSales(ctx context.Context, name string, a shopArgs) (string, error) {
 	d, err := t.Load(ctx, a.Cabinet)
 	if err != nil {
 		return "", err
@@ -105,14 +109,10 @@ func (t ShopTools) Run(ctx context.Context, name string, args []byte) (string, e
 		d.Loc = time.UTC
 	}
 	if name == "shop_summary" && a.Days != 0 {
-		if a.Days < 1 || a.Days > 90 {
-			return "", errors.New("сводка доступна за период от 1 до 90 дней")
+		d, err = d.recentDays(a.Days)
+		if err != nil {
+			return "", err
 		}
-		from := d.To.AddDate(0, 0, 1-a.Days)
-		if from.Before(d.From) {
-			return "", fmt.Errorf("данные есть только с %s", d.From.Format("02.01.2006"))
-		}
-		d.Posts, d.From = PostingsIn(d.Posts, from, d.To), from
 	}
 	r, err := OzonShop(d.Posts, d.Stock, d.From, d.To)
 	if err != nil {
@@ -133,6 +133,18 @@ func (t ShopTools) Run(ctx context.Context, name string, args []byte) (string, e
 		out = "Сохранённая загрузка магазина от " + d.LoadedAt.Format("02.01.2006 15:04") + "\n" + out
 	}
 	return out, nil
+}
+
+func (d ShopData) recentDays(days int) (ShopData, error) {
+	if days < 1 || days > 90 {
+		return ShopData{}, errors.New("сводка доступна за период от 1 до 90 дней")
+	}
+	from := d.To.AddDate(0, 0, 1-days)
+	if from.Before(d.From) {
+		return ShopData{}, fmt.Errorf("данные есть только с %s", d.From.Format("02.01.2006"))
+	}
+	d.Posts, d.From = PostingsIn(d.Posts, from, d.To), from
+	return d, nil
 }
 
 func shopSummary(d ShopData, r OzonReport) string {
