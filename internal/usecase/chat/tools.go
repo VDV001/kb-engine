@@ -159,6 +159,18 @@ func (r *toolRun) exec(ctx context.Context, c ToolCall) string {
 		return "ошибка: аргументы не разобраны: " + err.Error()
 	}
 	if u, ok := r.describe(c, args); ok {
+		if r.step != nil {
+			r.step(u)
+		}
+		if u.Kind == UseConnection {
+			out := r.execExtra(ctx, c)
+			// ponytail: Extras return text and use this prefix for transport errors.
+			// Extend Extra with a structured result if it needs richer outcomes.
+			if !strings.HasPrefix(out, "ошибка") {
+				r.note(u)
+			}
+			return out
+		}
 		r.note(u)
 	}
 	switch c.Name {
@@ -222,11 +234,8 @@ func (r *toolRun) describe(c ToolCall, a toolArgs) (Use, bool) {
 	return Use{}, false
 }
 
-// note shows step u and keeps it among the turn's uses once.
+// note keeps u among the turn's uses once.
 func (r *toolRun) note(u Use) {
-	if r.step != nil {
-		r.step(u)
-	}
 	if !slices.Contains(r.uses, u) {
 		r.uses = append(r.uses, u)
 	}

@@ -183,13 +183,21 @@ func chatMoneyErr(name string, err error, words func(string, error) string) erro
 	return errors.New(words(name, err))
 }
 
-// readShop reads cabinet c: отправления из 10-минутной памяти, остатки свежие.
+// readShop reuses the shop's saved load when it covers the current window.
 func readShop(ctx context.Context, s *folderSettings, base string, hc *http.Client, c desktopconfig.Connection, t time.Time) (ozon.Client, markets.ShopData, error) {
 	cl, _, err := s.ozonCabinet(c.ID, base, hc)
 	if err != nil {
 		return ozon.Client{}, markets.ShopData{}, err
 	}
 	from, to := ozonWindow(t)
+	if l, ok := s.loadOf(c.ID); ok && !l.At.IsZero() && !l.From.After(from) && l.To.Equal(to) {
+		posts := l.Posts
+		if !l.From.Equal(from) {
+			posts = markets.PostingsIn(posts, from, to)
+		}
+		return cl, markets.ShopData{Name: c.Name, Posts: posts, Stock: l.Stock, From: from, To: to,
+			Loc: t.Location(), LoadedAt: l.At.In(t.Location())}, nil
+	}
 	posts, err := s.ozonPosts.get(ctx, cl, c.ID, from, to, false)
 	if err != nil {
 		return ozon.Client{}, markets.ShopData{}, chatOzonErr(c.Name, err)
@@ -204,7 +212,7 @@ func readShop(ctx context.Context, s *folderSettings, base string, hc *http.Clie
 // chatOzonErr — отказ Ozon словами для модели: в чате нет кнопки «Загрузить».
 func chatOzonErr(name string, err error) error {
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return fmt.Errorf("кабинет «%s»: Ozon не ответил вовремя — скажи человеку, что данные кабинета сейчас недоступны и их можно открыть в «Маркеты → Магазин»", name)
+		return fmt.Errorf("кабинет «%s»: чтение данных превысило время ожидания или было прервано. Предложи обновить кабинет в «Маркеты → Магазин» и повторить вопрос", name)
 	}
 	return ozonErr(name, err)
 }
