@@ -7672,7 +7672,7 @@ function shUnitAnswer(state, fields) {
 
 function shUnitEconomicsCard(p) {
   shRememberUnitOpen();
-  const key = JSON.stringify([sh.v.path, p.sku, p.article, p.scheme]);
+  const key = JSON.stringify([sh.v.path, p.sku, p.article]);
   const state = shUnitScenarios.get(key) ?? { overrides: {} };
   shUnitScenarios.set(key, state);
   const fields = {
@@ -7685,7 +7685,7 @@ function shUnitEconomicsCard(p) {
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
-      <p class="note">Расчёт на одну продажу. Цена из карточки — средняя за период. Проценты считаются от цены, суммы в рублях — на штуку. Пустые расходы считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
       <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
     </form></details>`;
