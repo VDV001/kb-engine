@@ -5,13 +5,13 @@ import { expect, it, vi } from 'vitest'
 async function settings(saved) {
   const app = readFileSync('../desktop/frontend/app.js', 'utf8')
   const html = readFileSync('../desktop/frontend/index.html', 'utf8')
-  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').querySelector('#img-model').outerHTML
+  document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').querySelector('#chat-model').outerHTML
   const $ = selector => document.querySelector(selector)
-  const backend = { ImageSettings: async () => saved, SetImageSettings: vi.fn() }
-  const source = app.slice(app.indexOf('const shImg ='), app.indexOf('// --- Портрет «Что DVK помнит обо мне»'))
+  const backend = { ImageSettings: async () => saved, SetImageSettings: vi.fn(), SetChatSettings: vi.fn() }
+  const source = app.slice(app.indexOf('$("#chat-model").addEventListener("submit"'), app.indexOf('// --- Портрет «Что DVK помнит обо мне»'))
   const eye = app.slice(app.indexOf('function setEye('), app.indexOf('async function loadChatSettings('))
-  const load = new Function('$', 'native', 'toast', 'errText', eye + source + '\nreturn loadImageSettings')
-  await load($, () => backend, () => {}, String)()
+  const load = new Function('$', 'native', 'toast', 'errText', 'chatState', 'loadChatSettings', 'renderChat', eye + source + '\nreturn loadImageSettings')
+  await load($, () => backend, () => {}, String, { settings: {} }, async () => {}, () => {})()
   return { $, backend }
 }
 
@@ -70,15 +70,32 @@ it('использует штатную кнопку показа набранн
   expect($('#img-key + button.reveal[data-eye="img-key"]').getAttribute('aria-pressed')).toBe('false')
 })
 
-it('разделяет модель чата и модель изображений на аккордеоны со своими формами', () => {
+
+it('разделяет модели на два аккордеона в одной форме', () => {
   const html = readFileSync('../desktop/frontend/index.html', 'utf8')
   const doc = new DOMParser().parseFromString(html, 'text/html')
-  const chat = doc.querySelector('#chat-model')
-  const image = doc.querySelector('#img-settings')
-  expect(chat.closest('details').querySelector('summary').textContent).toContain('Модель чата')
-  expect(image.closest('details').querySelector('summary').textContent).toContain('Модель изображений')
-  expect(image.closest('details').previousElementSibling).toBe(chat.closest('details'))
-  expect(doc.querySelector('#chat-key').form).toBe(chat)
-  expect(doc.querySelector('#img-key').form).toBe(image)
-  expect(doc.querySelector('#img-save').type).toBe('submit')
+  const chat = doc.querySelector('#chat-key').closest('details')
+  const image = doc.querySelector('#img-key').closest('details')
+  const form = doc.querySelector('#chat-model')
+  expect(chat.querySelector('summary').textContent).toContain('Модель чата')
+  expect(image.querySelector('summary').textContent).toContain('Модель изображений')
+  expect(image.previousElementSibling).toBe(chat)
+  expect(doc.querySelector('#chat-key').form).toBe(form)
+  expect(doc.querySelector('#img-key').form).toBe(form)
+  expect(form.querySelectorAll('button[type="submit"]')).toHaveLength(1)
+  expect(doc.querySelector('#img-save')).toBeNull()
+})
+
+it('по общей кнопке записывает изменённые настройки изображений без записи настроек чата', async () => {
+  const { $, backend } = await settings({ url: '', model: '', hasKey: false })
+  const preset = $('#img-preset')
+  preset.value = 'openrouter-2'
+  preset.dispatchEvent(new Event('change'))
+  $('#img-key').value = 'sample-key'
+  expect(backend.SetImageSettings).not.toHaveBeenCalled()
+  $('#chat-model').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => {
+    expect(backend.SetImageSettings).toHaveBeenCalledWith('https://openrouter.ai/api/v1', 'google/gemini-3.1-flash-image', 'sample-key')
+  })
+  expect(backend.SetChatSettings).not.toHaveBeenCalled()
 })
