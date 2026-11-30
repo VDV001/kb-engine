@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"github.com/oklog/ulid/v2"
 
 	"github.com/daniil/kb-engine/internal/adapter/balancestate"
+	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/adapter/blob/blobfs"
 	"github.com/daniil/kb-engine/internal/adapter/httpapi"
 )
@@ -156,4 +158,52 @@ func TestBalanceSnapshotThroughTheAPI(t *testing.T) {
 	checkBalance("1000.00")
 	postExpense("105")
 	checkBalance("895.00")
+}
+
+type accountWriteConflict struct {
+	blob.Store
+	newer []byte
+}
+
+func (s *accountWriteConflict) Put(ctx context.Context, key string, data []byte, etag string) (string, error) {
+	if key == "users/anna/fin/accounts.json" && s.newer != nil {
+		newer := s.newer
+		s.newer = nil
+		if _, err := s.Store.Put(ctx, key, newer, etag); err != nil {
+			return "", err
+		}
+	}
+	return s.Store.Put(ctx, key, data, etag)
+}
+
+func TestBalanceSnapshotRejectsAnOlderConfirmationOnRetry(t *testing.T) {
+	ctx := t.Context()
+	store, err := blobfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const accountsKey = "users/anna/fin/accounts.json"
+	const old = `{"accounts":[{"bank":"Сбербанк","balance":"1000","updated":"2026-11-06","confirmed_at":"2026-11-06T00:00:00Z"}]}`
+	const newer = `{"accounts":[{"bank":"Сбербанк","balance":"900","updated":"2026-11-06","confirmed_at":"2026-11-06T02:00:01Z","seen_expenses":["already-seen"]}]}`
+	if _, err := store.Put(ctx, accountsKey, []byte(old), ""); err != nil {
+		t.Fatal(err)
+	}
+	sf := storeFinances{
+		ctx: ctx, store: &accountWriteConflict{Store: store, newer: []byte(newer)},
+		journalKey: "users/anna/fin/journal.jsonl", accountsKey: accountsKey,
+		now: func() time.Time { return time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC) },
+	}
+	h := httpapi.NewServer(nil, nil, nil, sf, nil, nil, httpapi.Documents{}, httpapi.EngineInfo{}, nil, httpapi.WithFinanceWriter(sf))
+	path := "/api/finances/accounts/" + url.PathEscape("Сбербанк") + "/balance"
+	rec := do(h, http.MethodPut, path, `{"amount":"950","tz":"UTC"}`, "")
+	if rec.Code != http.StatusConflict {
+		t.Errorf("PUT older balance: %d %s, want HTTP 409", rec.Code, rec.Body)
+	}
+	saved, err := store.Get(ctx, accountsKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(saved.Data) != newer {
+		t.Errorf("newer confirmation was overwritten: %s", saved.Data)
+	}
 }
