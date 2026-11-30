@@ -81,7 +81,8 @@ func TestReleaseSignPassesTheWindowsCheck(t *testing.T) {
 	if strings.TrimSpace(stdout.String()) != hex.EncodeToString(pub) {
 		t.Errorf("sign printed %q, want the public key", stdout.String())
 	}
-	src := dirReleases{"download/dvk-latest/dvk-manifest.json": filepath.Join(out, "dvk-manifest.json"),
+	src := dirReleases{"download/dvk-latest/dvk-manifest.signed": filepath.Join(out, selfupdate.SignedManifestName),
+		"download/dvk-latest/dvk-manifest.json":     filepath.Join(out, "dvk-manifest.json"),
 		"download/dvk-latest/dvk-manifest.json.sig": filepath.Join(out, "dvk-manifest.json.sig"),
 		"download/v0.41.0/DVK-Setup.exe":            win}
 	cur, _ := domain.NewReleaseVersion("v0.40.0")
@@ -195,7 +196,8 @@ func TestReleaseRenew(t *testing.T) {
 		t.Fatalf("sign %d: %s", code, errb.String())
 	}
 	cur, _ := domain.NewReleaseVersion("v0.40.0")
-	src := dirReleases{"download/dvk-latest/dvk-manifest.json": filepath.Join(out, "dvk-manifest.json"),
+	src := dirReleases{"download/dvk-latest/dvk-manifest.signed": filepath.Join(out, selfupdate.SignedManifestName),
+		"download/dvk-latest/dvk-manifest.json":     filepath.Join(out, "dvk-manifest.json"),
 		"download/dvk-latest/dvk-manifest.json.sig": filepath.Join(out, "dvk-manifest.json.sig"),
 		"download/v0.41.0/DVK-Setup.exe":            win}
 	u := selfupdate.Updater{Source: src, PublicKey: pub, Current: cur, Platform: "windows-amd64",

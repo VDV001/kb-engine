@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ type fakeRelease map[string][]byte
 func (f fakeRelease) Fetch(_ context.Context, path string, limit int64) ([]byte, error) {
 	b, ok := f[path]
 	if !ok {
-		return nil, fmt.Errorf("404 %s", path)
+		return nil, fmt.Errorf("%s: %w", path, fs.ErrNotExist)
 	}
 	if int64(len(b)) > limit {
 		return nil, errors.New("too large")
@@ -68,9 +69,9 @@ func TestUpdateDeskOffersAndInstalls(t *testing.T) {
 	body := []byte("new build")
 	pub, src := signedRelease(t, "v0.41.0", body)
 	var applied string
-	d := newUpdateDesk("v0.40.0-3-gabcdef1", src, pub, "darwin-arm64", func(_ context.Context, path, v string) error {
+	d := newUpdateDesk("v0.40.0-3-gabcdef1", src, pub, "darwin-arm64", func(_ context.Context, path string, offer selfupdate.Offer) error {
 		b, _ := os.ReadFile(path)
-		applied = v + ":" + string(b)
+		applied = offer.Version().String() + ":" + string(b)
 		return nil
 	})
 	if st := d.State(); st.Available || st.Dev {
@@ -97,7 +98,7 @@ func TestUpdateDeskRefusesSubstitutedBuild(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", []byte("new build"))
 	src["download/v0.41.0/DVK-Setup.exe"] = []byte("evil build")
 	var applied bool
-	d := newUpdateDesk("v0.40.0", src, pub, "windows-amd64", func(context.Context, string, string) error { applied = true; return nil })
+	d := newUpdateDesk("v0.40.0", src, pub, "windows-amd64", func(context.Context, string, selfupdate.Offer) error { applied = true; return nil })
 	d.tmp = t.TempDir()
 	d.check(context.Background())
 	if err := d.Install(context.Background()); err == nil || applied {
@@ -244,7 +245,7 @@ func TestSaveForManualInstall(t *testing.T) {
 func TestAppUpdateMethods(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", []byte("x"))
 	var applied bool
-	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, string) error { applied = true; return nil })
+	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, selfupdate.Offer) error { applied = true; return nil })
 	a := &App{update: d, ctx: context.Background()}
 	if st := a.UpdateCheck(); !st.Available {
 		t.Fatalf("%+v", st)
@@ -261,7 +262,7 @@ func TestAppUpdateMethods(t *testing.T) {
 // мигает от одного недоступного GitHub (ревью #679, п.1).
 func TestUpdateDeskKeepsOfferOnCheckFailure(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", []byte("x"))
-	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, string) error { return nil })
+	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, selfupdate.Offer) error { return nil })
 	d.check(context.Background())
 	delete(src, "download/dvk-latest/dvk-manifest.json")
 	d.check(context.Background())
@@ -301,7 +302,7 @@ func TestUpdateDeskAlertsOnBadRelease(t *testing.T) {
 // После установки кнопка не предлагает то же снова (ревью #679, п.5).
 func TestUpdateDeskOfferIsSpentAfterInstall(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", []byte("x"))
-	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, string) error { return nil })
+	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, selfupdate.Offer) error { return nil })
 	d.check(context.Background())
 	if err := d.Install(context.Background()); err != nil {
 		t.Fatal(err)
@@ -383,7 +384,7 @@ func TestUpdateDeskReportsThePhases(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", body)
 	var seen []updateState
 	var d *updateDesk
-	d = newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, string) error { d.noteRestart("v0.41.0"); return nil })
+	d = newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, selfupdate.Offer) error { d.noteRestart("v0.41.0"); return nil })
 	d.emit = func(s updateState) { seen = append(seen, s) }
 	d.check(context.Background())
 	if err := d.Install(context.Background()); err != nil {
@@ -414,7 +415,7 @@ func TestUpdateDeskReportsThePhases(t *testing.T) {
 func TestUpdateDeskReportsAFailure(t *testing.T) {
 	pub, src := signedRelease(t, "v0.41.0", []byte("new build"))
 	src["download/v0.41.0/DVK-mac-arm64.zip"] = []byte("evil build")
-	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, string) error { return nil })
+	d := newUpdateDesk("v0.40.0", src, pub, "darwin-arm64", func(context.Context, string, selfupdate.Offer) error { return nil })
 	d.check(context.Background())
 	if err := d.Install(context.Background()); err == nil {
 		t.Fatal("a substituted build installed")

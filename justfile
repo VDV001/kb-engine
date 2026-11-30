@@ -87,6 +87,9 @@ desktop-windows: web
 # выпуск tag уже существовать (обычный выпуск kb-engine). Канал dvk-latest —
 # постоянный выпуск с манифестом, не «latest» (ревью #672). Манифест верится
 # 90 дней; продлить без пересборки — just window-renew.
+# ponytail: старая пара нужна окнам до #686. Они могут увидеть переходный сбой
+# проверки и повторить запрос, пока идет загрузка. После их обновления можно
+# убрать публикацию пары, оставив один подписанный файл.
 window-release tag:
     @test "$(git describe --tags --exact-match)" = "{{tag}}" || { echo "HEAD не на теге {{tag}}"; exit 1; }
     @git diff --quiet HEAD || { echo "в дереве есть неподтвержденные правки: подписывать нечего"; exit 1; }
@@ -96,9 +99,10 @@ window-release tag:
     ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl bin/kb.app dist/window/DVK-mac-arm64.zip  # без ._* и xattr: AppleDouble в бандле лишний
     cp bin/windows/DVK-Setup.exe dist/window/DVK-Setup.exe
     go run ./cmd/kbengine release sign --version {{tag}} --out dist/window/manifest darwin-arm64=dist/window/DVK-mac-arm64.zip windows-amd64=dist/window/DVK-Setup.exe
-    gh release upload {{tag}} dist/window/DVK-mac-arm64.zip dist/window/DVK-Setup.exe --clobber -R VDV001/kb-engine
+    gh release upload {{tag}} dist/window/DVK-mac-arm64.zip dist/window/DVK-Setup.exe -R VDV001/kb-engine
     gh release view dvk-latest -R VDV001/kb-engine >/dev/null 2>&1 || gh release create dvk-latest --title "DVK window channel" --notes "Манифест последнего окна DVK (подписан ключом владельца). Файлы — в выпуске своего тега." --latest=false -R VDV001/kb-engine
     gh release upload dvk-latest dist/window/manifest/dvk-manifest.json dist/window/manifest/dvk-manifest.json.sig --clobber -R VDV001/kb-engine
+    gh release upload dvk-latest dist/window/manifest/dvk-manifest.signed --clobber -R VDV001/kb-engine
 
 # Продлить срок манифеста последнего окна без пересборки (#651): скачивает манифест
 # канала, подписывает заново и кладет обратно.
@@ -107,6 +111,7 @@ window-renew days="90":
     gh release download dvk-latest -R VDV001/kb-engine --dir dist/window-renew --pattern 'dvk-manifest.json*'
     go run ./cmd/kbengine release renew --dir dist/window-renew --valid-days {{days}}
     gh release upload dvk-latest dist/window-renew/dvk-manifest.json dist/window-renew/dvk-manifest.json.sig --clobber -R VDV001/kb-engine
+    gh release upload dvk-latest dist/window-renew/dvk-manifest.signed --clobber -R VDV001/kb-engine
 
 # DVK для Android (#622) — bin/android/DVK.apk, TWA над /m/ kb-сервера.
 # Запускать в своем Терминале: ключ подписи и пароль — в Связке ключей.

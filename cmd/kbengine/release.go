@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,7 +55,8 @@ const releaseUsage = `usage: kbengine release key
        kbengine release sign --version vX.Y.Z --out <dir> darwin-arm64=<file> windows-amd64=<file>
        kbengine release renew --dir <dir> [--valid-days N]
 key создает ключ подписи в Связке (один раз) и печатает открытый ключ;
-sign пишет <dir>/dvk-manifest.json и .sig и печатает открытый ключ подписи;
+sign пишет подписанный dvk-manifest.signed и пару dvk-manifest.json/.sig в <dir>.
+Команда печатает открытый ключ подписи;
 renew продлевает срок манифеста в <dir> без пересборки (окно не верит просроченному)`
 
 type releaseKeyStore interface {
@@ -222,9 +224,8 @@ func releaseAssets(pairs []string, stderr io.Writer) ([]domain.ReleaseAsset, int
 	return assets, 0
 }
 
-// writeRelease writes the manifest and its signature as a pair: обе во
-// временные файлы, затем на место. Упавшая подпись не оставит новый манифест
-// рядом со старой подписью (ревью #672).
+// writeRelease prepares the legacy files and publishes the combined file by rename.
+// The release recipes upload the combined file after the legacy pair.
 func writeRelease(dir string, manifest, sig []byte) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -240,7 +241,15 @@ func writeRelease(dir string, manifest, sig []byte) error {
 	if err := os.Rename(name+".sig.new", name+".sig"); err != nil {
 		return err
 	}
-	return os.Rename(name+".new", name)
+	if err := os.Rename(name+".new", name); err != nil {
+		return err
+	}
+	combined := filepath.Join(dir, selfupdate.SignedManifestName)
+	body := slices.Concat(sig, manifest)
+	if err := os.WriteFile(combined+".new", body, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(combined+".new", combined)
 }
 
 func releasePrivateKey() (ed25519.PrivateKey, error) {

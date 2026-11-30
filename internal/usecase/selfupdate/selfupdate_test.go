@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"testing"
 	"time"
 
@@ -40,7 +41,7 @@ func (f *fakeReleases) Fetch(_ context.Context, path string, limit int64) ([]byt
 	}
 	b, ok := f.files[path]
 	if !ok {
-		return nil, fmt.Errorf("404 %s", path)
+		return nil, fmt.Errorf("%s: %w", path, fs.ErrNotExist)
 	}
 	if int64(len(b)) > limit {
 		return nil, fmt.Errorf("%s: %d bytes over the limit %d", path, len(b), limit)
@@ -51,6 +52,7 @@ func (f *fakeReleases) Fetch(_ context.Context, path string, limit int64) ([]byt
 const (
 	// Манифест — в постоянном выпуске-канале, а не в «latest»: выпуск только
 	// сервера стал бы «latest» и без манифеста дал бы 404 всем окнам (ревью #672).
+	signedPath   = "download/dvk-latest/dvk-manifest.signed"
 	manifestPath = "download/dvk-latest/dvk-manifest.json"
 	sigPath      = "download/dvk-latest/dvk-manifest.json.sig"
 	setupPath    = "download/v0.41.0/DVK-Setup.exe"
@@ -109,9 +111,36 @@ func TestCheckAndDownload(t *testing.T) {
 	if len(src.opened) != 1 || src.opened[0] != setupPath {
 		t.Errorf("opened %v — сборка читается потоком через Open", src.opened)
 	}
-	want := []string{manifestPath, sigPath, setupPath}
+	want := []string{signedPath, manifestPath, sigPath, setupPath}
 	if fmt.Sprint(src.asked) != fmt.Sprint(want) {
 		t.Errorf("asked %v, want %v", src.asked, want)
+	}
+}
+
+func TestCheckReadsSignedManifestInOneRequest(t *testing.T) {
+	pub, priv := key(t)
+	m := manifest("v0.41.0", setup)
+	sig := selfupdate.SignManifest(priv, m)
+	for _, tc := range []struct {
+		name string
+		body []byte
+		want error
+	}{
+		{"valid pair", append(bytes.Clone(sig), m...), nil},
+		{"truncated signature", sig[:20], domain.ErrReleaseSignature},
+		{"mismatched manifest", append(bytes.Clone(sig), manifest("v0.42.0", setup)...), domain.ErrReleaseSignature},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			src := release(m, sig)
+			src.files[signedPath] = tc.body
+			got, err := updater(t, src, pub, "v0.40.0").Check(t.Context())
+			if !errors.Is(err, tc.want) || got.Available() != (tc.want == nil) {
+				t.Fatalf("offer %v, error %v, want %v", got.Available(), err, tc.want)
+			}
+			if len(src.asked) != 1 || src.asked[0] != signedPath {
+				t.Fatalf("requested %v, want only the signed file", src.asked)
+			}
+		})
 	}
 }
 
@@ -134,7 +163,7 @@ func TestCheckRejectsBadSignature(t *testing.T) {
 		if !errors.Is(err, domain.ErrReleaseSignature) || offer.Available() {
 			t.Errorf("%s: available %v, %v; want ErrReleaseSignature", name, offer.Available(), err)
 		}
-		if len(src.asked) != 2 {
+		if len(src.asked) != 3 {
 			t.Errorf("%s: asked %v — nothing past the manifest and signature", name, src.asked)
 		}
 	}

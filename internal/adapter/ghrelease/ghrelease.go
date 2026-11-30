@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"regexp"
 	"slices"
@@ -62,6 +63,9 @@ func (c Client) Open(ctx context.Context, path string, limit int64) (io.ReadClos
 	}
 	if resp.StatusCode != http.StatusOK {
 		_ = resp.Body.Close()
+		if resp.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("release %s: %s: %w", path, resp.Status, fs.ErrNotExist)
+		}
 		return nil, fmt.Errorf("release %s: %s", path, resp.Status)
 	}
 	return &limited{rc: resp.Body, left: limit, path: path}, nil
