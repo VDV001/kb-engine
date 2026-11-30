@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/balancestate"
 	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/adapter/blob/blobfs"
+	"github.com/daniil/kb-engine/internal/adapter/financeaccounts"
 	"github.com/daniil/kb-engine/internal/adapter/httpapi"
 )
 
@@ -162,7 +164,8 @@ func TestBalanceSnapshotThroughTheAPI(t *testing.T) {
 
 type accountWriteConflict struct {
 	blob.Store
-	newer []byte
+	newer              []byte
+	loseAcknowledgment bool
 }
 
 func (s *accountWriteConflict) Put(ctx context.Context, key string, data []byte, etag string) (string, error) {
@@ -172,6 +175,13 @@ func (s *accountWriteConflict) Put(ctx context.Context, key string, data []byte,
 		if _, err := s.Store.Put(ctx, key, newer, etag); err != nil {
 			return "", err
 		}
+	}
+	if key == "users/anna/fin/accounts.json" && s.loseAcknowledgment {
+		s.loseAcknowledgment = false
+		if _, err := s.Store.Put(ctx, key, data, etag); err != nil {
+			return "", err
+		}
+		return "", blob.ErrTransient
 	}
 	return s.Store.Put(ctx, key, data, etag)
 }
@@ -210,6 +220,63 @@ func TestBalanceSnapshotRejectsAConcurrentConfirmationOnRetry(t *testing.T) {
 			}
 			if string(saved.Data) != newer {
 				t.Errorf("newer confirmation was overwritten: %s", saved.Data)
+			}
+		})
+	}
+}
+
+func TestBalanceSnapshotRetriesWithoutReplacingAnUnrelatedConfirmation(t *testing.T) {
+	const key = "users/anna/fin/accounts.json"
+	const original = `{"bank":"Сбербанк","balance":"1000","updated":"2026-11-06","confirmed_at":"2026-11-06T02:00:00Z","seen_expenses":[]}`
+	const other = `{"bank":"ВТБ","balance":"900","updated":"2026-11-06","confirmed_at":"2026-11-06T02:00:00Z","seen_expenses":["already-seen"]}`
+	for _, scenario := range []struct {
+		name               string
+		concurrent         string
+		loseAcknowledgment bool
+	}{
+		{name: "other account", concurrent: `{"accounts":[` + original + "," + other + `]}`},
+		{name: "lost acknowledgment", loseAcknowledgment: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			ctx := t.Context()
+			store, err := blobfs.New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Put(ctx, key, []byte(`{"accounts":[`+original+`]}`), ""); err != nil {
+				t.Fatal(err)
+			}
+			conflict := &accountWriteConflict{Store: store, loseAcknowledgment: scenario.loseAcknowledgment}
+			if scenario.concurrent != "" {
+				conflict.newer = []byte(scenario.concurrent)
+			}
+			sf := storeFinances{
+				ctx: ctx, store: conflict, journalKey: "users/anna/fin/journal.jsonl", accountsKey: key,
+				now: func() time.Time { return time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC) },
+			}
+			h := httpapi.NewServer(nil, nil, nil, sf, nil, nil, httpapi.Documents{}, httpapi.EngineInfo{}, nil, httpapi.WithFinanceWriter(sf))
+			path := "/api/finances/accounts/" + url.PathEscape("Сбербанк") + "/balance"
+			rec := do(h, http.MethodPut, path, `{"amount":"950","tz":"UTC"}`, "")
+			if rec.Code != http.StatusOK {
+				t.Fatalf("PUT balance: %d %s, want HTTP 200", rec.Code, rec.Body)
+			}
+			saved, err := store.Get(ctx, key)
+			if err != nil {
+				t.Fatal(err)
+			}
+			book, err := financeaccounts.Parse(key, saved.Data, sf.readNow)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if book.Accounts[0].Balance().String() != "950.00" {
+				t.Fatalf("target balance = %s, want 950.00", book.Accounts[0].Balance())
+			}
+			if scenario.concurrent != "" {
+				confirmation, _ := book.Confirmations.For("ВТБ")
+				if len(book.Accounts) != 2 || book.Accounts[1].Balance().String() != "900.00" ||
+					!slices.Equal(confirmation.Seen, []string{"already-seen"}) {
+					t.Fatalf("unrelated confirmation was changed: %s", saved.Data)
+				}
 			}
 		})
 	}
