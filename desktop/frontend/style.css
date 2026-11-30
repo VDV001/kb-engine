@@ -843,6 +843,8 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .conn-google .key-row .reveal { align-self: stretch; width: 44px; height: auto; } /* поле подключений выше 30px: глаз в рост поля */
 .chat-model .key-saved { color: var(--z-ok); font-weight: 500; }
 .chat-model input, .chat-model select { font: 12px var(--z-font); padding: 5px 8px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); color: var(--z-ink); min-width: 0; }
+#img-note:empty { display: none; }
+#img-model :is(input, select):focus-visible { outline: 1px solid var(--z-accent); outline-offset: 1px; }
 /* Разделы чата аккордеоном (#478): номер, название, справа выбранное. */
 .chat-model .acc { border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
 .chat-model .acc > summary { display: flex; align-items: center; gap: 12px; padding: 11px 14px; cursor: pointer; list-style: none; }

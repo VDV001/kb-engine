@@ -567,7 +567,7 @@
          элемент: клавиатура и чтение экраном без своего кода. -->
     <form class="chat-model" id="chat-model" data-view="chat">
       <details class="acc" open>
-        <summary><span class="n">01</span><span class="t">Модель</span><span class="v" id="acc-v-model"></span></summary>
+        <summary><span class="n">01</span><span class="t">Модель чата</span><span class="v" id="acc-v-model"></span></summary>
         <div class="acc-b">
           <label>Адрес<input id="chat-url" placeholder="https://ai-gateway.vercel.sh/v1" autocomplete="off" spellcheck="false"></label>
           <label>Модель<input id="chat-name" placeholder="anthropic/claude-sonnet-5.5" autocomplete="off" spellcheck="false"></label>
@@ -581,32 +581,30 @@
           <label>Контекст модели, токенов<input id="chat-ctx-win" type="number" min="1000" max="2000000" step="1000" placeholder="не задан" inputmode="numeric"></label>
           <div class="key-field"><label for="chat-key">Ключ <span class="key-saved" id="chat-key-saved" hidden>· ✓ в Связке ключей</span></label>
             <span class="key-row"><input id="chat-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="chat-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></div>
-          <!-- Модель изображений (#678): своя, для инфографики; ключ — в Связке, баланс пополняет человек. Сохраняется отдельной кнопкой. -->
-          <div class="img-model" id="img-model">
-            <p class="muted">Модель изображений рисует инфографику в «Маркетах». Подключите свой шлюз: адрес, имя модели и ключ; баланс Вы пополняете сами, расход виден в «Статистике».</p>
-            <label>Пресет модели<select id="img-preset">
-              <option value="">Ввести параметры вручную</option>
-              <optgroup label="Vercel AI Gateway">
-                <option value="vercel-pro" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro</option>
-                <option value="vercel-2" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2</option>
-              </optgroup>
-              <optgroup label="OpenRouter">
-                <option value="openrouter-pro" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro</option>
-                <option value="openrouter-2" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2</option>
-              </optgroup>
-            </select></label>
-            <p class="muted">Выберите шлюз и модель, вставьте API-ключ этого шлюза и сохраните. Затем откройте товар в «Магазине» и нажмите «Нарисовать своей моделью».</p>
-            <label>Адрес шлюза<input id="img-url" placeholder="https://ai-gateway.vercel.sh/v1" autocomplete="off" spellcheck="false"></label>
-            <label>Модель изображений<input id="img-name" placeholder="google/gemini-3.1-flash-image" autocomplete="off" spellcheck="false"></label>
-            <div class="key-field"><label for="img-key">Ключ <span class="key-saved" id="img-key-saved" hidden>· ✓ в Связке ключей</span></label>
-              <span class="key-row"><input id="img-key" type="password" autocomplete="off" spellcheck="false"></span></div>
-            <div class="row"><button type="button" class="btn" id="img-save">Сохранить модель изображений</button><button type="button" class="lnk" id="img-off" hidden>Отключить</button></div>
-            <div class="note" id="img-note" role="status"></div>
-          </div>
+        </div>
+      </details>
+      <details class="acc" id="img-model" aria-labelledby="img-title">
+        <summary><span class="n">02</span><span class="t" id="img-title">Модель изображений</span><span class="v" id="acc-v-image"></span></summary>
+        <div class="acc-b">
+          <p class="muted">Подключите модель для инфографики в «Маркетах». Расход по вашему API-ключу виден в «Статистике».</p>
+          <label>Модель и шлюз<select id="img-preset">
+            <option value="">Настроить вручную</option>
+            <option value="vercel-pro" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro (Vercel)</option>
+            <option value="vercel-2" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2 (Vercel)</option>
+            <option value="openrouter-pro" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro (OpenRouter)</option>
+            <option value="openrouter-2" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2 (OpenRouter)</option>
+          </select></label>
+          <label>Адрес шлюза<input id="img-url" placeholder="https://ai-gateway.vercel.sh/v1" autocomplete="off" spellcheck="false"></label>
+          <label>Имя модели<input id="img-name" placeholder="google/gemini-3.1-flash-image" autocomplete="off" spellcheck="false"></label>
+          <div class="key-field"><label for="img-key">API-ключ выбранного шлюза <span class="key-saved" id="img-key-saved" hidden>· ✓ в Связке ключей</span></label>
+            <span class="key-row"><input id="img-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="img-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Показывается только ключ, набранный в этом поле"></button></span></div>
+          <div class="choices" id="img-actions" hidden><button type="button" class="lnk" id="img-off">Отключить</button></div>
+          <p class="note" id="img-note" role="status"></p>
+          <p class="muted">После сохранения откройте товар в «Магазине» и нажмите «Нарисовать своей моделью».</p>
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">02</span><span class="t">Голос</span><span class="v" id="acc-v-voice"></span></summary>
+        <summary><span class="n">03</span><span class="t">Голос</span><span class="v" id="acc-v-voice"></span></summary>
         <div class="acc-b">
           <p class="muted">Каким голосом окно читает ответ в разговоре голосом. Нажмите голос — он скажет пробную фразу.</p>
           <input type="hidden" id="chat-voice-name">
@@ -631,7 +629,7 @@
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">03</span><span class="t">Микрофон</span><span class="v" id="acc-v-mic"></span></summary>
+        <summary><span class="n">04</span><span class="t">Микрофон</span><span class="v" id="acc-v-mic"></span></summary>
         <div class="acc-b">
           <p class="muted">Как говорить: держать кнопку, нажать дважды или микрофон слушает сам.</p>
           <input type="hidden" id="chat-mic-mode">
@@ -644,7 +642,7 @@
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">04</span><span class="t">Распознавание</span><span class="v" id="acc-v-listen"></span></summary>
+        <summary><span class="n">05</span><span class="t">Распознавание</span><span class="v" id="acc-v-listen"></span></summary>
         <div class="acc-b">
           <p class="muted">Кто переводит Ваш голос в текст.</p>
           <input type="hidden" id="chat-listen">
@@ -653,7 +651,7 @@
         </div>
       </details>
       <details class="acc" id="acc-mem">
-        <summary><span class="n">05</span><span class="t">Что DVK помнит обо мне</span><span class="v" id="acc-v-mem"></span></summary>
+        <summary><span class="n">06</span><span class="t">Что DVK помнит обо мне</span><span class="v" id="acc-v-mem"></span></summary>
         <div class="acc-b">
           <p class="muted">Портрет: что DVK знает о Вас и кладет в начало каждого чата. Новое из чатов сначала ждет Вашего одобрения.</p>
           <p class="muted" id="mem-privacy"></p>
@@ -670,8 +668,8 @@
           <div class="mem-card" id="mem-card" hidden></div>
         </div>
       </details>
-      <button class="btn primary" type="submit">Сохранить</button>
-      <p class="muted" id="chat-model-note"></p>
+      <button class="btn primary" id="chat-settings-save" type="submit">Сохранить</button>
+      <p class="muted" id="chat-model-note" role="status"></p>
     </form>
 
     <!-- Портрет «Что DVK помнит обо мне» (#479, вариант A): ждущее одобрения
