@@ -446,3 +446,22 @@ func TestCurrentBalance_countsAnExpenseRecordedInTheConfirmationMillisecond(t *t
 		t.Errorf("остаток = %s, ожидалось 1000.00: трата той же миллисекунды не вычтена", got[0].Current)
 	}
 }
+
+func TestCurrentBalanceUsesJournalAtConfirmation(t *testing.T) {
+	at := time.Date(2026, 8, 4, 12, 20, 0, 500_000, time.UTC)
+	during := "2026-08-04"
+	accts := []domain.Account{accountAt(t, "Сбербанк", "10000.00", during)}
+	seen := expenseRecordedAt(t, "2026-08-04T12:20:00.0002Z", during, "Сбербанк", "500.00")
+	late := expenseRecordedAt(t, "2026-08-04T12:19:59.999Z", during, "Сбербанк", "700.00")
+
+	confs := finance.Confirmations{"Сбербанк": {At: at, Seen: []string{seen.ID()}}}
+	for _, txs := range [][]domain.Transaction{{seen, late}, {late, seen}} {
+		got := finance.CurrentBalances(accts, txs, confs)
+		if got[0].Current.String() != "9300.00" {
+			t.Fatalf("balance = %s, only the expense absent from the journal snapshot should count", got[0].Current)
+		}
+	}
+	if finance.MayUnderstate(seen, accts[0], confs) || !finance.MayUnderstate(late, accts[0], confs) {
+		t.Fatal("warning must use the same journal snapshot as the balance")
+	}
+}
