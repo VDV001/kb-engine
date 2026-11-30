@@ -584,6 +584,18 @@
           <!-- Модель изображений (#678): своя, для инфографики; ключ — в Связке, баланс пополняет человек. Сохраняется отдельной кнопкой. -->
           <div class="img-model" id="img-model">
             <p class="muted">Модель изображений рисует инфографику в «Маркетах». Подключите свой шлюз: адрес, имя модели и ключ; баланс Вы пополняете сами, расход виден в «Статистике».</p>
+            <label>Пресет модели<select id="img-preset">
+              <option value="">Ввести параметры вручную</option>
+              <optgroup label="Vercel AI Gateway">
+                <option value="vercel-pro" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro</option>
+                <option value="vercel-2" data-url="https://ai-gateway.vercel.sh/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2</option>
+              </optgroup>
+              <optgroup label="OpenRouter">
+                <option value="openrouter-pro" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3-pro-image">Nano Banana Pro</option>
+                <option value="openrouter-2" data-url="https://openrouter.ai/api/v1" data-model="google/gemini-3.1-flash-image">Nano Banana 2</option>
+              </optgroup>
+            </select></label>
+            <p class="muted">Выберите шлюз и модель, вставьте API-ключ этого шлюза и сохраните. Затем откройте товар в «Магазине» и нажмите «Нарисовать своей моделью».</p>
             <label>Адрес шлюза<input id="img-url" placeholder="https://ai-gateway.vercel.sh/v1" autocomplete="off" spellcheck="false"></label>
             <label>Модель изображений<input id="img-name" placeholder="google/gemini-3.1-flash-image" autocomplete="off" spellcheck="false"></label>
             <div class="key-field"><label for="img-key">Ключ <span class="key-saved" id="img-key-saved" hidden>· ✓ в Связке ключей</span></label>

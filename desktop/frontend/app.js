@@ -4393,12 +4393,39 @@ $("#chat-model").addEventListener("submit", async (e) => {
 
 // Модель изображений (#678): отдельная форма в «Чат и модель», свой ключ в Связке.
 const shImg = { on: false, model: "", asked: false }; // подключена ли своя модель изображений; asked — форма уже читалась для карточки
+let savedImageSettings = { url: "", hasKey: false };
+function imageGatewayHost(address) {
+  try { return new URL(address).host; } catch { return ""; }
+}
+function syncImagePreset() {
+  const url = $("#img-url").value.trim().replace(/\/+$/, "");
+  const model = $("#img-name").value.trim();
+  const preset = $("#img-preset");
+  const option = Array.from(preset.options).find(({ dataset }) => dataset.url === url && dataset.model === model);
+  preset.value = option?.value || "";
+  $("#img-key-saved").hidden = !savedImageSettings.hasKey || !url ||
+    imageGatewayHost(url) !== imageGatewayHost(savedImageSettings.url);
+}
+$("#img-preset").addEventListener("change", ({ target }) => {
+  const { url, model } = target.selectedOptions[0]?.dataset || {};
+  if (!url) {
+    $("#img-url").focus();
+    return;
+  }
+  if (imageGatewayHost($("#img-url").value) !== imageGatewayHost(url)) $("#img-key").value = "";
+  $("#img-url").value = url;
+  $("#img-name").value = model;
+  syncImagePreset();
+});
+$("#img-url").addEventListener("input", syncImagePreset);
+$("#img-name").addEventListener("input", syncImagePreset);
 async function loadImageSettings() {
   if (!native() || !native().ImageSettings) { $("#img-model").hidden = true; return; }
   let v = { url: "", model: "", hasKey: false };
   try { v = await native().ImageSettings(); } catch { /* форма остается пустой */ }
   $("#img-url").value = v.url || ""; $("#img-name").value = v.model || ""; $("#img-key").value = "";
-  $("#img-key-saved").hidden = !v.hasKey;
+  savedImageSettings = v;
+  syncImagePreset();
   $("#img-off").hidden = !(v.url && v.model);
   shImg.on = !!(v.url && v.model && v.hasKey); shImg.model = v.model || "";
 }
