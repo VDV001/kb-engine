@@ -62,3 +62,9 @@ it('показывает название шлюза в выбранном пр�
   expect($('#img-model').getAttribute('aria-labelledby')).toBe('img-title')
   expect($('#img-preset').selectedOptions[0].textContent).toContain('OpenRouter')
 })
+
+it('использует штатную кнопку показа набранного ключа', async () => {
+  const { $ } = await settings({ url: '', model: '', hasKey: false })
+  expect($('#img-key').type).toBe('password')
+  expect($('#img-key + button.reveal[data-eye="img-key"]').getAttribute('aria-pressed')).toBe('false')
+})
