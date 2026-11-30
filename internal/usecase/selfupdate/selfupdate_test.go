@@ -111,7 +111,7 @@ func TestCheckAndDownload(t *testing.T) {
 	if len(src.opened) != 1 || src.opened[0] != setupPath {
 		t.Errorf("opened %v — сборка читается потоком через Open", src.opened)
 	}
-	want := []string{manifestPath, sigPath, setupPath}
+	want := []string{signedPath, manifestPath, sigPath, setupPath}
 	if fmt.Sprint(src.asked) != fmt.Sprint(want) {
 		t.Errorf("asked %v, want %v", src.asked, want)
 	}
@@ -163,7 +163,7 @@ func TestCheckRejectsBadSignature(t *testing.T) {
 		if !errors.Is(err, domain.ErrReleaseSignature) || offer.Available() {
 			t.Errorf("%s: available %v, %v; want ErrReleaseSignature", name, offer.Available(), err)
 		}
-		if len(src.asked) != 2 {
+		if len(src.asked) != 3 {
 			t.Errorf("%s: asked %v — nothing past the manifest and signature", name, src.asked)
 		}
 	}

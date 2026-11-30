@@ -37,8 +37,6 @@ func applyBuild(app *App, home string) func(context.Context, string, selfupdate.
 			if err != nil {
 				return err
 			}
-			// ponytail: на настоящем Windows не запускалось (#651); потолок — установщик без прав
-			// на каталог окна; путь вверх — запуск от имени пользователя с UAC.
 			if err := startVerifiedWindowsInstaller(saved, offer, func(path string) error {
 				return exec.Command(path).Start()
 			}); err != nil {

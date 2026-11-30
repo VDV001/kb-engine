@@ -3,6 +3,7 @@ package ghrelease_test
 import (
 	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -58,7 +59,7 @@ func TestFetchRefusals(t *testing.T) {
 	if _, err := c.Fetch(t.Context(), "big", 10); !errors.Is(err, ghrelease.ErrTooLarge) {
 		t.Errorf("over the limit: %v", err)
 	}
-	if _, err := c.Fetch(t.Context(), "missing", 10); err == nil || !strings.Contains(err.Error(), "404") {
+	if _, err := c.Fetch(t.Context(), "missing", 10); !errors.Is(err, fs.ErrNotExist) || !strings.Contains(err.Error(), "404") {
 		t.Errorf("404: %v", err)
 	}
 	if _, err := c.Fetch(t.Context(), "to-http", 10); err == nil {

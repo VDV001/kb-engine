@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -25,7 +26,7 @@ type fakeRelease map[string][]byte
 func (f fakeRelease) Fetch(_ context.Context, path string, limit int64) ([]byte, error) {
 	b, ok := f[path]
 	if !ok {
-		return nil, fmt.Errorf("404 %s", path)
+		return nil, fmt.Errorf("%s: %w", path, fs.ErrNotExist)
 	}
 	if int64(len(b)) > limit {
 		return nil, errors.New("too large")
