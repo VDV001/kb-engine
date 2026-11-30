@@ -36,16 +36,9 @@ type BalanceChange struct {
 // меняются: вызывающий пишет результат условной записью и при конфликте зовет
 // снова по свежему.
 func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceChange, now func() time.Time) ([]domain.Account, Confirmations, error) {
-	i := accountIndex(accounts, c.Bank)
-	switch {
-	case c.Create && i >= 0:
-		return nil, nil, fmt.Errorf("%w: %q", domain.ErrAccountExists, accounts[i].Bank())
-	case !c.Create && i < 0:
-		known := make([]string, 0, len(accounts))
-		for _, a := range accounts {
-			known = append(known, a.Bank())
-		}
-		return nil, nil, fmt.Errorf("%w: %q — known: %s", domain.ErrUnknownAccount, c.Bank, strings.Join(known, ", "))
+	i, err := accountIndexForConfirmation(accounts, c)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	name, currency, rate := c.Bank, domain.Currency{}, domain.UnknownRate()
@@ -82,4 +75,19 @@ func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceCha
 	maps.DeleteFunc(next, func(k string, _ Confirmation) bool { return domain.SameAccountName(k, acc.Bank()) })
 	next[acc.Bank()] = Confirmation{At: at, Seen: slices.Clone(c.Seen)}
 	return out, next, nil
+}
+
+func accountIndexForConfirmation(accounts []domain.Account, c BalanceChange) (int, error) {
+	i := accountIndex(accounts, c.Bank)
+	switch {
+	case c.Create && i >= 0:
+		return -1, fmt.Errorf("%w: %q", domain.ErrAccountExists, accounts[i].Bank())
+	case !c.Create && i < 0:
+		known := make([]string, 0, len(accounts))
+		for _, a := range accounts {
+			known = append(known, a.Bank())
+		}
+		return -1, fmt.Errorf("%w: %q — known: %s", domain.ErrUnknownAccount, c.Bank, strings.Join(known, ", "))
+	}
+	return i, nil
 }
