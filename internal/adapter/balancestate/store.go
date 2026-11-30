@@ -11,7 +11,6 @@ package balancestate
 import (
 	"encoding/json"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"time"
@@ -36,6 +35,7 @@ func PathNextTo(workbookPath string) string {
 // file stays readable next to the workbook it describes.
 type file struct {
 	Confirmed map[string]time.Time `json:"confirmed"`
+	Seen      map[string][]string  `json:"seen_expenses,omitempty"`
 }
 
 // Load reads the confirmation moments.
@@ -58,7 +58,9 @@ func Load(path string) (finance.Confirmations, error) {
 		return finance.Confirmations{}, fmt.Errorf("%s: %w", path, err)
 	}
 	out := make(finance.Confirmations, len(f.Confirmed))
-	maps.Copy(out, f.Confirmed)
+	for name, at := range f.Confirmed {
+		out[name] = finance.Confirmation{At: at, Seen: f.Seen[name]}
+	}
 	return out, nil
 }
 
@@ -67,13 +69,16 @@ func Load(path string) (finance.Confirmations, error) {
 // Счет ищется правилом домена: «долг→кузнецов» из терминала и «Долг → Кузнецов» с листа
 // «Счета» — один счет, и две записи о нем означали бы, что расчет возьмет ту,
 // которая попалась первой в карте.
-func Record(path, bank string, at time.Time) error {
+func Record(path, bank string, at time.Time, seen ...string) error {
 	f, err := read(path)
 	if err != nil {
 		return err
 	}
 	forget(f, bank)
 	f.Confirmed[bank] = at
+	if seen != nil {
+		f.Seen[bank] = seen
+	}
 	return write(path, f)
 }
 
@@ -90,9 +95,11 @@ func Rename(path, from, to string) error {
 	// Самый поздний из найденных: старый файл может держать два написания
 	// одного счета, и порядок обхода карты выбирал бы между ними случайно.
 	var at time.Time
+	var seen []string
 	for name, t := range f.Confirmed {
 		if domain.SameAccountName(name, from) && t.After(at) {
 			at = t
+			seen = f.Seen[name]
 		}
 	}
 	// Момент, лежавший под новым именем, принадлежал другому счету — его
@@ -101,6 +108,9 @@ func Rename(path, from, to string) error {
 	changed = forget(f, to) || changed
 	if !at.IsZero() {
 		f.Confirmed[to] = at
+		if seen != nil {
+			f.Seen[to] = seen
+		}
 		changed = true
 	}
 	// Нечего менять — файл не трогается и не появляется.
@@ -112,7 +122,7 @@ func Rename(path, from, to string) error {
 
 // read returns the state on disk; a missing file is an empty state.
 func read(path string) (file, error) {
-	f := file{Confirmed: map[string]time.Time{}}
+	f := file{Confirmed: map[string]time.Time{}, Seen: map[string][]string{}}
 	switch raw, err := os.ReadFile(path); {
 	case err == nil:
 		if err := json.Unmarshal(raw, &f); err != nil {
@@ -120,6 +130,9 @@ func read(path string) (file, error) {
 		}
 		if f.Confirmed == nil {
 			f.Confirmed = map[string]time.Time{}
+		}
+		if f.Seen == nil {
+			f.Seen = map[string][]string{}
 		}
 	case os.IsNotExist(err):
 		// Первое подтверждение через движок создает состояние.
@@ -135,6 +148,7 @@ func forget(f file, bank string) bool {
 	for name := range f.Confirmed {
 		if domain.SameAccountName(name, bank) {
 			delete(f.Confirmed, name)
+			delete(f.Seen, name)
 			dropped = true
 		}
 	}

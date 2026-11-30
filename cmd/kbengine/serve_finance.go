@@ -51,8 +51,8 @@ func (f storeFinances) readNow() time.Time {
 	return f.now().In(time.FixedZone("UTC+14", latestZoneOffset))
 }
 
-func (f storeFinances) records() ([]finance.Record, error) {
-	ctx, cancel := context.WithTimeout(f.ctx, financeReadTimeout)
+func (f storeFinances) records(ctx context.Context) ([]finance.Record, error) {
+	ctx, cancel := context.WithTimeout(ctx, financeReadTimeout)
 	defer cancel()
 	o, err := f.store.Get(ctx, f.journalKey)
 	if errors.Is(err, blob.ErrNotFound) {
@@ -98,7 +98,7 @@ func (f storeFinances) accountsFor(ctx context.Context, a httpapi.TransactionAdd
 
 // Finances implements httpapi.Financier.
 func (f storeFinances) Finances() (httpapi.Finances, error) {
-	recs, err := f.records()
+	recs, err := f.records(f.ctx)
 	if err != nil {
 		return httpapi.Finances{}, err
 	}
@@ -118,7 +118,7 @@ func (f storeFinances) Finances() (httpapi.Finances, error) {
 
 // Summary implements httpapi.Financier.
 func (f storeFinances) Summary(months []string) (finance.Summary, error) {
-	recs, err := f.records()
+	recs, err := f.records(f.ctx)
 	if err != nil {
 		return finance.Summary{}, err
 	}
@@ -304,6 +304,12 @@ func (f storeFinances) ConfirmBalance(ctx context.Context, c httpapi.BalanceConf
 	if err != nil {
 		return httpapi.BalanceConfirmed{}, err
 	}
+	at := now()
+	records, err := f.records(ctx)
+	if err != nil {
+		return httpapi.BalanceConfirmed{}, err
+	}
+	change.Seen = finance.SeenExpenses(records, change.Bank, at)
 	var confirmed domain.Account
 	var created bool
 	err = f.update(ctx, f.accountsKey, func(raw []byte) ([]byte, error) {
@@ -311,7 +317,7 @@ func (f storeFinances) ConfirmBalance(ctx context.Context, c httpapi.BalanceConf
 		if err != nil {
 			return nil, err
 		}
-		accs, confs, err := finance.ConfirmBalance(book.Accounts, book.Confirmations, change, now)
+		accs, confs, err := finance.ConfirmBalance(book.Accounts, book.Confirmations, change, func() time.Time { return at })
 		switch {
 		case errors.Is(err, domain.ErrInvalidAccount):
 			return nil, fmt.Errorf("%w: %w", httpapi.ErrBadWrite, err)

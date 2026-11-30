@@ -608,7 +608,12 @@ func (f ledgerFinances) Balances() ([]finance.AccountBalance, error) {
 // Счета sheet carries no transactions, so nothing written here can disagree
 // with the ledger.
 func (f ledgerFinances) SetBalance(bank string, amount domain.Money) error {
-	return financexlsx.SetBalance(f.workbookPath, bank, amount, time.Now)
+	at := time.Now()
+	seen, err := balanceSnapshot(f.workbookPath, f.ledgerPath, bank, at)
+	if err != nil {
+		return err
+	}
+	return financexlsx.SetBalance(f.workbookPath, bank, amount, func() time.Time { return at }, seen...)
 }
 
 // AddAccount заводит счет тем же вызовом, что и `fin balance --create`: экран и
@@ -619,7 +624,12 @@ func (f ledgerFinances) AddAccount(bank string, amount domain.Money) error {
 	// валюте книги — умолчание по конструкции. Заводить валютный счет можно
 	// командой `fin balance --currency`; когда экран научится спрашивать, сюда
 	// приедут те же два значения.
-	return financexlsx.AddAccount(f.workbookPath, bank, amount, domain.Currency{}, domain.UnknownRate(), time.Now)
+	at := time.Now()
+	seen, err := balanceSnapshot(f.workbookPath, f.ledgerPath, bank, at)
+	if err != nil {
+		return err
+	}
+	return financexlsx.AddAccount(f.workbookPath, bank, amount, domain.Currency{}, domain.UnknownRate(), func() time.Time { return at }, seen...)
 }
 
 // Sync runs the very sync the fin sync command runs — the same function, handed

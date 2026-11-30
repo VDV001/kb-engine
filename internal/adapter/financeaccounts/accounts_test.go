@@ -43,7 +43,7 @@ func TestRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in := financeaccounts.Book{Accounts: []domain.Account{sber, wise}, Confirmations: finance.Confirmations{"Сбербанк": day}}
+	in := financeaccounts.Book{Accounts: []domain.Account{sber, wise}, Confirmations: finance.Confirmations{"Сбербанк": {At: day, Seen: []string{}}}}
 	raw, err := financeaccounts.Encode(in)
 	if err != nil {
 		t.Fatal(err)
@@ -65,6 +65,9 @@ func TestRoundTrip(t *testing.T) {
 	}
 	if m, ok := out.Confirmations.At("Сбербанк"); !ok || !m.Equal(day) {
 		t.Errorf("confirmation %v %v, want %v", m, ok, day)
+	}
+	if conf, ok := out.Confirmations.For("Сбербанк"); !ok || conf.Seen == nil || !domain.Day(conf.At).Equal(a.Updated()) {
+		t.Error("empty journal snapshot lost its identity or confirmation day")
 	}
 	if _, ok := out.Confirmations.At("Долг → Wise"); ok {
 		t.Errorf("Wise got a confirmation it did not have")

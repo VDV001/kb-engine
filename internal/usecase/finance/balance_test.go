@@ -332,7 +332,7 @@ func TestCurrentBalance_subtractsASameDayExpenseRecordedAfterTheConfirmationMome
 		expenseRecordedAt(t, "2026-08-10T10:13:00Z", "2026-08-10", "Сбербанк", "470.00"),
 	}
 	// 12:00 по книге — момент, когда остаток был подтвержден
-	confirmed := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}
+	confirmed := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}}
 
 	got := finance.CurrentBalances(accounts, recs, confirmed)
 
@@ -362,7 +362,7 @@ func TestCurrentBalance_keepsTheOldRuleWhenTheMomentIsUnknown(t *testing.T) {
 	}
 
 	// Момент известен про ДРУГОЙ счет: карта не пуста, но об этом сказать нечего.
-	confirmed := finance.Confirmations{"Альфа-Банк": time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}
+	confirmed := finance.Confirmations{"Альфа-Банк": {At: time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}}
 
 	if got := finance.CurrentBalances(accounts, recs, confirmed); got[0].Spent.String() != "0.00" {
 		t.Errorf("списано = %s, ожидалось 0.00 — без момента подтверждения правило прежнее", got[0].Spent)
@@ -383,7 +383,7 @@ func TestCurrentBalance_matchesTheConfirmationTheWayTheDomainDoes(t *testing.T) 
 	recs := []domain.Transaction{
 		expenseRecordedAt(t, "2026-08-10T10:13:00Z", "2026-08-10", "долг→кузнецов", "470.00"),
 	}
-	confirmed := finance.Confirmations{"долг → кузнецов": time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}
+	confirmed := finance.Confirmations{"долг → кузнецов": {At: time.Date(2026, 8, 10, 12, 0, 0, 0, time.Local)}}
 
 	if got := finance.CurrentBalances(accounts, recs, confirmed); got[0].Spent.String() != "470.00" {
 		t.Errorf("списано = %s, ожидалось 470.00 — счет сопоставляется правилом домена", got[0].Spent)
@@ -440,7 +440,7 @@ func TestCurrentBalance_countsAnExpenseRecordedInTheConfirmationMillisecond(t *t
 	accounts := []domain.Account{accountAt(t, "Сбербанк", "10000.00", "2026-08-04")}
 	recs := []domain.Transaction{expenseRecordedAt(t, "2026-08-04T12:20:00.0009Z", "2026-08-04", "Сбербанк", "9000.00")}
 
-	got := finance.CurrentBalances(accounts, recs, finance.Confirmations{"Сбербанк": confirmed})
+	got := finance.CurrentBalances(accounts, recs, finance.Confirmations{"Сбербанк": {At: confirmed}})
 
 	if got[0].Current.String() != "1000.00" {
 		t.Errorf("остаток = %s, ожидалось 1000.00: трата той же миллисекунды не вычтена", got[0].Current)

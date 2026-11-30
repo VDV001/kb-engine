@@ -205,3 +205,27 @@ func TestRename_withNothingToMoveLeavesNoFile(t *testing.T) {
 		t.Errorf("файл состояния появился без причины: %v", err)
 	}
 }
+
+func TestRenamePreservesJournalSnapshot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".balance-state.json")
+	at := time.Date(2026, 8, 10, 12, 0, 0, 0, time.UTC)
+	if err := balancestate.Record(path, "Банк", at, "sample-id"); err != nil {
+		t.Fatal(err)
+	}
+	if err := balancestate.Record(path, "Другой", at, []string{}...); err != nil {
+		t.Fatal(err)
+	}
+	if err := balancestate.Rename(path, "Банк", "Карта"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := balancestate.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if conf, ok := got.For("Карта"); !ok || len(conf.Seen) != 1 || conf.Seen[0] != "sample-id" {
+		t.Fatal("renamed account lost the journal snapshot")
+	}
+	if conf, ok := got.For("Другой"); !ok || conf.Seen == nil || len(conf.Seen) != 0 {
+		t.Fatal("empty journal snapshot turned into a legacy confirmation")
+	}
+}

@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"slices"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/domain"
@@ -192,7 +193,26 @@ func isFree(bank string, amount domain.Money) bool {
 //
 // Пустая карта значит «не знаем ни про один счет», и это законное состояние:
 // счет, подтвержденный до появления файла состояния, момента не имеет.
-type Confirmations map[string]time.Time
+type Confirmations map[string]Confirmation
+
+type Confirmation struct {
+	At   time.Time
+	Seen []string // nil means the journal was unavailable at confirmation
+}
+
+// SeenExpenses captures the same-day expenses present in the journal for this account.
+func SeenExpenses(records []Record, bank string, at time.Time) []string {
+	day := domain.Day(at)
+	seen := make([]string, 0)
+	for _, record := range records {
+		tx := record.Transaction()
+		if tx.IsExpense() && tx.Date().Equal(day) && domain.SameAccountName(tx.Account(), bank) {
+			seen = append(seen, tx.ID())
+		}
+	}
+	slices.Sort(seen)
+	return seen
+}
 
 // At отвечает, когда подтверждали именно этот счет.
 //
@@ -200,12 +220,18 @@ type Confirmations map[string]time.Time
 // регистром и пробелами вокруг стрелки, и побайтовое равенство молча вернуло бы
 // правило к прежнему поведению на счетах вроде «Долг → Кузнецов».
 func (c Confirmations) At(bank string) (time.Time, bool) {
-	for name, at := range c {
+	confirmation, ok := c.For(bank)
+	return confirmation.At, ok
+}
+
+// For matches account names using the domain's rules.
+func (c Confirmations) For(bank string) (Confirmation, bool) {
+	for name, confirmation := range c {
 		if domain.SameAccountName(name, bank) {
-			return at, true
+			return confirmation, true
 		}
 	}
-	return time.Time{}, false
+	return Confirmation{}, false
 }
 
 // CurrentBalances считает остаток каждого счета на сейчас.
@@ -331,9 +357,8 @@ func receivedAfter(txs []domain.Transaction, bank string, confirmed time.Time) d
 	return total
 }
 
-// unseenBy answers whether tx was recorded no earlier than bank's balance was
-// confirmed (с точностью ULID — миллисекунда, domain.RecordedSince), so the
-// confirmed number does not include it yet.
+// unseenBy checks a same-day expense against the journal at confirmation.
+// Old confirmations keep the recorded-time rule.
 func unseenBy(tx domain.Transaction, bank string, confirmed time.Time, confs Confirmations) bool {
 	day := domain.Day(confirmed)
 	switch {
@@ -342,6 +367,10 @@ func unseenBy(tx domain.Transaction, bank string, confirmed time.Time, confs Con
 	case tx.Date().After(day):
 		return true // в день подтверждения ее еще не было
 	}
+	confirmation, known := confs.For(bank)
+	if known && confirmation.Seen != nil && domain.Day(confirmation.At).Equal(day) {
+		return !slices.Contains(confirmation.Seen, tx.ID())
+	}
 	at, ok := domain.RecordedAt(tx.ID())
 	if !ok {
 		return false // момент записи неизвестен — считаем, что человек ее видел
@@ -349,8 +378,8 @@ func unseenBy(tx domain.Transaction, bank string, confirmed time.Time, confs Con
 	// Известный момент подтверждения отвечает на вопрос прямо; день
 	// подтверждения отвечать на него не умеет и потому оставлен запасным
 	// правилом, а не поводом выдумать момент.
-	if moment, known := confs.At(bank); known {
-		return domain.RecordedSince(at, moment)
+	if known {
+		return domain.RecordedSince(at, confirmation.At)
 	}
 	return !at.Before(endOfDay(confirmed))
 }

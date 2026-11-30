@@ -22,6 +22,8 @@ type BalanceChange struct {
 	// Rate — курс к валюте книги, только вместе с Currency.
 	Currency *domain.Currency
 	Rate     domain.Rate
+	// Seen holds the expenses present in the journal at confirmation, if read.
+	Seen []string
 }
 
 // ConfirmBalance returns the accounts and confirmations after c: остаток,
@@ -70,7 +72,7 @@ func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceCha
 	if next == nil {
 		next = Confirmations{}
 	}
-	maps.DeleteFunc(next, func(k string, _ time.Time) bool { return domain.SameAccountName(k, acc.Bank()) })
-	next[acc.Bank()] = at
+	maps.DeleteFunc(next, func(k string, _ Confirmation) bool { return domain.SameAccountName(k, acc.Bank()) })
+	next[acc.Bank()] = Confirmation{At: at, Seen: slices.Clone(c.Seen)}
 	return out, next, nil
 }

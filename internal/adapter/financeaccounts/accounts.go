@@ -34,12 +34,13 @@ type document struct {
 // копейки. Updated — день, который читает человек; ConfirmedAt — момент,
 // который решает спор о тратах того же дня (пусто — момент неизвестен).
 type accountDTO struct {
-	Bank        string `json:"bank"`
-	Balance     string `json:"balance"`
-	Updated     string `json:"updated,omitempty"`
-	ConfirmedAt string `json:"confirmed_at,omitempty"`
-	Currency    string `json:"currency,omitempty"`
-	Rate        string `json:"rate,omitempty"`
+	Bank        string   `json:"bank"`
+	Balance     string   `json:"balance"`
+	Updated     string   `json:"updated,omitempty"`
+	ConfirmedAt string   `json:"confirmed_at,omitempty"`
+	Seen        []string `json:"seen_expenses,omitzero"` // retain an explicitly empty snapshot
+	Currency    string   `json:"currency,omitempty"`
+	Rate        string   `json:"rate,omitempty"`
 }
 
 // Parse decodes the document read from name. Пустой документ — пустая книга:
@@ -76,7 +77,7 @@ func Parse(name string, raw []byte, now func() time.Time) (Book, error) {
 			if err != nil {
 				return Book{}, fmt.Errorf("%w: %s: account %q: confirmed_at: %w", ErrMalformed, name, d.Bank, err)
 			}
-			b.Confirmations[acc.Bank()] = at
+			b.Confirmations[acc.Bank()] = finance.Confirmation{At: at, Seen: d.Seen}
 		}
 	}
 	return b, nil
@@ -116,7 +117,8 @@ func (d accountDTO) account(now func() time.Time) (domain.Account, error) {
 }
 
 // Encode writes b as the document. День пишется в поясе, в котором его
-// подтвердили (день человека), момент — в UTC.
+// подтвердили (день человека). Смещение момента также сохраняется, чтобы
+// снимок журнала относился к тому же дню после повторной загрузки.
 func Encode(b Book) ([]byte, error) {
 	doc := document{Accounts: make([]accountDTO, 0, len(b.Accounts))}
 	for _, a := range b.Accounts {
@@ -124,8 +126,9 @@ func Encode(b Book) ([]byte, error) {
 		if !a.Updated().IsZero() {
 			d.Updated = a.Updated().Format(time.DateOnly)
 		}
-		if at, ok := b.Confirmations.At(a.Bank()); ok {
-			d.ConfirmedAt = at.UTC().Format(time.RFC3339Nano)
+		if confirmation, ok := b.Confirmations.For(a.Bank()); ok {
+			d.ConfirmedAt = confirmation.At.Format(time.RFC3339Nano)
+			d.Seen = confirmation.Seen
 		}
 		if !a.Currency().IsBase() {
 			d.Currency = a.Currency().Code()
