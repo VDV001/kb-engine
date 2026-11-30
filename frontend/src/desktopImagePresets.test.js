@@ -9,7 +9,8 @@ async function settings(saved) {
   const $ = selector => document.querySelector(selector)
   const backend = { ImageSettings: async () => saved, SetImageSettings: vi.fn() }
   const source = app.slice(app.indexOf('const shImg ='), app.indexOf('// --- Портрет «Что DVK помнит обо мне»'))
-  const load = new Function('$', 'native', 'toast', 'errText', source + '\nreturn loadImageSettings')
+  const eye = app.slice(app.indexOf('function setEye('), app.indexOf('async function loadChatSettings('))
+  const load = new Function('$', 'native', 'toast', 'errText', eye + source + '\nreturn loadImageSettings')
   await load($, () => backend, () => {}, String)()
   return { $, backend }
 }
@@ -67,4 +68,17 @@ it('использует штатную кнопку показа набранн
   const { $ } = await settings({ url: '', model: '', hasKey: false })
   expect($('#img-key').type).toBe('password')
   expect($('#img-key + button.reveal[data-eye="img-key"]').getAttribute('aria-pressed')).toBe('false')
+})
+
+it('разделяет модель чата и модель изображений на аккордеоны со своими формами', () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const chat = doc.querySelector('#chat-model')
+  const image = doc.querySelector('#img-settings')
+  expect(chat.closest('details').querySelector('summary').textContent).toContain('Модель чата')
+  expect(image.closest('details').querySelector('summary').textContent).toContain('Модель изображений')
+  expect(image.closest('details').previousElementSibling).toBe(chat.closest('details'))
+  expect(doc.querySelector('#chat-key').form).toBe(chat)
+  expect(doc.querySelector('#img-key').form).toBe(image)
+  expect(doc.querySelector('#img-save').type).toBe('submit')
 })
