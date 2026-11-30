@@ -27,6 +27,24 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
+  it('подставляет расходы из начислений, показывает отсутствие данных и убирает отдельную последнюю милю', () => {
+    const { edit, product, render } = setup()
+    product.unitExpenses = { commission: 15.1, acquiring: 0, logistics: 140 }
+    let form = render()
+    expect(form.elements.commission.value).toBe('15,1')
+    expect(form.elements.acquiring.value).toBe('0')
+    expect(form.elements.logistics.value).toBe('140')
+    expect(form.elements.storage.value).toBe('')
+    expect(form.elements.storage.placeholder).toBe('Нет данных')
+    expect(form.elements.lastMile).toBeUndefined()
+    edit('commission', '14')
+    product.unitExpenses = { commission: 16, logistics: 155 }
+    form = render()
+    expect(form.elements.commission.value).toBe('14')
+    expect(form.elements.logistics.value).toBe('155')
+    expect(form.elements.acquiring.value).toBe('')
+  })
+
   it('сохраняет ручной сценарий, когда в новом периоде у товара нет схемы доставки', () => {
     const { edit, product, render, select } = setup()
     render()
