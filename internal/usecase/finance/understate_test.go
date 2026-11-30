@@ -25,7 +25,7 @@ func TestMayUnderstate_sameDayExpenseRecordedAfterTheConfirmation(t *testing.T) 
 	t.Cleanup(func() { time.Local = saved })
 
 	acc := accountAt(t, "Сбербанк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}
+	confs := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}}
 	// записана в 23:19 того же дня — то есть после подтверждения
 	tx := expenseRecordedAt(t, "2026-08-11T18:19:00Z", "2026-08-11", "Сбербанк", "105.00")
 
@@ -42,7 +42,7 @@ func TestMayUnderstate_silentWhenRecordedBeforeTheConfirmation(t *testing.T) {
 	t.Cleanup(func() { time.Local = saved })
 
 	acc := accountAt(t, "Сбербанк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}
+	confs := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}}
 	tx := expenseRecordedAt(t, "2026-08-11T06:52:00Z", "2026-08-11", "Сбербанк", "42.00")
 
 	if finance.MayUnderstate(tx, acc, confs) {
@@ -54,7 +54,7 @@ func TestMayUnderstate_silentWhenRecordedBeforeTheConfirmation(t *testing.T) {
 // посчитал, позже — вычитается заведомо верно.
 func TestMayUnderstate_silentOnAnotherDay(t *testing.T) {
 	acc := accountAt(t, "Сбербанк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}
+	confs := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}}
 
 	for _, date := range []string{"2026-08-10", "2026-08-12"} {
 		tx := expenseRecordedAt(t, "2026-08-12T10:00:00Z", date, "Сбербанк", "50.00")
@@ -78,7 +78,7 @@ func TestMayUnderstate_silentWhenTheMomentIsUnknown(t *testing.T) {
 // Чужой счет не при чем.
 func TestMayUnderstate_silentOnAnotherAccount(t *testing.T) {
 	acc := accountAt(t, "Альфа-Банк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Альфа-Банк": time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}
+	confs := finance.Confirmations{"Альфа-Банк": {At: time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}}
 	tx := expenseRecordedAt(t, "2026-08-11T18:19:00Z", "2026-08-11", "Сбербанк", "105.00")
 
 	if finance.MayUnderstate(tx, acc, confs) {
@@ -89,7 +89,7 @@ func TestMayUnderstate_silentOnAnotherAccount(t *testing.T) {
 // Доход счета не имеет и в расчет не входит вовсе.
 func TestMayUnderstate_silentOnIncome(t *testing.T) {
 	acc := accountAt(t, "Сбербанк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}
+	confs := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 11, 16, 30, 0, 0, time.Local)}}
 
 	m, err := domain.ParseMoney("500.00")
 	if err != nil {
@@ -113,7 +113,7 @@ func TestMayUnderstate_silentOnIncome(t *testing.T) {
 // ничьей такая трата выходила «до» и проходила молча.
 func TestMayUnderstate_sameMillisecondCountsAsAfter(t *testing.T) {
 	acc := accountAt(t, "Сбербанк", "1000.00", "2026-08-11")
-	confs := finance.Confirmations{"Сбербанк": time.Date(2026, 8, 11, 12, 20, 0, 500_000, time.UTC)}
+	confs := finance.Confirmations{"Сбербанк": {At: time.Date(2026, 8, 11, 12, 20, 0, 500_000, time.UTC)}}
 	tx := expenseRecordedAt(t, "2026-08-11T12:20:00.0009Z", "2026-08-11", "Сбербанк", "105.00")
 
 	if !finance.MayUnderstate(tx, acc, confs) {

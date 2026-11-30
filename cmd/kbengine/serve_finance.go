@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,8 +52,8 @@ func (f storeFinances) readNow() time.Time {
 	return f.now().In(time.FixedZone("UTC+14", latestZoneOffset))
 }
 
-func (f storeFinances) records() ([]finance.Record, error) {
-	ctx, cancel := context.WithTimeout(f.ctx, financeReadTimeout)
+func (f storeFinances) records(ctx context.Context) ([]finance.Record, error) {
+	ctx, cancel := context.WithTimeout(ctx, financeReadTimeout)
 	defer cancel()
 	o, err := f.store.Get(ctx, f.journalKey)
 	if errors.Is(err, blob.ErrNotFound) {
@@ -98,7 +99,7 @@ func (f storeFinances) accountsFor(ctx context.Context, a httpapi.TransactionAdd
 
 // Finances implements httpapi.Financier.
 func (f storeFinances) Finances() (httpapi.Finances, error) {
-	recs, err := f.records()
+	recs, err := f.records(f.ctx)
 	if err != nil {
 		return httpapi.Finances{}, err
 	}
@@ -118,7 +119,7 @@ func (f storeFinances) Finances() (httpapi.Finances, error) {
 
 // Summary implements httpapi.Financier.
 func (f storeFinances) Summary(months []string) (finance.Summary, error) {
-	recs, err := f.records()
+	recs, err := f.records(f.ctx)
 	if err != nil {
 		return finance.Summary{}, err
 	}
@@ -304,33 +305,76 @@ func (f storeFinances) ConfirmBalance(ctx context.Context, c httpapi.BalanceConf
 	if err != nil {
 		return httpapi.BalanceConfirmed{}, err
 	}
+	at := now()
+	records, err := f.records(ctx)
+	if err != nil {
+		return httpapi.BalanceConfirmed{}, err
+	}
+	change.Seen = finance.SeenExpenses(records, change.Bank, at)
 	var confirmed domain.Account
 	var created bool
+	var initial *financeaccounts.Book
 	err = f.update(ctx, f.accountsKey, func(raw []byte) ([]byte, error) {
 		book, err := financeaccounts.Parse(f.accountsKey, raw, f.readNow)
 		if err != nil {
 			return nil, err
 		}
-		accs, confs, err := finance.ConfirmBalance(book.Accounts, book.Confirmations, change, now)
+		accs, confs, err := finance.ConfirmBalance(book.Accounts, book.Confirmations, change, func() time.Time { return at })
 		switch {
 		case errors.Is(err, domain.ErrInvalidAccount):
 			return nil, fmt.Errorf("%w: %w", httpapi.ErrBadWrite, err)
 		case err != nil:
 			return nil, err // ErrUnknownAccount, ErrAccountExists — обработчик знает их коды
 		}
-		created = len(accs) > len(book.Accounts)
-		for _, a := range accs {
-			if domain.SameAccountName(a.Bank(), c.Bank) {
-				confirmed = a
-			}
+		next := financeaccounts.Book{Accounts: accs, Confirmations: confs}
+		if initial == nil {
+			// ponytail: equal clock readings are ordered only within the CAS
+			// cycle. To distinguish a concurrent write before the first read
+			// from a sequential confirmation, require a client account revision.
+			initial = &book
+		} else if concurrentBalanceSnapshot(*initial, book, next, change.Bank, at) {
+			// A retry can land on a different confirmation with the same clock
+			// reading. Other accounts and an already applied write are safe.
+			return nil, finance.ErrStaleConfirmation
 		}
-		return financeaccounts.Encode(financeaccounts.Book{Accounts: accs, Confirmations: confs})
+		created = len(accs) > len(book.Accounts)
+		confirmed = accountInBalanceSnapshot(next, change.Bank)
+		return financeaccounts.Encode(next)
 	})
 	if err != nil {
 		return httpapi.BalanceConfirmed{}, err
 	}
 	return httpapi.BalanceConfirmed{Bank: confirmed.Bank(), Balance: confirmed.Balance().String(),
 		Updated: confirmed.Updated().Format(time.DateOnly), Created: created}, nil
+}
+
+func concurrentBalanceSnapshot(initial, current, next financeaccounts.Book, bank string, at time.Time) bool {
+	previous, ok := current.Confirmations.At(bank)
+	return ok && previous.Equal(at) &&
+		!sameBalanceSnapshot(initial, current, bank) && !sameBalanceSnapshot(next, current, bank)
+}
+
+func sameBalanceSnapshot(a, b financeaccounts.Book, bank string) bool {
+	aConf, _ := a.Confirmations.For(bank)
+	bConf, _ := b.Confirmations.For(bank)
+	if !aConf.At.Equal(bConf.At) || !domain.Day(aConf.At).Equal(domain.Day(bConf.At)) ||
+		(aConf.Seen == nil) != (bConf.Seen == nil) || !slices.Equal(aConf.Seen, bConf.Seen) {
+		return false
+	}
+	left, right := accountInBalanceSnapshot(a, bank), accountInBalanceSnapshot(b, bank)
+	return left.Bank() == right.Bank() && left.Balance() == right.Balance() &&
+		domain.Day(left.Updated()).Equal(domain.Day(right.Updated())) &&
+		left.Currency() == right.Currency() && left.Rate() == right.Rate()
+}
+
+func accountInBalanceSnapshot(book financeaccounts.Book, bank string) domain.Account {
+	i := slices.IndexFunc(book.Accounts, func(account domain.Account) bool {
+		return domain.SameAccountName(account.Bank(), bank)
+	})
+	if i < 0 {
+		return domain.Account{}
+	}
+	return book.Accounts[i]
 }
 
 // balanceChange parses the request the way fin balance parses its flags.

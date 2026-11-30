@@ -120,7 +120,7 @@ func TestConfirmBalanceReplacesTheMomentOfAnotherSpelling(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	old := finance.Confirmations{"сбербанк ": time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)}
+	old := finance.Confirmations{"сбербанк ": {At: time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)}}
 	_, confs, err := finance.ConfirmBalance([]domain.Account{sber}, old, finance.BalanceChange{Bank: "Сбербанк", Balance: mustMoney(t, "5")}, now)
 	if err != nil {
 		t.Fatal(err)

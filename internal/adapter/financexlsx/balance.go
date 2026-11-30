@@ -32,7 +32,7 @@ const (
 // The account is found by name. Addressing it by row number is what the outside
 // writer did, and a single inserted row would have moved every balance one bank
 // over without anything looking wrong.
-func SetBalance(path, bank string, balance domain.Money, now func() time.Time) error {
+func SetBalance(path, bank string, balance domain.Money, now func() time.Time, seen ...string) error {
 	if err := CheckLock(path); err != nil {
 		return err
 	}
@@ -61,7 +61,7 @@ func SetBalance(path, bank string, balance domain.Money, now func() time.Time) e
 	if err := writeBalance(f, row, balance, now()); err != nil {
 		return err
 	}
-	return saveAndRemember(f, path, bank, now)
+	return saveAndRemember(f, path, bank, now, seen)
 }
 
 // ErrAccountExists is returned when a new account is asked for under a name the
@@ -81,7 +81,7 @@ var ErrAccountExists = errors.New("the workbook already knows this account")
 // balance is confirmed by SetBalance like any other account's — a debt that
 // needed its own command to be updated would be a second way to write money
 // into the book, and the book has one writer.
-func AddAccount(path, bank string, balance domain.Money, currency domain.Currency, rate domain.Rate, now func() time.Time) error {
+func AddAccount(path, bank string, balance domain.Money, currency domain.Currency, rate domain.Rate, now func() time.Time, seen ...string) error {
 	if err := CheckLock(path); err != nil {
 		return err
 	}
@@ -132,7 +132,7 @@ func AddAccount(path, bank string, balance domain.Money, currency domain.Currenc
 	if err := writeCurrency(f, row, currency, rate); err != nil {
 		return err
 	}
-	return saveAndRemember(f, path, bank, now)
+	return saveAndRemember(f, path, bank, now, seen)
 }
 
 // lastAccountRow returns the row of the last account on the sheet, refusing
@@ -255,11 +255,11 @@ func writeBalance(f *excelize.File, row int, balance domain.Money, updated time.
 // Неудача записи момента не отменяет записанный баланс — книга уже сохранена, —
 // но и молчать о ней нельзя: без момента расчет вернется к приблизительному
 // правилу и завысит остаток на траты, записанные после подтверждения.
-func saveAndRemember(f *excelize.File, path, bank string, now func() time.Time) error {
+func saveAndRemember(f *excelize.File, path, bank string, now func() time.Time, seen []string) error {
 	if err := saveAtomically(f, path); err != nil {
 		return err
 	}
-	if err := balancestate.Record(balancestate.PathNextTo(path), bank, now()); err != nil {
+	if err := balancestate.Record(balancestate.PathNextTo(path), bank, now(), seen...); err != nil {
 		return fmt.Errorf("balance written, confirmation moment not: %w", err)
 	}
 	return nil
@@ -316,5 +316,5 @@ func SetCurrency(path, bank string, currency domain.Currency, rate domain.Rate, 
 	if err := writeCurrency(f, row, currency, rate); err != nil {
 		return err
 	}
-	return saveAndRemember(f, path, bank, now)
+	return saveAtomically(f, path)
 }

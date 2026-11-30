@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,9 +22,7 @@ import (
 //
 // Balances live in the workbook rather than the ledger: they are a snapshot of
 // what a bank says today, not a transaction, and nothing in the ledger produces
-// them. That is why a balance takes --from and not --ledger; only --rename
-// needs the ledger too, because its records and the vocabulary next to it name
-// accounts.
+// them. The journal only tells us which same-day expenses were already recorded.
 func runFinBalance(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("fin balance", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -33,7 +32,7 @@ func runFinBalance(args []string, stdout, stderr io.Writer) int {
 	create := fs.Bool("create", false, "add the account to the Счета sheet (it must not be there yet)")
 	currency := fs.String("currency", "", "currency code of the account, e.g. USD (empty means the book's own currency)")
 	rate := fs.String("rate", "", "how much of the book's currency one unit is worth, e.g. 84,28")
-	ledger := fs.String("ledger", "", "path to transactions.jsonl (needed by --rename: the ledger and the vocabulary next to it name accounts too)")
+	ledger := fs.String("ledger", "", "path to transactions.jsonl (for balance confirmation defaults to the journal next to the workbook; required for --rename)")
 	rename := fs.String("rename", "", "new name for the account; moves it between kinds («Род → имя» or a plain bank)")
 	if code, stop := parseFlags(fs, args); stop {
 		return code
@@ -62,34 +61,38 @@ func runFinBalance(args []string, stdout, stderr io.Writer) int {
 	}
 
 	existing, known := balanceOf(*from, *bank)
-
-	if *create {
-		return createAccount(*from, *bank, money, cur, accRate, stdout, stderr)
-	}
-
-	if code := applyCurrency(*from, *bank, *currency, *rate, cur, accRate, stderr); code != 0 {
-		return code
-	}
-
-	if err := financexlsx.SetBalance(*from, *bank, money, time.Now); err != nil {
+	at := time.Now()
+	seen, err := balanceSnapshot(*from, *ledger, *bank, at)
+	if err != nil {
 		fmt.Fprintf(stderr, "fin balance: %v\n", err)
-		// Незнакомое имя — это либо опечатка, либо счет, которого еще нет.
-		// Движок не может решить, какое из двух, но обязан назвать выход из
-		// второго случая: иначе человек ищет его вне движка, а вне движка
-		// единственный способ — писать в ячейки мимо него.
-		if errors.Is(err, financexlsx.ErrUnknownAccount) {
-			fmt.Fprintf(stderr, "  если это новый счет, а не опечатка — тот же вызов с --create заведет его\n")
-		}
 		return 1
 	}
+	now := func() time.Time { return at }
 
-	today := time.Now().Format(time.DateOnly)
-	reportUpdate(reportParams{
+	if *create {
+		return createAccount(*from, *bank, money, cur, accRate, now, seen, stdout, stderr)
+	}
+
+	return updateBalance(reportParams{
 		path: *from, bank: *bank, flagCurrency: *currency,
 		existing: existing, known: known, money: money,
-		currency: cur, rate: accRate, today: today,
-	}, stdout)
-	return 0
+		currency: cur, rate: accRate, today: at.Format(time.DateOnly),
+	}, at, seen, stdout, stderr)
+}
+
+func balanceSnapshot(workbook, ledger, bank string, at time.Time) ([]string, error) {
+	inferred := ledger == ""
+	if inferred {
+		ledger = filepath.Join(filepath.Dir(workbook), "transactions.jsonl")
+	}
+	records, err := financejsonl.Load(ledger, func() time.Time { return at })
+	if inferred && errors.Is(err, fs.ErrNotExist) {
+		return nil, nil // workbook-only callers keep the legacy confirmation rule
+	}
+	if err != nil {
+		return nil, err
+	}
+	return finance.SeenExpenses(records, bank, at), nil
 }
 
 // reportParams — что нужно знать, чтобы напечатать одну строку отчета.
@@ -144,8 +147,8 @@ func reportUpdate(p reportParams, stdout io.Writer) {
 //
 // Отдельная функция, а не ветка внутри команды: заведение и правка баланса —
 // разные намерения, и читаются они врозь.
-func createAccount(path, bank string, amount domain.Money, currency domain.Currency, rate domain.Rate, stdout, stderr io.Writer) int {
-	if err := financexlsx.AddAccount(path, bank, amount, currency, rate, time.Now); err != nil {
+func createAccount(path, bank string, amount domain.Money, currency domain.Currency, rate domain.Rate, now func() time.Time, seen []string, stdout, stderr io.Writer) int {
+	if err := financexlsx.AddAccount(path, bank, amount, currency, rate, now, seen...); err != nil {
 		fmt.Fprintf(stderr, "fin balance: %v\n", err)
 		if errors.Is(err, financexlsx.ErrAccountExists) {
 			fmt.Fprintf(stderr, "  счет уже есть — обновить его баланс можно тем же вызовом без --create\n")
@@ -159,7 +162,7 @@ func createAccount(path, bank string, amount domain.Money, currency domain.Curre
 	// долларах читается как рубли, и это ровно тот дефект, из-за которого
 	// заведена #332.
 	fmt.Fprintf(stdout, "%s: %s%s — новый счет на листе «Счета» (%s)\n",
-		bank, amount, unitSuffix(currency, rate), time.Now().Format(time.DateOnly))
+		bank, amount, unitSuffix(currency, rate), now().Format(time.DateOnly))
 	return 0
 }
 
@@ -237,19 +240,22 @@ func parseCurrencyAndRate(code, rawRate string, stderr io.Writer) (domain.Curren
 	return cur, rate, 0
 }
 
-// applyCurrency обновляет валюту счета, который на листе уже есть.
-//
-// Вынесено из runFinBalance ради читаемости: сама команда и без того решает
-// четыре вопроса — разобрать сумму, завести счет, обновить остаток, сказать,
-// что именно изменилось.
-func applyCurrency(path, bank, rawCurrency, rawRate string, currency domain.Currency, rate domain.Rate, stderr io.Writer) int {
-	if rawCurrency == "" && rawRate == "" {
-		return 0
+// updateBalance applies the requested currency, confirms the balance, and reports the change.
+func updateBalance(p reportParams, at time.Time, seen []string, stdout, stderr io.Writer) int {
+	if p.flagCurrency != "" {
+		if err := financexlsx.SetCurrency(p.path, p.bank, p.currency, p.rate, time.Now); err != nil {
+			fmt.Fprintf(stderr, "fin balance: %v\n", err)
+			return 1
+		}
 	}
-	if err := financexlsx.SetCurrency(path, bank, currency, rate, time.Now); err != nil {
+	if err := financexlsx.SetBalance(p.path, p.bank, p.money, func() time.Time { return at }, seen...); err != nil {
 		fmt.Fprintf(stderr, "fin balance: %v\n", err)
+		if errors.Is(err, financexlsx.ErrUnknownAccount) {
+			fmt.Fprintln(stderr, "  если это новый счет, а не опечатка — тот же вызов с --create заведет его")
+		}
 		return 1
 	}
+	reportUpdate(p, stdout)
 	return 0
 }
 

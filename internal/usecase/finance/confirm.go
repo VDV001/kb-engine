@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
+
+// ErrStaleConfirmation means a later confirmation for the account has already been saved.
+var ErrStaleConfirmation = errors.New("остаток уже подтверждён позже, обновите страницу перед новой записью")
 
 // BalanceChange is one confirmation of an account's balance: человек посмотрел
 // в приложение банка и назвал число.
@@ -22,6 +26,8 @@ type BalanceChange struct {
 	// Rate — курс к валюте книги, только вместе с Currency.
 	Currency *domain.Currency
 	Rate     domain.Rate
+	// Seen holds the expenses present in the journal at confirmation, if read.
+	Seen []string
 }
 
 // ConfirmBalance returns the accounts and confirmations after c: остаток,
@@ -30,16 +36,9 @@ type BalanceChange struct {
 // меняются: вызывающий пишет результат условной записью и при конфликте зовет
 // снова по свежему.
 func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceChange, now func() time.Time) ([]domain.Account, Confirmations, error) {
-	i := accountIndex(accounts, c.Bank)
-	switch {
-	case c.Create && i >= 0:
-		return nil, nil, fmt.Errorf("%w: %q", domain.ErrAccountExists, accounts[i].Bank())
-	case !c.Create && i < 0:
-		known := make([]string, 0, len(accounts))
-		for _, a := range accounts {
-			known = append(known, a.Bank())
-		}
-		return nil, nil, fmt.Errorf("%w: %q — known: %s", domain.ErrUnknownAccount, c.Bank, strings.Join(known, ", "))
+	i, err := accountIndexForConfirmation(accounts, c)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	name, currency, rate := c.Bank, domain.Currency{}, domain.UnknownRate()
@@ -55,6 +54,9 @@ func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceCha
 	// Остальное проверяет домен: пустое имя, день из будущего, курс у счета в
 	// валюте книги.
 	at := now()
+	if previous, known := confs.At(name); known && previous.After(at) {
+		return nil, nil, ErrStaleConfirmation
+	}
 	acc, err := domain.NewForeignAccount(name, c.Balance, currency, rate, at, now)
 	if err != nil {
 		return nil, nil, err
@@ -70,7 +72,22 @@ func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceCha
 	if next == nil {
 		next = Confirmations{}
 	}
-	maps.DeleteFunc(next, func(k string, _ time.Time) bool { return domain.SameAccountName(k, acc.Bank()) })
-	next[acc.Bank()] = at
+	maps.DeleteFunc(next, func(k string, _ Confirmation) bool { return domain.SameAccountName(k, acc.Bank()) })
+	next[acc.Bank()] = Confirmation{At: at, Seen: slices.Clone(c.Seen)}
 	return out, next, nil
+}
+
+func accountIndexForConfirmation(accounts []domain.Account, c BalanceChange) (int, error) {
+	i := accountIndex(accounts, c.Bank)
+	switch {
+	case c.Create && i >= 0:
+		return -1, fmt.Errorf("%w: %q", domain.ErrAccountExists, accounts[i].Bank())
+	case !c.Create && i < 0:
+		known := make([]string, 0, len(accounts))
+		for _, a := range accounts {
+			known = append(known, a.Bank())
+		}
+		return -1, fmt.Errorf("%w: %q — known: %s", domain.ErrUnknownAccount, c.Bank, strings.Join(known, ", "))
+	}
+	return i, nil
 }

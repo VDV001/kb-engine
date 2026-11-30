@@ -28,10 +28,9 @@ func MayUnderstate(tx domain.Transaction, acc domain.Account, confs Confirmation
 	if acc.Updated().IsZero() || !tx.Date().Equal(domain.Day(acc.Updated())) {
 		return false
 	}
-	moment, known := confs.At(acc.Bank())
+	_, known := confs.At(acc.Bank())
 	if !known {
 		return false
 	}
-	at, ok := domain.RecordedAt(tx.ID())
-	return ok && domain.RecordedSince(at, moment)
+	return unseenBy(tx, acc.Bank(), acc.Updated(), confs)
 }

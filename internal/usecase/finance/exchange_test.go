@@ -169,7 +169,7 @@ func TestExchangeOnTheConfirmationDayIsNeverAddedTwice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := finance.CurrentBalances([]domain.Account{wise}, []domain.Transaction{tx}, finance.Confirmations{"Wise": confirmedAt})
+	b := finance.CurrentBalances([]domain.Account{wise}, []domain.Transaction{tx}, finance.Confirmations{"Wise": {At: confirmedAt}})
 	if b[0].Current.String() != "110.00" {
 		t.Fatalf("Wise %s, want 110.00: on the confirmation day an arrival may already be in the number", b[0].Current)
 	}
