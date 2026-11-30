@@ -1695,8 +1695,8 @@
           "from": "ad-httpapi",
           "to": "uc-finance",
           "call": "finance.CurrentBalances(accounts, txs, confs)",
-          "detail": "finance.CurrentBalances (internal/usecase/finance/balance.go:231): остаток на сейчас = подтвержденное число минус траты, записанные после подтверждения; расчет может только занижать, потому что доходу домен не дает счета. Третий аргумент confs появился в #178: подтверждение получило МОМЕНТ (.balance-state.json рядом с книгой), и спор «видел ли человек эту трату» внутри дня подтверждения решается точно, а не всегда в одну сторону",
-          "source": "internal/usecase/finance/balance.go:231",
+          "detail": "finance.CurrentBalances (internal/usecase/finance/balance.go:258) вычисляет остаток по подтверждённой сумме и операциям счёта. Для трат дня подтверждения снимок хранит ID уже записанных операций. Подтверждения без снимка по-прежнему используют время записи из ID.",
+          "source": "internal/usecase/finance/balance.go:258",
           "unverified": false
         },
         {
@@ -1704,8 +1704,8 @@
           "from": "uc-finance",
           "to": "fe-finances",
           "call": "spentAfter — переводы НЕ исключаются",
-          "detail": "на этом эндпоинте итогов нет вовсе: spentAfter (internal/usecase/finance/balance.go:301) фильтрует по IsExpense и SameAccountName, и внутренний перевод в вычет ВХОДИТ — деньги со счета действительно ушли. Правило IsInternalTransfer живет в finance.Summarize, то есть на другом эндпоинте (см. сценарий «итоги за период»). Асимметрия остается, но дефект #159 закрыт замером: переводов себе в журнале за всю историю один, занижение от них сейчас равно нулю. Вторая половина (#208) закрыта обменом (#418): у перевода себе есть вторая сторона received, и счет получения прибавляет ее после дня своего подтверждения (receivedAfter, internal/usecase/finance/balance.go); обычному доходу счет по-прежнему не дают",
-          "source": "internal/usecase/finance/balance.go:301",
+          "detail": "на этом эндпоинте итогов нет вовсе: spentAfter (internal/usecase/finance/balance.go:328) фильтрует по IsExpense и SameAccountName, и внутренний перевод в вычет ВХОДИТ — деньги со счета действительно ушли. Правило IsInternalTransfer живет в finance.Summarize, то есть на другом эндпоинте (см. сценарий «итоги за период»). Асимметрия остается, но дефект #159 закрыт замером: переводов себе в журнале за всю историю один, занижение от них сейчас равно нулю. Вторая половина (#208) закрыта обменом (#418): у перевода себе есть вторая сторона received, и счет получения прибавляет ее после дня своего подтверждения (receivedAfter, internal/usecase/finance/balance.go); обычному доходу счет по-прежнему не дают",
+          "source": "internal/usecase/finance/balance.go:328",
           "unverified": false,
           "symbol": "spentAfter"
         }
@@ -1886,7 +1886,7 @@
           "to": "cmd-set",
           "call": "kbengine set --ids 1,2 --lifecycle … --related …",
           "detail": "флаги объявлены в cmd/kbengine/main.go:897-744; «флаг не передавали» и «сотри» различает isFlagSet (объявлена на main.go:842, спрашивается для --url на :782 и для --related на :788), поэтому стирание — отдельное намерение: --url= и --related=",
-          "source": "cmd/kbengine/main.go:1010",
+          "source": "cmd/kbengine/main.go:1020",
           "unverified": false
         },
         {
@@ -1921,7 +1921,7 @@
           "to": "cmd-audit",
           "call": "kbengine audit --catalog … --check all",
           "detail": "cmd/kbengine/main.go:773 — набор проверок перечислен в cmd/kbengine/main.go:876-798 (десятая, categories, добавлена 16.08: категория записи обязана быть ключом meta.categories)",
-          "source": "cmd/kbengine/main.go:877",
+          "source": "cmd/kbengine/main.go:887",
           "unverified": false
         },
         {
@@ -1949,7 +1949,7 @@
           "to": "owner",
           "call": "печать находок + строка о непроверенном",
           "detail": "cmd/kbengine/main.go:815 печатает находки. ⚠️ Проверка links в all НЕ входит: selectAudits (cmd/kbengine/main.go:911) отдает ее только при явном --check links, а --check all печатает одну строку через linkCoverageLine — 527 непроверенных записей похоронили бы настоящие находки. Тем же жанром идет строка про объявленные, но пустые категории (:742), и по той же причине: пустой раздел законен, а находка на каждый приучила бы пролистывать важные",
-          "source": "cmd/kbengine/main.go:920",
+          "source": "cmd/kbengine/main.go:930",
           "unverified": false,
           "symbol": "linkCoverageLine"
         }
@@ -2021,7 +2021,7 @@
           "to": "build-serve",
           "call": "buildServeHandler(...)",
           "detail": "cmd/kbengine/main.go:574 собирает порты; с #174 туда же приходит список карт (mapPaths → mapsLoader на :539). Чтение на старте — это ПРОВЕРКА читаемости, а не загрузка: и analytics_config (:510-516), и книга (:526-533) перечитываются на КАЖДЫЙ запрос. Смысл ранней проверки в том, чтобы опечатка в пути стала отказом запуска, а не 500 на одной вкладке",
-          "source": "cmd/kbengine/main.go:672",
+          "source": "cmd/kbengine/main.go:682",
           "unverified": false
         },
         {
@@ -2164,7 +2164,7 @@
           "to": "cmd-dedup",
           "call": "kbengine dedup --catalog …",
           "detail": "cmd/kbengine/main.go:664",
-          "source": "cmd/kbengine/main.go:844",
+          "source": "cmd/kbengine/main.go:854",
           "unverified": false
         },
         {
@@ -2898,7 +2898,7 @@
           "to": "f-now",
           "call": "readNowDoc(path)",
           "detail": "cmd/kbengine/main.go:756 читает документ ВМЕСТЕ со временем правки: страница сравнивает себя с тем, что случилось после нее, и без даты сравнивать не с чем",
-          "source": "cmd/kbengine/main.go:756",
+          "source": "cmd/kbengine/main.go:766",
           "unverified": false
         },
         {
@@ -3141,7 +3141,7 @@
           "to": "build-serve",
           "call": "mapsLoader(mapPaths)",
           "symbol": "mapsLoader",
-          "source": "cmd/kbengine/main.go:662",
+          "source": "cmd/kbengine/main.go:672",
           "detail": "cmd/kbengine/main.go:600 собирает загрузчик карт до старта сервера: нечитаемая карта — отказ запуска, а не пустая вкладка"
         },
         {
@@ -3274,7 +3274,7 @@
           "to": "f-artefacts",
           "call": "fsys.Open(rel)",
           "symbol": "artefactsFS",
-          "source": "cmd/kbengine/main.go:835",
+          "source": "cmd/kbengine/main.go:845",
           "detail": "cmd/kbengine/main.go:822 — корень выводится из обязательного --catalog тем же способом, каким его выводит audit --check files; отдельного флага нет намеренно"
         },
         {
@@ -3479,7 +3479,7 @@
           "to": "cli",
           "call": "kbengine set --ids … --lifecycle …",
           "symbol": "runSet",
-          "source": "cmd/kbengine/main.go:1005",
+          "source": "cmd/kbengine/main.go:1015",
           "detail": "cmd/kbengine/main.go:885 — любой из семи писателей каталога: set, add, inbox, migrate, drift --apply"
         },
         {
