@@ -195,6 +195,7 @@ func isFree(bank string, amount domain.Money) bool {
 // счет, подтвержденный до появления файла состояния, момента не имеет.
 type Confirmations map[string]Confirmation
 
+// Confirmation records when the balance was confirmed and which same-day expenses were present.
 type Confirmation struct {
 	At   time.Time
 	Seen []string // nil means the journal was unavailable at confirmation
