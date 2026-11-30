@@ -52,3 +52,13 @@ it('оставляет вручную заданный шлюз и снимае�
   expect($('#img-url').value).toBe('https://ai-gateway.vercel.sh/v1')
   expect($('#img-name').value).toBe('custom-vercel-model')
 })
+
+it('показывает название шлюза в выбранном пресете', async () => {
+  const { $ } = await settings({
+    url: 'https://openrouter.ai/api/v1',
+    model: 'google/gemini-3.1-flash-image',
+    hasKey: true,
+  })
+  expect($('#img-model').getAttribute('aria-labelledby')).toBe('img-title')
+  expect($('#img-preset').selectedOptions[0].textContent).toContain('OpenRouter')
+})
