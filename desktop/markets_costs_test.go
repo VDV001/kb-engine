@@ -9,7 +9,36 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/daniil/kb-engine/internal/domain"
+	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
+
+func TestRowsWithMoneyFillsUnitExpensesOnlyForCompletePeriods(t *testing.T) {
+	t.Parallel()
+	acc := []markets.OzonAccrual{
+		{SKU: "11", Kind: markets.AccrualSale, Qty: 1, Amount: domain.NewMoney(100000)},
+		{SKU: "11", Kind: markets.AccrualCommission, Amount: domain.NewMoney(-15000)},
+	}
+	for _, tc := range []struct {
+		name string
+		view shopView
+		want bool
+	}{
+		{name: "complete", want: true},
+		{name: "gap", view: shopView{Gaps: []string{"часть периода недоступна"}}},
+		{name: "finance unavailable", view: shopView{Economy: &economyView{Err: "начисления недоступны"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.view.Products = []shopRow{{SKU: "11"}}
+			rowsWithMoney(&tc.view, acc, nil)
+			commission, ok := tc.view.Products[0].UnitExpenses["commission"]
+			if ok != tc.want || (ok && commission != 15) {
+				t.Fatalf("commission = %v (present %v), want present %v", commission, ok, tc.want)
+			}
+		})
+	}
+}
 
 // Себестоимость (#580): файлом или вводом, по артикулу, у каждого кабинета своя;
 // «Магазин» кабинета считает на счет и прибыль товара до рекламы.

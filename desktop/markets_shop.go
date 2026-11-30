@@ -47,7 +47,8 @@ type shopRow struct {
 	ToCustomer  *int `json:"toCustomer"`
 	ToWarehouse *int `json:"toWarehouse"`
 	// Деньги товара из начислений кабинета (#580); nil — у отчета-файла их нет.
-	Money *rowMoney `json:"money"`
+	Money        *rowMoney          `json:"money"`
+	UnitExpenses map[string]float64 `json:"unitExpenses,omitempty"`
 	// OnAccount и Profit — для сортировки таблицы; Profit — только с себестоимостью.
 	OnAccount float64  `json:"onAccount"`
 	Profit    *float64 `json:"profit"`

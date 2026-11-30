@@ -20,7 +20,7 @@ func TestOzonSKUUnitExpenses(t *testing.T) {
 		fee("11", 32, -20000), fee("11", 29, -3000), fee("11", 98, -5000),
 		fee("11", 59, -4000), fee("11", 45, -1000),
 		fee("11", 1, -2000), fee("11", 1, 2000),
-		fee("", 41, -64000), fee("11", 79, -10000),
+		fee("", 41, -64000), fee("11", 41, -1000), fee("11", 79, -10000),
 	}
 	e := markets.OzonSKUEconomy(rows, func(string) (domain.Money, bool) { return domain.Money{}, false })[0]
 	m := e.UnitExpenses()
