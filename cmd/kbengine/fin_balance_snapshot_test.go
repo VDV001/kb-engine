@@ -176,34 +176,41 @@ func (s *accountWriteConflict) Put(ctx context.Context, key string, data []byte,
 	return s.Store.Put(ctx, key, data, etag)
 }
 
-func TestBalanceSnapshotRejectsAnOlderConfirmationOnRetry(t *testing.T) {
-	ctx := t.Context()
-	store, err := blobfs.New(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	const accountsKey = "users/anna/fin/accounts.json"
-	const old = `{"accounts":[{"bank":"Сбербанк","balance":"1000","updated":"2026-11-06","confirmed_at":"2026-11-06T00:00:00Z"}]}`
-	const newer = `{"accounts":[{"bank":"Сбербанк","balance":"900","updated":"2026-11-06","confirmed_at":"2026-11-06T02:00:01Z","seen_expenses":["already-seen"]}]}`
-	if _, err := store.Put(ctx, accountsKey, []byte(old), ""); err != nil {
-		t.Fatal(err)
-	}
-	sf := storeFinances{
-		ctx: ctx, store: &accountWriteConflict{Store: store, newer: []byte(newer)},
-		journalKey: "users/anna/fin/journal.jsonl", accountsKey: accountsKey,
-		now: func() time.Time { return time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC) },
-	}
-	h := httpapi.NewServer(nil, nil, nil, sf, nil, nil, httpapi.Documents{}, httpapi.EngineInfo{}, nil, httpapi.WithFinanceWriter(sf))
-	path := "/api/finances/accounts/" + url.PathEscape("Сбербанк") + "/balance"
-	rec := do(h, http.MethodPut, path, `{"amount":"950","tz":"UTC"}`, "")
-	if rec.Code != http.StatusConflict {
-		t.Errorf("PUT older balance: %d %s, want HTTP 409", rec.Code, rec.Body)
-	}
-	saved, err := store.Get(ctx, accountsKey)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if string(saved.Data) != newer {
-		t.Errorf("newer confirmation was overwritten: %s", saved.Data)
+func TestBalanceSnapshotRejectsAConcurrentConfirmationOnRetry(t *testing.T) {
+	for name, concurrentAt := range map[string]string{
+		"later clock": "2026-11-06T02:00:01Z",
+		"equal clock": "2026-11-06T02:00:00Z",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			store, err := blobfs.New(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			const accountsKey = "users/anna/fin/accounts.json"
+			const old = `{"accounts":[{"bank":"Сбербанк","balance":"1000","updated":"2026-11-06","confirmed_at":"2026-11-06T00:00:00Z"}]}`
+			newer := fmt.Sprintf(`{"accounts":[{"bank":"Сбербанк","balance":"900","updated":"2026-11-06","confirmed_at":%q,"seen_expenses":["already-seen"]}]}`, concurrentAt)
+			if _, err := store.Put(ctx, accountsKey, []byte(old), ""); err != nil {
+				t.Fatal(err)
+			}
+			sf := storeFinances{
+				ctx: ctx, store: &accountWriteConflict{Store: store, newer: []byte(newer)},
+				journalKey: "users/anna/fin/journal.jsonl", accountsKey: accountsKey,
+				now: func() time.Time { return time.Date(2026, 11, 6, 2, 0, 0, 0, time.UTC) },
+			}
+			h := httpapi.NewServer(nil, nil, nil, sf, nil, nil, httpapi.Documents{}, httpapi.EngineInfo{}, nil, httpapi.WithFinanceWriter(sf))
+			path := "/api/finances/accounts/" + url.PathEscape("Сбербанк") + "/balance"
+			rec := do(h, http.MethodPut, path, `{"amount":"950","tz":"UTC"}`, "")
+			if rec.Code != http.StatusConflict {
+				t.Errorf("PUT older balance: %d %s, want HTTP 409", rec.Code, rec.Body)
+			}
+			saved, err := store.Get(ctx, accountsKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(saved.Data) != newer {
+				t.Errorf("newer confirmation was overwritten: %s", saved.Data)
+			}
+		})
 	}
 }
