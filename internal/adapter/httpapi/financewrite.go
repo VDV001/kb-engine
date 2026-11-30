@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"github.com/daniil/kb-engine/internal/domain"
+	"github.com/daniil/kb-engine/internal/usecase/finance"
 )
 
 // ErrRepeat — такая операция в журнале уже есть, а повтор не подтвержден
@@ -170,7 +171,7 @@ func handleConfirmBalance(fw FinanceWriter) http.HandlerFunc {
 		case errors.Is(err, domain.ErrUnknownAccount):
 			http.Error(w, err.Error(), http.StatusNotFound)
 			return
-		case errors.Is(err, domain.ErrAccountExists):
+		case errors.Is(err, domain.ErrAccountExists), errors.Is(err, finance.ErrStaleConfirmation):
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		case err != nil:

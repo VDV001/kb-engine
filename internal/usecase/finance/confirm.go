@@ -1,6 +1,7 @@
 package finance
 
 import (
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,6 +10,9 @@ import (
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
+
+// ErrStaleConfirmation means a later confirmation for the account has already been saved.
+var ErrStaleConfirmation = errors.New("остаток уже подтверждён позже, обновите страницу перед новой записью")
 
 // BalanceChange is one confirmation of an account's balance: человек посмотрел
 // в приложение банка и назвал число.
@@ -57,6 +61,9 @@ func ConfirmBalance(accounts []domain.Account, confs Confirmations, c BalanceCha
 	// Остальное проверяет домен: пустое имя, день из будущего, курс у счета в
 	// валюте книги.
 	at := now()
+	if previous, known := confs.At(name); known && previous.After(at) {
+		return nil, nil, ErrStaleConfirmation
+	}
 	acc, err := domain.NewForeignAccount(name, c.Balance, currency, rate, at, now)
 	if err != nil {
 		return nil, nil, err
