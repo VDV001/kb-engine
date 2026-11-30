@@ -357,13 +357,13 @@ func concurrentBalanceSnapshot(initial, current, next financeaccounts.Book, bank
 func sameBalanceSnapshot(a, b financeaccounts.Book, bank string) bool {
 	aConf, _ := a.Confirmations.For(bank)
 	bConf, _ := b.Confirmations.For(bank)
-	if !aConf.At.Equal(bConf.At) || domain.Day(aConf.At) != domain.Day(bConf.At) ||
+	if !aConf.At.Equal(bConf.At) || !domain.Day(aConf.At).Equal(domain.Day(bConf.At)) ||
 		(aConf.Seen == nil) != (bConf.Seen == nil) || !slices.Equal(aConf.Seen, bConf.Seen) {
 		return false
 	}
 	left, right := accountInBalanceSnapshot(a, bank), accountInBalanceSnapshot(b, bank)
 	return left.Bank() == right.Bank() && left.Balance() == right.Balance() &&
-		domain.Day(left.Updated()) == domain.Day(right.Updated()) &&
+		domain.Day(left.Updated()).Equal(domain.Day(right.Updated())) &&
 		left.Currency() == right.Currency() && left.Rate() == right.Rate()
 }
 
