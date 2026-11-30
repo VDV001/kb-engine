@@ -70,6 +70,25 @@ func (o Offer) AssetSize() int64 { return o.asset.Size() }
 // AssetName is the offered file's name in the release.
 func (o Offer) AssetName() string { return o.asset.Name() }
 
+// VerifyAsset checks a local copy against the signed offer.
+func (o Offer) VerifyAsset(src io.Reader) error {
+	return o.copyVerified(io.Discard, io.LimitReader(src, o.asset.Size()+1))
+}
+
+func (o Offer) copyVerified(dst io.Writer, src io.Reader) error {
+	if !o.ok {
+		return ErrNoOffer
+	}
+	h := sha256.New()
+	n, err := io.Copy(io.MultiWriter(dst, h), src)
+	if err != nil {
+		return err
+	}
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return o.asset.MatchesSum(n, sum)
+}
+
 // SignManifest signs the manifest bytes as the release does.
 func SignManifest(key ed25519.PrivateKey, manifest []byte) []byte {
 	return ed25519.Sign(key, signed(manifest))
@@ -134,12 +153,5 @@ func (u Updater) Download(ctx context.Context, o Offer, dst io.Writer) error {
 		return err
 	}
 	defer func() { _ = rc.Close() }()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(dst, h), rc)
-	if err != nil {
-		return err
-	}
-	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
-	return o.asset.MatchesSum(n, sum)
+	return o.copyVerified(dst, rc)
 }

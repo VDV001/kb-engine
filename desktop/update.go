@@ -51,7 +51,7 @@ type updateState struct {
 // проверка не ставит ничего, установка — только предложения, прошедшего подпись.
 type updateDesk struct {
 	u     *selfupdate.Updater // nil — сборка без тега
-	apply func(ctx context.Context, path, version string) error
+	apply func(ctx context.Context, path string, offer selfupdate.Offer) error
 	tmp   string // папка временных файлов сборки ("" — системная)
 
 	emit  func(updateState) // шаги и ход скачивания — странице (nil — тихо)
@@ -61,7 +61,7 @@ type updateDesk struct {
 	st    updateState
 }
 
-func newUpdateDesk(build string, src selfupdate.Source, pub ed25519.PublicKey, platform string, apply func(context.Context, string, string) error) *updateDesk {
+func newUpdateDesk(build string, src selfupdate.Source, pub ed25519.PublicKey, platform string, apply func(context.Context, string, selfupdate.Offer) error) *updateDesk {
 	d := &updateDesk{apply: apply, tmp: os.TempDir()}
 	v, err := domain.NewReleaseVersion(build)
 	if err != nil {
@@ -181,7 +181,7 @@ func (d *updateDesk) install(ctx context.Context, o selfupdate.Offer) error {
 	}
 	d.update(func(s *updateState) { s.Done, s.Phase = s.Total, "install" })
 	if d.apply != nil {
-		return d.apply(ctx, path, o.Version().String())
+		return d.apply(ctx, path, o)
 	}
 	return nil
 }
