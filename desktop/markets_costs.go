@@ -189,6 +189,9 @@ func rowsWithMoney(v *shopView, acc []markets.OzonAccrual, costs map[string]doma
 		m := &rowMoney{Units: e.Units, Sales: rub(e.Sales), Commission: rub(e.Commission), Delivery: rub(e.Delivery), Partners: rub(e.Partners),
 			Other: rub(e.Other.Add(e.Promotion)), Total: rub(e.Total), UnitCost: rub(e.UnitCost), HasCost: e.HasCost, Cost: rub(e.Cost())}
 		v.Products[i].Money, v.Products[i].OnAccount = m, m.Total
+		if len(v.Gaps) == 0 && (v.Economy == nil || v.Economy.Err == "") {
+			v.Products[i].UnitExpenses = e.UnitExpenses()
+		}
 		if e.HasCost {
 			pr := rub(e.Profit())
 			v.Products[i].Profit = &pr

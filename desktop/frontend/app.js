@@ -7791,12 +7791,22 @@ const shUnitScenarios = new Map();
 const shUnitFields = [
   ["price", "Цена продажи", "₽", true], ["cost", "Себестоимость", "₽", true],
   ["commission", "Комиссия", "%"], ["acquiring", "Эквайринг", "%"],
-  ["logistics", "Логистика", "₽"], ["lastMile", "Последняя миля", "₽"],
+  ["logistics", "Логистика", "₽"],
   ["storage", "Хранение", "₽"], ["returns", "Резерв на возвраты", "₽"],
   ["advertising", "Реклама (ДРР)", "%"], ["tax", "Налог", "%"],
 ];
 const shUnitDecimal = (value) => String(value).replace(".", ",");
 const shUnitDefault = (value) => Number.isFinite(value) ? shUnitDecimal(Number(value.toFixed(2))) : "";
+const shUnitActual = (fields) => Object.fromEntries(Object.entries(fields || {}).map(([name, value]) => [name, shUnitDefault(value)]));
+// ponytail: explicitly transfer one loaded CPC campaign at a time. Cabinet-wide
+// advertising needs a seller-to-advertising link and reports covering all campaigns.
+function shUnitCPC(p, report) {
+  if (report?.model !== "CPC" || report.from !== sh.v.from || report.to !== sh.v.to || !(p.money?.sales > 0)) return "";
+  const row = report.rows?.find((r) => r.sku === p.sku);
+  if (!row?.spend?.trim()) return "";
+  const ratio = Number(row.spend) / p.money.sales * 100;
+  return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
+}
 const shUnitResult = (result) => result
   ? `Прибыль на штуку: ${shUnitDecimal(result.profit)} ₽ · Маржа: ${shUnitDecimal(result.margin)} %`
   : "";
@@ -7817,21 +7827,41 @@ function shUnitEconomicsCard(p) {
   const key = JSON.stringify([sh.v.path, p.sku, p.article]);
   const state = shUnitScenarios.get(key) ?? { overrides: {} };
   shUnitScenarios.set(key, state);
+  const cpc = shUnitCPC(p, adsReport);
+  const account = cpc ? $("#ads-cab")?.selectedOptions[0]?.textContent : "";
   const fields = {
+    ...shUnitActual(p.unitExpenses),
+    ...(cpc && state.ads === adsReport ? { advertising: cpc } : {}),
     price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
     cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
     ...state.overrides,
   };
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="0"'}></label>`).join("");
+    `<label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ` placeholder="${name === "tax" ? "Вручную" : "Нет данных"}"`}></label>`).join("");
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
       <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      ${p.unitExpenses ? '<p class="note">Расходы по товару взяты из начислений Ozon за выбранный период. Значения можно изменить.</p>' : ""}
+      ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
       <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
     </form></details>`;
 }
+
+$("#mk-shop").addEventListener("click", (e) => {
+  const form = e.target.closest("[data-sh-unit-ads]")?.form;
+  if (!form) return;
+  const p = sh.v?.products[sh.sel], cpc = p && shUnitCPC(p, adsReport);
+  if (!cpc) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  state.ads = adsReport;
+  delete state.overrides.advertising;
+  form.elements.advertising.value = cpc;
+  state.answer = null;
+  if (state.pending) state.pending.edited = true;
+  form.querySelector("[data-sh-unit-output]").textContent = "";
+});
 
 $("#mk-shop").addEventListener("input", (e) => {
   const form = e.target.closest("form[data-sh-unit]");
@@ -7860,7 +7890,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const pending = { edited: false };
   state.pending = pending;
   state.answer = null;
-  form.querySelector("button").disabled = true;
+  form.querySelector('button[type="submit"]').disabled = true;
   output.textContent = "";
   let text;
   try {
@@ -7872,7 +7902,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   if (!pending.edited) state.answer = { fields, text };
   const current = $("#sh-card form[data-sh-unit]");
   if (current?.dataset.shUnit === key) {
-    current.querySelector("button").disabled = false;
+    current.querySelector('button[type="submit"]').disabled = false;
     current.querySelector("[data-sh-unit-output]").textContent = shUnitAnswer(state, Object.fromEntries(new FormData(current)));
   }
 });

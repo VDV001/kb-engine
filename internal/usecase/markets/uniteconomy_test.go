@@ -9,6 +9,33 @@ import (
 	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
 
+func TestOzonSKUUnitExpenses(t *testing.T) {
+	t.Parallel()
+	fee := func(sku string, typ int, amount int64) markets.OzonAccrual {
+		return markets.OzonAccrual{SKU: sku, Kind: markets.AccrualService, TypeID: typ, Amount: domain.NewMoney(amount)}
+	}
+	rows := []markets.OzonAccrual{
+		{SKU: "11", Kind: markets.AccrualSale, Qty: 2, Amount: domain.NewMoney(200000)},
+		{SKU: "11", Kind: markets.AccrualCommission, Amount: domain.NewMoney(-30000)},
+		fee("11", 32, -20000), fee("11", 29, -3000), fee("11", 98, -5000),
+		fee("11", 59, -4000), fee("11", 45, -1000),
+		fee("11", 1, -2000), fee("11", 1, 2000),
+		fee("", 41, -64000), fee("11", 41, -1000), fee("11", 79, -10000),
+	}
+	e := markets.OzonSKUEconomy(rows, func(string) (domain.Money, bool) { return domain.Money{}, false })[0]
+	m := e.UnitExpenses()
+	for name, want := range map[string]float64{"commission": 15, "logistics": 140, "returns": 25, "acquiring": 0} {
+		if got, ok := m[name]; !ok || got != want {
+			t.Errorf("%s = %v (present %v), want %v", name, got, ok, want)
+		}
+	}
+	for _, name := range []string{"storage", "advertising"} {
+		if _, ok := m[name]; ok {
+			t.Errorf("%s erroneously filled from an unrelated fee", name)
+		}
+	}
+}
+
 func TestOzonSKUEconomy(t *testing.T) {
 	// Выдуманный кабинет: брюки — две продажи и один возврат, у худи нет
 	// себестоимости, реклама без SKU в товары не попадает.

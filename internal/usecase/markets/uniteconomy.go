@@ -11,15 +11,56 @@ import (
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
-// SKUEconomy — деньги товара за период из начислений Ozon (#580): те же строки,
-// что «Деньги магазина», но по SKU и до рекламы — оплату за клик и продвижение
-// Ozon начисляет на магазин, без товара.
+// SKUEconomy — деньги товара за период из начислений Ozon (#580).
+// Рекламные списания без SKU входят только в деньги магазина.
 type SKUEconomy struct {
 	SKU   string
 	Units int // продано штук за вычетом возвратов
 	ShopEconomy
 	UnitCost domain.Money // себестоимость штуки
 	HasCost  bool
+	unitFees map[string]domain.Money
+}
+
+// UnitExpenses gives observed expenses for the calculator. A missing key
+// means no relevant accrual or a denominator unavailable for this period.
+func (e SKUEconomy) UnitExpenses() map[string]float64 {
+	out := make(map[string]float64, len(e.unitFees))
+	if e.Units <= 0 || e.Sales.Kopecks() <= 0 {
+		return out
+	}
+	for kind, fee := range e.unitFees {
+		if fee.Kopecks() > 0 { // чистое возмещение не является расходом
+			continue
+		}
+		if kind == "logistics" || kind == "returns" {
+			out[kind] = -float64(fee.Kopecks()) / (100 * float64(e.Units))
+			continue
+		}
+		if rate := -float64(fee.Kopecks()) * 100 / float64(e.Sales.Kopecks()); rate <= 100 {
+			out[kind] = rate
+		}
+	}
+	return out
+}
+
+func unitFeeKind(a OzonAccrual) string {
+	switch a.Kind {
+	case AccrualCommission:
+		return "commission"
+	case AccrualService:
+		switch a.TypeID {
+		case 29, 32, 98: // прямая логистика и доставка до места выдачи
+			return "logistics"
+		case 45, 59: // обработка возвратов и обратная логистика
+			return "returns"
+		case 1:
+			return "acquiring"
+		case 41, 54:
+			return "advertising"
+		}
+	}
+	return ""
 }
 
 // Cost — себестоимость проданного: штука × проданные штуки.
@@ -40,8 +81,11 @@ func (e SKUEconomy) Profit() domain.Money { return e.Total.Sub(e.Cost()) }
 func OzonSKUEconomy(acc []OzonAccrual, costOf func(sku string) (domain.Money, bool)) []SKUEconomy {
 	at := map[string]int{}
 	var out []SKUEconomy
+	unassignedAds := false
 	for _, a := range acc {
+		kind := unitFeeKind(a)
 		if a.SKU == "" {
+			unassignedAds = unassignedAds || kind == "advertising"
 			continue
 		}
 		i, ok := at[a.SKU]
@@ -52,6 +96,12 @@ func OzonSKUEconomy(acc []OzonAccrual, costOf func(sku string) (domain.Money, bo
 		}
 		e := &out[i]
 		e.add(a)
+		if kind != "" {
+			if e.unitFees == nil {
+				e.unitFees = make(map[string]domain.Money)
+			}
+			e.unitFees[kind] = e.unitFees[kind].Add(a.Amount)
+		}
 		if a.Kind == AccrualSale { // продажа — плюс штуки, возврат (минус) — минус
 			switch {
 			case a.Amount.Kopecks() > 0:
@@ -63,6 +113,9 @@ func OzonSKUEconomy(acc []OzonAccrual, costOf func(sku string) (domain.Money, bo
 	}
 	for i := range out {
 		out[i].UnitCost, out[i].HasCost = costOf(out[i].SKU)
+		if unassignedAds {
+			delete(out[i].unitFees, "advertising")
+		}
 	}
 	slices.SortFunc(out, func(a, b SKUEconomy) int {
 		return cmp.Or(cmp.Compare(b.Total.Kopecks(), a.Total.Kopecks()), cmp.Compare(a.SKU, b.SKU))

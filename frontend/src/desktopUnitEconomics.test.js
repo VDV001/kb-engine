@@ -5,14 +5,15 @@ import { describe, expect, it, vi } from 'vitest'
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
 const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('// Себестоимость из карточки'))
 
-function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' }))) {
+function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null) {
   document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
-  const shop = { v: { path: 'ozon:test' } }
-  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String)
+  const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', calculator + '\nreturn shUnitEconomicsCard')
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
+  shop.v.products = [product]
   const render = () => {
     select('#sh-card').innerHTML = renderCard(product)
     return select('form')
@@ -27,6 +28,37 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
+  it('подставляет расходы из начислений, показывает отсутствие данных и убирает отдельную последнюю милю', () => {
+    const { edit, product, render } = setup()
+    product.unitExpenses = { commission: 15.1, acquiring: 0, logistics: 140 }
+    let form = render()
+    expect(form.elements.commission.value).toBe('15,1')
+    expect(form.elements.acquiring.value).toBe('0')
+    expect(form.elements.logistics.value).toBe('140')
+    expect(form.elements.storage.value).toBe('')
+    expect(form.elements.storage.placeholder).toBe('Нет данных')
+    expect(form.elements.lastMile).toBeUndefined()
+    edit('commission', '14')
+    product.unitExpenses = { commission: 16, logistics: 155 }
+    form = render()
+    expect(form.elements.commission.value).toBe('14')
+    expect(form.elements.logistics.value).toBe('155')
+    expect(form.elements.acquiring.value).toBe('')
+  })
+
+  it('берёт расходы только из явно выбранной кампании за совпадающий период', () => {
+    const report = { campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07', rows: [{ sku: '1', spend: '75.00', sales: '100.00' }] }
+    const { product, render, select } = setup(undefined, report)
+    product.money.sales = 1000
+    expect(render().elements.advertising.value).toBe('')
+    select('[data-sh-unit-ads]').click()
+    expect(select('[name="advertising"]').value).toBe('7,5')
+    report.to = '2026-11-08'
+    render()
+    expect(select('[data-sh-unit-ads]')).toBeNull()
+    expect(select('[name="advertising"]').value).toBe('')
+  })
+
   it('сохраняет ручной сценарий, когда в новом периоде у товара нет схемы доставки', () => {
     const { edit, product, render, select } = setup()
     render()
