@@ -54,6 +54,25 @@ it('оставляет вручную заданный шлюз и снимае�
   expect($('#img-name').value).toBe('custom-vercel-model')
 })
 
+it('сбрасывает набранный ключ при ручной смене хоста, сохраняя его при правке пути', async () => {
+  const { $ } = await settings({
+    url: 'https://ai-gateway.vercel.sh/v1',
+    model: 'google/gemini-3-pro-image',
+    hasKey: true,
+  })
+  const address = $('#img-url')
+  const key = $('#img-key')
+  key.value = 'typed-for-vercel'
+  address.value = 'https://ai-gateway.vercel.sh/v2'
+  address.dispatchEvent(new Event('input'))
+  expect(key.value).toBe('typed-for-vercel')
+
+  address.value = 'https://openrouter.ai/api/v1'
+  address.dispatchEvent(new Event('input'))
+  expect(key.value).toBe('')
+  expect($('#img-key-saved').hidden).toBe(true)
+})
+
 it('показывает название шлюза в выбранном пресете', async () => {
   const { $ } = await settings({
     url: 'https://openrouter.ai/api/v1',
