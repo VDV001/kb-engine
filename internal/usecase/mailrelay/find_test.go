@@ -237,6 +237,10 @@ type slowBox struct {
 	delay time.Duration
 }
 
+func (b *slowBox) Claim(ctx context.Context, seq int64) (bool, error) {
+	return b.box.Claim(ctx, seq)
+}
+
 func (b *slowBox) Since(ctx context.Context, after int64) (mailrelay.Page, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()

@@ -71,6 +71,7 @@ func MailHandler(svc mail.Service, logf func(string, ...any)) http.Handler {
 	mux.HandleFunc("POST /api/mail/files", h.with(h.putFile))
 	mux.HandleFunc("GET /api/mail/files/{file}", h.with(h.getFile))
 	mux.HandleFunc("DELETE /api/mail/files/{file}", h.with(h.deleteFile))
+	mux.HandleFunc("POST /api/mail/claims/{seq}", h.with(h.claim))
 	mux.HandleFunc("POST /api/mail/{chat}", h.with(h.post))
 	mux.HandleFunc("GET /api/mail", h.with(h.since))
 	return mux
@@ -240,6 +241,20 @@ func (h mailRoutes) since(w http.ResponseWriter, r *http.Request, c mailCaller) 
 		First    int64     `json:"first"` // больше after+1 — часть истории ушла из журнала
 		More     bool      `json:"more"`
 	}{out, p.First, p.More})
+}
+
+func (h mailRoutes) claim(w http.ResponseWriter, r *http.Request, c mailCaller) {
+	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	if err != nil || seq <= 0 {
+		http.Error(w, "seq: positive number of the phone message", http.StatusBadRequest)
+		return
+	}
+	granted, err := h.svc.Claim(r.Context(), c.id, c.side, seq)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]bool{"granted": granted})
 }
 
 // maxPushBody bounds a subscription: адрес до 2048 и два ключа.

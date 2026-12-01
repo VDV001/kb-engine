@@ -19,6 +19,8 @@ import (
 // людей (не serve --tenants) или сервер старше ящика. Адрес и токен верные.
 var ErrNoMailbox = errors.New("kbserver: no mailbox")
 
+var errNoMailboxClaims = errors.New("kbserver: mailbox server needs an update to claim phone requests")
+
 // Отказы ящика по делу — обертки ErrRejected со своими словами в Describe:
 // общий совет ErrRejected «обновите до одной версии» здесь неверен (ревью #633).
 var (
@@ -122,6 +124,22 @@ func (c Client) MailPost(ctx context.Context, chat string, sealed []byte) (int64
 		return 0, err
 	}
 	return out.Seq, nil
+}
+
+// MailClaim grants this execution attempt permission to run the phone message.
+// An old server, a missing result, and a lost response never grant permission.
+func (c Client) MailClaim(ctx context.Context, seq int64) (bool, error) {
+	path := "/api/mail/claims/" + strconv.FormatInt(seq, 10)
+	var out struct {
+		Granted *bool `json:"granted"`
+	}
+	if err := c.mail(ctx, mailReq{method: http.MethodPost, path: path, want: http.StatusOK, notFound: errNoMailboxClaims}, &out); err != nil {
+		return false, err
+	}
+	if out.Granted == nil {
+		return false, fmt.Errorf("%w: %s: no claim result", ErrNotKB, path)
+	}
+	return *out.Granted, nil
 }
 
 // ErrNoSuchMailFile — файла в ящике нет: забран, удален по сроку (#658).

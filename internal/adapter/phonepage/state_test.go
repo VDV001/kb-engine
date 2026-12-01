@@ -448,7 +448,7 @@ if (typeof s.setPick === "function") {
   const bytes = new Uint8Array(payload.attach.size).fill(42);
   const entry = { chat: "c", counter: "9", upload: await stageUpload(pair, payload, bytes) };
   want(entry.upload.parts.length === 2, "large attachment is staged as encrypted pieces");
-  want(!JSON.stringify(entry.upload).includes("test.txt"), "file metadata is encrypted in storage");
+  want(!new TextDecoder().decode(entry.upload.meta).includes("test.txt"), "file metadata is encrypted in storage");
   const first = { id: "1".repeat(32), sha256: "a".repeat(64), size: entry.upload.parts[0].length };
   entry.upload = await uploadNext(entry.upload, async sealed => {
     want((await openFile(pair, sealed)).length === MAX_FILE_PLAIN, "piece uses mailbox encryption");

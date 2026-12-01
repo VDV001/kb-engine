@@ -12,6 +12,7 @@ const VERSION = 1;
 const HEADER = 33;
 const OVERHEAD = HEADER + 16;
 const MAX_SEALED = 64 << 10;
+export const MAX_MESSAGE_PLAIN = MAX_SEALED - OVERHEAD;
 const enc = new TextEncoder();
 // RESERVED — имена, занятые маршрутами ящика (domain.mailReserved).
 const RESERVED = new Set(["devices", "push", "notify", "files"]);
@@ -53,7 +54,7 @@ export async function seal(k, { chat, from, sender, counter }, plain, nonce) {
   if (!/^[a-z0-9-]{1,64}$/.test(chat) || RESERVED.has(chat)) throw new CryptoError("format", "чат: " + chat);
   if (from !== "phone" && from !== "desk") throw new CryptoError("format", "сторона: " + from);
   if (!(sender instanceof Uint8Array) || sender.length !== 8) throw new CryptoError("format", "отправитель: 8 байт");
-  if (!plain.length || plain.length > MAX_SEALED - OVERHEAD) throw new CryptoError("format", "текст: пустой или больше предела ящика");
+  if (!plain.length || plain.length > MAX_MESSAGE_PLAIN) throw new CryptoError("format", "текст: пустой или больше предела ящика");
   const iv = nonce ?? globalThis.crypto.getRandomValues(new Uint8Array(12));
   const header = new Uint8Array(HEADER);
   header[0] = VERSION;

@@ -5,14 +5,14 @@
 // Логика без DOM и сети — state.js (проверяется тестом в node). Вид — макет
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
-// Service worker (sw.js) — только push: «компьютер ответил», когда страница
-// закрыта. Работы без сети нет — страница всегда свежая с сервера.
-import { importKey, seal, open, sealFile, MAX_FILE_PLAIN } from "./crypto.js";
-import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, pieceBounds, forget } from "./state.js";
+import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
+import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { stageUpload, uploadNext, finishUpload } from "./outbound.js";
 
 const POLL_MS = 10_000; // решение 15.11: короткий опрос раз в 10 с
 const UNAUTH_MS = 60_000; // 401: реже, но не сдаемся — сервер мог ошибиться ненадолго
 const ONLINE_MS = 10 * 60_000; // последний ответ окна моложе — «на связи»
+const MAX_QUEUED_MEDIA = 32 * (1 << 20);
 const API = "../api/mail"; // относительно /m/: работает и под префиксом пути kb-сервера
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
@@ -33,7 +33,7 @@ async function kv(mode, fn) {
     const tx = d.transaction("kv", mode);
     const req = fn(tx.objectStore("kv"));
     tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = () => reject(tx.error);
+    tx.onerror = tx.onabort = () => reject(tx.error);
   });
 }
 const load = (k) => kv("readonly", (s) => s.get(k));
@@ -41,18 +41,30 @@ const save = (k, v) => kv("readwrite", (s) => s.put(v, k));
 // locked runs fn alone across tabs: экран «Домой» и вкладка браузера делят
 // одно состояние (ревью #636). Без Web Locks — как есть.
 const locked = (fn) => (navigator.locks ? navigator.locks.request("dvk-phone-state", fn) : fn());
+const sendLocked = (fn) => (navigator.locks ? navigator.locks.request("dvk-phone-outbox", fn) : fn());
 
 let st = null; // { pair, sender, counter, after, seen, chats, outbox, lastDesk, search, doc }
 const ui = { tab: "list", view: "", chat: "", kind: "", memEdit: "", memDraft: null }; // view: chat | doc | desk | ""
 let timer = 0;
 
-// persist writes the state; счетчик — наибольший из своего и записанного
-// другой вкладкой, иначе вкладка с устаревшим счетчиком откатит его.
-async function persist() {
+const currentPair = (state, stored) => stored?.pair?.token === state.pair.token && sameKey(stored.pair.keyId, state.pair.keyId);
+const sameItem = (a, b) => a?.chat === b.chat && (b.counter ? a.counter === b.counter : a.sealed === b.sealed);
+const storedQueue = (state, stored) => (stored.outbox || []).map((item) =>
+  state.outbox?.some((old) => old.drop && sameItem(old, item)) ? { ...item, drop: true } : item);
+const serialState = (state) => ({ ...state, counter: state.counter.toString() });
+
+// Сохранение экрана не перезаписывает исходящие, которые уже обновила другая вкладка.
+async function persist(pairing = false) {
+  const state = st;
+  if (!state) return;
   await locked(async () => {
     const stored = await load("state");
-    st.counter = mergeCounter(st.counter, stored?.counter);
-    await save("state", { ...st, counter: st.counter.toString() });
+    if (st !== state || (!pairing && !currentPair(state, stored))) return;
+    if (stored?.pair && sameKey(stored.pair.keyId, state.pair.keyId)) {
+      state.counter = mergeCounter(state.counter, stored.counter);
+      state.outbox = storedQueue(state, stored);
+    }
+    await save("state", serialState(state));
   });
 }
 
@@ -69,7 +81,7 @@ async function pairFromFragment() {
     return false;
   }
   st = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: m[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
-  await persist();
+  await persist(true);
   note("Телефон привязан. Задачи выполнит компьютер с открытым окном DVK.", false);
   return true;
 }
@@ -97,7 +109,12 @@ async function boot() {
 const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
-const swReady = pushSupported ? navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready) : null;
+const swReady = "serviceWorker" in navigator
+  ? navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+    .then(() => navigator.serviceWorker.ready)
+    .catch(() => navigator.serviceWorker.getRegistration())
+    .catch(() => null)
+  : null;
 let pushKey = null; // открытый ключ VAPID сервера; "" — на сервере push выключен
 
 async function serverPushKey() {
@@ -123,7 +140,8 @@ async function pushSync() {
   let view;
   try {
     const key = await serverPushKey(), serverOn = key !== "";
-    let sub = pushSupported && serverOn ? await (await swReady).pushManager.getSubscription() : null;
+    const reg = pushSupported && serverOn ? await swReady : null;
+    let sub = reg?.active ? await reg.pushManager.getSubscription() : null;
     // Подписка другим ключом (перепривязка, новый ключ сервера) мертва: сервисы
     // push отклоняют ее молча. Снимаем — карточка предложит включить заново.
     if (sub && !sameKey(sub.options.applicationServerKey, unb64url(key))) {
@@ -148,6 +166,7 @@ $("push-btn").addEventListener("click", async () => {
   btn.disabled = true;
   try {
     const reg = await swReady;
+    if (!reg?.active) throw new Error("Служба уведомлений пока не запущена.");
     if (btn.dataset.action === "on") {
       if ((await Notification.requestPermission()) !== "granted") throw new Error("разрешение не дано");
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(await serverPushKey()) });
@@ -430,19 +449,13 @@ function paintChat(c, follow) {
       li.className = "desk";
       paintText(li, m.text);
       if (m.sources?.length) li.append(chips(m.sources));
-      if (m.model) { // какой моделью написан ответ (#685): как под ответом в окне
-        const tag = document.createElement("span");
-        tag.className = "meta";
-        tag.textContent = m.model.split("/").pop();
-        li.append(tag);
-      }
     } else {
       li.className = m.who + (m.who === "me" && m.sent === false ? " unsent" : "");
       li.textContent = m.text;
       if (m.who === "me" && m.sent === false) {
         const meta = document.createElement("span");
         meta.className = "meta";
-        meta.textContent = "в очереди · уйдет при связи";
+        meta.textContent = m.refusal || "в очереди · уйдет при связи";
         li.append(meta);
       }
       if (m.window) { // вопрос задан в окне DVK на компьютере (#669)
@@ -452,32 +465,39 @@ function paintChat(c, follow) {
         li.append(meta);
       }
     }
+    if (m.model || m.executor) {
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.textContent = [m.executor, m.model?.split("/").pop()].filter(Boolean).join(" · ");
+      li.append(meta);
+    }
     return li;
   });
   for (const f of c.remember || []) items.push(memCard(f)); // «Запомнить о Вас?» — как в окне (#647)
   if (c.pending) {
-    const li = document.createElement("li"), sp = document.createElement("span");
+    const li = document.createElement("li"), sp = document.createElement("span"), detail = document.createElement("div");
     li.className = "wait";
     sp.className = "spin";
-    const v = waitView(c, !!asleep(st, Date.now())); // отправлено → принял → шаг (#646)
-    li.append(sp, document.createTextNode(v.text));
+    const v = waitView(c, navigator.onLine && !!asleep(st, Date.now())); // отправлено → принял → шаг (#646)
+    detail.textContent = v.text;
+    li.append(sp, detail);
     if (v.step) { // ход модели подписью окна
       const step = document.createElement("div");
       step.className = "step";
       step.textContent = v.step;
-      li.append(step);
+      detail.append(step);
     }
     items.push(li);
   }
   $("msgs").replaceChildren(...items);
-  const since = asleep(st, Date.now());
+  const since = navigator.onLine && c.pending && asleep(st, Date.now());
   $("asleep").hidden = !since;
   if (since) {
     const b = document.createElement("b");
-    b.textContent = "Компьютер не отвечает" + (since ? " с " + hhmm(since) : "");
+    b.textContent = (c.executor || "Компьютер") + " не отвечает с " + hhmm(since);
     const s = document.createElement("span");
     s.textContent = c.accepted // принятый вопрос окно не переспросит (ревью #653)
-      ? "Окно DVK замолчало посреди ответа: когда оно откроется, задайте вопрос еще раз."
+      ? "Окно DVK перестало отвечать. Проверьте компьютер перед повтором запроса."
       : "Вопрос ждет в ящике и уйдет в работу, когда окно DVK на компьютере откроется. Страницу можно закрыть.";
     $("asleep").replaceChildren(b, s);
   }
@@ -494,14 +514,17 @@ function paintDoc() {
 }
 
 function paintDesk() {
-  const since = asleep(st, Date.now()), last = st.lastDesk || 0;
+  const offline = !navigator.onLine, last = st.lastDesk || 0;
+  const since = !offline && asleep(st, Date.now());
+  const connected = !offline && last && Date.now() - last < ONLINE_MS;
   for (const pc of [$("desk"), $("desk-main")]) {
-    pc.className = "pc" + (since ? " off" : last && Date.now() - last < ONLINE_MS ? " on" : "");
-    pc.textContent = since ? "спит с " + hhmm(since) : last && Date.now() - last < ONLINE_MS ? "на связи" : last ? "ответ в " + when(last) : "компьютер";
+    pc.className = "pc" + (offline || since ? " off" : connected ? " on" : "");
+    pc.textContent = offline ? "нет сети" : since ? "спит с " + hhmm(since) : connected ? "на связи" : last ? "ответ в " + when(last) : "компьютер";
+    pc.setAttribute("aria-label", offline ? "Компьютер: телефон без сети" : "Компьютер");
   }
   $("desk-main").hidden = ui.view === "desk";
-  $("kv-link").textContent = since ? "не отвечает с " + hhmm(since) : last ? "последний ответ " + when(last) + " " + hhmm(last) : "ответов еще не было";
-  $("kv-link").className = since ? "off" : last && Date.now() - last < ONLINE_MS ? "ok" : "";
+  $("kv-link").textContent = offline ? "телефон без сети" : since ? "не отвечает с " + hhmm(since) : last ? "последний ответ " + when(last) + " " + hhmm(last) : "ответов еще не было";
+  $("kv-link").className = offline || since ? "off" : connected ? "ok" : "";
   $("kv-server").textContent = location.host;
   $("kv-key").textContent = "id " + hex(st.pair.keyId).slice(0, 8) + " · только здесь и на компьютере";
 }
@@ -519,72 +542,136 @@ async function api(path, init = {}) {
   return fetch(path, { ...init, cache: "no-store", headers: { ...(init.headers || {}), "X-KB-Token": st.pair.token } });
 }
 
-// --- отправка: запрос запечатан один раз и лежит в исходящих; повтор — те же
-// байты (сервер склеит дубль), свое из ящика отметит вопрос доставленным.
-async function send(chat, payload, mark) {
-  await locked(async () => {
+// Все изменения очереди сразу записываются вместе с номером и состоянием чата.
+async function updateQueue(change, clearDraft) {
+  const state = st;
+  return locked(async () => {
     const stored = await load("state");
-    st.counter = mergeCounter(st.counter, stored?.counter) + 1n; // счетчик — до отправки
-    const sealed = await seal(st.pair, { chat, from: "phone", sender: st.sender, counter: st.counter }, enc.encode(JSON.stringify(payload)));
-    st.outbox.push({ chat, sealed: b64(sealed), counter: st.counter.toString() }); // счетчик — отметить «отправлено» (posted)
-    mark?.(st.counter.toString());
-    await save("state", { ...st, counter: st.counter.toString() });
+    if (!state || st !== state || !currentPair(state, stored)) throw new Error("Привязка телефона изменилась.");
+    const next = { ...state, counter: mergeCounter(state.counter, stored.counter), outbox: storedQueue(state, stored) };
+    const changed = await change(next);
+    if (!changed) {
+      state.outbox = next.outbox;
+      return false;
+    }
+    await kv("readwrite", (s) => {
+      s.put(serialState(next), "state");
+      if (clearDraft) s.delete(clearDraft);
+    });
+    if (st === state) Object.assign(state, next);
+    return true;
   });
+}
+
+function copyChat(state, chat) {
+  const c = state.chats[chat];
+  if (!c) return null;
+  const copy = { ...c, msgs: c.msgs.map((message) => ({ ...message })) };
+  state.chats = { ...state.chats, [chat]: copy };
+  return copy;
+}
+
+// Повтор доставки использует тот же номер и тот же шифротекст.
+async function enqueue(chat, payload, mark, { upload, clearDraft } = {}) {
+  await updateQueue(async (next) => {
+    const counter = (next.counter += 1n).toString();
+    let data;
+    if (upload) {
+      // ponytail: квота зашифрованных медиа — 32 МиБ на телефон. Для больших
+      // очередей нужен отдельный стор с кусочной записью и управлением квотой.
+      const bytes = [...next.outbox.map((item) => item.upload), upload].reduce((sum, item) =>
+        sum + (item?.parts.reduce((n, part) => n + part.byteLength, 0) || 0), 0);
+      if (bytes > MAX_QUEUED_MEDIA) throw new Error("В офлайн-очереди уже 32 МБ вложений. Дождитесь отправки части файлов.");
+      data = { upload };
+    } else {
+      const sealed = await seal(next.pair, { chat, from: "phone", sender: next.sender, counter }, enc.encode(JSON.stringify(payload)));
+      data = { sealed: b64(sealed) };
+    }
+    if (mark) mark(copyChat(next, chat), counter, hex(next.sender));
+    next.outbox.push({ chat, counter, ...data });
+    return true;
+  }, clearDraft);
+}
+
+async function send(chat, payload) {
+  await enqueue(chat, payload);
   await flush();
 }
 
-async function ask(text) {
-  const chat = ui.chat, c = st.chats[chat], p = { kind: "question", text };
+async function ask(chat, text, clearDraft) {
+  const state = st, c = state.chats[chat], p = { kind: "question-v2", text };
   const pk = c && c.msgs.some((x) => x.who === "desk") ? pickToSend(c) : null; // выбор (#657) — только измененный и в чате, который окно знает
   if (pk) p.pick = { model: pk.model, only: pk.only };
   const att = ui.attach?.chat === chat ? ui.attach : null; // файл — того чата, где его приложили (ревью #661)
-  if (att) { // «+» (#650): файл — кусками в файлах ящика, вопрос называет их по порядку
-    ui.attach = null;
-    const pieces = [];
-    try {
-      const data = new Uint8Array(await att.file.arrayBuffer());
-      const bounds = pieceBounds(data.length, MAX_FILE_PLAIN);
-      for (const [i, [a, b]] of bounds.entries()) {
-        note("Файл уходит: кусок " + (i + 1) + " из " + bounds.length + "…", false);
-        pieces.push(await putPiece(await sealFile(st.pair, data.subarray(a, b))));
-      }
-      p.attach = { name: att.file.name, type: att.file.type, size: data.length, pieces };
-    } catch (err) {
-      // Загруженное без вопроса никому не нужно — убрать; файл и текст остаются
-      // для повтора, вопрос не ушел (ревью #661).
-      for (const f of pieces) api(API + "/files/" + f.id, { method: "DELETE" }).catch(() => {});
-      ui.attach = att;
-      err.kept = true;
-      throw err;
-    }
+  let upload;
+  if (att) {
+    p.attach = { name: att.file.name, type: att.file.type, size: att.file.size };
+    upload = await stageUpload(state.pair, p, new Uint8Array(await att.file.arrayBuffer()));
   }
-  const shown = att ? "📎 " + att.file.name + (text ? "\n" + text : "") : text;
-  await send(chat, p, (counter) => {
-    asked(c, shown, counter, Date.now());
-    if (att) c.msgs[c.msgs.length - 1].attach = true; // отказ по нему — словами про файл
+  if (st !== state) throw new Error("Привязка телефона изменилась.");
+  await enqueue(chat, p, (saved, counter, sender) => {
+    if (!saved) throw new Error("Чат удалён.");
+    if (!saved.msgs.length) saved.title = Array.from(text || att?.file.name || "Новый чат").slice(0, 60).join("");
+    const shown = att ? "📎 " + att.file.name + (text ? "\n" + text : "") : text;
+    asked(saved, shown, counter, Date.now(), sender);
+    if (att) saved.msgs.at(-1).attach = true;
+  }, { upload, clearDraft });
+  if (ui.attach === att) ui.attach = null;
+}
+
+async function updateHead(item, { patch, delivered, refusal } = {}) {
+  return updateQueue((next) => {
+    const head = next.outbox[0];
+    if (!sameItem(head, item) || (patch && head.drop)) return false;
+    if (patch) next.outbox[0] = { ...head, ...patch };
+    else {
+      next.outbox.shift();
+      if (!head.drop && (delivered || refusal)) {
+        copyChat(next, item.chat);
+        posted(next, item, refusal);
+      }
+    }
+    return true;
   });
 }
 
-// flush posts the outbox in order; неотправленное остается до следующего опроса.
-// По одному: опрос и отправка не шлют и не снимают один запрос дважды (ревью #636).
-const flush = single(async () => {
-  while (st?.outbox.length) {
-    const o = st.outbox[0];
-    if (o.drop) { st.outbox.shift(); continue; } // удаленного чата (forget): не отправлять
-    const r = await api(API + "/" + o.chat, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sealed: o.sealed }) });
+// ponytail: повтор после потери ответа на загрузку куска может оставить на
+// сервере лишний шифротекст до штатного TTL. Сообщение остаётся идемпотентным.
+// При заметной нагрузке файлам нужен серверный ключ идемпотентности.
+const flush = single(() => sendLocked(async () => {
+  const state = st;
+  if (!state || !navigator.onLine) return;
+  await updateQueue(() => false); // исходящие могли обновиться в другой вкладке
+  while (st === state && state.outbox.length) {
+    const item = state.outbox[0];
+    if (item.drop) { await updateHead(item); continue; }
+    if (item.upload) {
+      try {
+        const patch = item.upload.parts.length
+          ? { upload: await uploadNext(item.upload, (part) => putPiece(part, state)) }
+          : { upload: null, sealed: await finishUpload(state.pair, state.sender, item) };
+        if (st === state) await updateHead(item, { patch });
+      } catch (err) {
+        if (!err.permanent || st !== state) throw err;
+        await updateHead(item, { refusal: err.message });
+        note(err.message);
+      }
+      continue;
+    }
+    const r = await api(API + "/" + item.chat, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sealed: item.sealed }) });
+    if (st !== state) return;
     if (r.status === 401) throw unauth();
     if (r.status === 400 || r.status === 413) { // отказ насовсем: не затыкать исходящие
-      if (st.outbox[0] === o) st.outbox.shift();
-      note("Сервер не принял запрос: " + (await r.text()));
+      const refusal = "Сервер не принял запрос: " + (await r.text());
+      await updateHead(item, { refusal });
+      note(refusal);
       continue;
     }
     if (!r.ok) throw new Error("kb-сервер ответил " + r.status);
-    if (st.outbox[0] === o) st.outbox.shift(); // снимать только отправленное
-    posted(st, o);
-    await persist();
-    if (ui.view === "chat" && ui.chat === o.chat) show(); // «Ждет отправки» → «Отправлено» сразу
+    await updateHead(item, { delivered: true });
+    if (ui.view === "chat" && ui.chat === item.chat) show();
   }
-});
+}));
 
 function unauth() {
   const e = new Error("unauth");
@@ -597,26 +684,32 @@ function unauth() {
 // не вторая цепочка таймеров.
 const poll = single(async () => {
   clearTimeout(timer);
+  const state = st;
+  if (!state || !navigator.onLine) { show(false); return; }
   let wait = POLL_MS, changed = false;
   try {
     await flush();
-    for (let more = true; more && st;) {
-      const r = await api(API + "?after=" + st.after);
+    for (let more = true; more && st === state;) {
+      const r = await api(API + "?after=" + state.after);
+      if (st !== state) return;
       if (r.status === 401) throw unauth();
       if (r.status === 429) { wait = 1000 * (Number(r.headers.get("Retry-After")) || 10); break; }
       if (r.status === 404) { note("На kb-сервере нет ящика для телефона: сервер старше чата с телефона."); break; }
       if (!r.ok) throw new Error("kb-сервер ответил " + r.status);
       const page = await r.json();
-      const before = st.after;
+      if (st !== state) return;
+      const before = state.after;
       for (const m of page.messages) {
         let o = null;
-        try { o = await open(st.pair, m.chat, m.from, unb64(m.sealed)); } catch { /* чужое или поддельное */ }
-        if (take(st, m, o)) changed = true;
+        try { o = await open(state.pair, m.chat, m.from, unb64(m.sealed)); } catch { /* чужое или поддельное */ }
+        if (st !== state) return;
+        if (take(state, m, o)) changed = true;
       }
-      if (st.after !== before) await persist();
+      if (state.after !== before) await persist();
       more = page.more && page.messages.length > 0;
     }
   } catch (e) {
+    if (st !== state) return;
     if (e.unauth) {
       wait = UNAUTH_MS; // ключ и история целы: отвязали — привяжите заново, сбой — пройдет сам
       note("kb-сервер не пускает телефон. Если его отвязали в окне DVK — привяжите заново; иначе повторим через минуту.");
@@ -624,6 +717,7 @@ const poll = single(async () => {
       note("Нет связи с kb-сервером: " + e.message + ". Повторим через 10 с.");
     }
   }
+  if (st !== state) return;
   show(false); // и без новостей: «спит» и «на связи» зависят от часов
   if (changed && ui.view === "chat") show(true);
   // Скрытая вкладка не опрашивает и не пишет: с ней делит состояние вкладка на
@@ -635,8 +729,58 @@ const poll = single(async () => {
 function openChat(id) {
   ui.chat = id;
   ui.view = "chat";
+  restoreDraft(id);
   show(true);
   askDesk();
+}
+
+const draftKey = (state, chat) => "draft:" + hex(state.pair.keyId) + ":" + chat;
+let draftWrites = Promise.resolve();
+let draftRevision = 0;
+let restoringDraft = 0;
+const fitDraft = () => {
+  const q = $("q");
+  q.style.height = "";
+  if (q.value) q.style.height = Math.min(q.scrollHeight, innerHeight * 0.4) + "px";
+};
+
+function saveDraft() {
+  const state = st, chat = ui.chat, value = $("q").value;
+  ++draftRevision;
+  if (!state?.chats[chat]) return;
+  const key = draftKey(state, chat);
+  draftWrites = draftWrites.then(async () => {
+    const sealed = value ? await sealFile(state.pair, enc.encode(value)) : null;
+    await locked(async () => {
+      if (st !== state || !currentPair(state, await load("state"))) return;
+      if (sealed) await save(key, sealed);
+      else await kv("readwrite", (s) => s.delete(key));
+    });
+  }).catch((err) => note("Не удалось сохранить черновик: " + err.message));
+}
+
+async function restoreDraft(chat) {
+  const state = st, revision = ++draftRevision;
+  restoringDraft = revision;
+  $("q").value = "";
+  fitDraft();
+  try {
+    await draftWrites;
+    const sealed = await load(draftKey(state, chat));
+    if (!sealed) return;
+    const value = new TextDecoder().decode(await openFile(state.pair, sealed));
+    if (st === state && ui.chat === chat && revision === draftRevision) {
+      $("q").value = value;
+      fitDraft();
+    }
+  } catch (err) {
+    note("Не удалось открыть черновик: " + err.message);
+  } finally {
+    if (restoringDraft === revision) {
+      restoringDraft = 0;
+      if (st === state && ui.chat === chat && ui.view === "chat") show(false);
+    }
+  }
 }
 
 // askDesk asks the window for its model and sources (#647) — не чаще раза в
@@ -682,9 +826,15 @@ $("chat-rename").addEventListener("click", async () => {
 $("chat-delete").addEventListener("click", async () => {
   const id = ui.chat, c = st.chats[id];
   if (!c || !confirm("Удалить чат «" + c.title + "»? Он исчезнет и на телефоне, и в окне DVK на компьютере. В окне его можно вернуть из корзины в течение недели.")) return;
-  forget(st, id);
+  await draftWrites;
+  await updateQueue((next) => {
+    next.chats = { ...next.chats };
+    next.gone = { ...next.gone };
+    next.outbox = next.outbox.map((item) => item.chat === id ? { ...item } : item);
+    forget(next, id);
+    return true;
+  }, draftKey(st, id));
   ui.view = "";
-  await persist();
   show(false);
   try { await send(id, { kind: "delete", text: "chat" }); } catch (err) { note(err.unauth ? "kb-сервер не пускает телефон: удаление уйдет, когда пустит." : "Пока не отправлено: " + err.message + ". Уйдет со следующим опросом."); }
 });
@@ -739,7 +889,7 @@ async function startVoice(mode) {
     const all = new Float32Array(chunks.reduce((n, a) => n + a.length, 0));
     let at = 0;
     for (const a of chunks) { all.set(a, at); at += a.length; }
-    try { await sendVoice(chat, mode, wavOf(all, rate)); } catch (err) { note(err.unauth ? "kb-сервер не пускает телефон: голос не ушел." : "Голос не отправлен: " + err.message); }
+    try { await sendVoice(chat, mode, wavOf(all, rate)); } catch (err) { note("Запись не сохранилась на телефоне: " + err.message); }
     show();
   };
   const away = () => { if (document.hidden) stop(false); }; // ушел со страницы — микрофон закрывается, запись не уходит
@@ -775,38 +925,44 @@ async function startVoice(mode) {
 
 // putPiece puts a sealed piece into the mailbox files and names it: три
 // попытки — запись и файл не пропадают от одного сбоя сети.
-async function putPiece(sealed) {
+async function putPiece(sealed, state) {
   let r = null;
   for (const wait of [0, 2000, 5000]) {
     if (wait) await new Promise((ok) => setTimeout(ok, wait));
+    if (st !== state || !navigator.onLine) throw new Error("Нет связи с kb-сервером");
     try { r = await api(API + "/files", { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: sealed }); } catch { r = null; continue; }
     if (r.status < 500 && r.status !== 429) break;
   }
   if (!r) throw new Error("нет связи с kb-сервером");
   if (r.status === 401) throw unauth();
-  if (r.status === 501 || r.status === 404 || r.status === 400 || r.status === 415) throw new Error("kb-сервер старше файлов с телефона");
+  if (r.status === 501 || r.status === 404) throw new Error("На kb-сервере ещё нет поддержки файлов с телефона");
   if (r.status === 429) throw new Error("много файлов подряд — подождите немного");
-  if (r.status === 413) throw new Error("кусок больше предела kb-сервера");
+  if ([400, 413, 415].includes(r.status)) throw Object.assign(new Error("kb-сервер отказался принять вложение"), { permanent: true });
   if (!r.ok) throw new Error("kb-сервер ответил " + r.status);
   const { id } = await r.json();
+  if (typeof id !== "string" || !/^[0-9a-f]{32}$/.test(id)) throw new Error("kb-сервер вернул неверный номер файла");
   return { id, sha256: hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", sealed))), size: sealed.length };
 }
 
-// sendVoice puts the recording into the mailbox files and names it in chat:
-// три попытки — запись 90 с не пропадает от одного сбоя сети.
 async function sendVoice(chat, mode, wav) {
-  const file = await putPiece(await sealFile(st.pair, wav));
-  const c = st.chats[chat];
+  const state = st, c = state?.chats[chat];
+  if (!c) throw new Error("Чат удалён.");
   const pk = mode === "ask" && c && c.msgs.some((x) => x.who === "desk") ? pickToSend(c) : null; // выбор (#657) — как у текстового вопроса
-  await send(chat, { kind: "voice", text: mode, file, ...(pk && { pick: { model: pk.model, only: pk.only } }) }, (counter) => {
-    if (!c) return;
+  const payload = { kind: "voice-v2", text: mode, ...(pk && { pick: { model: pk.model, only: pk.only } }) };
+  const upload = await stageUpload(state.pair, payload, wav);
+  if (st !== state) throw new Error("Привязка телефона изменилась.");
+  await enqueue(chat, payload, (saved, counter, sender) => {
+    if (!saved) throw new Error("Чат удалён.");
     if (mode === "ask") {
-      asked(c, "🎤 вопрос голосом", counter, Date.now());
-      c.msgs[c.msgs.length - 1].voice = true;
+      if (!saved.msgs.length) saved.title = "Голосовой вопрос";
+      asked(saved, "🎤 вопрос голосом", counter, Date.now(), sender);
+      saved.msgs.at(-1).voice = true;
     } else {
-      c.listening = Date.now();
+      saved.listeningRequest = { counter, sender };
     }
-  });
+  }, { upload });
+  note("Запись сохранена на телефоне.", false);
+  poll();
 }
 
 // localRussianVoice is a Russian voice of the device itself: сетевой голос
@@ -821,21 +977,32 @@ function paintVoice(c) {
   $("att").hidden = !att;
   if (att) $("att").textContent = "📎 " + att.file.name + " · убрать";
   const hear = st.desk?.hear || "";
-  $("mic").hidden = $("talk").hidden = !hear; // окно не слышит — кнопок нет
+  const canRecord = !!navigator.mediaDevices?.getUserMedia && typeof AudioContext === "function";
+  $("mic").hidden = $("talk").hidden = !canRecord || (!!st.desk && !hear);
   $("mic").setAttribute("aria-pressed", String(rec?.mode === "dictate"));
   $("talk").setAttribute("aria-pressed", String(rec?.mode === "ask"));
   // Окно одно на все телефоны и серверы: распознавание ждет очереди — 5 минут.
   // Старое true без времени — не повод для тревоги.
   const waitedTooLong = typeof c?.listening === "number" && Date.now() - c.listening > 300_000;
-  if (waitedTooLong) { delete c.listening; note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false); persist(); }
+  if (waitedTooLong) { delete c.listening; delete c.listeningRequest; note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false); persist(); }
   $("ask-note").textContent = rec ? (rec.mode === "ask" ? "слушаю вопрос · пауза — конец" : "слушаю · нажмите еще раз, чтобы закончить") + (hear ? " · " + hearNote(hear) : "")
     : c?.listening ? "компьютер распознает…"
+      : c?.listeningRequest ? "запись сохранена · ждёт отправки"
       : hear && hear !== "device" ? "переписка зашифрована · голос " + hearNote(hear) // до нажатия, а не после (повторное ревью #660)
         : "ответ считает компьютер · переписка зашифрована";
   if (!c) return;
-  if (c.heard !== undefined) { // диктовка: текст — в поле, отправляет человек
+  if (c.listenError) {
+    note(c.listenError);
+    delete c.listenError;
+    persist();
+  }
+  if (c.heard !== undefined && !restoringDraft) { // после черновика, чтобы не затереть его диктовкой
     const q = $("q");
-    if (c.heard) q.value = (q.value.trim() ? q.value.trimEnd() + " " : "") + c.heard;
+    if (c.heard) {
+      q.value = (q.value.trim() ? q.value.trimEnd() + " " : "") + c.heard;
+      fitDraft();
+      saveDraft();
+    }
     else note("Компьютер не расслышал слов.", false);
     delete c.heard;
     persist();
@@ -881,9 +1048,9 @@ $("file").addEventListener("change", () => {
 });
 $("att").addEventListener("click", () => { ui.attach = null; show(); }); // нажатие на плашку — убрать файл
 
-$("q").addEventListener("input", () => { // поле растет с текстом до 40% экрана
-  $("q").style.height = "auto";
-  $("q").style.height = $("q").scrollHeight + "px";
+$("q").addEventListener("input", () => {
+  fitDraft();
+  saveDraft();
 });
 $("msgs").addEventListener("input", (e) => { if (e.target.dataset?.memText) ui.memDraft = e.target.value; });
 $("msgs").addEventListener("click", async (e) => { // «Запомнить о Вас?» (#647)
@@ -926,7 +1093,7 @@ $("pick").addEventListener("click", async (e) => {
   }
   if (cur.only.length === v.choices.length) cur.only = []; // все, что дает окно, — «как в окне»
   setPick(c, cur);
-  await save("state", { ...st, counter: st.counter.toString() });
+  await persist();
   paintChoice(c);
 });
 $("ctx").addEventListener("click", () => { // нажатие на круг — что значит заполнение
@@ -935,26 +1102,28 @@ $("ctx").addEventListener("click", () => { // нажатие на круг — �
 });
 $("ask").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const text = $("q").value.trim() || (ui.attach?.chat === ui.chat ? "Что в этом файле?" : "");
-  if (!text || !ui.chat) return;
-  const c = st.chats[ui.chat];
-  if (!c.msgs.length) c.title = text.slice(0, 60);
+  const chat = ui.chat, field = $("q");
+  const text = field.value.trim() || (ui.attach?.chat === chat ? "Что в этом файле?" : "");
+  if (!text || !st?.chats[chat] || $("send").disabled) return;
+  const clearDraft = draftKey(st, chat);
   $("send").disabled = true;
-  $("q").value = "";
-  $("q").style.height = "";
+  field.disabled = true;
   try {
-    await ask(text);
-    note("");
-  } catch (err) {
-    if (err.kept) { // файл не ушел — и вопрос не ушел: вернуть текст, сказать правду
-      if ($("q").value === "" && text !== "Что в этом файле?") $("q").value = text;
-      note("Файл не отправлен: " + err.message + ". Вопрос и файл остались — отправьте еще раз.");
-    } else {
-      note(err.unauth ? "kb-сервер не пускает телефон: вопрос сохранен и уйдет, когда пустит." : "Пока не отправлено: " + err.message + ". Уйдет со следующим опросом.");
+    await draftWrites;
+    await ask(chat, text, clearDraft);
+    if (ui.chat === chat) {
+      field.value = "";
+      fitDraft();
     }
+    note(navigator.onLine ? "" : "Сохранено на телефоне. Отправим, когда появится сеть.", false);
+    poll();
+  } catch (err) {
+    note("Не удалось поставить вопрос в очередь: " + err.message);
+  } finally {
+    field.disabled = false;
+    $("send").disabled = false;
+    show(true);
   }
-  $("send").disabled = false;
-  show(true);
 });
 $("q").addEventListener("keydown", (e) => { // Enter на компьютерной клавиатуре планшета — отправить, Shift+Enter — строка
   if (e.key === "Enter" && !e.shiftKey && !e.isComposing && wide.matches) { e.preventDefault(); $("ask").requestSubmit(); }
@@ -998,6 +1167,8 @@ $("doc-ask").addEventListener("click", () => {
   ui.tab = "list";
   openChat(id);
   $("q").value = "По документу «" + st.doc.title + "»: ";
+  fitDraft();
+  saveDraft();
   $("q").focus();
 });
 let unpairArmed = 0;
@@ -1008,15 +1179,23 @@ $("unpair").addEventListener("click", async () => {
     return;
   }
   clearTimeout(timer);
-  try { // забытый телефон не должен звенеть: подписку — с сервера и из браузера
-    await (await swReady)?.pushManager.getSubscription().then((s) => s?.unsubscribe());
-    await api(API + "/push", { method: "DELETE" });
-  } catch { /* привязку стираем все равно */ }
-  await kv("readwrite", (s) => s.delete("state"));
+  const token = st?.pair.token;
   st = null;
+  await locked(() => kv("readwrite", (s) => s.clear()));
+  // Отвязка локальна. Подписку сбрасываем по возможности, не оставляя ключ
+  // на телефоне из-за отсутствия сети или неработающего service worker.
+  if (token) fetch(API + "/push", { method: "DELETE", keepalive: true, headers: { "X-KB-Token": token } }).catch(() => {});
+  navigator.serviceWorker?.getRegistration().then((r) => r?.pushManager?.getSubscription()).then((s) => s?.unsubscribe()).catch(() => {});
   location.reload();
 });
 wide.addEventListener("change", () => show(false));
+addEventListener("online", () => { if (st) { poll(); pushSync(); } });
+addEventListener("offline", () => {
+  if (st) {
+    show(false);
+    note("Нет сети. Вопросы, записи и файлы можно сохранить на телефоне.", false);
+  }
+});
 
 // --- тема: как в системе → светлая → темная, как кнопка окна на Маке. Выбор —
 // удобство этого телефона (localStorage); theme.js применяет его до отрисовки.

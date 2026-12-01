@@ -69,6 +69,45 @@ func TestClaimDoesNotGrantAfterAmbiguousStorageWrite(t *testing.T) {
 	}
 }
 
+func TestClaimFloorRejectsAStaleMailboxRead(t *testing.T) {
+	ctx := t.Context()
+	st, raw, id := setup(t)
+	st.Keep = 1
+	first, err := st.Append(ctx, id, msg(t, "a", domain.MailPhone, "first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const logKey = "users/owner/mail/log.jsonl"
+	old, err := raw.Get(ctx, logKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := st.Append(ctx, id, msg(t, "a", domain.MailPhone, "second"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := st.Claim(ctx, id, second.Seq()); !got || err != nil {
+		t.Fatalf("claim from retained log = %v, %v", got, err)
+	}
+	st.Blob = staleMailLog{Store: raw, key: logKey, old: old}
+	if got, err := st.Claim(ctx, id, first.Seq()); got || err != nil {
+		t.Fatalf("claim before the advancing floor = %v, %v", got, err)
+	}
+}
+
+type staleMailLog struct {
+	blob.Store
+	key string
+	old blob.Object
+}
+
+func (s staleMailLog) Get(ctx context.Context, key string) (blob.Object, error) {
+	if key == s.key {
+		return s.old, nil
+	}
+	return s.Store.Get(ctx, key)
+}
+
 type committedClaim struct{ blob.Store }
 
 func (s committedClaim) Put(ctx context.Context, key string, data []byte, match string) (string, error) {

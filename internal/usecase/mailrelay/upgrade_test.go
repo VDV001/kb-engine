@@ -76,7 +76,7 @@ var errReplayInterrupted = errors.New("page request interrupted")
 
 func legacyPhoneState() (*migrationBox, mailrelay.State, time.Time) {
 	now := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	b := &migrationBox{claimBox: claimBox{claimed: map[int64]bool{}}}
+	b := &migrationBox{claimed: map[int64]bool{}}
 	b.phone("c-1", "A", 1, q("старый уже был"))
 	b.phone("c-1", "A", 2, mailrelay.Payload{Kind: mailrelay.KindQuestionV2, Text: "доставить после обновления"})
 	b.phone("legacy", "unknown", 1, q("старый без счетчика тоже пропустить"))
