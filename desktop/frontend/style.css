@@ -831,7 +831,7 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .chat-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 7px 10px; font-size: 12px; color: var(--z-ink-2); }
 .chat-confirm span { flex-basis: 100%; }
 .chat-trash { padding: 7px 10px; font-size: 12px; color: var(--z-muted); } /* корзина чатов (ревью #662) */
-.chat-model { display: grid; gap: 8px; padding: 6px 4px; }
+.chat-model { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 6px 4px; }
 .chat-model[hidden] { display: none; }
 .chat-model label { display: grid; gap: 4px; font-size: 11px; color: var(--z-muted); }
 .chat-model .key-field { display: grid; gap: 4px; font-size: 11px; color: var(--z-muted); }
@@ -855,7 +855,7 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .chat-model .acc .n { color: var(--z-faint); font-size: 11px; }
 .chat-model .acc .t { flex: 1; color: var(--z-ink); font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .chat-model .acc .v { color: var(--z-accent-hi); font-size: 12px; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-model .acc-b { display: grid; gap: 10px; padding: 12px 14px 14px; border-top: 1px dashed var(--z-rule-2); }
+.chat-model .acc-b { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px 14px 14px; border-top: 1px dashed var(--z-rule-2); }
 .chat-model .acc-b > p { margin: 0; }
 .chat-model > .btn.primary { justify-self: start; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; }
