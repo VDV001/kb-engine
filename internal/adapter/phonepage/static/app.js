@@ -530,9 +530,10 @@ function paintDesk() {
 }
 
 let toastTimer = 0;
-function note(text, bad = true) {
+function note(text, bad = true, network = false) {
   clearTimeout(toastTimer);
   $("note").hidden = !text;
+  $("note").toggleAttribute("data-network", network);
   $("note").textContent = text || "";
   $("note").className = "toast" + (bad ? "" : " ok");
   if (text && !bad) toastTimer = setTimeout(() => { $("note").hidden = true; }, 4000);
@@ -698,6 +699,7 @@ const poll = single(async () => {
       if (!r.ok) throw new Error("kb-сервер ответил " + r.status);
       const page = await r.json();
       if (st !== state) return;
+      if ($("note").hasAttribute("data-network")) note("");
       const before = state.after;
       for (const m of page.messages) {
         let o = null;
@@ -714,7 +716,7 @@ const poll = single(async () => {
       wait = UNAUTH_MS; // ключ и история целы: отвязали — привяжите заново, сбой — пройдет сам
       note("kb-сервер не пускает телефон. Если его отвязали в окне DVK — привяжите заново; иначе повторим через минуту.");
     } else {
-      note("Нет связи с kb-сервером: " + e.message + ". Повторим через 10 с.");
+      note("Нет связи с kb-сервером: " + e.message + ". Повторим через 10 с.", true, true);
     }
   }
   if (st !== state) return;
@@ -1193,7 +1195,7 @@ addEventListener("online", () => { if (st) { poll(); pushSync(); } });
 addEventListener("offline", () => {
   if (st) {
     show(false);
-    note("Нет сети. Вопросы, записи и файлы можно сохранить на телефоне.", false);
+    note("Нет сети. Вопросы, записи и файлы можно сохранить на телефоне.", false, true);
   }
 });
 

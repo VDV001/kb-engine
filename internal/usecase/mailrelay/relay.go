@@ -679,19 +679,9 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	if !ok {
 		return false, nil // запишется концом страницы
 	}
-	// Диктовка тоже может использовать платное распознавание.
-	if req.Kind == KindQuestion || req.Kind == KindVoice {
-		granted, err := r.Box.Claim(ctx, m.Seq)
-		if err != nil {
-			return false, fmt.Errorf("mailrelay: claim: %w", err)
-		}
-		if !granted {
-			return false, nil // другой компьютер уже взял или запись вытеснена
-		}
-		if req.versioned && r.Executor != "" {
-			r.requestCounter = strconv.FormatUint(req.counter, 10)
-			r.requestSender = req.sender
-		}
+	granted, err := r.claim(ctx, m.Seq, req)
+	if !granted || err != nil {
+		return false, err
 	}
 	// Номер — до хода модели: сбой посреди хода не запустит ее второй раз.
 	if err := r.Store.Save(*st); err != nil {
@@ -700,29 +690,13 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	if r.requestCounter != "" {
 		r.post(ctx, st, m.Chat, r.execution(Payload{Kind: KindAccepted}))
 	}
-	var reply Payload
-	switch req.Kind {
-	case KindQuestion:
-		reply = r.question(ctx, st, m.Chat, req.Payload)
-	case KindMemory:
-		reply = r.decide(ctx, st, m.Chat, req.Payload)
-	case KindDesk:
-		reply = r.desk(ctx)
-	case KindRename, KindDelete:
-		reply = r.editChat(ctx, st, m.Chat, req.Payload)
-	case KindVoice:
-		reply = r.voice(ctx, st, m.Chat, req.Payload)
-	default:
-		reply = r.find(ctx, req.Payload)
-	}
-	reply = r.execution(reply)
+	reply := r.execution(r.replyTo(ctx, st, m.Chat, req.Payload))
 	reply.Text = trim(reply.Text, r.MaxText)
 	st.DeskCounter++
 	// Push — итогу хода модели, и отказу модели тоже; тишина и отказ голоса —
 	// не ход (ревью #660): расслышанное есть только у хода.
 	asked := req.Kind == KindQuestion || req.Kind == KindVoice && reply.Heard != ""
 	out := Outgoing{Chat: m.Chat, Counter: st.DeskCounter, Payload: reply, Notify: asked}
-	var err error
 	if out.Sealed, err = r.sealFitting(&out); err != nil {
 		return false, err
 	}
@@ -731,6 +705,39 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 		return false, fmt.Errorf("mailrelay: state: %w", err)
 	}
 	return true, r.flush(ctx, st)
+}
+
+// claim reserves requests that may start a paid model or transcription call.
+func (r *Relay) claim(ctx context.Context, seq int64, req phoneRequest) (bool, error) {
+	if req.Kind != KindQuestion && req.Kind != KindVoice {
+		return true, nil
+	}
+	granted, err := r.Box.Claim(ctx, seq)
+	if err != nil {
+		return false, fmt.Errorf("mailrelay: claim: %w", err)
+	}
+	if granted && req.versioned && r.Executor != "" {
+		r.requestCounter = strconv.FormatUint(req.counter, 10)
+		r.requestSender = req.sender
+	}
+	return granted, nil
+}
+
+func (r Relay) replyTo(ctx context.Context, st *State, chat string, req Payload) Payload {
+	switch req.Kind {
+	case KindQuestion:
+		return r.question(ctx, st, chat, req)
+	case KindMemory:
+		return r.decide(ctx, st, chat, req)
+	case KindDesk:
+		return r.desk(ctx)
+	case KindRename, KindDelete:
+		return r.editChat(ctx, st, chat, req)
+	case KindVoice:
+		return r.voice(ctx, st, chat, req)
+	default:
+		return r.find(ctx, req)
+	}
 }
 
 func (r Relay) execution(p Payload) Payload {
