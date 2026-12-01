@@ -4423,30 +4423,33 @@ $("#chat-model").addEventListener("submit", async (e) => {
   }
 });
 
-// Модель изображений (#678): отдельная форма в «Чат и модель», свой ключ в Связке.
+// Модель изображений (#678): своя секция в «Чат и модель», свой ключ в Связке.
 const shImg = { on: false, model: "", asked: false }; // подключена ли своя модель изображений; asked — форма уже читалась для карточки
 let savedImageSettings = { url: "", hasKey: false };
+let imageGateway = "";
 function imageGatewayHost(address) {
   try { return new URL(address).host; } catch { return ""; }
 }
 function syncImagePreset() {
   const url = $("#img-url").value.trim().replace(/\/+$/, "");
+  const host = imageGatewayHost(url);
+  if (host !== imageGateway) {
+    $("#img-key").value = "";
+    maskKey("img-key");
+    imageGateway = host;
+  }
   const model = $("#img-name").value.trim();
   const preset = $("#img-preset");
   const option = Array.from(preset.options).find(({ dataset }) => dataset.url === url && dataset.model === model);
   preset.value = option?.value || "";
-  $("#img-key-saved").hidden = !savedImageSettings.hasKey || !url ||
-    imageGatewayHost(url) !== imageGatewayHost(savedImageSettings.url);
+  $("#img-key-saved").hidden = !savedImageSettings.hasKey || !host ||
+    host !== imageGatewayHost(savedImageSettings.url);
 }
 $("#img-preset").addEventListener("change", ({ target }) => {
   const { url, model } = target.selectedOptions[0]?.dataset || {};
   if (!url) {
     $("#img-url").focus();
     return;
-  }
-  if (imageGatewayHost($("#img-url").value) !== imageGatewayHost(url)) {
-    $("#img-key").value = "";
-    maskKey("img-key");
   }
   $("#img-url").value = url;
   $("#img-name").value = model;
