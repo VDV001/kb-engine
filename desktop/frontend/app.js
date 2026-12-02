@@ -1963,6 +1963,29 @@ function move(key, d) {
 function setTarget(s, v) {
   if (s.kind === "server" || s.kind === "gdrive") s.url = v; else s.path = v;
 }
+function localSourcePathValid(kind, input) {
+  if (kind !== "folder" && kind !== "catalog") return true;
+  if (!/^[a-z][a-z0-9+.-]+:\/\//i.test(input.value.trim())) return true;
+  const errorID = `${input.id}-path-error`;
+  if (!document.getElementById(errorID)) {
+    const path = kind === "folder" ? "путь к папке" : "путь к файлу catalog.json";
+    const error = document.createElement("p");
+    error.id = errorID;
+    error.className = "settings-error";
+    error.setAttribute("role", "alert");
+    error.textContent = `Введите ${path} на этом компьютере. Для адреса kb-сервера выберите «kb-сервер».`;
+    input.parentElement.after(error);
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", errorID);
+    input.addEventListener("input", () => {
+      error.remove();
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    }, { once: true });
+  }
+  input.focus();
+  return false;
+}
 const focusSoon = (sel) => requestAnimationFrame(() => $(sel)?.focus());
 // startEdit opens a source row for editing — и из строки, и из «Подключения → Изменить».
 function startEdit(key) {
@@ -2018,8 +2041,9 @@ panel.addEventListener("click", async (e) => {
     return renderAndKeep(d.check, typed);
   }
   if (d.save) {
-    const s = byKey(d.save), name = $(`#en-${s._key}`).value.trim(), v = $(`#ea-${s._key}`).value.trim();
+    const s = byKey(d.save), name = $(`#en-${s._key}`).value.trim(), input = $(`#ea-${s._key}`), v = input.value.trim();
     if (!v) return focusSoon(`#ea-${s._key}`);
+    if (v !== target(s) && !localSourcePathValid(s.kind, input)) return;
     const tok = s.kind === "server" ? $(`#et-${s._key}`).value.trim() : "";
     const conn = s.kind === "gdrive" ? $(`#ec-${s._key}`).value : s.conn;
     ui.verdict = null;
@@ -2027,8 +2051,9 @@ panel.addEventListener("click", async (e) => {
     return toast("Изменено", ` · «${label(s)}»`, undo);
   }
   if (d.doreplace) {
-    const s = byKey(d.doreplace), v = $(`#ra-${s._key}`).value.trim();
+    const s = byKey(d.doreplace), input = $(`#ra-${s._key}`), v = input.value.trim();
     if (!v) return focusSoon(`#ra-${s._key}`);
+    if (!localSourcePathValid(s.kind, input)) return;
     const old = target(s);
     const undo = change(() => setTarget(s, v));
     return toast("Заменено", ` · ${tilde(old)} → ${tilde(v)}`, undo);
@@ -2043,7 +2068,10 @@ panel.addEventListener("click", async (e) => {
     try { p = await native().PickFolder(); } catch (err) { return showError(errText(err)); }
     if (!p) return;
     const input = d.pick === "new" ? $("#na") : $(`#ea-${d.pick}`) || $(`#ra-${d.pick}`);
-    if (input) input.value = p;
+    if (input) {
+      input.value = p;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
     if (d.pick === "new") $("[data-addok]").click();
     return;
   }
@@ -2067,10 +2095,11 @@ panel.addEventListener("click", async (e) => {
   }
   if (d.kind) { ui.addKind = ui.addKind === d.kind ? null : d.kind; renderSources(); return focusSoon("#na"); }
   if ("addok" in d) {
-    const v = $("#na").value.trim();
+    const input = $("#na"), v = input.value.trim();
     if (!v) return focusSoon("#na");
     if (ui.adding) return; // двойной клик через await добавил бы сервер дважды
     const kind = ui.addKind;
+    if (!localSourcePathValid(kind, input)) return;
     // Поля читаются до ожидания: за время await форма может перерисоваться.
     const tok = kind === "server" ? $("#nt").value.trim() : "";
     const s = { id: "", kind, name: "", path: "", url: "", enabled: true, _key: "k" + ++keySeq };

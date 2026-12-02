@@ -4,7 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -91,6 +94,46 @@ func TestClient_InfoErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_InfoExplainsConnectionErrors(t *testing.T) {
+	cert := &x509.Certificate{DNSNames: []string{"other.example"}}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"неизвестный издатель", &tls.CertificateVerificationError{Err: x509.UnknownAuthorityError{}}, "не доверяет сертификату сервера"},
+		{"сертификат для другого адреса", x509.HostnameError{Certificate: cert, Host: "kb.example"}, "для другого адреса"},
+		{"срок сертификата", x509.CertificateInvalidError{Cert: cert, Reason: x509.Expired}, "срок действия сертификата"},
+		{"сертификат не проверен", &tls.CertificateVerificationError{Err: errors.New("internal detail")}, "не удалось проверить сертификат"},
+		{"HTTP вместо HTTPS", http.ErrSchemeMismatch, "отвечает без HTTPS"},
+		{"сервер не ответил по HTTPS", tls.RecordHeaderError{}, "не ответил по HTTPS"},
+		{"DNS", &net.DNSError{Err: "no such host", Name: "kb.example", IsNotFound: true}, "не удалось найти сервер по имени"},
+		{"таймаут DNS", &net.DNSError{Err: "timeout", Name: "kb.example", IsTimeout: true}, "служба DNS не ответила"},
+		{"таймаут", context.DeadlineExceeded, "сервер не ответил вовремя"},
+		{"неизвестная причина", errors.New("internal detail"), "нет связи с сервером"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := kbserver.Client{URL: "https://kb.example", Token: token, HTTP: &http.Client{Transport: failedTransport{tt.err}}}
+			_, err := c.Info(t.Context())
+			if !errors.Is(err, kbserver.ErrUnreachable) {
+				t.Fatalf("Info error = %v, want ErrUnreachable", err)
+			}
+			got := kbserver.Describe(err)
+			if !strings.Contains(strings.ToLower(got), strings.ToLower(tt.want)) || !strings.Contains(got, " — ") {
+				t.Errorf("Describe = %q, want %q and an action", got, tt.want)
+			}
+			if strings.Contains(got, "internal detail") || strings.Contains(got, token) {
+				t.Errorf("Describe leaks internal details: %q", got)
+			}
+		})
+	}
+}
+
+type failedTransport struct{ err error }
+
+func (f failedTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, f.err }
 
 // Сервер, который не отвечает, не вешает окно: ответ ограничен контекстом.
 func TestClient_InfoRespectsContext(t *testing.T) {
