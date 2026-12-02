@@ -3,10 +3,12 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/imagegen"
 	"github.com/daniil/kb-engine/internal/domain"
 )
@@ -45,6 +47,27 @@ func TestImageSettings(t *testing.T) {
 	}
 	if _, ok := tok.m[imageKeyAccount]; ok {
 		t.Error("the key stays after disconnecting")
+	}
+}
+
+func TestImageGatewayStaysConnectedWhenKeySaveFails(t *testing.T) {
+	s, tok, _ := newServerSettings(t)
+	const oldURL = "https://gw-a.example/v1"
+	const newURL = "https://gw-b.example/v1"
+	if err := s.setImageSettings(oldURL, "old-model", "old-key"); err != nil {
+		t.Fatal(err)
+	}
+	tok.fail = errors.New("credential storage failed")
+	if err := s.setImageSettings(newURL, "new-model", "new-key"); err == nil {
+		t.Fatal("failed key save was accepted")
+	}
+	got, err := s.imageClient()
+	if err != nil || got.URL != oldURL || got.Key != "old-key" {
+		t.Errorf("old gateway and key must stay paired: gateway=%q, key matches=%t, err=%v", got.URL, got.Key == "old-key", err)
+	}
+	cfg, err := desktopconfig.Read(s.path)
+	if err != nil || cfg.Images.URL != oldURL {
+		t.Errorf("saved gateway=%q, err=%v", cfg.Images.URL, err)
 	}
 }
 
