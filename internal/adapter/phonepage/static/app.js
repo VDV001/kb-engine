@@ -7,7 +7,7 @@
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
 import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
-import { stageUpload, uploadNext, finishUpload } from "./outbound.js";
+import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
 const POLL_MS = 10_000; // решение 15.11: короткий опрос раз в 10 с
 const UNAUTH_MS = 60_000; // 401: реже, но не сдаемся — сервер мог ошибиться ненадолго
@@ -648,9 +648,10 @@ const flush = single(() => sendLocked(async () => {
     if (item.drop) { await updateHead(item); continue; }
     if (item.upload) {
       try {
-        const patch = item.upload.parts.length
-          ? { upload: await uploadNext(item.upload, (part) => putPiece(part, state)) }
-          : { upload: null, sealed: await finishUpload(state.pair, state.sender, item) };
+        const upload = refreshUpload(item.upload);
+        const patch = upload.parts.length
+          ? { upload: await uploadNext(upload, (part) => putPiece(part, state)) }
+          : { upload: null, sealed: await finishUpload(state.pair, state.sender, { ...item, upload }, hasPiece) };
         if (st === state) await updateHead(item, { patch });
       } catch (err) {
         if (!err.permanent || st !== state) throw err;
@@ -659,6 +660,9 @@ const flush = single(() => sendLocked(async () => {
       }
       continue;
     }
+    // ponytail: после сборки конверта повторяем те же байты, даже если ответ
+    // POST потерялся. Если части успеют истечь уже после этой точки, для
+    // восстановления нужен серверный идентификатор запроса независимо от шифротекста.
     const r = await api(API + "/" + item.chat, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sealed: item.sealed }) });
     if (st !== state) return;
     if (r.status === 401) throw unauth();
@@ -923,6 +927,14 @@ async function startVoice(mode) {
   };
   src.connect(proc);
   proc.connect(ac.destination);
+}
+
+async function hasPiece(id) {
+  const response = await api(API + "/files/" + encodeURIComponent(id), { method: "HEAD" });
+  if (response.status === 401) throw unauth();
+  if (response.status === 404) return false;
+  if (!response.ok) throw new Error("kb-сервер ответил " + response.status);
+  return true;
 }
 
 // putPiece puts a sealed piece into the mailbox files and names it: три

@@ -441,7 +441,7 @@ if (typeof s.setPick === "function") {
 }
 // 32. Вложение переживает перезапуск, повтор использует сохранённые шифротексты и ссылки.
 {
-  const { stageUpload, uploadNext, finishUpload } = await import(new URL("./outbound.js", process.argv[1]));
+  const { stageUpload, refreshUpload, uploadNext, finishUpload } = await import(new URL("./outbound.js", process.argv[1]));
   const { importKey, open, openFile, MAX_FILE_PLAIN } = await import(new URL("./crypto.js", process.argv[1]));
   const pair = await importKey("A".repeat(43));
   const payload = { kind: "question-v2", text: "секрет", attach: { name: "test.txt", type: "text/plain", size: MAX_FILE_PLAIN + 2 } };
@@ -479,6 +479,19 @@ if (typeof s.setPick === "function") {
   const renewedRefs = JSON.parse(new TextDecoder().decode(renewedMessage.plain)).attach.pieces;
   want(renewedRefs.length === 2 && renewedRefs[0].id === renewed.id && renewedRefs[1].id === second.id,
     "the final message contains only current server references");
+  const almostSent = refreshUpload(pending, expires + 2 * 24 * 60 * 60 * 1000);
+  want(almostSent.parts.length === 2 && almostSent.refs.length === 0,
+    "a pause just before assembling the envelope also resets the checkpoint");
+  const legacy = { ...entry, upload: { meta: entry.upload.meta, parts: [], refs: [first, second] } };
+  const checked = [];
+  await finishUpload(pair, u8(1,2,3,4,5,6,7,8), legacy, async id => { checked.push(id); return true; });
+  want(checked.join() === [first.id, second.id].join(), "older checkpoints with live links still send");
+  try {
+    await finishUpload(pair, u8(1,2,3,4,5,6,7,8), legacy, async () => false);
+    want(false, "older checkpoints must not send missing links");
+  } catch (err) {
+    want(err.permanent && err.message.includes("Приложите файл снова"), "an expired legacy checkpoint explains how to recover");
+  }
   const voice = { chat: "v", counter: "10", upload: await stageUpload(pair, { kind:"voice-v2", text:"ask" }, u8(1, 2, 3)) };
   voice.upload = await uploadNext(voice.upload, async () => first);
   const heard = await open(pair, "v", "phone", s.unb64(await finishUpload(pair, u8(1,2,3,4,5,6,7,8), voice)));
