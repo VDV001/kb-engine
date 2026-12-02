@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -235,6 +236,9 @@ func (f *folderSettings) SetSources(list []desktopconfig.Source, exclude []strin
 	if err := next.CheckServers(); err != nil {
 		return err
 	}
+	if err := checkLocalSourcePaths(f.cfg.WithSources(), next); err != nil {
+		return err
+	}
 	if err := checkDriveConns(f.cfg, next); err != nil {
 		return err
 	}
@@ -265,6 +269,33 @@ func (f *folderSettings) SetSources(list []desktopconfig.Source, exclude []strin
 		defer f.publishLocked(false) // итог — новый конфиг или прежний при отказе; до Unlock
 		return f.commit(next, roots, missing, catalog, tokens)
 	})
+}
+
+// Однобуквенный префикс может быть диском Windows, например C://notes.
+var sourceURLPrefix = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]+://`)
+
+func checkLocalSourcePaths(current, next desktopconfig.Config) error {
+	previous := make(map[string]desktopconfig.Source, len(current.Sources))
+	for _, source := range current.Sources {
+		previous[source.ID] = source
+	}
+	for _, source := range next.Sources {
+		if !sourceURLPrefix.MatchString(strings.TrimSpace(source.Path)) {
+			continue
+		}
+		old := previous[source.ID]
+		// Сохранённое значение можно оставить или выключить при другой правке.
+		if old.Kind == source.Kind && old.Path == source.Path && (old.Enabled || !source.Enabled) {
+			continue
+		}
+		switch source.Kind {
+		case desktopconfig.KindFolder:
+			return humanErr{"Введите путь к папке на этом компьютере. Для адреса kb-сервера выберите «kb-сервер».", desktopconfig.ErrSourceTarget}
+		case desktopconfig.KindCatalog:
+			return humanErr{"Введите путь к файлу catalog.json на этом компьютере. Для адреса kb-сервера выберите «kb-сервер».", desktopconfig.ErrSourceTarget}
+		}
+	}
+	return nil
 }
 
 // commit stores the tokens, applies the sources, removes stale tokens and
