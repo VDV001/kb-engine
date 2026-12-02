@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
@@ -67,6 +68,48 @@ func src(id string, kind desktopconfig.Kind, target string, on bool) desktopconf
 		s.Path = target
 	}
 	return s
+}
+
+func TestSetSources_RejectsURLForLocalPath(t *testing.T) {
+	for _, kind := range []desktopconfig.Kind{desktopconfig.KindFolder, desktopconfig.KindCatalog} {
+		t.Run(string(kind), func(t *testing.T) {
+			s, got, _ := newSourcesSettings(t)
+			before, err := os.ReadFile(s.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, enabled := range []bool{true, false} {
+				list := []desktopconfig.Source{
+					src("folder-1", desktopconfig.KindFolder, "~/notes", true),
+					src("", kind, "https://localhost:18444", enabled),
+				}
+				err := s.SetSources(list, nil, nil)
+				if !errors.Is(err, desktopconfig.ErrSourceTarget) || !strings.Contains(err.Error(), "путь") || !strings.Contains(err.Error(), "kb-сервер") {
+					t.Errorf("enabled=%v: error = %v, want a message about a local path and kb-server", enabled, err)
+				}
+			}
+			after, err := os.ReadFile(s.path)
+			if err != nil || string(before) != string(after) || got.calls != 0 {
+				t.Errorf("saving invalid sources changed settings or applied the index: calls=%d, error=%v", got.calls, err)
+			}
+		})
+	}
+}
+
+func TestSetSources_AllowsUnchangedLegacyURLButRejectsEnablingIt(t *testing.T) {
+	s, _, _ := newSourcesSettings(t)
+	list := []desktopconfig.Source{
+		src("folder-1", desktopconfig.KindFolder, "~/notes", true),
+		src("catalog-1", desktopconfig.KindCatalog, "https://localhost:18444", false),
+	}
+	s.cfg.Sources = slices.Clone(list)
+	if err := s.SetSources(list, nil, nil); err != nil {
+		t.Fatalf("unchanged disabled catalog blocked saving: %v", err)
+	}
+	list[1].Enabled = true
+	if err := s.SetSources(list, nil, nil); !errors.Is(err, desktopconfig.ErrSourceTarget) {
+		t.Fatalf("enabling invalid catalog: error = %v, want ErrSourceTarget", err)
+	}
 }
 
 func TestSetSources_SavesOrderAndApplies(t *testing.T) {

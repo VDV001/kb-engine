@@ -6,11 +6,14 @@ package kbserver
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -215,8 +218,7 @@ func (c Client) send(ctx context.Context, method, target, path string, body []by
 		return nil, fmt.Errorf("%w: %s", ErrRedirect, path)
 	}
 	if err != nil {
-		// Сеть, таймаут, DNS и недоверенный сертификат — для человека одно:
-		// связи нет. Подробность остается в цепочке ошибки.
+		// Сохраняем первопричину для Describe и общий признак для вызывающих.
 		return nil, fmt.Errorf("%w: %w", ErrUnreachable, err)
 	}
 	return resp, nil
@@ -278,6 +280,37 @@ func Describe(err error) string {
 	case errors.Is(err, ErrServerError):
 		return "kb-сервер ответил ошибкой: адрес верный, сервер не в порядке — попробуйте позже или посмотрите журнал сервера"
 	default:
-		return "нет связи с сервером — проверьте адрес и VPN"
+		return describeConnectionError(err)
 	}
+}
+
+func describeConnectionError(err error) string {
+	if _, ok := errors.AsType[x509.UnknownAuthorityError](err); ok {
+		return "компьютер не доверяет сертификату сервера — попросите администратора проверить сертификат и его издателя"
+	}
+	if _, ok := errors.AsType[x509.HostnameError](err); ok {
+		return "сертификат сервера выписан для другого адреса — проверьте адрес в настройках подключения"
+	}
+	if invalid, ok := errors.AsType[x509.CertificateInvalidError](err); ok && invalid.Reason == x509.Expired {
+		return "срок действия сертификата сервера истёк или ещё не начался — проверьте дату на компьютере и попросите администратора проверить сертификат"
+	}
+	if _, ok := errors.AsType[*tls.CertificateVerificationError](err); ok {
+		return "не удалось проверить сертификат сервера — попросите администратора проверить настройки HTTPS"
+	}
+	if errors.Is(err, http.ErrSchemeMismatch) {
+		return "по этому адресу сервер отвечает без HTTPS — уточните адрес и порт HTTPS"
+	}
+	if _, ok := errors.AsType[tls.RecordHeaderError](err); ok {
+		return "сервер не ответил по HTTPS — проверьте адрес и порт HTTPS"
+	}
+	if dns, ok := errors.AsType[*net.DNSError](err); ok {
+		if dns.Timeout() {
+			return "служба DNS не ответила на запрос адреса — проверьте сеть и подключение к VPN"
+		}
+		return "не удалось найти сервер по имени — проверьте адрес и подключение к VPN"
+	}
+	if network, ok := errors.AsType[net.Error](err); ok && network.Timeout() {
+		return "сервер не ответил вовремя — проверьте, запущен ли он и доступен ли через сеть или VPN"
+	}
+	return "нет связи с сервером — проверьте адрес и VPN"
 }
