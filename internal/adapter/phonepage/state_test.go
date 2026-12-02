@@ -463,6 +463,22 @@ if (typeof s.setPick === "function") {
   const opened = await open(pair, "c", "phone", s.unb64(sealed));
   const sent = JSON.parse(new TextDecoder().decode(opened.plain));
   want(opened.counter === 9n && sent.attach.pieces[0].id === first.id && sent.attach.pieces[1].id === second.id, "the envelope keeps its counter and resumes only missing pieces");
+  const oldBatch = Date.UTC(2026, 11, 1);
+  const expires = oldBatch + 2 * 24 * 60 * 60 * 1000;
+  let pending = await stageUpload(pair, payload, bytes);
+  pending = await uploadNext(pending, async () => first, oldBatch);
+  pending = structuredClone(pending); // the app closed while the first piece was on the server
+  const renewed = { ...first, id: "3".repeat(32) };
+  pending = await uploadNext(pending, async sealed => {
+    want((await openFile(pair, sealed)).length === MAX_FILE_PLAIN, "after expiration, resume reuploads the first piece");
+    return renewed;
+  }, expires);
+  pending = await uploadNext(pending, async () => second, expires);
+  const renewedItem = { ...entry, upload: pending };
+  const renewedMessage = await open(pair, "c", "phone", s.unb64(await finishUpload(pair, u8(1,2,3,4,5,6,7,8), renewedItem)));
+  const renewedRefs = JSON.parse(new TextDecoder().decode(renewedMessage.plain)).attach.pieces;
+  want(renewedRefs.length === 2 && renewedRefs[0].id === renewed.id && renewedRefs[1].id === second.id,
+    "the final message contains only current server references");
   const voice = { chat: "v", counter: "10", upload: await stageUpload(pair, { kind:"voice-v2", text:"ask" }, u8(1, 2, 3)) };
   voice.upload = await uploadNext(voice.upload, async () => first);
   const heard = await open(pair, "v", "phone", s.unb64(await finishUpload(pair, u8(1,2,3,4,5,6,7,8), voice)));
