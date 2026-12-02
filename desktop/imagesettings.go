@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+	"uuid"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/filelock"
@@ -32,6 +33,13 @@ func hostOf(raw string) string {
 // imageKeyAccount — учетка ключа модели изображений в Связке ключей окна (#678).
 const imageKeyAccount = "images"
 
+func imageAccount(im desktopconfig.Images) string {
+	if im.KeyID == "" {
+		return imageKeyAccount
+	}
+	return imageKeyAccount + "-" + im.KeyID
+}
+
 type imageSettingsView struct {
 	URL    string `json:"url"`
 	Model  string `json:"model"`
@@ -48,8 +56,13 @@ type ownImage struct {
 
 // imageSettings is the image model as the page shows it; ключ — только «есть».
 func (f *folderSettings) imageSettings() imageSettingsView {
-	im := f.snapshot().cfg.Images
-	_, err := f.tokens.Get(imageKeyAccount)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	im := f.cfg.Images
+	if !im.On() {
+		return imageSettingsView{}
+	}
+	_, err := f.tokens.Get(imageAccount(im))
 	return imageSettingsView{URL: im.URL, Model: im.Model, HasKey: err == nil}
 }
 
@@ -63,40 +76,54 @@ func (f *folderSettings) setImageSettings(url, model, key string) error {
 	key = strings.TrimSpace(key)
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	// Ключ не переезжает на другой хост сам: сменил адрес — введи ключ заново (ревью #683).
-	if im.On() && key == "" && f.cfg.Images.On() && hostOf(f.cfg.Images.URL) != hostOf(im.URL) {
+	old := f.cfg.Images
+	if im.On() && key == "" && old.On() && hostOf(old.URL) != hostOf(im.URL) {
 		return errors.New("адрес шлюза другой: введите ключ этого шлюза, прежний на него не уйдет")
 	}
-	next := f.cfg
-	next.Images = im
-	if err := filelock.With(f.path, func() error {
+	if im.On() {
+		im.KeyID = old.KeyID
+		if key != "" {
+			im.KeyID = uuid.NewV4().String()
+		}
+	}
+	return filelock.With(f.path, func() error {
+		// Записываем новый ключ отдельно. Только сохранённый конфиг делает его
+		// активным, поэтому любой отказ оставляет прежние адрес и ключ парой.
+		replacing := im.On() && key != ""
+		if replacing {
+			if err := f.tokens.Set(imageAccount(im), key); err != nil {
+				_ = f.tokens.Delete(imageAccount(im))
+				return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
+			}
+		}
+		next := f.cfg
+		next.Images = im
 		if err := desktopconfig.Write(f.path, next); err != nil {
+			if replacing {
+				_ = f.tokens.Delete(imageAccount(im))
+			}
 			return err
 		}
 		f.cfg = next
 		f.publishLocked(false)
-		return nil
-	}); err != nil {
-		return err
-	}
-	if key != "" && im.On() { // после конфига: сбой записи не оставит новый ключ при старом адресе
-		if err := f.tokens.Set(imageKeyAccount, key); err != nil {
-			return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
+		if replacing || !im.On() {
+			// ponytail: сбой очистки или остановка процесса может оставить
+			// неактивный ключ. Для очистки таких записей нужен список ключей.
+			_ = f.tokens.Delete(imageAccount(old))
 		}
-	}
-	if !im.On() {
-		_ = f.tokens.Delete(imageKeyAccount) // отключили — ключ не лежит без дела
-	}
-	return nil
+		return nil
+	})
 }
 
 // imageClient returns the client of the connected image model, with its key.
 func (f *folderSettings) imageClient() (imagegen.Client, error) {
-	im := f.snapshot().cfg.Images
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	im := f.cfg.Images
 	if !im.On() {
 		return imagegen.Client{}, errors.New("модель изображений не подключена: адрес, имя и ключ — в «Чат и модель»")
 	}
-	key, err := f.tokens.Get(imageKeyAccount)
+	key, err := f.tokens.Get(imageAccount(im))
 	if err != nil || key == "" {
 		return imagegen.Client{}, errors.New("нет ключа модели изображений — введите его в «Чат и модель»")
 	}
