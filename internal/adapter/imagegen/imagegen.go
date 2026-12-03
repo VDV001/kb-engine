@@ -58,6 +58,9 @@ type reply struct {
 			Cost json.RawMessage `json:"cost"`
 		} `json:"gateway"`
 	} `json:"providerMetadata"`
+	Usage struct {
+		Cost json.RawMessage `json:"cost"`
+	} `json:"usage"`
 	Choices []struct {
 		Message struct {
 			Images []struct {
@@ -120,14 +123,15 @@ func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Ima
 // cost returns the gateway price as text — строка или число; иначе пусто:
 // цена — учет, и ее странный тип не должен ломать получение картинки.
 func (r reply) cost() string {
-	raw := r.ProviderMetadata.Gateway.Cost
-	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
-	}
-	var n json.Number
-	if json.Unmarshal(raw, &n) == nil {
-		return n.String()
+	for _, raw := range []json.RawMessage{r.ProviderMetadata.Gateway.Cost, r.Usage.Cost} {
+		var s string
+		if json.Unmarshal(raw, &s) == nil && s != "" {
+			return s
+		}
+		var n json.Number
+		if json.Unmarshal(raw, &n) == nil && n != "" {
+			return n.String()
+		}
 	}
 	return ""
 }

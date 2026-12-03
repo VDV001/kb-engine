@@ -1038,7 +1038,7 @@ async function openSettings(view = "sources") {
   panel.querySelectorAll("[data-go]").forEach((b) => b.setAttribute("aria-current", String(b.dataset.go === view)));
   showError("");
   if (view === "chat") {
-    if (native() && native().ChatSettings) await loadChatSettings();
+    await Promise.all([native()?.ChatSettings ? loadChatSettings() : null, loadImageSettings()]);
     await renderVoiceSettings();
     await loadPortrait();
     $("#chat-model-note").textContent = native() && native().ChatSettings ? "" : "Модель чата настраивается в окне приложения.";
@@ -3220,7 +3220,6 @@ async function loadChatSettings() {
   $("#chat-model-chip").textContent = (s.model || "").replace(/^[^/]+\//, "");
   renderMemSettings();
   renderAccValues();
-  loadImageSettings(); // модель изображений (#678): своя форма, свой ключ
 }
 // renderVoiceSettings: кто слушает (Apple Speech, без сети ли) и каким голосом
 // читать ответ.
@@ -4403,42 +4402,102 @@ $("#chat-listens").addEventListener("click", (e) => {
 });
 $("#chat-model").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const save = $("#chat-settings-save");
+  if (save.disabled) return;
+  const note = $("#chat-model-note");
   // Прочие настройки (акцент, портрет) — как сохранены: SetChatSettings
   // заменяет настройки чата целиком.
   const { hasKey, local, effectiveMode, ...saved } = chatState.settings || {};
-  const c = { ...saved, url: $("#chat-url").value.trim(), model: $("#chat-name").value.trim(), mode: $("#chat-mode").value, voice: $("#chat-voice-name").value, listen: $("#chat-listen").value, mic: $("#chat-mic-mode").value, contextWindow: parseInt($("#chat-ctx-win").value, 10) || 0 };
+  const chat = {
+    url: $("#chat-url").value.trim(), model: $("#chat-name").value.trim(), mode: $("#chat-mode").value,
+    voice: $("#chat-voice-name").value, listen: $("#chat-listen").value, mic: $("#chat-mic-mode").value,
+    contextWindow: parseInt($("#chat-ctx-win").value, 10) || 0,
+  };
+  const chatKey = $("#chat-key").value;
+  const imageURL = $("#img-url").value.trim(), imageModel = $("#img-name").value.trim(), imageKey = $("#img-key").value;
+  const chatChanged = chatKey || Object.entries(chat).some(([field, value]) =>
+    value !== (saved[field] ?? (field === "contextWindow" ? 0 : "")));
+  const imageChanged = !$("#img-model").hidden && (imageKey ||
+    imageURL !== (savedImageSettings.url || "") || imageModel !== (savedImageSettings.model || ""));
+  if (!chatChanged && !imageChanged) return;
+  save.disabled = true;
+  $("#img-off").disabled = true;
+  note.textContent = "";
+  let chatSaved = false;
+  let scope = "Модель чата";
   try {
-    await native().SetChatSettings(c, $("#chat-key").value);
-    $("#chat-model-note").textContent = "";
-    toast("Сохранено", " · модель " + (c.model || $("#chat-name").placeholder).replace(/^[^/]+\//, ""));
-    await loadChatSettings();
-    // Размер контекста новой модели — к открытому чату: кольцо и предложение сжать.
-    if (chatState.chat && chatState.chat.context) { chatState.chat.context.window = c.contextWindow; chatState.declined = false; }
-    renderChat();
+    if (chatChanged) {
+      await native().SetChatSettings({ ...saved, ...chat }, chatKey);
+      chatSaved = true;
+      await loadChatSettings();
+      // Размер контекста новой модели — к открытому чату: кольцо и предложение сжать.
+      if (chatState.chat?.context) { chatState.chat.context.window = chat.contextWindow; chatState.declined = false; }
+      renderChat();
+    }
+    if (imageChanged) {
+      scope = "Модель изображений";
+      await native().SetImageSettings(imageURL, imageModel, imageKey);
+      $("#img-note").textContent = "";
+      await loadImageSettings();
+    }
+    toast("Сохранено", " · настройки моделей");
   } catch (err) {
-    $("#chat-model-note").textContent = errText(err);
+    // ponytail: настройки сохраняются двумя вызовами. При сбое второго показываем
+    // частичный результат и оставляем поля на месте. Для общей транзакции нужен один RPC.
+    note.textContent = (chatSaved && scope === "Модель изображений" ? "Модель чата сохранена. " : "") +
+      `${scope} — ${errText(err)}`;
+  } finally {
+    save.disabled = false;
+    $("#img-off").disabled = false;
   }
 });
 
-// Модель изображений (#678): отдельная форма в «Чат и модель», свой ключ в Связке.
+// Модель изображений (#678): своя секция в «Чат и модель», свой ключ в Связке.
 const shImg = { on: false, model: "", asked: false }; // подключена ли своя модель изображений; asked — форма уже читалась для карточки
+let savedImageSettings = { url: "", hasKey: false };
+let imageGateway = "";
+function imageGatewayHost(address) {
+  try { return new URL(address).host; } catch { return ""; }
+}
+function syncImagePreset() {
+  const url = $("#img-url").value.trim().replace(/\/+$/, "");
+  const host = imageGatewayHost(url);
+  if (host !== imageGateway) {
+    $("#img-key").value = "";
+    maskKey("img-key");
+    imageGateway = host;
+  }
+  const model = $("#img-name").value.trim();
+  const preset = $("#img-preset");
+  const option = Array.from(preset.options).find(({ dataset }) => dataset.url === url && dataset.model === model);
+  preset.value = option?.value || "";
+  $("#img-key-saved").hidden = !savedImageSettings.hasKey || !host ||
+    host !== imageGatewayHost(savedImageSettings.url);
+}
+$("#img-preset").addEventListener("change", ({ target }) => {
+  const { url, model } = target.selectedOptions[0]?.dataset || {};
+  if (!url) {
+    $("#img-url").focus();
+    return;
+  }
+  $("#img-url").value = url;
+  $("#img-name").value = model;
+  syncImagePreset();
+});
+$("#img-url").addEventListener("input", syncImagePreset);
+$("#img-name").addEventListener("input", syncImagePreset);
 async function loadImageSettings() {
   if (!native() || !native().ImageSettings) { $("#img-model").hidden = true; return; }
   let v = { url: "", model: "", hasKey: false };
   try { v = await native().ImageSettings(); } catch { /* форма остается пустой */ }
   $("#img-url").value = v.url || ""; $("#img-name").value = v.model || ""; $("#img-key").value = "";
-  $("#img-key-saved").hidden = !v.hasKey;
-  $("#img-off").hidden = !(v.url && v.model);
+  maskKey("img-key");
+  savedImageSettings = v;
+  syncImagePreset();
+  $("#img-actions").hidden = !(v.url && v.model);
   shImg.on = !!(v.url && v.model && v.hasKey); shImg.model = v.model || "";
+  $("#acc-v-image").textContent = shImg.on ? shImg.model.replace(/^[^/]+\//, "") : "Не подключена";
 }
-$("#img-save").addEventListener("click", async () => {
-  try {
-    await native().SetImageSettings($("#img-url").value.trim(), $("#img-name").value.trim(), $("#img-key").value);
-    $("#img-note").textContent = "";
-    toast("Сохранено", " · модель изображений");
-    await loadImageSettings();
-  } catch (err) { $("#img-note").textContent = errText(err); }
-});
 $("#img-off").addEventListener("click", async () => {
   try {
     await native().SetImageSettings("", "", "");

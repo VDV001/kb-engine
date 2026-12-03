@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+	"uuid"
 )
 
 // Images — модель изображений, подключенная человеком (#678): адрес, имя;
@@ -12,6 +13,8 @@ import (
 type Images struct {
 	URL   string `json:"url,omitempty"`
 	Model string `json:"model,omitempty"`
+	// KeyID identifies the active credential. Empty uses the legacy account.
+	KeyID string `json:"keyId,omitempty"`
 }
 
 // On reports whether an image model is connected.
@@ -25,6 +28,11 @@ func (i Images) Check() error {
 	}
 	if i.URL == "" || strings.TrimSpace(i.Model) == "" {
 		return fmt.Errorf("%w: модель изображений — нужны и адрес, и имя модели", ErrChatSettings)
+	}
+	if i.KeyID != "" {
+		if _, err := uuid.Parse(i.KeyID); err != nil {
+			return fmt.Errorf("%w: неверный идентификатор ключа модели изображений", ErrChatSettings)
+		}
 	}
 	if err := CheckServerURL(i.URL); err != nil {
 		return fmt.Errorf("%w: модель изображений: %w", ErrChatSettings, err)
