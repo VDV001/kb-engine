@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -167,5 +168,31 @@ func TestGenerateAcceptsOnlyRealRasterImages(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+type imageGatewayTransport func(*http.Request) (*http.Response, error)
+
+func (fn imageGatewayTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	return fn(req)
+}
+
+func TestGenerateReadsOpenRouterUsageCost(t *testing.T) {
+	client := imagegen.Client{
+		URL: "https://openrouter.ai/api/v1", Model: "google/gemini-3-pro-image", Key: "test-key",
+		HTTP: &http.Client{Transport: imageGatewayTransport(func(req *http.Request) (*http.Response, error) {
+			if req.URL.String() != "https://openrouter.ai/api/v1/chat/completions" ||
+				req.Header.Get("Authorization") != "Bearer test-key" {
+				t.Error("unexpected OpenRouter endpoint or authorization")
+			}
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(`{"usage":{"cost":0.042},"choices":[{"message":{"images":[{"image_url":{"url":"data:image/png;base64,` + pngB64 + `"}}]}}]}`)),
+			}, nil
+		})},
+	}
+	got, err := client.Generate(t.Context(), "инфографика", nil)
+	if err != nil || got.MIME != "image/png" || got.Cost != "0.042" {
+		t.Fatalf("generated image: mime=%q cost=%q err=%v", got.MIME, got.Cost, err)
 	}
 }
