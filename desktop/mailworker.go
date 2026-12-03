@@ -48,6 +48,7 @@ type mailWorker struct {
 	answer   answerFn             // ход модели с метками «взято»; nil — ask без меток
 	find     mailrelay.Finder     // поиск с телефона; nil — отказ словами
 	dir      string               // где лежат mail-<id>.json
+	executor string               // имя этого компьютера в шифрованном статусе
 	changed  func(chat string)    // ответ записан в чат окна: странице перечитать список и чат
 	turn     func(phoneTurn)      // ход по вопросу с телефона — странице (#646)
 	memory   mailrelay.Memory     // решения телефона по «Запомнить о Вас?» (#647); nil — отказ словами
@@ -83,7 +84,19 @@ type mailCreds struct {
 const mailCredsTTL = 5 * time.Minute
 
 func newMailWorker(s *folderSettings, ask askFn, dir string) *mailWorker {
-	return &mailWorker{settings: s, ask: ask, dir: dir, changed: func(string) {}, turn: func(phoneTurn) {}, logf: log.Printf, creds: map[string]mailCreds{}}
+	return &mailWorker{settings: s, ask: ask, dir: dir, executor: mailExecutorName(), changed: func(string) {}, turn: func(phoneTurn) {}, logf: log.Printf, creds: map[string]mailCreds{}}
+}
+
+func mailExecutorName() string {
+	host, err := os.Hostname()
+	if err != nil {
+		return "Компьютер"
+	}
+	name, err := domain.NewPhoneName(strings.TrimSuffix(host, ".local"))
+	if err != nil {
+		return "Компьютер"
+	}
+	return name
 }
 
 // run ticks until ctx ends; круги не перекрываются — одна горутина.
@@ -179,13 +192,14 @@ func (w *mailWorker) tickServer(ctx context.Context, id string, notes []mailrela
 	}
 	keyID := c.key.ID()
 	relay := mailrelay.Relay{
-		Box:     mailBox{c.client},
-		Crypto:  mailSeal{key: c.key, sender: sender},
-		Asker:   workerAsker{w},
-		Finder:  w.finder(),
-		Store:   file,
-		KeyID:   hex.EncodeToString(keyID[:]),
-		MaxText: mailMaxText,
+		Box:      mailBox{c.client},
+		Crypto:   mailSeal{key: c.key, sender: sender},
+		Asker:    workerAsker{w},
+		Finder:   w.finder(),
+		Executor: w.executor,
+		Store:    file,
+		KeyID:    hex.EncodeToString(keyID[:]),
+		MaxText:  mailMaxText,
 		// Шаги хода — не чаще раза в 3 с: телефон опрашивает раз в 10 с, а
 		// предел отправки окна — раз в секунду.
 		StepEvery: 3 * time.Second,
@@ -661,6 +675,10 @@ func (n mailNotify) Notify(ctx context.Context) error {
 }
 
 type mailBox struct{ c kbserver.Client }
+
+func (b mailBox) Claim(ctx context.Context, seq int64) (bool, error) {
+	return b.c.MailClaim(ctx, seq)
+}
 
 func (b mailBox) Since(ctx context.Context, after int64) (mailrelay.Page, error) {
 	p, err := b.c.MailSince(ctx, after)

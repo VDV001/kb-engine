@@ -439,6 +439,80 @@ if (typeof s.setPick === "function") {
   want(s.choiceView({ msgs: [], updated: 1 }, desk31).second === "llama-phone", "the second model is marked in the choice");
   want(s.choiceView({ msgs: [], updated: 1 }, { model: "qwen3", models: ["qwen3"], sources: [] }).second === "", "no second model — no mark");
 }
+// 32. Вложение переживает перезапуск, повтор использует сохранённые шифротексты и ссылки.
+{
+  const { stageUpload, refreshUpload, uploadNext, finishUpload } = await import(new URL("./outbound.js", process.argv[1]));
+  const { importKey, open, openFile, MAX_FILE_PLAIN } = await import(new URL("./crypto.js", process.argv[1]));
+  const pair = await importKey("A".repeat(43));
+  const payload = { kind: "question-v2", text: "секрет", attach: { name: "test.txt", type: "text/plain", size: MAX_FILE_PLAIN + 2 } };
+  const bytes = new Uint8Array(payload.attach.size).fill(42);
+  const entry = { chat: "c", counter: "9", upload: await stageUpload(pair, payload, bytes) };
+  want(entry.upload.parts.length === 2, "large attachment is staged as encrypted pieces");
+  want(!new TextDecoder().decode(entry.upload.meta).includes("test.txt"), "file metadata is encrypted in storage");
+  const first = { id: "1".repeat(32), sha256: "a".repeat(64), size: entry.upload.parts[0].length };
+  entry.upload = await uploadNext(entry.upload, async sealed => {
+    want((await openFile(pair, sealed)).length === MAX_FILE_PLAIN, "piece uses mailbox encryption");
+    return first;
+  });
+  const restored = structuredClone(entry);
+  const second = { id: "2".repeat(32), sha256: "b".repeat(64), size: restored.upload.parts[0].length };
+  await uploadNext(restored.upload, async () => { throw new Error("offline"); }).catch(() => {});
+  want(restored.upload.refs.length === 1 && restored.upload.parts.length === 1, "failed retry keeps the saved checkpoint");
+  restored.upload = await uploadNext(restored.upload, async () => second);
+  const sealed = await finishUpload(pair, u8(1,2,3,4,5,6,7,8), restored);
+  const opened = await open(pair, "c", "phone", s.unb64(sealed));
+  const sent = JSON.parse(new TextDecoder().decode(opened.plain));
+  want(opened.counter === 9n && sent.attach.pieces[0].id === first.id && sent.attach.pieces[1].id === second.id, "the envelope keeps its counter and resumes only missing pieces");
+  const oldBatch = Date.UTC(2026, 11, 1);
+  const expires = oldBatch + 2 * 24 * 60 * 60 * 1000;
+  let pending = await stageUpload(pair, payload, bytes);
+  pending = await uploadNext(pending, async () => first, oldBatch);
+  pending = structuredClone(pending); // the app closed while the first piece was on the server
+  const renewed = { ...first, id: "3".repeat(32) };
+  pending = await uploadNext(pending, async sealed => {
+    want((await openFile(pair, sealed)).length === MAX_FILE_PLAIN, "after expiration, resume reuploads the first piece");
+    return renewed;
+  }, expires);
+  pending = await uploadNext(pending, async () => second, expires);
+  const renewedItem = { ...entry, upload: pending };
+  const renewedMessage = await open(pair, "c", "phone", s.unb64(await finishUpload(pair, u8(1,2,3,4,5,6,7,8), renewedItem)));
+  const renewedRefs = JSON.parse(new TextDecoder().decode(renewedMessage.plain)).attach.pieces;
+  want(renewedRefs.length === 2 && renewedRefs[0].id === renewed.id && renewedRefs[1].id === second.id,
+    "the final message contains only current server references");
+  const almostSent = refreshUpload(pending, expires + 2 * 24 * 60 * 60 * 1000);
+  want(almostSent.parts.length === 2 && almostSent.refs.length === 0,
+    "a pause just before assembling the envelope also resets the checkpoint");
+  const legacy = { ...entry, upload: { meta: entry.upload.meta, parts: [], refs: [first, second] } };
+  const checked = [];
+  await finishUpload(pair, u8(1,2,3,4,5,6,7,8), legacy, async id => { checked.push(id); return true; });
+  want(checked.join() === [first.id, second.id].join(), "older checkpoints with live links still send");
+  try {
+    await finishUpload(pair, u8(1,2,3,4,5,6,7,8), legacy, async () => false);
+    want(false, "older checkpoints must not send missing links");
+  } catch (err) {
+    want(err.permanent && err.message.includes("Приложите файл снова"), "an expired legacy checkpoint explains how to recover");
+  }
+  const voice = { chat: "v", counter: "10", upload: await stageUpload(pair, { kind:"voice-v2", text:"ask" }, u8(1, 2, 3)) };
+  voice.upload = await uploadNext(voice.upload, async () => first);
+  const heard = await open(pair, "v", "phone", s.unb64(await finishUpload(pair, u8(1,2,3,4,5,6,7,8), voice)));
+  want(JSON.parse(new TextDecoder().decode(heard.plain)).file.id === first.id, "voice uses the same durable queue");
+}
+// 33. Ход другого запроса не присваивает исполнителя новому вопросу.
+{
+  const c = { msgs: [], pending: false };
+  const st = { chats:{c}, seen:{}, after:0, sender:u8(1,1,1,1,1,1,1,1) };
+  s.asked(c, "старый", "1", 1, "01".repeat(8));
+  s.asked(c, "новый", "2", 2, "01".repeat(8));
+  const remote = (seq, p) => s.take(st, { seq, chat:"c", from:"desk" }, dk14(seq, p));
+  remote(1, { kind:"accepted", text:"", executor:"Ноутбук", request:"1", requestSender:"01".repeat(8) });
+  want(!c.accepted, "acceptance of an earlier request does not change the active request");
+  remote(2, { kind:"answer", text:"старый ответ", executor:"Ноутбук", request:"1", requestSender:"01".repeat(8) });
+  want(c.pending && c.msgs.at(-1).executor === "Ноутбук", "an earlier answer keeps the next question pending");
+  remote(3, { kind:"accepted", text:"", executor:"Стационарный ПК", request:"2", requestSender:"02".repeat(8) });
+  want(!c.accepted, "equal counters of different phones do not match");
+  remote(4, { kind:"accepted", text:"", executor:"Стационарный ПК", request:"2", requestSender:"01".repeat(8) });
+  want(s.waitView(c).text.includes("Стационарный ПК"), "current executor appears in the wait view");
+}
 console.log(fails.length ? fails.join("\n") : "ok");
 `
 

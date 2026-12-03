@@ -35,13 +35,13 @@ const phoneToken = "phone-token-622-test"
 
 // newWorkerSettings: окно с kb-сервером srv1, у которого настоящий ящик;
 // srvToken — сторона компьютера, phoneToken — телефона (как serve --tenants).
-func newWorkerSettings(t *testing.T) (*folderSettings, *fakeTokens, *httptest.Server, *atomic.Int64) {
+func newWorkerSettings(t *testing.T) (*folderSettings, *fakeTokens, kbserver.Client, *atomic.Int64) {
 	t.Helper()
 	return newWorkerSettingsSeeing(t, func(string) {})
 }
 
 // newWorkerSettingsSeeing is newWorkerSettings that reports each desk request's path.
-func newWorkerSettingsSeeing(t *testing.T, seen func(path string)) (*folderSettings, *fakeTokens, *httptest.Server, *atomic.Int64) {
+func newWorkerSettingsSeeing(t *testing.T, seen func(path string)) (*folderSettings, *fakeTokens, kbserver.Client, *atomic.Int64) {
 	t.Helper()
 	store, err := blobfs.New(t.TempDir())
 	if err != nil {
@@ -54,7 +54,10 @@ func newWorkerSettingsSeeing(t *testing.T, seen func(path string)) (*folderSetti
 	h := httpapi.MailHandler(mail.Service{Box: mailbox.Store{Blob: store}, Phones: userauth.Phones{Store: store}, Files: mailbox.Files{Blob: store, Del: store}, Now: time.Now},
 		func(string, ...any) {})
 	var hits atomic.Int64
-	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	// Пропускаем HTTP-клиент через настоящий обработчик и его хранилище.
+	// Транспорт в памяти позволяет проверить и claim без тестового порта.
+	srv := kbserver.Client{URL: "https://kb.invalid", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
 		side := domain.MailDesk
 		switch r.Header.Get(kbserver.TokenHeader) {
 		case srvToken:
@@ -64,45 +67,45 @@ func newWorkerSettingsSeeing(t *testing.T, seen func(path string)) (*folderSetti
 			side = domain.MailPhone
 		default:
 			http.Error(w, "bearer token required", http.StatusUnauthorized)
-			return
+			return w.Result(), nil
 		}
 		h.ServeHTTP(w, r.WithContext(httpapi.WithMailCaller(r.Context(), id, side)))
-	}))
-	t.Cleanup(srv.Close)
+		return w.Result(), nil
+	})}}
 	s, tok, _ := newServerSettings(t)
 	if err := s.SetSources(serverList("srv1", srv.URL, true), nil, map[string]string{"srv1": srvToken}); err != nil {
 		t.Fatal(err)
 	}
-	s.mailHTTP = srv.Client()
+	s.mailHTTP = srv.HTTP
 	return s, tok, srv, &hits
 }
 
 var phoneSender = mailcrypt.Sender{1, 2, 3, 4, 5, 6, 7, 8}
 
-func phoneAsks(t *testing.T, srv *httptest.Server, key mailcrypt.Key, chat string, counter uint64, text string) {
+func phoneAsks(t *testing.T, srv kbserver.Client, key mailcrypt.Key, chat string, counter uint64, text string) {
 	t.Helper()
 	phoneSends(t, srv, key, chat, counter, mailrelay.Payload{Kind: mailrelay.KindQuestion, Text: text})
 }
 
 // phoneSends posts any request of the phone.
-func phoneSends(t *testing.T, srv *httptest.Server, key mailcrypt.Key, chat string, counter uint64, p mailrelay.Payload) {
+func phoneSends(t *testing.T, srv kbserver.Client, key mailcrypt.Key, chat string, counter uint64, p mailrelay.Payload) {
 	t.Helper()
 	plain, _ := json.Marshal(p)
 	sealed, err := mailcrypt.Seal(key, mailcrypt.Meta{Chat: chat, From: domain.MailPhone, Sender: phoneSender, Counter: counter}, plain)
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := kbserver.Client{URL: srv.URL, Token: phoneToken, HTTP: srv.Client()}
-	if _, err := c.MailPost(t.Context(), chat, sealed); err != nil {
+	srv.Token = phoneToken
+	if _, err := srv.MailPost(t.Context(), chat, sealed); err != nil {
 		t.Fatal(err)
 	}
 }
 
 // phoneReads opens what the desk answered.
-func phoneReads(t *testing.T, srv *httptest.Server, key mailcrypt.Key) []mailrelay.Payload {
+func phoneReads(t *testing.T, srv kbserver.Client, key mailcrypt.Key) []mailrelay.Payload {
 	t.Helper()
-	c := kbserver.Client{URL: srv.URL, Token: phoneToken, HTTP: srv.Client()}
-	p, err := c.MailSince(t.Context(), 0)
+	srv.Token = phoneToken
+	p, err := srv.MailSince(t.Context(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,11 +135,19 @@ type askCall struct{ chat, question string }
 // Телефон спросил — окно ответило в тот же чат ящика ключом из Связки; после
 // перезапуска окна вопрос не задается второй раз (состояние в файле).
 func TestMailWorkerAnswersThePhone(t *testing.T) {
-	s, tok, srv, _ := newWorkerSettings(t)
+	var claims int
+	s, tok, srv, _ := newWorkerSettingsSeeing(t, func(path string) {
+		if strings.HasPrefix(path, "/api/mail/claims/") {
+			claims++
+		}
+	})
 	key := mailcrypt.NewKey()
 	tok.m[mailKeyAccount("srv1")] = key.Encode()
 	var calls []askCall
 	ask := func(_ context.Context, chat, q string) (string, string, error) {
+		if want := len(calls) + 1; claims != want {
+			t.Errorf("before asking: %d claims, want %d", claims, want)
+		}
 		calls = append(calls, askCall{chat, q})
 		return "w-1", "ответ на " + q, nil
 	}
@@ -146,6 +157,11 @@ func TestMailWorkerAnswersThePhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := phoneReads(t, srv, key)
+	// Для старого телефона принятие уходит по мере готовности отдельным
+	// событием. Платный итог остается ровно один.
+	if len(got) > 0 && got[0].Kind == mailrelay.KindAccepted {
+		got = got[1:]
+	}
 	if len(calls) != 1 || calls[0] != (askCall{"", "привет"}) || len(got) != 1 || got[0].Kind != mailrelay.KindAnswer || got[0].Text != "ответ на привет" {
 		t.Fatalf("calls %+v, phone got %+v", calls, got)
 	}
@@ -155,6 +171,36 @@ func TestMailWorkerAnswersThePhone(t *testing.T) {
 	}
 	if len(calls) != 2 || calls[1] != (askCall{"w-1", "еще"}) {
 		t.Errorf("after restart: %+v — the old question asked again or the chat lost", calls)
+	}
+}
+
+func TestTwoMailWorkersOnlyReportClaimedExecutor(t *testing.T) {
+	s, tok, srv, _ := newWorkerSettings(t)
+	key := mailcrypt.NewKey()
+	tok.m[mailKeyAccount("srv1")] = key.Encode()
+	calls := 0
+	ask := func(_ context.Context, _, q string) (string, string, error) {
+		calls++
+		return "w-1", "ответ на " + q, nil
+	}
+	phoneSends(t, srv, key, "c-1", 1, mailrelay.Payload{Kind: mailrelay.KindQuestionV2, Text: "вопрос"})
+	first := newMailWorker(s, ask, t.TempDir())
+	first.executor = "Ноутбук"
+	second := newMailWorker(s, ask, t.TempDir())
+	second.executor = "Другой компьютер"
+	for _, worker := range []*mailWorker{first, second} {
+		if err := worker.tick(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := phoneReads(t, srv, key)
+	if calls != 1 || len(got) != 2 || got[0].Kind != mailrelay.KindAccepted || got[1].Kind != mailrelay.KindAnswer {
+		t.Fatalf("calls %d, phone got %+v", calls, got)
+	}
+	for _, event := range got {
+		if event.Executor != "Ноутбук" || event.Request != "1" || event.RequestSender != hex.EncodeToString(phoneSender[:]) {
+			t.Errorf("missing executor and request identity: %+v", event)
+		}
 	}
 }
 
@@ -246,7 +292,8 @@ func TestMailWorkerReadsTheKeychainRarely(t *testing.T) {
 // ответ уходит из исходящих, а не затыкает ящик.
 func TestMailBoxMarksRefusals(t *testing.T) {
 	_, _, srv, _ := newWorkerSettings(t)
-	b := mailBox{kbserver.Client{URL: srv.URL, Token: srvToken, HTTP: srv.Client()}}
+	srv.Token = srvToken
+	b := mailBox{srv}
 	if _, err := b.Post(t.Context(), "Bad Chat", []byte("x")); !errors.Is(err, mailrelay.ErrRefused) {
 		t.Errorf("bad chat: %v, want ErrRefused", err)
 	}
@@ -460,7 +507,8 @@ func TestMailWorkerHearsThePhone(t *testing.T) {
 	s, tok, srv, _ := newWorkerSettings(t)
 	key := mailcrypt.NewKey()
 	tok.m[mailKeyAccount("srv1")] = key.Encode()
-	phone := kbserver.Client{URL: srv.URL, Token: phoneToken, HTTP: srv.Client()}
+	phone := srv
+	phone.Token = phoneToken
 	sealed, err := mailcrypt.SealFile(key, []byte("RIFF-wav"))
 	if err != nil {
 		t.Fatal(err)
@@ -560,7 +608,8 @@ func TestMailWorkerAttachesThePhoneFile(t *testing.T) {
 	if err := d.SetSettings(desktopconfig.Chat{URL: "http://127.0.0.1:11434/v1", Model: "qwen3"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	phone := kbserver.Client{URL: srv.URL, Token: phoneToken, HTTP: srv.Client()}
+	phone := srv
+	phone.Token = phoneToken
 	var pieces []mailrelay.FileRef
 	text := "Срок поставки по договору — 45 дней."
 	for _, part := range []string{text[:20], text[20:]} {

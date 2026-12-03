@@ -150,8 +150,10 @@ button { font: inherit; color: inherit; }
 .msgs .me.unsent { border-style: dashed; border-color: var(--z-warn); }
 .msgs .me .meta { display: block; margin-top: 6px; color: var(--z-warn); font-size: 11px; }
 .msgs .desk { display: flex; flex-direction: column; gap: 8px; }
+.msgs :is(.desk, .error) .meta { display: block; color: var(--z-muted); font-size: 11px; }
 .msgs .error { color: var(--z-bad); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--z-bad) 50%, transparent); border-radius: var(--z-radius); }
 .msgs .wait { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--z-rule-2); border-radius: var(--z-radius); color: var(--z-muted); font-size: 12px; }
+.msgs .wait > div { min-width: 0; }
 .spin { width: 12px; height: 12px; flex: none; border-radius: 50%; border: 2px solid var(--z-rule-2); border-top-color: var(--z-accent); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11px; }

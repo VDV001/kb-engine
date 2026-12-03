@@ -5,10 +5,14 @@
 package phonepage
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 )
 
 //go:embed static
@@ -18,11 +22,17 @@ var static embed.FS
 const csp = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; " +
 	"manifest-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 
+const shellVersionHeader = "X-DVK-Shell-Version"
+
 // Handler serves /m/ (и /m → /m/).
 func Handler() http.Handler {
 	sub, err := fs.Sub(static, "static")
 	if err != nil {
 		panic(err) // каталог вшит при сборке
+	}
+	version, worker, err := versionedWorker(sub)
+	if err != nil {
+		panic(err)
 	}
 	files := http.StripPrefix("/m/", http.FileServerFS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -37,10 +47,42 @@ func Handler() http.Handler {
 		// Модель телефона для окна («Samsung SM-S918B»): Chrome шлет ее этому
 		// адресу дальше в запросах к ящику; Safari не шлет — там «iPhone».
 		h.Set("Accept-CH", "Sec-CH-UA-Model")
-		h.Set("Cache-Control", "no-cache") // новая версия страницы — с первого же открытия
+		h.Set("Cache-Control", "no-cache") // HTTP-кэш перепроверяет файлы по сети
+		h.Set(shellVersionHeader, version)
+		if r.URL.Path == "/m/sw.js" {
+			h.Set("Content-Type", "text/javascript; charset=utf-8")
+			http.ServeContent(w, r, "sw.js", time.Time{}, strings.NewReader(worker))
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, ".webmanifest") {
 			h.Set("Content-Type", "application/manifest+json")
 		}
 		files.ServeHTTP(w, r)
 	})
+}
+
+// versionedWorker changes the worker when any embedded asset changes.
+func versionedWorker(files fs.FS) (string, string, error) {
+	digest := sha256.New()
+	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil || entry.IsDir() {
+			return walkErr
+		}
+		asset, err := fs.ReadFile(files, path)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprintf(digest, "%s\x00%d\x00", path, len(asset))
+		_, _ = digest.Write(asset)
+		return nil
+	})
+	if err != nil {
+		return "", "", err
+	}
+	worker, err := fs.ReadFile(files, "sw.js")
+	if err != nil {
+		return "", "", err
+	}
+	version := hex.EncodeToString(digest.Sum(nil))
+	return version, strings.Replace(string(worker), "__DVK_SHELL_VERSION__", version, 1), nil
 }

@@ -20,6 +20,8 @@ type box struct {
 	postErr error
 }
 
+func (b *box) Claim(context.Context, int64) (bool, error) { return true, nil }
+
 func (b *box) Since(_ context.Context, after int64) (mailrelay.Page, error) {
 	var p mailrelay.Page
 	for _, m := range b.msgs {

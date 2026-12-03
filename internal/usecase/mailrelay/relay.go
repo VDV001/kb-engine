@@ -16,10 +16,8 @@
 // (телефон спросит снова), сбой отправки — нет: исходящие уходят следующим
 // кругом тем же счетчиком.
 //
-// ponytail: состояние локальное — правило «один вопрос — один ход» держится
-// для одного компьютера на ящик. Два окна с одним токеном и ключом ответят
-// оба. Путь апгрейда — метка «взято в работу» в ящике (условная запись) или
-// выбор отвечающего компьютера в окне.
+// Перед платной обработкой окно получает право из ящика. При сбое после
+// подтверждения другой компьютер тот же платный ход не повторяет.
 package mailrelay
 
 import (
@@ -33,6 +31,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -95,6 +94,10 @@ type Payload struct {
 	Pick *Pick `json:"pick,omitempty"`
 	// Model — в ответе: модель, которая его написала (#685).
 	Model string `json:"model,omitempty"`
+	// Принятие, шаг и итог привязаны к аутентичному запросу и его исполнителю.
+	Executor      string `json:"executor,omitempty"`
+	Request       string `json:"request,omitempty"`
+	RequestSender string `json:"requestSender,omitempty"`
 }
 
 // Pick is the phone's choice for its turns in a chat (#657).
@@ -207,12 +210,14 @@ type ContextFill struct {
 // найденное open; окно отвечает answer, results, doc или error.
 const (
 	KindQuestion = "question"
-	KindAnswer   = "answer"
-	KindError    = "error"
-	KindSearch   = "search"
-	KindResults  = "results"
-	KindOpen     = "open"
-	KindDoc      = "doc"
+	// Новые телефоны выбирают виды, которые старые окна не исполняют без права.
+	KindQuestionV2 = "question-v2"
+	KindAnswer     = "answer"
+	KindError      = "error"
+	KindSearch     = "search"
+	KindResults    = "results"
+	KindOpen       = "open"
+	KindDoc        = "doc"
 	// KindStep — ход модели: куда чат ходит сейчас (окно → телефон, #622).
 	KindStep = "step"
 	// KindAccepted — окно взяло вопрос в работу (#646): телефон пишет «компьютер принял».
@@ -223,7 +228,8 @@ const (
 	// Desk. Слова человеку — у телефона.
 	DeskUnsupported = "unsupported"
 	// KindVoice — голос телефона (#648): File — запись, Text — VoiceDictate или VoiceAsk.
-	KindVoice = "voice"
+	KindVoice   = "voice"
+	KindVoiceV2 = "voice-v2"
 	// KindHeard — ответ на диктовку: Text — расслышанное (пусто — тишина).
 	KindHeard = "heard"
 	// VoiceDictate — текст в поле ввода; VoiceAsk — вопрос голосом, ответ модели.
@@ -356,6 +362,7 @@ type Finder interface {
 type Box interface {
 	Since(ctx context.Context, after int64) (Page, error)
 	Post(ctx context.Context, chat string, sealed []byte) (int64, error)
+	Claim(ctx context.Context, seq int64) (bool, error)
 }
 
 // Crypto opens the phone's messages and seals the desk's: ключ и отправитель
@@ -392,6 +399,12 @@ type State struct {
 	Outbox      []Outgoing        `json:"outbox"`
 	KeyID       string            `json:"key_id"` // ключ, под который заведено состояние
 	Start       time.Time         `json:"start"`  // вопросы старше — не отвечаются
+	// Старое окно видело v2, но не исполняло. Перечитываем живой журнал
+	// один раз и храним свой курсор, чтобы After не пошел назад при откате.
+	Protocol    int               `json:"protocol,omitzero"`
+	LegacyFloor int64             `json:"legacy_floor,omitzero"`
+	ReplayAfter int64             `json:"replay_after,omitzero"`
+	SeenV2      map[string]uint64 `json:"seen_v2,omitempty"`
 	// Offered — факты, предложенные телефону: чат ящика → id. Решение телефона
 	// принимается только по ним (#647).
 	Offered map[string][]string `json:"offered,omitempty"`
@@ -405,6 +418,19 @@ type State struct {
 	Deleted map[string]bool `json:"deleted,omitempty"`
 	// Shared — чаты ящика, заведенные окном (#669), старые первыми.
 	Shared []string `json:"shared,omitempty"`
+}
+
+const claimProtocol = 2
+
+func (s State) readAfter() int64 {
+	if s.ReplayAfter < s.LegacyFloor {
+		return s.ReplayAfter
+	}
+	return s.After
+}
+
+func (s State) skipLegacy(m Message) bool {
+	return m.Seq <= s.LegacyFloor || m.At.Before(s.Start)
 }
 
 // MaxSharedChats — сколько чатов окна держит ящик (решение владельца 17.11).
@@ -443,6 +469,8 @@ type Relay struct {
 	Crypto Crypto
 	Asker  Asker
 	Store  Store
+	// Executor — имя компьютера для зашифрованных статусов телефона.
+	Executor string
 	// KeyID — текущий ключ чата: другой, чем у состояния, — состояние заново.
 	KeyID string
 	// Now — часы начала нового состояния; nil — time.Now.
@@ -487,6 +515,9 @@ type Relay struct {
 	// Shared — ходы Turns легли в сохраненные исходящие: до этой отметки круг
 	// их не взял, и работник отдаст их следующему кругу (ревью #675).
 	Shared func()
+
+	requestCounter string
+	requestSender  string
 }
 
 // Notifier tells the phones an answer is waiting (kb-сервер, /api/mail/notify).
@@ -502,7 +533,7 @@ func (r Relay) Tick(ctx context.Context) error {
 		return err
 	}
 	for {
-		p, err := r.Box.Since(ctx, st.After)
+		p, err := r.Box.Since(ctx, st.readAfter())
 		if err != nil {
 			return fmt.Errorf("mailrelay: read: %w", err)
 		}
@@ -513,6 +544,11 @@ func (r Relay) Tick(ctx context.Context) error {
 				return err
 			}
 			posted = posted || sent
+		}
+		if !p.More {
+			// Живой журнал кончился. В том числе могли вытеснить все строки,
+			// которые помнило старое окно.
+			st.ReplayAfter = st.LegacyFloor
 		}
 		if err := r.Store.Save(st); err != nil { // одна запись на страницу без вопросов
 			return fmt.Errorf("mailrelay: state: %w", err)
@@ -557,8 +593,16 @@ func (r Relay) load() (State, error) {
 		// растет дальше: телефон не примет его за повтор.
 		st = State{KeyID: r.KeyID, DeskCounter: st.DeskCounter, Start: r.now().Add(-startSlack)}
 	}
+	if st.Protocol < claimProtocol {
+		st.Protocol = claimProtocol
+		st.LegacyFloor = st.After
+		st.ReplayAfter = 0
+	}
 	if st.Seen == nil {
 		st.Seen = map[string]uint64{}
+	}
+	if st.SeenV2 == nil {
+		st.SeenV2 = map[string]uint64{}
 	}
 	if st.Chats == nil {
 		st.Chats = map[string]string{}
@@ -566,70 +610,93 @@ func (r Relay) load() (State, error) {
 	return st, nil
 }
 
+type phoneRequest struct {
+	Payload
+	sender    string
+	counter   uint64
+	versioned bool
+}
+
+func (p *phoneRequest) supported() bool {
+	if strings.TrimSpace(p.Text) == "" {
+		return false
+	}
+	switch p.Kind {
+	case KindQuestionV2:
+		p.Kind = KindQuestion
+		return true
+	case KindQuestion, KindSearch, KindOpen, KindMemory, KindDesk, KindRename, KindDelete:
+		return true
+	case KindVoiceV2, KindVoice:
+		p.Kind = KindVoice
+		return (p.Text == VoiceDictate || p.Text == VoiceAsk) && p.File != nil
+	default:
+		return false
+	}
+}
+
 // request returns the phone's request in m, или ok=false: свое, подделка,
 // повтор, чужой вид, пустой текст. Счетчик отправителя запоминается здесь же.
-func (r Relay) request(st *State, m Message) (Payload, bool) {
-	if m.From != domain.MailPhone || m.At.Before(st.Start) {
-		return Payload{}, false
+func (r Relay) request(st *State, m Message) (phoneRequest, bool) {
+	if m.From != domain.MailPhone {
+		return phoneRequest{}, false
 	}
 	o, err := r.Crypto.Open(m.Chat, m.From, m.Sealed)
 	if err != nil {
-		return Payload{}, false // подделка или чужой ключ: не запрос
-	}
-	key := m.Chat + "|" + string(m.From) + "|" + o.Sender
-	if o.Counter <= st.Seen[key] {
-		return Payload{}, false // повтор или старое: сервер мог повторить
-	}
-	st.Seen[key] = o.Counter
-	if st.Deleted[m.Chat] {
-		return Payload{}, false // чат удален: поздний вопрос не заводит его заново
+		return phoneRequest{}, false // подделка или чужой ключ: не запрос
 	}
 	var p Payload
-	if json.Unmarshal(o.Plain, &p) != nil || strings.TrimSpace(p.Text) == "" {
-		return Payload{}, false
+	decodeErr := json.Unmarshal(o.Plain, &p)
+	versioned := decodeErr == nil && (p.Kind == KindQuestionV2 || p.Kind == KindVoiceV2)
+	// У запроса старого формата мог быть ответ до появления общих отметок.
+	// Защищенный запрос новый компьютер может взять и после долгого офлайна:
+	// ящик не даст повторить исполнение, даже если локального состояния нет.
+	if !versioned && st.skipLegacy(m) {
+		return phoneRequest{}, false
 	}
-	switch p.Kind {
-	case KindQuestion, KindSearch, KindOpen, KindMemory, KindDesk, KindRename, KindDelete:
-		return p, true
-	case KindVoice: // режим — только известный, запись — названа
-		return p, (p.Text == VoiceDictate || p.Text == VoiceAsk) && p.File != nil
+	key := m.Chat + "|" + string(m.From) + "|" + o.Sender
+	seen := st.Seen
+	if versioned {
+		seen = st.SeenV2
 	}
-	return Payload{}, false
+	if o.Counter <= seen[key] {
+		return phoneRequest{}, false // повтор или старое: сервер мог повторить
+	}
+	seen[key] = o.Counter
+	if st.Deleted[m.Chat] {
+		return phoneRequest{}, false // чат удален: поздний вопрос не заводит его заново
+	}
+	req := phoneRequest{Payload: p, sender: o.Sender, counter: o.Counter, versioned: versioned}
+	ok := decodeErr == nil && req.supported()
+	return req, ok
 }
 
 // handle answers m if it is a request; sent — ответ ушел в ящик.
 func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	st.After = max(st.After, m.Seq)
+	st.ReplayAfter = min(st.LegacyFloor, max(st.ReplayAfter, m.Seq))
 	req, ok := r.request(st, m)
 	if !ok {
 		return false, nil // запишется концом страницы
+	}
+	granted, err := r.claim(ctx, m.Seq, req)
+	if !granted || err != nil {
+		return false, err
 	}
 	// Номер — до хода модели: сбой посреди хода не запустит ее второй раз.
 	if err := r.Store.Save(*st); err != nil {
 		return false, fmt.Errorf("mailrelay: state: %w", err)
 	}
-	var reply Payload
-	switch req.Kind {
-	case KindQuestion:
-		reply = r.question(ctx, st, m.Chat, req)
-	case KindMemory:
-		reply = r.decide(ctx, st, m.Chat, req)
-	case KindDesk:
-		reply = r.desk(ctx)
-	case KindRename, KindDelete:
-		reply = r.editChat(ctx, st, m.Chat, req)
-	case KindVoice:
-		reply = r.voice(ctx, st, m.Chat, req)
-	default:
-		reply = r.find(ctx, req)
+	if r.requestCounter != "" {
+		r.post(ctx, st, m.Chat, r.execution(Payload{Kind: KindAccepted}))
 	}
+	reply := r.execution(r.replyTo(ctx, st, m.Chat, req.Payload))
 	reply.Text = trim(reply.Text, r.MaxText)
 	st.DeskCounter++
 	// Push — итогу хода модели, и отказу модели тоже; тишина и отказ голоса —
 	// не ход (ревью #660): расслышанное есть только у хода.
 	asked := req.Kind == KindQuestion || req.Kind == KindVoice && reply.Heard != ""
 	out := Outgoing{Chat: m.Chat, Counter: st.DeskCounter, Payload: reply, Notify: asked}
-	var err error
 	if out.Sealed, err = r.sealFitting(&out); err != nil {
 		return false, err
 	}
@@ -638,6 +705,48 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 		return false, fmt.Errorf("mailrelay: state: %w", err)
 	}
 	return true, r.flush(ctx, st)
+}
+
+// claim reserves requests that may start a paid model or transcription call.
+func (r *Relay) claim(ctx context.Context, seq int64, req phoneRequest) (bool, error) {
+	if req.Kind != KindQuestion && req.Kind != KindVoice {
+		return true, nil
+	}
+	granted, err := r.Box.Claim(ctx, seq)
+	if err != nil {
+		return false, fmt.Errorf("mailrelay: claim: %w", err)
+	}
+	if granted && req.versioned && r.Executor != "" {
+		r.requestCounter = strconv.FormatUint(req.counter, 10)
+		r.requestSender = req.sender
+	}
+	return granted, nil
+}
+
+func (r Relay) replyTo(ctx context.Context, st *State, chat string, req Payload) Payload {
+	switch req.Kind {
+	case KindQuestion:
+		return r.question(ctx, st, chat, req)
+	case KindMemory:
+		return r.decide(ctx, st, chat, req)
+	case KindDesk:
+		return r.desk(ctx)
+	case KindRename, KindDelete:
+		return r.editChat(ctx, st, chat, req)
+	case KindVoice:
+		return r.voice(ctx, st, chat, req)
+	default:
+		return r.find(ctx, req)
+	}
+}
+
+func (r Relay) execution(p Payload) Payload {
+	if r.requestCounter != "" {
+		p.Executor = r.Executor
+		p.Request = r.requestCounter
+		p.RequestSender = r.requestSender
+	}
+	return p
 }
 
 func (r Relay) now() time.Time {
@@ -1072,8 +1181,10 @@ func (r Relay) stepLoop(ctx context.Context, in chan Step, st *State, chat strin
 	// Первым — «компьютер принял» (#646): телефон видит, что вопрос взят, пока
 	// модель еще думает, а не только по первому шагу. Тем же пределом частоты.
 	// Первый шаг ждет после него только предел частоты ящика, а не весь StepEvery (ревью #653).
-	if began := r.now(); r.post(ctx, st, chat, Payload{Kind: KindAccepted}) {
-		last = began.Add(min(minPostGap, r.StepEvery) - r.StepEvery)
+	if r.requestCounter == "" {
+		if began := r.now(); r.post(ctx, st, chat, Payload{Kind: KindAccepted}) {
+			last = began.Add(min(minPostGap, r.StepEvery) - r.StepEvery)
+		}
 	}
 	for {
 		var s Step
@@ -1094,7 +1205,7 @@ func (r Relay) stepLoop(ctx context.Context, in chan Step, st *State, chat strin
 			}
 		}
 		began := r.now()
-		if r.post(ctx, st, chat, Payload{Kind: KindStep, Text: clip(s.Text, maxStepText)}) {
+		if r.post(ctx, st, chat, r.execution(Payload{Kind: KindStep, Text: clip(s.Text, maxStepText)})) {
 			last = began
 		}
 	}

@@ -66,6 +66,7 @@ func (s Service) RenamePhone(ctx context.Context, id domain.UserID, side domain.
 type Box interface {
 	Append(ctx context.Context, id domain.UserID, m domain.MailMessage) (domain.MailMessage, error)
 	Since(ctx context.Context, id domain.UserID, after int64, limit int) (Page, error)
+	Claim(ctx context.Context, id domain.UserID, seq int64) (bool, error)
 }
 
 // Phones keeps the phones' tokens.
@@ -187,6 +188,14 @@ func (s Service) Post(ctx context.Context, id domain.UserID, side domain.MailSid
 // Since returns up to limit messages after number after; 0 — страница по умолчанию.
 func (s Service) Since(ctx context.Context, id domain.UserID, after int64, limit int) (Page, error) {
 	return s.Box.Since(ctx, id, after, limit)
+}
+
+// Claim lets only the owner token take work from the person's mailbox.
+func (s Service) Claim(ctx context.Context, id domain.UserID, side domain.MailSide, seq int64) (bool, error) {
+	if side != domain.MailDesk {
+		return false, domain.ErrMailDeskOnly
+	}
+	return s.Box.Claim(ctx, id, seq)
 }
 
 // AddPhone issues a phone token; только компьютер.

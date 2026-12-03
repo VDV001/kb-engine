@@ -21,6 +21,9 @@ export function rebinds(prev, keyId) {
   return !!prev?.pair && !sameKey(prev.pair.keyId, keyId);
 }
 
+const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
+const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
+
 // take applies one message of the mailbox; o — открытое (null — чужое,
 // поддельное). Номер ящика двигается всегда; ответ — «чат изменился,
 // перерисовать».
@@ -34,6 +37,7 @@ export function take(st, m, o) {
   let p;
   try { p = JSON.parse(new TextDecoder().decode(o.plain)); } catch { return false; }
   const at = Date.parse(m.at) || Date.now();
+  const own = hex(st.sender);
   if (m.from === "desk") st.lastDesk = Math.max(st.lastDesk || 0, at);
   if (m.chat === deskChat(st)) return desked(st, m, p);
   if (m.chat.startsWith("desk-")) return false; // состояние окна для другого телефона того же ключа
@@ -42,13 +46,15 @@ export function take(st, m, o) {
   if (m.from === "desk" && (p.kind === "remember" || p.kind === "memory")) return remembered(st.chats[m.chat], p);
   if (m.from === "desk" && p.kind === "accepted") { // окно взяло вопрос (#646): показ, не сообщение
     const c = st.chats[m.chat];
-    if (!c?.pending) return false; // запоздавшее после ответа
+    if (!c?.pending || !matchesRequest(p, latestQuestion(c), own)) return false;
     c.accepted = true;
+    c.executor = p.executor || "";
     return true;
   }
   if (m.from === "desk" && p.kind === "step") { // ход модели: показ, не сообщение (#622)
     const c = st.chats[m.chat];
-    if (!c?.pending || !p.text) return false; // запоздавший шаг после ответа
+    if (!c?.pending || !p.text || !matchesRequest(p, latestQuestion(c), own)) return false;
+    if (p.executor) { c.accepted = true; c.executor = p.executor; }
     c.step = p.text; // подпись — как в окне, ее строит окно
     return true;
   }
@@ -79,49 +85,62 @@ export function take(st, m, o) {
     c.updated = Date.now();
     return true;
   }
-  if (m.from === "desk" && p.kind === "heard") { // диктовка (#648): текст — в поле ввода чата
+  const listening = st.chats[m.chat]?.listeningRequest;
+  if (m.from === "desk" && (p.kind === "heard" || (p.kind === "error" && listening && matchesRequest(p, listening, own)))) {
     const c = st.chats[m.chat];
-    if (!c) return false;
+    if (!c || !matchesRequest(p, listening, own)) return false;
     delete c.listening; // «heard» — ответ только диктовке: «ждет» вопроса не трогает (повторное ревью #660)
-    c.heard = p.text || "";
+    delete c.listeningRequest;
+    if (p.kind === "error") c.listenError = VOICE_WORDS[p.text] || p.text;
+    else c.heard = p.text || "";
     return true;
   }
   const answer = m.from === "desk" && (p.kind === "answer" || p.kind === "error");
-  if (!answer && !(m.from === "phone" && p.kind === "question")) return false; // чат не заводится
+  const voice = p.kind === "voice-v2" && p.text === "ask";
+  if (!answer && !(m.from === "phone" && (p.kind === "question" || p.kind === "question-v2" || voice))) return false;
   const c = (st.chats[m.chat] ||= { title: "Чат", msgs: [], updated: 0 });
   if (answer) {
-    const withFile = [...c.msgs].reverse().find((x) => x.who === "me")?.attach;
+    const active = latestQuestion(c);
+    const q = p.request ? c.msgs.find((x) => x.who === "me" && matchesRequest(p, x, own)) : active;
+    const withFile = q?.attach;
     const text = p.kind === "error" ? (withFile && ATTACH_WORDS[p.text]) || VOICE_WORDS[p.text] || p.text : p.text;
-    c.msgs.push({ who: p.kind === "error" ? "error" : "desk", text, at, sources: p.sources || [], ...(p.kind === "answer" && p.model && { model: p.model }) }); // модель ответа — подписью (#685)
-    c.pending = false;
-    delete c.step;
-    delete c.accepted;
+    c.msgs.push({ who: p.kind === "error" ? "error" : "desk", text, at, sources: p.sources || [],
+      ...(p.kind === "answer" && p.model && { model: p.model }), ...(p.executor && { executor: p.executor }) });
+    if (q) q.answered = true;
+    const finishesActive = !p.request || matchesRequest(p, active, own);
+    if (finishesActive) {
+      c.pending = false;
+      delete c.step;
+      delete c.accepted;
+      delete c.executor;
+    }
     // Без счета провайдера — без круга, как в окне; сбой хода круг не трогает:
     // в окне он ничего не сохраняет и прежний счет остается (ревью #654).
-    delete c.listening;
-    const q = [...c.msgs].reverse().find((x) => x.who === "me" && x.voice);
-    if (q) { // голосовой вопрос (#648): заглушка получает слова; отказ — просто снимает признак
-      if (p.heard) q.text = p.heard;
-      delete q.voice;
+    if (!listening && finishesActive) delete c.listening;
+    const voiceQuestion = p.request ? q : c.msgs.findLast((x) => x.who === "me" && x.voice);
+    if (voiceQuestion?.voice) {
+      if (p.heard) voiceQuestion.text = p.heard;
+      delete voiceQuestion.voice;
     }
     // Читать вслух — пока свежий: по времени сообщения, а не приема (повторное ревью #660).
     if (p.heard && p.kind === "answer") c.say = { text: p.text, at };
-    if (c.windowTurn) delete c.windowTurn; // ход окна: источники и счетчик чата — прежние
-    else {
+    if (!p.request && c.windowTurn) delete c.windowTurn; // ход окна: источники и счетчик чата — прежние
+    else if (finishesActive) {
       if (p.context?.used > 0) c.context = { used: p.context.used, window: p.context.window || 0 };
       else if (p.kind === "answer") delete c.context;
       if (p.kind === "answer") c.only = p.only?.length ? p.only : undefined; // источники чата — от окна (#647); нет — все
       if (p.kind === "answer" && p.pick) confirmPick(c, p.pick); // выбор телефона подтвержден окном (#657)
     }
   } else {
-    const mine = who === hex(st.sender);
-    const sent = mine && c.msgs.find((x) => x.who === "me" && x.counter === o.counter.toString());
+    const counter = o.counter.toString();
+    const sent = c.msgs.find((x) => x.who === "me" && x.counter === counter && (x.sender || own) === who);
     if (sent) {
       sent.sent = true; // свой вопрос дошел: в чате он уже есть
     } else {
-      if (!c.msgs.length) c.title = p.text.slice(0, 60);
-      c.msgs.push({ who: "me", text: p.text, at, sent: true }); // с другого телефона человека
-      c.pending = true;
+      const question = voice ? "🎤 вопрос голосом" : p.attach?.name ? "📎 " + p.attach.name + (p.text ? "\n" + p.text : "") : p.text;
+      if (!c.msgs.length) c.title = Array.from(question).slice(0, 60).join("");
+      asked(c, question, counter, at, who);
+      Object.assign(c.msgs.at(-1), { sent: true, ...(voice && { voice: true }), ...(p.attach && { attach: true }) });
     }
   }
   c.updated = Date.now();
@@ -144,9 +163,10 @@ export function forget(st, id) {
 // В очереди → отправлено → компьютер принял → шаг хода; ответ снимает ожидание.
 // silent — окно молчит дольше asleep: принятый вопрос оно уже не переспросит.
 export function waitView(c, silent = false) {
-  if (c.accepted && silent) return { text: "Компьютер принял вопрос и замолчал: ответа может не быть — задайте его еще раз", step: "" };
-  if (c.accepted) return { text: "Компьютер принял · отвечает", step: typeof c.step === "string" ? c.step : "" };
-  const q = [...c.msgs].reverse().find((x) => x.who === "me");
+  const who = c.executor || "Компьютер";
+  if (c.accepted && silent) return { text: who + " принял вопрос и замолчал. Проверьте компьютер перед повтором.", step: "" };
+  if (c.accepted) return { text: who + " принял · отвечает", step: typeof c.step === "string" ? c.step : "" };
+  const q = latestQuestion(c);
   return { text: q && q.sent === false ? "Ждет отправки" : "Отправлено · ждет компьютер", step: "" };
 }
 
@@ -168,21 +188,35 @@ export function ctxView(x, talked = false) {
 }
 
 // asked starts a new question in chat c (#646): его ожидание — с нуля.
-export function asked(c, text, counter, at) {
-  c.msgs.push({ who: "me", text, at, counter, sent: false });
+export function asked(c, text, counter, at, sender) {
+  c.msgs.push({ who: "me", text, at, counter, sent: false, ...(sender && { sender }) });
   c.pending = true;
   c.updated = at;
   delete c.accepted; // «принял» и шаг — прежнего вопроса (ревью #653)
+  delete c.executor;
   delete c.step;
 }
 
 // posted marks the question of outbox item o sent: сервер его принял, ждать
 // своего эха из ящика (до опроса) незачем (ревью #653). Старые исходящие —
 // без счетчика: их отметит эхо.
-export function posted(st, o) {
+export function posted(st, o, refusal) {
   if (!o.counter) return;
-  const m = st.chats[o.chat]?.msgs.find((x) => x.who === "me" && x.counter === o.counter);
-  if (m) m.sent = true;
+  const c = st.chats[o.chat];
+  if (!c) return;
+  const own = hex(st.sender);
+  const m = c.msgs.find((x) => x.who === "me" && x.counter === o.counter && (x.sender || own) === own);
+  if (m && refusal) {
+    const active = latestQuestion(c) === m;
+    m.refusal = refusal;
+    if (active) c.pending = false;
+  } else if (m) m.sent = true;
+  if (c.listeningRequest?.counter === o.counter && c.listeningRequest.sender === own) {
+    if (refusal) {
+      delete c.listeningRequest;
+      c.listenError = refusal;
+    } else c.listening = Date.now();
+  }
 }
 
 // remembered applies «Запомнить о Вас?» of the desk to chat c (#647):
