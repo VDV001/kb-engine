@@ -108,6 +108,7 @@
         <div class="panel-head"><span>Выдача</span><span class="muted" id="results-hint">тип · имя · когда</span></div>
         <nav class="strip" id="strip" aria-label="Источники в выдаче" hidden></nav>
         <div class="search-status" id="search-status">
+          <span class="gs ink-ice feedback-accent" aria-hidden="true"></span>
           <p id="search-status-text" role="status" aria-atomic="true"></p>
           <button class="btn" id="search-retry" type="button" hidden>Повторить</button>
           <button class="btn" id="search-everywhere" type="button" hidden>Искать везде</button>
@@ -497,6 +498,20 @@
     <ul class="accent-list" id="accent-list" data-view="look"></ul>
     <h3 class="look-h" data-view="look">Шапка</h3>
     <div class="look-access" id="look-header" data-view="look"></div>
+    <h3 class="look-h" data-view="look">Поиск</h3>
+    <div class="look-access" id="look-search" data-view="look">
+      <div class="row">
+        <label for="search-feedback-palette">Акцент статусов</label>
+        <div class="opts">
+          <span class="gs ink-ice search-feedback-swatch" aria-hidden="true"></span>
+          <select id="search-feedback-palette"></select>
+          <div class="opts" id="search-feedback-colors" hidden>
+            <label>От <input type="color" data-search-color="search-c1" aria-label="Первый цвет акцента поиска"></label>
+            <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска"></label>
+          </div>
+        </div>
+      </div>
+    </div>
     <h3 class="look-h" data-view="look">Здоровье памяти</h3>
     <div class="look-access" id="look-health" data-view="look"></div>
     <h3 class="look-h" data-view="look">Артефакты</h3>

@@ -378,11 +378,15 @@ async function searchFiles(enc, signal) {
 }
 
 // folderOf returns the id of the folder source that holds path, "" if none.
-// ponytail: граница папки повторяет countUnder из Go (с «/» вместо
-// filepath.Separator). Потолок: правка одной стороны разведет «показано» и
-// «найдено». Путь: id источника у каждого файла в ответе окна.
+// ponytail: граница папки повторяет countUnder из Go. Потолок: правка одной
+// стороны разведет «показано» и «найдено». Путь: id источника в ответе окна.
 function folderOf(path, roots) {
-  const r = roots.find((x) => path === x.root || path.startsWith(x.root.replace(/\/$/, "") + "/"));
+  const normalize = IS_WIN ? (value) => value.replaceAll("\\", "/") : (value) => value;
+  const file = normalize(path);
+  const r = roots.find((x) => {
+    const root = normalize(x.root);
+    return file === root || file.startsWith(root.replace(/\/$/, "") + "/");
+  });
   return r ? r.id : "";
 }
 
@@ -765,6 +769,7 @@ function renderSearchStatus(hiddenMatches) {
   const failures = [];
   let building = false;
   let title = "";
+  let tone = "";
   if (outcome) {
     building = outcome.files === "building";
     for (const source of state.sources) {
@@ -782,17 +787,20 @@ function renderSearchStatus(hiddenMatches) {
         state.sources.length === 0 || state.sources.some((s) => !s.error && (s.kind !== "folder" || outcome.files === "ok"))
       );
       const filesChecked = outcome.files === "ok" && outcome.catalog === "unavailable";
-      title = found || catalogChecked || filesChecked ? "Проверены не все источники" : "Не удалось выполнить поиск";
+      const partial = found || catalogChecked || filesChecked;
+      title = partial ? "Проверены не все источники" : "Не удалось выполнить поиск";
+      tone = partial ? "warn" : "bad";
     }
   }
   const retry = Boolean(failures.length || building);
   const message = [
-    busy ? "Идёт поиск…" : title,
-    !busy && failures.length ? `Недоступны ${[...new Set(failures)].join(", ")}.` : "",
+    busy ? "Идёт поиск…" : title && title + ".",
+    !busy && failures.length ? `Недоступно — ${[...new Set(failures)].join(", ")}.` : "",
     !busy && building ? "Индекс файлов собирается." : "",
     hiddenMatches ? "Совпадения есть за пределами текущей вкладки или фильтра." : "",
   ].filter(Boolean).join(" ");
   const status = $("#search-status");
+  status.dataset.tone = busy ? "progress" : tone || (building ? "progress" : "");
   const focused = document.activeElement;
   const text = $("#search-status-text");
   // Повторная отрисовка того же результата не повторяет объявление скринридера.
@@ -2531,6 +2539,7 @@ const ACCENTS = [
   ["vault-glow", "Сейф: свет", "свет внутри, когда дверь открывается"],
   ["tab-ink", "Черта вкладки", "линия под активной кнопкой шапки и рамка активной вкладки поиска"],
   ["search", "Поле поиска в фокусе", "рамка строки dvk find и курсор"],
+  ["search-feedback", "Статусы поиска", "линия у подсказок, ошибок и подключения папки"],
   ["row", "Выбранная строка", "рамка по контуру вместо полосы слева"],
   ["head", "Слово HEAD", "метка над поиском"],
   ["buttons", "Главные кнопки", "Открыть источник, Подключить, Сохранить"],
@@ -2597,6 +2606,7 @@ function applyAccents() {
   acLoginApply(); // цвет плашки логина в «Доступах»
   mhApply(); // палитра, скорость, ползунки и громкость сигнала здоровья памяти
   agApply(); // палитра и поведение кнопок «Артефактов»
+  searchFeedbackApply();
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
@@ -2615,6 +2625,7 @@ function renderAccents() {
   }).join("");
   renderLookAccess();
   renderLookHeader();
+  renderLookSearch();
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
@@ -2631,6 +2642,49 @@ const MH_RANGES = [
   ["health-tint", 0, 20, 1, " %", "Тонировка карточки", 7, "насколько карточка сигнала подкрашена цветом состояния"],
 ];
 const MH_HEX = /^#[0-9a-fA-F]{6}$/;
+const SEARCH_FEEDBACK_COLORS = ["search-c1", "search-c2"];
+function searchFeedbackLook() {
+  const look = state.accents.look || {};
+  const grad = Object.hasOwn(MH_GRADS, look["search-grad"]) ? look["search-grad"] : "ice";
+  const colors = SEARCH_FEEDBACK_COLORS.map((key, i) =>
+    MH_HEX.test(look[key] || "") ? look[key] : ["#5e8fd0", "#8fc79a"][i]);
+  return { grad, colors };
+}
+
+function searchFeedbackApply({ grad, colors } = searchFeedbackLook()) {
+  const { style } = document.body;
+  if (grad === "custom") style.setProperty("--search-feedback-gradient", `linear-gradient(180deg, ${colors[0]}, ${colors[1]})`);
+  else style.removeProperty("--search-feedback-gradient");
+  for (const el of document.querySelectorAll(".feedback-accent, .search-feedback-swatch")) {
+    el.className = `gs ${el.matches(".feedback-accent") ? "feedback-accent" : "search-feedback-swatch"} ink-${grad}`;
+  }
+}
+
+function renderLookSearch() {
+  const { grad, colors } = searchFeedbackLook();
+  const palette = $("#search-feedback-palette");
+  if (!palette.options.length) {
+    for (const [id, name] of Object.entries(MH_GRADS)) palette.add(new Option(name, id));
+  }
+  palette.value = grad;
+  palette.disabled = !native();
+  $("#search-feedback-colors").hidden = grad !== "custom";
+  document.querySelectorAll("[data-search-color]").forEach((input, i) => {
+    input.value = colors[i];
+    input.disabled = !native();
+  });
+}
+
+$("#look-search").addEventListener("input", (event) => {
+  if (!event.target.matches("[data-search-color]")) return;
+  const colors = [...document.querySelectorAll("[data-search-color]")].map((input) => input.value);
+  searchFeedbackApply({ grad: "custom", colors });
+});
+$("#look-search").addEventListener("change", (event) => {
+  if (!native()) return;
+  const key = event.target.id === "search-feedback-palette" ? "search-grad" : event.target.dataset.searchColor;
+  if (key) saveAccents({ ...state.accents, look: { ...state.accents.look, [key]: event.target.value } });
+});
 function mhLook() {
   const l = state.accents.look || {};
   const pick = (v, list, d) => (list.includes(v) ? v : d);
