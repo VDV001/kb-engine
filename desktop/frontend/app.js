@@ -6047,14 +6047,10 @@ async function mkRead(path, picks) {
   } catch (e) { mkErr("Не прочитал файл: " + errText(e)); }
   mkRender();
 }
-function openMarkets() {
-  if (!marketSection.size) mkTab("shop");
-}
-
-async function openNiche() {
-  mkRender();
+async function openMarkets() {
   if (!mk.first) return;
   mk.first = false;
+  mkRender();
   if (!native() || !native().MarketsRead) return mkErr("Экран «Ниша» работает в окне приложения.");
   const last = mkLoad();
   // Ниши MPStats при запуске не качаются: это запросы тарифа (ревью #606). Панель —
@@ -6527,7 +6523,7 @@ $("#rv-go").addEventListener("click", async () => {
 });
 // Each marketplace remembers its own last section while «Маркеты» is open.
 const MARKET_PANES = {
-  ozon: ["shop", "niche", "forecast", "ads", "plan", "rivals"],
+  ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
   yandex: ["yandex"],
 };
 const marketSection = new Map();
@@ -6541,13 +6537,12 @@ function mkTab(id) {
     item.setAttribute("aria-pressed", String(item.dataset.marketPage === market));
   }
   for (const nav of document.querySelectorAll("[data-market-nav]")) nav.hidden = nav.dataset.marketNav !== market;
-  if (market === "ozon" && id !== "shop") $("#mk-ozon-tools").open = true;
   for (const section of document.querySelectorAll("[data-market-content]")) section.hidden = section.dataset.marketContent !== market;
   mkErr(""); // сообщение одной вкладки не переезжает на другую (живая проверка 14.11)
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else openNiche(); // «Ниша» загружается при первом открытии
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
   const page = e.target.closest("[data-market-page]");

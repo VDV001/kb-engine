@@ -1717,12 +1717,7 @@ body:is([data-mk="brand-yandex"], [data-mk="brand-wb"]):not(.no-mk-title) .mk-ti
     color-mix(in srgb, var(--mk2) 55%, var(--z-ink)), color-mix(in srgb, var(--mk3) 55%, var(--z-ink)));
 }
 .mk-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
-.mk-market-tabs { margin: 0; padding: 0 18px; align-items: start; }
-.mk-extra-tools { min-width: 0; max-width: 100%; }
-.mk-extra-tools > summary { width: fit-content; list-style: none; }
-.mk-extra-tools > summary::-webkit-details-marker { display: none; }
-.mk-extra-tools > summary::after { content: " ▾"; }
-.mk-extra-tools[open] > .mk-tabs { margin: 4px 0 0; }
+.mk-market-tabs { margin: 0; padding: 0 18px; }
 .mk-tab:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
 @media (max-width: 520px) {
   .mk-bar { padding-inline: 12px; gap: 8px; }
