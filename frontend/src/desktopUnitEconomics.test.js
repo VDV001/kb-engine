@@ -72,7 +72,7 @@ describe('Юнит-экономика в карточке DVK', () => {
   it('поясняет, что автоподстановка учитывает и отменённые заказы', () => {
     const { render, select } = setup()
     render()
-    expect(select('form .note').textContent).toContain('по заказам за период, включая отменённые')
+    expect(select('form .note').textContent).toContain('по заказам за период, включая отмененные')
   })
 
   it('обновляет автоподстановки и сохраняет только изменённые вручную поля', async () => {
