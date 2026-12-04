@@ -9,6 +9,7 @@ const api = (path, signal) => fetch(path, { signal }).then(async (r) => ({ statu
 // kb — записи общей выдачи источников (у каждой _src — id источника), sources —
 // строка «N из M» над выдачей, filter — источник, выбранный в ней кликом, known —
 // весь список источников из настроек: по нему цвет совпадает с панелью.
+const firstFolder = { phase: "loading", path: "", detail: "", previous: null };
 const state = { q: "", tab: "all", kb: [], files: [], items: [], sel: 0, seq: 0, sources: [], filter: null, known: [] };
 
 // --- Окно (Wails) или браузер -------------------------------------------------
@@ -288,14 +289,13 @@ async function pollIndex() {
     if (st && (st.error || !st.building)) {
       await refreshProblems();
       setIndexed(st.indexed, st.skipped, st.recognizing, st.error);
+      if (firstFolder.phase === "recognizing") await updateFirstFolderAfterExtraction(st);
     }
-    if (st && (st.building || st.recognizing)) next = 3000;
+    if (firstFolder.phase === "recognizing" || st && (st.building || st.extracting || st.recognizing)) next = 3000;
   }
   setTimeout(pollIndex, next);
 }
 if (native()) setTimeout(pollIndex, 3000);
-// Список источников — ради цветов строки источников; панель его обновляет сама.
-if (native()) native().Sources().then((v) => { state.known = v.sources || []; refreshTabs(); renderChatSources(); }).catch(() => {});
 if (native()) native().Tabs().then((t) => { state.tabs = t || []; refreshTabs(); }).catch(() => {});
 
 // --- Поиск ---------------------------------------------------------------------
@@ -742,6 +742,7 @@ function render() {
   $("#count").textContent = state.q ? `${state.items.length}` : "";
   const hiddenMatches = state.items.length < state.kb.length + state.files.length;
   const statusShown = renderSearchStatus(hiddenMatches);
+  renderFirstFolder();
   const hl = highlighter(state.q);
   const list = $("#results");
   // Вкладка источника, убранного из списка, пуста всегда: «Ничего не нашлось»
@@ -793,14 +794,16 @@ function renderSearchStatus(hiddenMatches) {
     }
   }
   const retry = Boolean(failures.length || building);
+  const extracting = firstFolder.phase === "recognizing";
   const message = [
     busy ? "Идёт поиск…" : title && title + ".",
     !busy && failures.length ? `Недоступно — ${[...new Set(failures)].join(", ")}.` : "",
     !busy && building ? "Индекс файлов собирается." : "",
+    !busy && extracting ? "Обработка PDF и изображений продолжается в фоне." : "",
     hiddenMatches ? "Совпадения есть за пределами текущей вкладки или фильтра." : "",
   ].filter(Boolean).join(" ");
   const status = $("#search-status");
-  status.dataset.tone = busy ? "progress" : tone || (building ? "progress" : "");
+  status.dataset.tone = busy ? "progress" : tone || (building || extracting ? "progress" : "");
   const focused = document.activeElement;
   const text = $("#search-status-text");
   // Повторная отрисовка того же результата не повторяет объявление скринридера.
@@ -944,10 +947,10 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const active = document.activeElement;
-  const statusAction = active.closest("#search-status button");
+  const statusAction = active.closest(":is(#search-status, #first-folder) button");
   if (statusAction && (e.key === "Enter" || e.key === " ")) return;
   if (e.key === "Tab" && (active === $("#q") || statusAction) && !moduleOf(state.tab) && state.tab !== "artifacts") {
-    const actions = [...document.querySelectorAll("#search-status button:not([hidden])")];
+    const actions = [...document.querySelectorAll(":is(#search-status, #first-folder:not([hidden])) button:not([hidden])")];
     const target = statusAction
       ? (actions[actions.indexOf(active) + (e.shiftKey ? -1 : 1)] || (e.shiftKey ? $("#q") : null))
       : (!e.shiftKey && actions[0]);
@@ -1082,10 +1085,9 @@ $("#strip").addEventListener("click", (e) => {
   state.sel = 0;
   render();
 });
-const payload = () => ({
-  sources: draft.sources.map(({ id, kind, name, path, url, conn, enabled }) => ({ id, kind, name: name || "", path: path || "", url: url || "", conn: conn || "", enabled })),
-  exclude: draft.exclude,
-});
+const sourcePayload = ({ id, kind, name, path, url, conn, enabled }) =>
+  ({ id, kind, name: name || "", path: path || "", url: url || "", conn: conn || "", enabled });
+const payload = () => ({ sources: draft.sources.map(sourcePayload), exclude: draft.exclude });
 // Токены только для серверов, которые еще в списке: убранный или отмененный
 // «Вернуть» сервер не должен нести токен в сохранение (Go отклонил бы весь список).
 const liveTokens = () => {
@@ -1103,8 +1105,13 @@ const tokenFor = (s, url) => { const t = s && draft.tokens[s.id]; return t && t.
 const dirty = () => draft.saved !== "" && (JSON.stringify(payload()) !== draft.saved || Object.keys(liveTokens()).length > 0);
 const byKey = (k) => draft.sources.find((s) => s._key === k);
 
+const hasSearchSources = (sources) => sources.some((s) =>
+  s.enabled && ["folder", "catalog", "server", "gdrive"].includes(s.kind));
 function load(v) {
   state.known = v.sources || [];
+  if (["loading", "start", "inactive", "read-error"].includes(firstFolder.phase)) {
+    firstFolder.phase = hasSearchSources(state.known) ? "inactive" : "start";
+  }
   refreshTabs(); // подписи вкладок по источникам зависят от списка
   renderFinServer(); // серверы в выборе «Финансы берут данные из»
   draft.sources = (v.sources || []).map((s) => ({ ...s, _key: "k" + ++keySeq, _orig: target(s), _was: s.enabled }));
@@ -1127,6 +1134,7 @@ const VIEWS = {
   memory: { title: "Что DVK помнит обо мне", cmd: "memory" },
 };
 async function openSettings(view = "sources") {
+  if (["saving", "indexing"].includes(firstFolder.phase)) return;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
   panel.dataset.view = view;
   $("#settings-title").textContent = VIEWS[view].title;
@@ -1191,7 +1199,7 @@ async function openSettings(view = "sources") {
   }
   // Несохраненный черновик переживает закрытие панели: случайный Esc не стирает
   // полчаса перестановок.
-  if (!dirty() || !draft.sources.length) {
+  if (!dirty()) {
     try {
       load(await native().Sources());
     } catch (e) {
@@ -2317,6 +2325,172 @@ $("#add-exclude").onclick = () => {
 // Пока идут сохранение и переиндексация, панель заперта: правка посреди нее
 // пропала бы при перечитывании, а вторая кнопка запустила бы второе сохранение.
 const setBusy = (on) => { panel.classList.toggle("busy", on); panel.inert = on; };
+// SetSources запускает переиндексацию до возврата. Поэтому после его
+// завершения ждём IndexStatus, а не проверяем старую выдачу /api/files/search.
+async function waitForSourceIndex(app) {
+  for (;;) {
+    const st = await app.IndexStatus();
+    if (!st.building) return st;
+    await sleep(400);
+  }
+}
+
+function renderFirstFolder(focus = false) {
+  const box = $("#first-folder");
+  const status = $("#first-folder-status");
+  const name = firstFolder.path.split(/[\\/]/).filter(Boolean).at(-1) || firstFolder.path;
+  const views = {
+    loading: ["Читаем настройки источников…"],
+    start: ["Добавьте папку, чтобы найти первый документ.", "add"],
+    choosing: ["Выберите папку в системном диалоге."],
+    confirm: [`Подключить папку «${name}»?`, "connect", "cancel"],
+    saving: [`Подключаем папку «${name}»…`],
+    indexing: [`Ищем документы в папке «${name}»…`],
+    recognizing: [`Папка «${name}» подключена. Обработка PDF и изображений продолжается в фоне. Можно искать.`],
+    empty: [`В папке «${name}» нет документов, доступных для поиска.`, "another", "retry", "sources"],
+    blocked: [firstFolder.detail, "another", "sources"],
+    failed: [firstFolder.detail, "retry", "another", "sources"],
+    ready: ["Папка подключена. Введите слово из имени или фразу из документа."],
+    "read-error": [firstFolder.detail, "retry", "sources"],
+  };
+  const view = views[firstFolder.phase];
+  const wasFocused = box.contains(document.activeElement);
+  box.hidden = !native() || Boolean(state.q) || !view;
+  if (!box.hidden) {
+    box.dataset.tone = ["loading", "choosing", "saving", "indexing", "recognizing"].includes(firstFolder.phase) ? "progress"
+      : ["read-error", "blocked", "failed"].includes(firstFolder.phase) ? "bad" : "";
+    if (status.textContent !== view[0]) status.textContent = view[0];
+    for (const button of box.querySelectorAll("button")) button.hidden = !view.includes(button.dataset.firstFolder);
+  }
+  if ((focus || wasFocused && (box.hidden || !box.contains(document.activeElement))) && !settingsOpen() && !moduleOf(state.tab) && state.tab !== "artifacts") {
+    const button = !box.hidden && box.querySelector("button:not([hidden])");
+    (button || $("#q")).focus();
+  }
+}
+
+function showFirstFolder(phase, detail = "", focus = true) {
+  const leftExtraction = firstFolder.phase === "recognizing" && phase !== "recognizing";
+  Object.assign(firstFolder, { phase, detail });
+  renderFirstFolder(focus);
+  if (leftExtraction && state.q) render();
+}
+
+async function readFirstSources() {
+  showFirstFolder("loading", "", false);
+  try {
+    const v = await native().Sources();
+    if (!Array.isArray(v?.sources)) throw new Error("Настройки источников не получены.");
+    // Если человек уже редактирует настройки, обновляем только приглашение.
+    if (settingsOpen() || dirty()) {
+      firstFolder.phase = hasSearchSources(v.sources) ? "inactive" : "start";
+      return renderFirstFolder();
+    }
+    load(v);
+    renderChatSources();
+    renderFirstFolder();
+  } catch (error) {
+    showFirstFolder("read-error", `Не удалось прочитать источники. ${errText(error)}`, false);
+  }
+}
+
+async function chooseFirstFolder() {
+  if (dirty() || settingsOpen()) return openSettings("sources");
+  const { phase, detail, path: previousPath } = firstFolder;
+  showFirstFolder("choosing");
+  try {
+    const path = await native().PickFolder();
+    if (!path) return showFirstFolder(phase, detail);
+    firstFolder.previous = { phase, detail, path: previousPath };
+    firstFolder.path = path;
+    showFirstFolder("confirm");
+  } catch (error) {
+    showFirstFolder("blocked", `Не удалось выбрать папку. ${errText(error)}`);
+  }
+}
+
+function reportFirstFolderIndex(st, sources, focus = true) {
+  if (st.error) return showFirstFolder("failed", `Индекс не собрался. ${st.error}`, focus);
+  const saved = sources.find((s) => s.kind === "folder" && s.path === firstFolder.path && s.enabled);
+  if (saved?.state !== "ok") {
+    return showFirstFolder("failed", saved?.note || "Не удалось проверить доступ к выбранной папке.", focus);
+  }
+  if (st.extracting) {
+    showFirstFolder("recognizing", "", focus);
+    if (state.q) render();
+    return;
+  }
+  if (!saved.count) return showFirstFolder("empty", "", focus);
+  showFirstFolder("ready", "", focus);
+  if (state.q) search(state.q);
+}
+
+async function updateFirstFolderAfterExtraction(st) {
+  const path = firstFolder.path;
+  try {
+    const v = await native().Sources();
+    if (firstFolder.phase !== "recognizing" || firstFolder.path !== path) return;
+    // Sources может вернуть папку в индекс. Проверяем состояние после её запроса.
+    const current = await native().IndexStatus();
+    if (firstFolder.phase === "recognizing" && firstFolder.path === path && !current.building &&
+        current.extracting === st.extracting && current.indexed === st.indexed) {
+      reportFirstFolderIndex(current, v.sources, false);
+    }
+  } catch (error) {
+    if (firstFolder.phase === "recognizing" && firstFolder.path === path) {
+      showFirstFolder("failed", `Не удалось проверить индекс папки. ${errText(error)}`, false);
+    }
+  }
+}
+
+async function connectFirstFolder(retry) {
+  if (dirty() || settingsOpen()) return openSettings("sources");
+  const app = native();
+  const path = firstFolder.path;
+  showFirstFolder("saving");
+  let committed = false;
+  try {
+    // Перечитываем конфиг перед записью, чтобы сохранить существующие
+    // источники и исключения, в том числе выключенные.
+    const { sources, exclude } = await app.Sources();
+    const existing = sources.find((s) => s.kind === "folder" && s.path === path);
+    if (existing?.enabled && !retry) {
+      return showFirstFolder("blocked", "Эта папка уже подключена. Выберите другую или откройте источники.");
+    }
+    const next = sources.map((s) => sourcePayload(s === existing ? { ...s, enabled: true } : s));
+    if (!existing) next.push(sourcePayload({ id: "", kind: "folder", path, enabled: true }));
+    await app.SetSources(next, exclude || [], {});
+    committed = true;
+    showFirstFolder("indexing");
+    const st = await waitForSourceIndex(app);
+    load(await app.Sources());
+    setIndexed(st.indexed, st.skipped, st.recognizing, st.error);
+    reportFirstFolderIndex(st, state.known);
+  } catch (error) {
+    const message = committed ? "Не удалось проверить индекс папки." : "Не удалось подключить папку.";
+    showFirstFolder("failed", `${message} ${errText(error)}`);
+  }
+}
+
+$("#first-folder").addEventListener("click", (event) => {
+  const button = event.target.closest("button[data-first-folder]");
+  if (!button || button.hidden || ["choosing", "saving", "indexing"].includes(firstFolder.phase)) return;
+  switch (button.dataset.firstFolder) {
+    case "add":
+    case "another": chooseFirstFolder(); break;
+    case "connect": connectFirstFolder(false); break;
+    case "retry":
+      if (firstFolder.phase === "read-error") readFirstSources();
+      else connectFirstFolder(true);
+      break;
+    case "sources": openSettings("sources"); break;
+    case "cancel":
+      firstFolder.path = firstFolder.previous.path;
+      showFirstFolder(firstFolder.previous.phase, firstFolder.previous.detail);
+      break;
+  }
+});
+if (native()) readFirstSources();
+
 $("#save-settings").onclick = async () => {
   showError("");
   const btn = $("#save-settings");
@@ -2336,17 +2510,11 @@ $("#save-settings").onclick = async () => {
   $("#settings-note").innerHTML = `<span class="building"></span>Переиндексация…`;
   $("#indexed").innerHTML = `<span class="building"></span>переиндексация`;
   try {
-    for (;;) {
-      const st = await native().IndexStatus();
-      if (!st.building) {
-        if (st.error) showError("Индекс не собрался: " + st.error);
-        else hideIndexingScreen(); // если первая сборка падала, ее экран больше не нужен
-        await refreshProblems(true);
-        setIndexed(st.indexed, st.skipped);
-        break;
-      }
-      await sleep(400);
-    }
+    const st = await waitForSourceIndex(native());
+    if (st.error) showError("Индекс не собрался: " + st.error);
+    else hideIndexingScreen(); // экран первой сборки больше не нужен
+    await refreshProblems(true);
+    setIndexed(st.indexed, st.skipped);
     load(await native().Sources()); // id новых источников и свежий счет
     // Поиск — после обновления списка: у нового источника уже есть цвет.
     if (state.q) search(state.q);

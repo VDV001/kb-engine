@@ -56,7 +56,7 @@ func waitSettled(t *testing.T, x *indexer) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
-		if !x.Status().Building && !x.extracting.Load() {
+		if st := x.Status(); !st.Building && !st.Extracting {
 			time.Sleep(50 * time.Millisecond) // пересборка после прохода могла только начаться
 			if !x.Status().Building && !x.extracting.Load() {
 				return
@@ -252,12 +252,12 @@ func TestIndexer_ReportsRecognitionProgress(t *testing.T) {
 	<-ext.began // a.png
 	<-ext.began // b.png держится
 	st := x.Status()
-	if st.Recognizing == nil || st.Recognizing.Total != 2 || st.Recognizing.Done != 1 {
-		t.Fatalf("посреди прохода: %+v", st.Recognizing)
+	if !st.Extracting || st.Recognizing == nil || st.Recognizing.Total != 2 || st.Recognizing.Done != 1 {
+		t.Fatalf("посреди прохода: %+v", st)
 	}
 	close(release)
 	waitSettled(t, x)
-	if st := x.Status(); st.Recognizing != nil {
-		t.Fatalf("после прохода: %+v", st.Recognizing)
+	if st := x.Status(); st.Extracting || st.Recognizing != nil {
+		t.Fatalf("после прохода: %+v", st)
 	}
 }
