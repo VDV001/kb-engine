@@ -1,10 +1,6 @@
-import { readFileSync } from 'node:fs'
-import { runInContext } from 'node:vm'
 import { getByRole, queryByRole } from '@testing-library/dom'
-import { JSDOM } from 'jsdom'
-import { expect, it, onTestFinished, vi } from 'vitest'
-
-const read = name => readFileSync(`../desktop/frontend/${name}`, 'utf8')
+import { expect, it, vi } from 'vitest'
+import { openDesktopPage } from './desktopTestPage.js'
 const entry = { id: 'kb-1', title: 'Карточка договора' }
 const catalog = { id: 'catalog', kind: 'catalog', name: 'Рабочая база', path: '/catalog.json', found: 1 }
 const server = { id: 'remote', kind: 'server', name: 'Архив', url: 'https://archive.test', error: 'нет ответа', found: 0 }
@@ -15,40 +11,12 @@ const files = (hits = []) => Response.json({ indexed: 1, skipped: 0, hits })
 const response = (status, body = '') => new Response(body, { status })
 
 function openSearch(fetch, desktopMode = true) {
-  const dom = new JSDOM(read('index.html'), {
-    url: 'https://dvk.test/',
-    runScripts: 'outside-only',
-    pretendToBeVisual: true,
-  })
-  const { window } = dom
-  const { document } = window
-  onTestFinished(() => window.close())
-
-  window.ResizeObserver = class { observe() {} }
-  Object.defineProperty(document, 'fonts', { value: { ready: Promise.resolve() } })
-  window.HTMLElement.prototype.scrollIntoView = () => {}
-  window.matchMedia = () => ({ matches: false, addEventListener() {}, addListener() {} })
-  if (desktopMode) {
-    window.go = { main: { App: {
-      Sources: async () => ({ sources: [], exclude: [] }),
-      Tabs: async () => [{ name: 'Документы', kind: 'type', value: 'doc' }],
-      Modules: async () => [],
-      Accents: async () => ({ off: [] }),
-      UpdateState: async () => ({}),
-      ServerStates: async () => [],
-      IndexStatus: async () => ({ indexed: 1, skipped: 0, building: false }),
-    } } }
-  }
-  window.fetch = async (path, options) => {
-    const url = new URL(path, window.location.href)
+  const window = openDesktopPage(async (path, options) => {
+    const url = new URL(path, 'https://dvk.test/')
     const reply = fetch(url.pathname, url.searchParams.get('q'), options)
     return reply ?? (url.pathname === '/api/files/search' ? files() : Response.json({}))
-  }
-  for (const script of document.querySelectorAll('script[src]')) {
-    const filename = script.getAttribute('src')
-    runInContext(read(filename), dom.getInternalVMContext(), { filename })
-  }
-
+  }, desktopMode ? {} : null)
+  const { document } = window
   const input = getByRole(document.body, 'searchbox')
   return {
     document,
