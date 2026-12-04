@@ -197,6 +197,9 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
+      <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Яндекс Маркета" data-market-nav="yandex" hidden>
+        <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="yandex">Магазин</button>
+      </nav>
       <div class="mk-lead" data-mk-pane="niche">
         <div class="mk-lead-txt"><p class="mk-intro" id="mk-intro" data-tip="Выбор ниши на ближайший сезон" data-tip-b="где спрос растет, а продавцов немного. Ниши — из выгрузки файлом («Открыть выгрузку…») или из MPStats по ключу («Из MPStats»)">Выбор ниши на ближайший сезон</p>
         <div class="mk-lead-src"><span class="src-tag" id="mk-src-tag" hidden></span><span class="sh-src" id="mk-file" data-tip="Откуда ниши" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
@@ -228,14 +231,25 @@
         <div class="mk-how" id="mk-how"><b>Как считается оценка.</b> 0-100: рост спроса к прошлому году (40%), выручка на одного продавца по сравнению с лучшей нишей файла (30%), доля выручки у топ-10 — чем меньше, тем легче войти (20%), пик сезона в этом месяце или двух следующих (10%). Если в файле нет продаж по месяцам, часть сезона выпадает, а веса остальных делятся заново. Это подсказка, а не решение.</div>
         <details class="mk-probs" id="mk-probs" hidden><summary id="mk-probs-sum" data-tip="Непрочитанные строки" data-tip-b="строки файла, которые окно не взяло в таблицу, с номером и причиной"></summary><ul id="mk-probs-list"></ul></details>
       </div>
-      <section class="mk-shop ym-view" data-mk-pane="yandex" aria-label="Яндекс Маркет" hidden>
+      <section class="mk-shop ym-view" data-market-content="yandex" aria-label="Яндекс Маркет" hidden>
         <form class="ym-controls" id="ym-shop" hidden>
-          <label>Магазин<select id="ym-cabinet" required></select></label>
-          <label>Заказы с<input id="ym-from" type="date" required></label>
-          <label>По<input id="ym-to" type="date" required></label>
-          <button class="btn primary" type="submit">Загрузить данные</button>
+          <div class="mk-lead">
+            <div class="mk-lead-txt"><p class="mk-intro">Ваш магазин: заказы и остатки</p></div>
+            <div class="mk-lead-acts">
+              <select class="mk-sel" id="ym-cabinet" aria-label="Кабинет Яндекс Маркета" required></select>
+              <button class="btn mk-main ym-load" type="submit">Загрузить из Яндекс Маркета</button>
+            </div>
+          </div>
+          <div class="sh-period" role="group" aria-label="Период">
+            <span class="sh-period-l">Период</span>
+            <label class="sh-date">с <input id="ym-from" type="date" required></label>
+            <label class="sh-date">по <input id="ym-to" type="date" required></label>
+          </div>
         </form>
-        <button class="btn" id="ym-open-settings" type="button">Подключить Яндекс Маркет</button>
+        <div class="mk-lead" id="ym-connect">
+          <div class="mk-lead-txt"><p class="mk-intro">Подключите магазин, чтобы загрузить заказы и остатки.</p></div>
+          <div class="mk-lead-acts"><button class="btn mk-main" id="ym-open-settings" type="button">Подключить Яндекс Маркет</button></div>
+        </div>
         <p class="muted ym-note" id="ym-note" role="status" aria-atomic="true"></p>
         <div class="ym-results" id="ym-results" hidden></div>
       </section>

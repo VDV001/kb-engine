@@ -1697,6 +1697,12 @@ body[data-mk="gold"] { --mk1: var(--z-sp1); --mk2: var(--z-sp2); --mk3: var(--z-
 body[data-mk="ice"] { --mk1: var(--z-sp4); --mk2: var(--z-sp5); --mk3: var(--z-sp6); }
 body[data-mk="dusk"] { --mk1: var(--z-sp2); --mk2: var(--z-sp3); --mk3: var(--z-src-violet); }
 body[data-mk="mono"] { --mk1: #6b6b74; --mk2: #9a9aa4; --mk3: #55555d; }
+body[data-mk="brand-yandex"], .gs.ink-brand-yandex { --mk1: #f5b929; --mk2: #f27832; --mk3: #e65049; }
+body[data-mk="brand-wb"], .gs.ink-brand-wb { --mk1: #b64685; --mk2: #82527f; --mk3: #227c80; }
+body[data-mk="emerald"], .gs.ink-emerald { --mk1: #45a681; --mk2: #59b9aa; --mk3: #85bf69; }
+body[data-mk="plum"], .gs.ink-plum { --mk1: #9d76bd; --mk2: #ba79a9; --mk3: #e69482; }
+.gs:is(.ink-brand-yandex, .ink-brand-wb, .ink-emerald, .ink-plum) { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); }
+
 .app.module-open .mk-view:not([hidden]) { display: flex; }
 .mk-view { flex-direction: column; gap: 14px; min-height: 0; margin-top: 16px; padding: 0 0 16px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); overflow: auto; }
 .mk-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--z-rule); background: var(--z-bg); }
@@ -1705,6 +1711,10 @@ body:not(.no-mk-tab) .mk-bar { border-image: linear-gradient(90deg, var(--mk1), 
 .mk-prompt b { color: var(--z-accent); font-weight: 400; }
 .mk-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--z-ink); }
 body:not(.no-mk-title) .mk-title { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+body:is([data-mk="brand-yandex"], [data-mk="brand-wb"]):not(.no-mk-title) .mk-title {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--mk1) 55%, var(--z-ink)),
+    color-mix(in srgb, var(--mk2) 55%, var(--z-ink)), color-mix(in srgb, var(--mk3) 55%, var(--z-ink)));
+}
 .mk-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
 .mk-market-tabs { margin: 0; padding: 0 18px; }
 .mk-tab:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
@@ -1753,8 +1763,10 @@ body:not(.no-mk-market-nav) .mk-tab[data-market-page][aria-pressed="true"] { bor
 .mk-intro { margin: 0; flex: 1; min-width: 240px; font-size: 13px; color: var(--z-ink-2); }
 .mk-empty, .mk-err { margin: 0 18px; font-size: 13px; color: var(--z-muted); max-width: 80ch; }
 .mk-err { color: var(--z-bad); }
-body:not(.no-mk-buttons) .mk-view .btn.mk-main:not([aria-disabled="true"]) { color: var(--z-ink); border-color: transparent; background: linear-gradient(color-mix(in srgb, var(--mk2) 14%, var(--z-bg-2)), color-mix(in srgb, var(--mk1) 14%, var(--z-bg-2))) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3), var(--mk2), var(--mk1)) border-box; background-size: 100% 100%, 200% 100%; }
-body:not(.no-mk-buttons):not([data-mka="none"]) .mk-view .btn.mk-main:not([aria-disabled="true"]):hover { animation: mh-flow-b 1.6s linear infinite alternate; }
+body:not(.no-mk-buttons) .mk-view .btn.mk-main:not(.ym-load):not([aria-disabled="true"]),
+body:not(.no-mk-buttons):not(.no-mk-ym-load):not(.no-buttons) .mk-view .btn.ym-load:not([aria-disabled="true"]) { color: var(--z-ink); border-color: transparent; background: linear-gradient(color-mix(in srgb, var(--mk2) 14%, var(--z-bg-2)), color-mix(in srgb, var(--mk1) 14%, var(--z-bg-2))) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3), var(--mk2), var(--mk1)) border-box; background-size: 100% 100%, 200% 100%; }
+body:not(.no-mk-buttons):not([data-mka="none"]) .mk-view .btn.mk-main:not(.ym-load):not([aria-disabled="true"]):hover,
+body:not(.no-mk-buttons):not(.no-mk-ym-load):not(.no-buttons):not([data-mka="none"]) .mk-view .btn.ym-load:not(:disabled):hover { animation: mh-flow-b 1.6s linear infinite alternate; }
 .mk-view .btn[aria-disabled="true"] { opacity: .6; cursor: default; }
 .mk-cols { margin: 0 18px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); }
 .mk-cols summary { cursor: pointer; padding: 8px 12px; font-size: 12px; color: var(--z-ink-2); }
@@ -2144,18 +2156,13 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .settings-nav .upd-run:disabled { opacity: .7; }
 
 /* Яндекс Маркет использует тему и карточки «Маркетов». */
-.ym-view { padding: 0 18px; min-width: 0; }
-.ym-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
-.ym-controls label { display: grid; gap: 4px; min-width: 0; font-size: 12px; color: var(--z-muted); }
-.ym-controls :is(select, input) {
-  max-width: 100%; min-width: 0; min-height: 32px; padding: 4px 8px;
-  border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
-  color: var(--z-ink); background: var(--z-bg); font: inherit;
-}
+.ym-view { min-width: 0; }
+.ym-controls { display: flex; flex-direction: column; gap: 14px; }
 .ym-controls :is(select, input, button):focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
-.ym-view > .btn { align-self: flex-start; }
-.ym-note { margin: 0; overflow-wrap: anywhere; }
-.ym-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; }
+.ym-note { margin: 0 18px; overflow-wrap: anywhere; }
+.ym-note:empty { display: none; }
+.ym-results { display: grid; margin-inline: 18px; gap: 12px; }
+.ym-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; }
 .ym-report { min-width: 0; }
 .ym-report ul { padding: 0; margin: 0; list-style: none; }
 .ym-report li {
@@ -2163,7 +2170,6 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
   border-top: 1px solid var(--z-rule); overflow-wrap: anywhere;
 }
 .ym-report li b { flex: 1 1 8em; min-width: 0; }
-@media (max-width: 520px) { .ym-controls label:first-child { flex-basis: 100%; } }
 
 body:not(.no-mk-ym-cards) .ym-report {
   border-color: transparent;
@@ -2174,14 +2180,5 @@ body:not(.no-mk-ym-controls) .ym-controls :is(select, input):focus-visible {
   border-color: transparent;
   background: linear-gradient(var(--z-bg), var(--z-bg)) padding-box,
     linear-gradient(110deg, var(--mk1), var(--mk3)) border-box;
-}
-body:not(.no-mk-ym-load):not(.no-buttons) .ym-controls .btn.primary {
-  border-color: transparent;
-  background: linear-gradient(var(--z-accent), var(--z-accent)) padding-box,
-    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
-}
-body:not(.no-mk-ym-load):not(.no-buttons)[data-mka="full"] .ym-controls .btn.primary:hover {
-  background: linear-gradient(var(--z-accent-hi), var(--z-accent-hi)) padding-box,
-    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
 }
 body[data-mkd="dense"] .ym-report li { padding-block: 3px; }
