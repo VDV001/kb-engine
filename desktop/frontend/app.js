@@ -837,7 +837,10 @@ function fileRow(f, i, hl) {
   return `<li class="hit" data-i="${i}" style="--i:${Math.min(i, 14)}">
     <div class="hit-head"><span class="type ${t}">${TYPE_LABEL[t]}</span><span class="hit-name">${hl(f.name)}</span></div>
     <div class="hit-path">${esc(shortPath(f.path))}</div>
-    <div class="hit-dates">${fileDate("Создан", f.created)}${fileDate("Изменен", f.modified)}</div>
+    <div class="hit-dates">
+      <span class="gs feedback-accent ink-${searchFeedbackLook().grad}" aria-hidden="true"></span>
+      ${fileDate("Создан", f.created)}${fileDate("Изменен", f.modified)}
+    </div>
     ${f.snippet ? `<div class="hit-snip">${hl(f.snippet)}</div>` : ""}
   </li>`;
 }
@@ -2562,6 +2565,7 @@ const ACCENTS = [
   ["tab-ink", "Черта вкладки", "линия под активной кнопкой шапки и рамка активной вкладки поиска"],
   ["search", "Поле поиска в фокусе", "рамка строки dvk find и курсор"],
   ["search-feedback", "Статусы поиска", "линия у подсказок, ошибок и подключения папки"],
+  ["file-dates", "Даты файлов", "линия у возраста создания и изменения, использует палитру поиска"],
   ["row", "Выбранная строка", "рамка по контуру вместо полосы слева"],
   ["head", "Слово HEAD", "метка над поиском"],
   ["buttons", "Главные кнопки", "Открыть источник, Подключить, Сохранить"],
