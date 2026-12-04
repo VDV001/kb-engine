@@ -142,7 +142,7 @@ func (s *Service) Replace(ctx context.Context, src Source) (Stats, error) {
 	s.src, s.ix, s.stats, s.buildErr = src, ix, st, nil
 	s.mu.Unlock()
 	// Без изменений снимок не переписывается: это ~100 МБ на каждый запуск.
-	unchanged := prev != nil && st.Reused == st.Indexed && len(prev.docs) == st.Indexed
+	unchanged := prev != nil && !b.metadataChanged && st.Reused == st.Indexed && len(prev.docs) == st.Indexed
 	if s.store != nil && !unchanged {
 		if err := s.store.Save(ix.Snapshot()); err != nil {
 			return st, fmt.Errorf("%w: %w", ErrSaveFailed, err)
@@ -158,12 +158,13 @@ const racyWindow = 2 * time.Second
 
 // builder holds one build's state: what is reused from prev and what is read.
 type builder struct {
-	prev     *Index
-	byPath   map[string]int32
-	ix       *Index
-	oldToNew map[int32]int32
-	seen     map[string]bool // пересекающиеся корни дают тот же путь дважды
-	st       Stats
+	prev            *Index
+	byPath          map[string]int32
+	ix              *Index
+	oldToNew        map[int32]int32
+	seen            map[string]bool // пересекающиеся корни дают тот же путь дважды
+	st              Stats
+	metadataChanged bool
 }
 
 func (b *builder) visit(src Source, d domain.FileDoc) error {
@@ -173,6 +174,7 @@ func (b *builder) visit(src Source, d domain.FileDoc) error {
 	b.seen[d.Path()] = true
 	if old, ok := b.byPath[d.Path()]; ok && b.reusable(b.prev.docs[old], d) {
 		b.oldToNew[old] = b.ix.addDoc(d)
+		b.metadataChanged = b.metadataChanged || !b.prev.docs[old].CreationTime().Equal(d.CreationTime())
 		b.st.Reused++
 		b.st.Indexed++
 		return nil

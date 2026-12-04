@@ -33,13 +33,14 @@ const (
 )
 
 type fileHitDTO struct {
-	Path     string  `json:"path"`
-	Name     string  `json:"name"`
-	Kind     string  `json:"kind"`
-	Size     int64   `json:"size"`
-	Modified string  `json:"modified"`
-	Score    float64 `json:"score"`
-	Snippet  string  `json:"snippet"`
+	Path     string    `json:"path"`
+	Name     string    `json:"name"`
+	Kind     string    `json:"kind"`
+	Size     int64     `json:"size"`
+	Modified string    `json:"modified"`
+	Created  time.Time `json:"created,omitzero"`
+	Score    float64   `json:"score"`
+	Snippet  string    `json:"snippet"`
 }
 
 type fileSearchDTO struct {
@@ -74,7 +75,7 @@ func handleFilesSearch(f FileSearcher) http.HandlerFunc {
 			out.Hits = append(out.Hits, fileHitDTO{
 				Path: h.Doc.Path(), Name: h.Doc.Name(), Kind: h.Doc.Kind().String(),
 				Size: h.Doc.Size(), Modified: h.Doc.ModTime().UTC().Format(time.RFC3339),
-				Score: h.Score, Snippet: h.Snippet,
+				Created: h.Doc.CreationTime().UTC(), Score: h.Score, Snippet: h.Snippet,
 			})
 		}
 		writeJSON(w, out)

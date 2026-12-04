@@ -12,11 +12,12 @@ const catalog = { id: 'catalog', kind: 'catalog', name: 'Рабочая база
 const folder = { id: 'docs', kind: 'folder', name: 'Документы проекта', path: '/docs', root: '/docs', found: 1 };
 const archive = { id: 'remote', kind: 'server', name: 'Архив договоров', url: 'https://archive.test', error: 'нет ответа', found: 0 };
 const entry = { id: 'kb-1', title: 'Карточка договора' };
-const file = { path: '/docs/договор.pdf', name: 'договор.pdf', kind: 'doc', modified: '2026-12-01T00:00:00Z' };
+const file = { path: '/docs/договор.pdf', name: 'договор.pdf', kind: 'doc', created: '2023-11-17T12:00:00Z', modified: '2026-12-01T12:00:00Z' };
 const hits = [{ source: 'catalog', entry }];
 
 async function open(browser, width, desktopMode) {
   const page = await browser.newPage({ viewport: { width, height: 800 }, reducedMotion: 'reduce' });
+  await page.clock.setFixedTime(new Date(2026, 11, 4, 12));
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const state = { fileCode: 500, fileBody: 'index failure', searches: [], archive: false, catalogCode: 200 };
@@ -85,6 +86,9 @@ async function desktop(browser, width) {
     state.fileCode = 200;
     await page.keyboard.press('Enter');
     await expect(results).toContainText(file.name);
+    await expect(results).toContainText('Создан 3 года и 17 дней назад');
+    await expect(results).toContainText('Изменен 3 дня назад');
+    await expect(results.locator('time').first()).toHaveAttribute('title', '17 ноября 2023 г.');
     await expect(status).toBeEmpty();
     await expect(input).toBeFocused();
     assert.deepEqual(state.searches, ['договор', 'договор']);

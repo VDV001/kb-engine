@@ -794,7 +794,7 @@ function renderSearchStatus(hiddenMatches) {
   }
   const retry = Boolean(failures.length || building);
   const message = [
-    busy ? "Идёт поиск…" : title && title + ".",
+    busy ? "Идет поиск…" : title && title + ".",
     !busy && failures.length ? `Недоступно — ${[...new Set(failures)].join(", ")}.` : "",
     !busy && building ? "Индекс файлов собирается." : "",
     hiddenMatches ? "Совпадения есть за пределами текущей вкладки или фильтра." : "",
@@ -835,8 +835,9 @@ function kbRow(e, i, hl, hue) {
 function fileRow(f, i, hl) {
   const t = TYPE_LABEL[f.kind] ? f.kind : "other";
   return `<li class="hit" data-i="${i}" style="--i:${Math.min(i, 14)}">
-    <div class="hit-head"><span class="type ${t}">${TYPE_LABEL[t]}</span><span class="hit-name">${hl(f.name)}</span><span class="hit-meta">${ago(f.modified)}</span></div>
+    <div class="hit-head"><span class="type ${t}">${TYPE_LABEL[t]}</span><span class="hit-name">${hl(f.name)}</span></div>
     <div class="hit-path">${esc(shortPath(f.path))}</div>
+    <div class="hit-dates">${fileDate("Создан", f.created)}${fileDate("Изменен", f.modified)}</div>
     ${f.snippet ? `<div class="hit-snip">${hl(f.snippet)}</div>` : ""}
   </li>`;
 }
@@ -846,12 +847,33 @@ const shortPath = (p) => {
   const parts = p.replace(/^\/Users\/[^/]+/, "~").split("/");
   return parts.length > 4 ? "…/" + parts.slice(-4, -1).join("/") : parts.slice(0, -1).join("/");
 };
-function ago(iso) {
-  const d = (Date.now() - new Date(iso)) / 864e5;
-  if (d < 1) return "сегодня";
-  if (d < 7) return `${Math.floor(d)} дн`;
-  if (d < 60) return `${Math.floor(d / 7)} нед`;
-  return `${Math.floor(d / 30)} мес`;
+const exactFileDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
+const calendarStamp = (year, month, day) => {
+  const stamp = new Date(0);
+  return stamp.setUTCFullYear(year, month, day);
+};
+function fileAge(date, now) {
+  const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
+  const today = calendarStamp(now.getFullYear(), now.getMonth(), now.getDate());
+  if (calendarStamp(year, month, day) > today) return exactFileDate.format(date);
+  let years = now.getFullYear() - year;
+  const anniversary = (y) => {
+    const lastDay = new Date(calendarStamp(y, month + 1, 0)).getUTCDate();
+    return calendarStamp(y, month, Math.min(day, lastDay));
+  };
+  if (anniversary(year + years) > today) years--;
+  const days = (today - anniversary(year + years)) / 86400000;
+  if (!years && !days) return "сегодня";
+  const parts = [];
+  if (years) parts.push(`${years} ${plural(years, "год", "года", "лет")}`);
+  if (days) parts.push(`${days} ${plural(days, "день", "дня", "дней")}`);
+  return parts.join(" и ") + " назад";
+}
+function fileDate(label, iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime()) || date.getFullYear() <= 1) return "";
+  return `<time datetime="${esc(iso)}" title="${esc(exactFileDate.format(date))}">${label} ${esc(fileAge(date, new Date(Date.now())))}</time>`;
 }
 
 $("#results").addEventListener("click", (e) => {

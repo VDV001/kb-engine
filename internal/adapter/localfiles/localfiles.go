@@ -180,7 +180,7 @@ func (s *Source) Walk(ctx context.Context, fn func(domain.FileDoc) error) error 
 		if err != nil {
 			return err
 		}
-		return fn(doc)
+		return fn(doc.WithCreationTime(fileCreationTime(info)))
 	})
 }
 

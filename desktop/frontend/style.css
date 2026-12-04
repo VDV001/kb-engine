@@ -343,7 +343,7 @@ body.no-search-feedback .feedback-accent, .search-status:has(p:empty) .feedback-
 .hit.sel { background: var(--z-accent-wash); box-shadow: inset 2px 0 0 var(--z-accent); }
 .hit-head { display: grid; grid-template-columns: var(--type-col) 1fr auto; gap: var(--type-gap); align-items: baseline; }
 .hit-name { color: var(--z-ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.hit-meta { color: var(--z-faint); font-size: 11px; }
+.hit-dates { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-left: calc(var(--type-col) + var(--type-gap)); color: var(--z-muted); font-size: 11px; }
 .hit-path { margin-left: calc(var(--type-col) + var(--type-gap)); color: var(--z-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Признак находки: где и как совпало, когда это не видно подсветкой */
 .hit-why { margin: 3px 0 0 calc(var(--type-col) + var(--type-gap)); color: var(--z-faint); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
