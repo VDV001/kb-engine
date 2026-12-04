@@ -211,7 +211,7 @@ async function waitForIndex() {
   const screen = $("#indexing");
   let shown = false;
   for (;;) {
-    const r = await api("/api/files/search?q=kb&limit=1").catch(() => ({ status: 0 }));
+    const r = await fileSearchResponse("/api/files/search?q=kb&limit=1");
     if (r.status === 200) {
       if (shown) await countUp($("#indexing-count"), r.body.indexed);
       if (shown) { screen.classList.add("leave"); setTimeout(() => (screen.hidden = true), 500); }
@@ -219,18 +219,11 @@ async function waitForIndex() {
       return;
     }
     if (r.status === 500) {
-      // Сборка упала: «еще собирается» тут было бы враньем, показываем причину.
-      const why = await fetch("/api/files/search?q=kb&limit=1").then((x) => x.text()).catch(() => "");
-      screen.hidden = false;
-      $(".indexing-main .eyebrow").textContent = "Индекс не собрался";
-      $("#indexing-count").textContent = "—";
-      $(".indexing-bar").hidden = true;
-      $("#indexing-note").textContent = why.trim() || "Причина неизвестна";
-      // Экран закрывает кнопку настроек — даем выход прямо с него.
-      $("#indexing-settings").hidden = false;
-      return;
+      // Сбой файлового индекса не закрывает поиск по каталогу и серверам.
+      setIndexed(0, 0, null, r.message || "причина неизвестна");
     }
-    if (!shown && r.status === 503) { screen.hidden = false; shown = true; }
+    if (!r.building) { screen.hidden = true; return; }
+    if (!shown) { screen.hidden = false; shown = true; }
     await sleep(350);
   }
 }
@@ -307,46 +300,81 @@ if (native()) native().Tabs().then((t) => { state.tabs = t || []; refreshTabs();
 
 // --- Поиск ---------------------------------------------------------------------
 let timer;
+let inflight; // запросы прошлой буквы: отменяются, и Go перестает ждать серверы
 $("#q").addEventListener("input", (e) => {
   clearTimeout(timer);
-  timer = setTimeout(() => search(e.target.value.trim()), 110);
+  const q = e.target.value.trim();
+  // Ответ прежнего запроса может прийти до истечения задержки ввода.
+  if (q !== state.q) {
+    inflight?.abort();
+    state.seq++;
+  }
+  timer = setTimeout(() => search(q), 110);
 });
+$("#search-retry").addEventListener("click", () => search($("#q").value.trim()));
+$("#search-everywhere").addEventListener("click", () => { state.filter = null; pickTab("all"); });
 
-let inflight; // запросы прошлой буквы: отменяются, и Go перестает ждать серверы
 async function search(q) {
-  // Новый запрос снимает фильтр источника: иначе выбранный источник, не
-  // нашедший ничего по новому слову, прятал бы и файлы, и остальные источники.
-  if (q !== state.q) { state.filter = null; hlCache.clear(); }
+  clearTimeout(timer);
+  const changed = q !== state.q;
+  if (changed) {
+    state.filter = null;
+    state.kb = [];
+    state.files = [];
+    state.sources = [];
+    state.dupes = 0;
+    state.searchOutcome = null;
+    state.sel = 0;
+    hlCache.clear();
+    previewSeq++;
+    showEmpty();
+  }
   state.q = q;
-  if (inflight) inflight.abort();
+  inflight?.abort();
   inflight = new AbortController();
   const signal = inflight.signal;
   const seq = ++state.seq;
-  // HEAD на ветке — текущий запрос, как текущий шаг на сайте.
   $("#branch-label").textContent = q ? `find «${q.length > 40 ? q.slice(0, 40) + "…" : q}»` : "поиск";
-  if (!q) { $("#app").classList.remove("busy"); state.kb = []; state.files = []; state.sources = []; render(); showEmpty(); return; }
+  $("#app").classList.toggle("busy", Boolean(q));
+  render();
+  if (!q) return;
+
   const enc = encodeURIComponent(q);
-  $("#app").classList.add("busy");
-  const [kb, files] = await Promise.all([
-    searchSources(enc, signal),
-    api(`/api/files/search?q=${enc}&limit=60`, signal).catch(() => ({ body: null })),
-  ]);
+  const [kb, files] = await Promise.all([searchSources(enc, signal), searchFiles(enc, signal)]);
   if (seq !== state.seq) return; // пришел ответ на устаревший запрос
   $("#app").classList.remove("busy");
+  state.searchOutcome = { catalog: kb.status, files: files.status };
   // Записей от источника не больше 40: Go склеивает дубли по всему найденному
-  // и только потом режет, поэтому фильтр по нижнему источнику показывает его
-  // записи, а не пустоту.
+  // и только потом режет, поэтому фильтр по нижнему источнику показывает его записи.
   state.kb = kb.hits.map((h) => ({ ...h.entry, _src: h.source }));
   state.sources = kb.sources;
-  state.dupes = kb.dupes || 0;
+  state.dupes = kb.dupes;
   if (state.filter && !kb.sources.some((s) => s.id === state.filter && !s.error)) state.filter = null;
-  // Файл выдачи помечен своей папкой-источником — по ней строка источников
-  // считает «показано» и фильтрует. Вложенных папок нет (checkNested), поэтому
-  // папка у файла одна.
+  // Вложенных папок нет (checkNested), поэтому папка у файла одна.
   const roots = kb.sources.filter((x) => x.kind === "folder" && x.root);
-  state.files = ((files.body && files.body.hits) || []).map((f) => ({ ...f, _src: folderOf(f.path, roots) }));
+  state.files = files.hits.map((f) => ({ ...f, _src: folderOf(f.path, roots) }));
   state.sel = 0;
   render();
+}
+
+async function fileSearchResponse(path, signal) {
+  try {
+    const r = await fetch(path, { signal });
+    if (r.ok) return { status: r.status, body: await r.json() };
+    const message = (r.status === 500 || r.status === 503) ? (await r.text()).trim() : "";
+    // ponytail: HTTP-маршрут отдаёт текст ErrNotBuilt. Если формат ответа
+    // изменится, состояние надо передавать стабильным кодом в API.
+    return { status: r.status, message, building: r.status === 503 && message === "file index is still building" };
+  } catch {
+    return { status: 0 };
+  }
+}
+
+async function searchFiles(enc, signal) {
+  const r = await fileSearchResponse(`/api/files/search?q=${enc}&limit=60`, signal);
+  if (Array.isArray(r.body?.hits)) return { status: "ok", hits: r.body.hits };
+  if (r.building) return { status: "building", hits: [] };
+  return { status: r.status === 404 && !native() ? "unsupported" : "unavailable", hits: [] };
 }
 
 // folderOf returns the id of the folder source that holds path, "" if none.
@@ -361,13 +389,17 @@ function folderOf(path, roots) {
 // Общая выдача источников живет в окне (/api/sources/search). Простой kbengine
 // serve в браузере ее не знает — тогда поиск по его каталогу, без строки источников.
 async function searchSources(enc, signal) {
-  const r = await api(`/api/sources/search?q=${enc}`, signal).catch(() => ({ status: 0, body: null }));
-  if (r.body) return r.body;
-  if (r.status === 404) {
-    const old = await api(`/api/search?q=${enc}`, signal).catch(() => ({ body: null }));
-    return { hits: (old.body || []).map((entry) => ({ source: "", entry })), sources: [] };
+  const r = await api(`/api/sources/search?q=${enc}`, signal).catch(() => ({ status: 0 }));
+  if (Array.isArray(r.body?.hits) && Array.isArray(r.body.sources)) {
+    return { status: "ok", hits: r.body.hits, sources: r.body.sources, dupes: r.body.dupes || 0 };
   }
-  return { hits: [], sources: [] };
+  if (r.status === 404 && !native()) {
+    const old = await api(`/api/search?q=${enc}`, signal).catch(() => ({ body: null }));
+    if (Array.isArray(old.body)) {
+      return { status: "ok", hits: old.body.map((entry) => ({ source: "", entry })), sources: [], dupes: 0 };
+    }
+  }
+  return { status: "unavailable", hits: [], sources: [], dupes: 0 };
 }
 
 // --- Вкладки -------------------------------------------------------------------
@@ -704,6 +736,8 @@ function render() {
   const hue = stripHues(); // один раз на отрисовку, а не на каждую строку
   renderStrip(shown, hue);
   $("#count").textContent = state.q ? `${state.items.length}` : "";
+  const hiddenMatches = state.items.length < state.kb.length + state.files.length;
+  const statusShown = renderSearchStatus(hiddenMatches);
   const hl = highlighter(state.q);
   const list = $("#results");
   // Вкладка источника, убранного из списка, пуста всегда: «Ничего не нашлось»
@@ -715,12 +749,58 @@ function render() {
     return;
   }
   if (state.q && !state.items.length) {
-    list.innerHTML = `<li class="nothing">Ничего не нашлось</li>`;
+    list.innerHTML = statusShown ? "" : `<li class="nothing">Ничего не нашлось</li>`;
+    previewSeq++;
     showEmpty();
     return;
   }
   list.innerHTML = state.items.map((it, i) => (it.type === "kb" ? kbRow(it.e, i, hl, hue) : fileRow(it.f, i, hl))).join("");
   if (state.items.length) select(state.sel);
+}
+
+// Строка статуса остаётся рядом с выдачей при смене вкладки или фильтра.
+function renderSearchStatus(hiddenMatches) {
+  const outcome = state.searchOutcome;
+  const busy = $("#app").classList.contains("busy");
+  const failures = [];
+  let building = false;
+  let title = "";
+  if (outcome) {
+    building = outcome.files === "building";
+    for (const source of state.sources) {
+      if (!source.error) continue;
+      // ponytail: Sources[].Error пока содержит только текст. Для новых
+      // состояний папок нужен код причины в ответе поиска.
+      if (source.kind === "folder" && /^индекс файлов (пере)?собирается$/.test(source.error)) building = true;
+      else failures.push(label(source));
+    }
+    if (outcome.catalog === "unavailable") failures.push("поиск по базе знаний");
+    if (outcome.files === "unavailable") failures.push("поиск по файлам");
+    if (failures.length) {
+      const found = state.kb.length || state.files.length;
+      const catalogChecked = outcome.catalog === "ok" && (
+        state.sources.length === 0 || state.sources.some((s) => !s.error && (s.kind !== "folder" || outcome.files === "ok"))
+      );
+      const filesChecked = outcome.files === "ok" && outcome.catalog === "unavailable";
+      title = found || catalogChecked || filesChecked ? "Проверены не все источники" : "Не удалось выполнить поиск";
+    }
+  }
+  const retry = Boolean(failures.length || building);
+  const message = [
+    busy ? "Идёт поиск…" : title,
+    !busy && failures.length ? `Недоступны ${[...new Set(failures)].join(", ")}.` : "",
+    !busy && building ? "Индекс файлов собирается." : "",
+    hiddenMatches ? "Совпадения есть за пределами текущей вкладки или фильтра." : "",
+  ].filter(Boolean).join(" ");
+  const status = $("#search-status");
+  const focused = document.activeElement;
+  const text = $("#search-status-text");
+  // Повторная отрисовка того же результата не повторяет объявление скринридера.
+  if (text.textContent !== message) text.textContent = message;
+  $("#search-retry").hidden = busy || !retry;
+  $("#search-everywhere").hidden = !hiddenMatches;
+  if (status.contains(focused) && focused.hidden) $("#q").focus();
+  return Boolean(message);
 }
 
 // Строка журнала, как таблица на сайте: тип своим цветом (как роли «Я» и
@@ -854,6 +934,17 @@ document.addEventListener("keydown", (e) => {
   if ($("#app").classList.contains("module-open") && e.key !== "Tab") {
     if (e.key === "Escape" && !e.defaultPrevented) hideWindow();
     return;
+  }
+  const active = document.activeElement;
+  const statusAction = active.closest("#search-status button");
+  if (statusAction && (e.key === "Enter" || e.key === " ")) return;
+  if (e.key === "Tab" && (active === $("#q") || statusAction) && !moduleOf(state.tab) && state.tab !== "artifacts") {
+    const actions = [...document.querySelectorAll("#search-status button:not([hidden])")];
+    const target = statusAction
+      ? (actions[actions.indexOf(active) + (e.shiftKey ? -1 : 1)] || (e.shiftKey ? $("#q") : null))
+      : (!e.shiftKey && actions[0]);
+    if (target) { e.preventDefault(); target.focus(); return; }
+    if (statusAction) $("#q").focus();
   }
   if (e.key === "ArrowDown") { e.preventDefault(); select(state.sel + 1); }
   else if (e.key === "ArrowUp") { e.preventDefault(); select(state.sel - 1); }
@@ -2428,7 +2519,6 @@ function hideIndexingScreen() {
   screen.classList.add("leave");
   setTimeout(() => { screen.hidden = true; screen.classList.remove("leave"); }, 500);
 }
-$("#indexing-settings").onclick = () => openSettings("sources");
 
 // --- Оформление: акценты спектра ----------------------------------------------
 // Порядок и id — те же, что в прототипе (outputs/2026-11-06_dvk-gradients.html)
