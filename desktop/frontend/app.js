@@ -1426,7 +1426,7 @@ function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
-  "ozon-ads": "Секрет и последний рекламный отчёт удалятся.",
+  "ozon-ads": "Секрет и последний рекламный отчет удалятся.",
   mpstats: "Ключ сотрется из Связки ключей, «Прогноз → Из MPStats» перестанет работать.",
   speech: "Ключ сотрется из Связки ключей, диктовка вернется к Apple Speech.",
   google: "Вход сотрется из Связки ключей, закрытые ссылки перестанут читаться.",
@@ -2614,9 +2614,9 @@ const ACCENTS = [
   ["mk-row", "Маркеты: выбранная ниша", "черта градиентом у выбранной строки"],
   ["mk-buttons", "Маркеты: главные кнопки", "«Открыть выгрузку» и «Сравнить» рамкой градиента"],
   ["mk-advice", "Маркеты: советы", "плашка совета цветом его вида: рамка градиентом, заливка и заголовок; без нее — тонкая рамка, цвет остается у значка"],
-  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчёта градиентом"],
+  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчета градиентом"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
-  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчёта по товару градиентом"],
+  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчета по товару градиентом"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -6762,7 +6762,7 @@ async function adsSelectCabinet() {
   adsRenderReport(null);
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
   const app = native(), pending = adsPending.get(id);
-  note.textContent = pending ? "Ozon готовит отчёт…" : "Читаю список кампаний…";
+  note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
@@ -6794,7 +6794,7 @@ $("#ads-form").addEventListener("submit", async (e) => {
   if (button.disabled || adsPending.has(id)) return;
   const seq = ++adsSeq, app = native();
   button.disabled = true;
-  note.textContent = "Ozon готовит отчёт…";
+  note.textContent = "Ozon готовит отчет…";
   try {
     const pending = app.MarketsOzonAdsReport(id, $("#ads-campaign").value, $("#ads-from").value, $("#ads-to").value);
     adsPending.set(id, pending);
@@ -7319,7 +7319,7 @@ function shSourceLine(v) {
 // Период «Магазина» (#580): Ozon отдает 90 дней, каждая загрузка дописывается
 // к истории кабинета (#614), дни режутся из нее без запроса к Ozon. Быстрые
 // кнопки — от последнего дня назад; «90 дн.» — когда история длиннее.
-const SH_PRESETS = [["all", "всё"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
+const SH_PRESETS = [["all", "все"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
 const shDay = (iso) => iso.split("-").reverse().slice(0, 2).join(".");
 const shDate = (iso) => (iso ? iso.split("-").reverse().join(".") : "—"); // с годом: отзывы бывают за несколько лет
 // shYesterday: «вчера» — только если загружено сегодня; иначе последний день — датой (ревью #604).
@@ -7336,7 +7336,7 @@ function shPeriodRender() {
   if (!on) return;
   $("#sh-presets").innerHTML = SH_PRESETS.filter(([p]) => p !== 90 || shPresetRange(90, v)[0] !== v.windowFrom).map(([p, l]) => {
     const [a, b] = shPresetRange(p, v), cur = a === v.from && b === v.to;
-    const label = p === "all" ? `всё с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
+    const label = p === "all" ? `вся история с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
     return `<button type="button" data-sh-preset="${p}" aria-pressed="${cur}"${mkTip(label, p === "all" ? "вся история кабинета на этом Маке: каждая загрузка из Ozon дописывается к ней" : p === 1 ? "последний загруженный день; загрузите кабинет снова, чтобы увидеть свежие" : `последние ${p} дней истории`)}>${label}</button>`;
   }).join("");
   // Поле, в которое сейчас вводят, не перезаписываем: набор даты с клавиатуры не сбивается (ревью #604).
@@ -8095,7 +8095,7 @@ function shUnitEconomicsCard(p) {
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
-      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулем. Для налога укажите эффективную долю от цены.</p>
       ${p.unitExpenses ? '<p class="note">Расходы по товару взяты из начислений Ozon за выбранный период. Значения можно изменить.</p>' : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
       <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
@@ -8134,7 +8134,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const output = form.querySelector("[data-sh-unit-output]");
   const app = native();
   if (!app?.MarketsUnitEconomics) {
-    output.textContent = "Расчёт доступен в окне приложения.";
+    output.textContent = "Расчет доступен в окне приложения.";
     return;
   }
   const key = form.dataset.shUnit;

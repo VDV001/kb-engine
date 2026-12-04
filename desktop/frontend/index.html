@@ -193,7 +193,7 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчёт Ozon по товарам в кампании с оплатой за клик">Реклама</button>
+          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
@@ -559,7 +559,7 @@
         <p class="muted" id="conn-o-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-ozon-ads" hidden>
-        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчёты. Секрет хранится в Связке ключей.</p>
+        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
         <label>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
         <label>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
         <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>
