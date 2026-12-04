@@ -6047,10 +6047,14 @@ async function mkRead(path, picks) {
   } catch (e) { mkErr("Не прочитал файл: " + errText(e)); }
   mkRender();
 }
-async function openMarkets() {
+function openMarkets() {
+  if (!marketSection.size) mkTab("shop");
+}
+
+async function openNiche() {
+  mkRender();
   if (!mk.first) return;
   mk.first = false;
-  mkRender();
   if (!native() || !native().MarketsRead) return mkErr("Экран «Ниша» работает в окне приложения.");
   const last = mkLoad();
   // Ниши MPStats при запуске не качаются: это запросы тарифа (ревью #606). Панель —
@@ -6523,7 +6527,7 @@ $("#rv-go").addEventListener("click", async () => {
 });
 // Each marketplace remembers its own last section while «Маркеты» is open.
 const MARKET_PANES = {
-  ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
+  ozon: ["shop", "niche", "forecast", "ads", "plan", "rivals"],
   yandex: ["yandex"],
 };
 const marketSection = new Map();
@@ -6537,12 +6541,13 @@ function mkTab(id) {
     item.setAttribute("aria-pressed", String(item.dataset.marketPage === market));
   }
   for (const nav of document.querySelectorAll("[data-market-nav]")) nav.hidden = nav.dataset.marketNav !== market;
+  if (market === "ozon" && id !== "shop") $("#mk-ozon-tools").open = true;
   for (const section of document.querySelectorAll("[data-market-content]")) section.hidden = section.dataset.marketContent !== market;
   mkErr(""); // сообщение одной вкладки не переезжает на другую (живая проверка 14.11)
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else openNiche(); // «Ниша» загружается при первом открытии
 }
 $("#markets-view").addEventListener("click", (e) => {
   const page = e.target.closest("[data-market-page]");
@@ -8096,6 +8101,7 @@ const MK_KEYS = ["grad", "anim", "chart", "dense", "c1", "c2", "c3"];
 const MK_PLATFORMS = { ozon: "Ozon", yandex: "Яндекс Маркет", wb: "Wildberries" };
 const MK_PALETTES = { ...MH_GRADS, emerald: "Изумруд", plum: "Слива", "brand-yandex": "Яндекс Маркет", "brand-wb": "Wildberries" };
 const MK_DEFAULT_GRAD = { ozon: "spectrum", yandex: "brand-yandex", wb: "brand-wb" };
+const MK_BRAND_COLORS = { yandex: "--ym-brand", wb: "--wb-brand" };
 let mkLookPlatform = "ozon";
 
 const mkPlatform = () => $("#markets-view").dataset.market || "ozon";
@@ -8104,16 +8110,20 @@ function mkLook(market = mkPlatform()) {
   const l = state.accents.look || {};
   const val = key => l[mkLookKey(key, market)];
   const pick = (k, list, d) => list.includes(val(k)) ? val(k) : d;
-  const end = MH_HEX.test(val("c2") || "") ? val("c2") : "#5fb0d8";
+  const brand = MK_BRAND_COLORS[market];
+  const css = brand && getComputedStyle(document.documentElement);
+  const brandColor = (i, fallback) => css?.getPropertyValue(brand + i).trim() || fallback;
+  const savedStart = MH_HEX.test(val("c1") || ""), savedEnd = MH_HEX.test(val("c2") || "");
+  const end = savedEnd ? val("c2") : brandColor(3, "#5fb0d8");
   return {
     grad: pick("grad", Object.keys(MK_PALETTES), MK_DEFAULT_GRAD[market] || "spectrum"),
     anim: pick("anim", MK_ANIMS.map(([key]) => key), "full"),
     chart: pick("chart", MK_CHARTS.map(([key]) => key), "line"),
     dense: pick("dense", MK_DENSE.map(([key]) => key), "normal"),
-    c1: MH_HEX.test(val("c1") || "") ? val("c1") : "#e8b84a",
+    c1: savedStart ? val("c1") : brandColor(1, "#e8b84a"),
     c2: end,
-    // До добавления средней точки ее цвет совпадал с конечным.
-    c3: MH_HEX.test(val("c3") || "") ? val("c3") : end,
+    // У ранее сохраненного двухцветного градиента сохраняется прежняя середина.
+    c3: MH_HEX.test(val("c3") || "") ? val("c3") : savedStart || savedEnd ? end : brandColor(2, end),
   };
 }
 function mkApply(L = mkLook()) {
@@ -8129,7 +8139,7 @@ function renderLookMarkets() {
   const chip = (k, v, label, on, extra = "") => `<button class="look-chip" type="button" data-ml="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
   const platforms = Object.entries(MK_PLATFORMS).map(([id, name]) => chip("platform", id, name, id === mkLookPlatform)).join("");
   const grads = Object.entries(MK_PALETTES).map(([g, n]) => chip("grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c3},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
-  const colors = L.grad === "custom" ? `<label class="muted">От <input type="color" data-mc="c1" value="${L.c1}"${dis}></label> <label class="muted">Середина <input type="color" data-mc="c3" value="${L.c3}"${dis}></label> <label class="muted">До <input type="color" data-mc="c2" value="${L.c2}"${dis}></label>` : "";
+  const colors = L.grad === "custom" ? `<label class="muted">Первый акцент <input type="color" data-mc="c1" value="${L.c1}"${dis}></label> <label class="muted">Дополнительный цвет <input type="color" data-mc="c3" value="${L.c3}"${dis}></label> <label class="muted">Второй акцент <input type="color" data-mc="c2" value="${L.c2}"${dis}></label>` : "";
   const chart = mkLookPlatform === "ozon" ? `<div class="row"><span>График сезона</span><div class="opts">${MK_CHARTS.map(([v,n]) => chip("chart",v,n,L.chart === v)).join("")}</div></div>` : "";
   host.innerHTML = `
     <div class="row"><span>Площадка</span><div class="opts" role="group" aria-label="Оформление площадки">${platforms}</div></div>

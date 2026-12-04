@@ -1697,8 +1697,9 @@ body[data-mk="gold"] { --mk1: var(--z-sp1); --mk2: var(--z-sp2); --mk3: var(--z-
 body[data-mk="ice"] { --mk1: var(--z-sp4); --mk2: var(--z-sp5); --mk3: var(--z-sp6); }
 body[data-mk="dusk"] { --mk1: var(--z-sp2); --mk2: var(--z-sp3); --mk3: var(--z-src-violet); }
 body[data-mk="mono"] { --mk1: #6b6b74; --mk2: #9a9aa4; --mk3: #55555d; }
-body[data-mk="brand-yandex"], .gs.ink-brand-yandex { --mk1: #f5b929; --mk2: #f27832; --mk3: #e65049; }
-body[data-mk="brand-wb"], .gs.ink-brand-wb { --mk1: #b64685; --mk2: #82527f; --mk3: #227c80; }
+:root { --ym-brand1: #f5b929; --ym-brand2: #5964c9; --ym-brand3: #e65049; --wb-brand1: #b64685; --wb-brand2: #82527f; --wb-brand3: #227c80; }
+body[data-mk="brand-yandex"], .gs.ink-brand-yandex { --mk1: var(--ym-brand1); --mk2: var(--ym-brand2); --mk3: var(--ym-brand3); }
+body[data-mk="brand-wb"], .gs.ink-brand-wb { --mk1: var(--wb-brand1); --mk2: var(--wb-brand2); --mk3: var(--wb-brand3); }
 body[data-mk="emerald"], .gs.ink-emerald { --mk1: #45a681; --mk2: #59b9aa; --mk3: #85bf69; }
 body[data-mk="plum"], .gs.ink-plum { --mk1: #9d76bd; --mk2: #ba79a9; --mk3: #e69482; }
 .gs:is(.ink-brand-yandex, .ink-brand-wb, .ink-emerald, .ink-plum) { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); }
@@ -1716,7 +1717,12 @@ body:is([data-mk="brand-yandex"], [data-mk="brand-wb"]):not(.no-mk-title) .mk-ti
     color-mix(in srgb, var(--mk2) 55%, var(--z-ink)), color-mix(in srgb, var(--mk3) 55%, var(--z-ink)));
 }
 .mk-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
-.mk-market-tabs { margin: 0; padding: 0 18px; }
+.mk-market-tabs { margin: 0; padding: 0 18px; align-items: start; }
+.mk-extra-tools { min-width: 0; max-width: 100%; }
+.mk-extra-tools > summary { width: fit-content; list-style: none; }
+.mk-extra-tools > summary::-webkit-details-marker { display: none; }
+.mk-extra-tools > summary::after { content: " ▾"; }
+.mk-extra-tools[open] > .mk-tabs { margin: 4px 0 0; }
 .mk-tab:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
 @media (max-width: 520px) {
   .mk-bar { padding-inline: 12px; gap: 8px; }

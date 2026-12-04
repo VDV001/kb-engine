@@ -189,14 +189,23 @@
           <button class="mk-tab" type="button" aria-pressed="false" data-market-page="yandex">Яндекс Маркет</button>
         </nav>
       </div>
-        <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Ozon" data-market-nav="ozon">
-          <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
-        </nav>
+      <nav class="mk-tabs mk-market-tabs" aria-label="Разделы Ozon" data-market-nav="ozon">
+        <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
+        <details class="mk-extra-tools" id="mk-ozon-tools">
+          <summary class="mk-tab">Инструменты Ozon</summary>
+          <div class="mk-tabs" role="tablist" aria-label="Инструменты Ozon">
+            <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
+            <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
+            <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
+            <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
+            <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
+          </div>
+          <div class="mk-tabs">
+            <button class="btn mk-main" type="button" id="sh-open" data-tip="Открыть отчет Ozon" data-tip-b="кабинет Ozon → Аналитика → По товарам → скачать xlsx; окно узнает отчет само">Открыть отчет Ozon…</button>
+            <button class="btn" type="button" id="sh-costs" hidden data-tip="Себестоимость из файла" data-tip-b="xlsx или csv с колонками «Артикул» и «Себестоимость»; хранится на этом Mac, у кабинета своя; в карточке товара ее можно поправить">Себестоимость…</button>
+          </div>
+        </details>
+      </nav>
       <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Яндекс Маркета" data-market-nav="yandex" hidden>
         <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="yandex">Магазин</button>
       </nav>
@@ -234,7 +243,7 @@
       <section class="mk-shop ym-view" data-market-content="yandex" aria-label="Яндекс Маркет" hidden>
         <form class="ym-controls" id="ym-shop" hidden>
           <div class="mk-lead">
-            <div class="mk-lead-txt"><p class="mk-intro">Ваш магазин: заказы и остатки</p></div>
+            <div class="mk-lead-txt"><p class="mk-intro">Ваш магазин</p></div>
             <div class="mk-lead-acts">
               <select class="mk-sel" id="ym-cabinet" aria-label="Кабинет Яндекс Маркета" required></select>
               <button class="btn mk-main ym-load" type="submit">Загрузить из Яндекс Маркета</button>
@@ -254,10 +263,10 @@
         <div class="ym-results" id="ym-results" hidden></div>
       </section>
       <div class="mk-shop" id="mk-shop" data-mk-pane="shop" hidden>
-        <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин: продажи, отмены, остатки и советы</p>
+        <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин</p>
           <div class="mk-lead-src"><span class="src-tag" id="sh-src-tag" hidden></span><span class="sh-src" id="sh-file" data-tip="Откуда данные" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
-          <div class="mk-lead-acts"><button class="btn mk-main" type="button" id="sh-open" data-tip="Открыть отчет Ozon" data-tip-b="кабинет Ozon → Аналитика → По товарам → скачать xlsx; окно узнает отчет само">Открыть отчет Ozon…</button>
-          <select class="mk-sel" id="sh-cab" aria-label="Кабинет Ozon" hidden data-tip="Кабинет Ozon" data-tip-b="какой кабинет загрузить; добавляются в Настройках → Подключения"></select><button class="btn" type="button" id="sh-costs" hidden data-tip="Себестоимость из файла" data-tip-b="xlsx или csv с колонками «Артикул» и «Себестоимость»; хранится на этом Mac, у кабинета своя; в карточке товара ее можно поправить">Себестоимость…</button><button class="btn mk-main" type="button" id="sh-ozon" data-tip="Загрузить из Ozon" data-tip-b="кабинет по ключу Seller API, только чтение: отправления за 90 дней (больше Ozon не отдает) дописываются к истории на этом Маке, остатки — сейчас; ключ лежит в Связке ключей и уходит только в Ozon">Загрузить из Ozon</button></div></div>
+          <div class="mk-lead-acts">
+          <select class="mk-sel" id="sh-cab" aria-label="Кабинет Ozon" hidden data-tip="Кабинет Ozon" data-tip-b="какой кабинет загрузить; добавляются в Настройках → Подключения"></select><button class="btn mk-main" type="button" id="sh-ozon" data-tip="Загрузить из Ozon" data-tip-b="кабинет по ключу Seller API, только чтение: отправления за 90 дней (больше Ozon не отдает) дописываются к истории на этом Маке, остатки — сейчас; ключ лежит в Связке ключей и уходит только в Ozon">Загрузить из Ozon</button></div></div>
         <div class="sh-period" id="sh-period" role="group" aria-label="Период" hidden><span class="sh-period-l">Период</span><div class="mk-seg" id="sh-presets"></div><label class="sh-date">с <input type="date" id="sh-d1" data-tip="Начало периода" data-tip-b="первый день, включительно; внутри истории кабинета на этом Маке"></label><label class="sh-date">по <input type="date" id="sh-d2" data-tip="Конец периода" data-tip-b="последний день, включительно; вчера — последний загруженный день"></label></div>
         <div class="sh-progress" id="sh-progress" role="status" aria-live="polite" hidden><div class="sh-progress-t" id="sh-progress-t"></div><div class="sh-progress-bar" id="sh-progress-bar"><span id="sh-progress-fill"></span></div><ol class="sh-stages" id="sh-stages"></ol></div>
         <p class="mk-empty" id="sh-empty">Загрузите кабинет Ozon по ключу Seller API (добавляется в Настройках → Подключения, только чтение) или откройте отчет «По товарам» (xlsx из кабинета: Аналитика → По товарам). Окно покажет выкуп, отмены и отказы при получении, остатки, проблемы по каждому товару и советы.</p>
