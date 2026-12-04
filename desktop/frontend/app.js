@@ -6524,13 +6524,15 @@ $("#rv-go").addEventListener("click", async () => {
 // Each marketplace remembers its own last section while «Маркеты» is open.
 const MARKET_PANES = {
   ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
-  yandex: ["yandex"],
+  yandex: ["yandex", "yandex-orders", "yandex-stocks"],
+  wb: ["wb", "wb-orders", "wb-stocks"],
 };
 const marketSection = new Map();
 function mkTab(id) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
   if (!market) return;
   marketSection.set(market, id);
+  const switchedMarket = mkPlatform() !== market;
   $("#markets-view").dataset.market = market;
   mkApply();
   for (const item of document.querySelectorAll("[data-market-page]")) {
@@ -6542,7 +6544,12 @@ function mkTab(id) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") {
+    $("[data-market-content=yandex]").dataset.ymSection = id;
+    if (switchedMarket || id === "yandex") openYandexMarket();
+  } else if (market === "wb") {
+    $("#wb-title").textContent = id === "wb-orders" ? "Заказы магазина" : id === "wb-stocks" ? "Остатки магазина" : "Ваш магазин";
+  } else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
   const page = e.target.closest("[data-market-page]");
@@ -8618,10 +8625,10 @@ function renderYandexMarket(view) {
   const container = $("#ym-results");
   const pageLimit = 100;
   const applied = [
-    ["Заказы за период", view.orders, (order) =>
+    ["orders", "Заказы за период", view.orders, (order) =>
       `<b>№ ${esc(String(order.id))}</b><span>${esc(YM_ORDER[order.status] || order.status)}</span>
        <span class="muted">${order.created ? esc(shDay(order.created.slice(0, 10))) : ""}</span>`],
-    ["Остатки по складам", view.stocks, (row) =>
+    ["stocks", "Остатки по складам", view.stocks, (row) =>
       `<b>${esc(row.sku)}</b><span class="muted">Склад ${esc(String(row.warehouseId))}</span>
        <span>${row.available == null ? "Нет данных" : fmt(row.available) + " шт."}</span>`],
   ];
@@ -8631,7 +8638,7 @@ function renderYandexMarket(view) {
     ["Доставлено", delivered.length, "за выбранный период"], ["Товары в наличии", inStock.size, "по всем складам"]];
   const summary = `<div class="mk-kpis">${kpis.map(([title, count, note]) =>
     `<div class="mk-kpi"><div class="k">${title}</div><div class="v">${fmt(count)}</div><div class="s">${note}</div></div>`).join("")}</div>`;
-  container.innerHTML = summary + '<div class="ym-report-grid">' + applied.map(([title, rows, render]) => `<section class="mk-cn-card ym-report">
+  container.innerHTML = summary + '<div class="ym-report-grid">' + applied.map(([kind, title, rows, render]) => `<section class="mk-cn-card ym-report" data-ym-report="${kind}">
     <h4>${title} · ${fmt(rows.length)}</h4>
     ${rows.length > pageLimit ? `<p class="muted">Первые ${pageLimit} из ${fmt(rows.length)}</p>` : ""}
     ${rows.length ? `<ul>${rows.slice(0, pageLimit).map(row => `<li>${render(row)}</li>`).join("")}</ul>` : '<p class="muted">Нет данных.</p>'}

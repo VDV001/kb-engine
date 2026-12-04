@@ -187,6 +187,7 @@
         <nav class="mk-tabs" aria-label="Маркетплейсы">
           <button class="mk-tab" type="button" aria-pressed="true" data-market-page="ozon">Ozon</button>
           <button class="mk-tab" type="button" aria-pressed="false" data-market-page="yandex">Яндекс Маркет</button>
+          <button class="mk-tab" type="button" aria-pressed="false" data-market-page="wb">Wildberries</button>
         </nav>
       </div>
         <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Ozon" data-market-nav="ozon">
@@ -199,6 +200,13 @@
         </nav>
       <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Яндекс Маркета" data-market-nav="yandex" hidden>
         <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="yandex">Магазин</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="yandex-orders">Заказы</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="yandex-stocks">Остатки</button>
+      </nav>
+      <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Wildberries" data-market-nav="wb" hidden>
+        <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="wb">Магазин</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-orders">Заказы</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-stocks">Остатки</button>
       </nav>
       <div class="mk-lead" data-mk-pane="niche">
         <div class="mk-lead-txt"><p class="mk-intro" id="mk-intro" data-tip="Выбор ниши на ближайший сезон" data-tip-b="где спрос растет, а продавцов немного. Ниши — из выгрузки файлом («Открыть выгрузку…») или из MPStats по ключу («Из MPStats»)">Выбор ниши на ближайший сезон</p>
@@ -231,7 +239,7 @@
         <div class="mk-how" id="mk-how"><b>Как считается оценка.</b> 0-100: рост спроса к прошлому году (40%), выручка на одного продавца по сравнению с лучшей нишей файла (30%), доля выручки у топ-10 — чем меньше, тем легче войти (20%), пик сезона в этом месяце или двух следующих (10%). Если в файле нет продаж по месяцам, часть сезона выпадает, а веса остальных делятся заново. Это подсказка, а не решение.</div>
         <details class="mk-probs" id="mk-probs" hidden><summary id="mk-probs-sum" data-tip="Непрочитанные строки" data-tip-b="строки файла, которые окно не взяло в таблицу, с номером и причиной"></summary><ul id="mk-probs-list"></ul></details>
       </div>
-      <section class="mk-shop ym-view" data-market-content="yandex" aria-label="Яндекс Маркет" hidden>
+      <section class="mk-shop ym-view" data-market-content="yandex" data-ym-section="yandex" aria-label="Яндекс Маркет" hidden>
         <form class="ym-controls" id="ym-shop" hidden>
           <div class="mk-lead">
             <div class="mk-lead-txt"><p class="mk-intro">Ваш магазин</p></div>
@@ -252,6 +260,21 @@
         </div>
         <p class="muted ym-note" id="ym-note" role="status" aria-atomic="true"></p>
         <div class="ym-results" id="ym-results" hidden></div>
+      </section>
+      <section class="mk-shop" data-market-content="wb" aria-label="Wildberries" hidden>
+        <div class="mk-lead">
+          <div class="mk-lead-txt"><p class="mk-intro" id="wb-title">Ваш магазин</p></div>
+          <div class="mk-lead-acts">
+            <select class="mk-sel" aria-label="Кабинет Wildberries" aria-describedby="wb-note" disabled><option>Кабинет не подключен</option></select>
+            <button class="btn mk-main" type="button" aria-describedby="wb-note" disabled>Загрузить из Wildberries</button>
+          </div>
+        </div>
+        <div class="sh-period" role="group" aria-label="Период">
+          <span class="sh-period-l">Период</span>
+          <label class="sh-date">с <input type="date" disabled></label>
+          <label class="sh-date">по <input type="date" disabled></label>
+        </div>
+        <p class="mk-empty" id="wb-note" role="status" aria-atomic="true">Данные появятся после настройки подключения Wildberries.</p>
       </section>
       <div class="mk-shop" id="mk-shop" data-mk-pane="shop" hidden>
         <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин: продажи, отмены, остатки и советы</p>
