@@ -6516,8 +6516,21 @@ $("#rv-go").addEventListener("click", async () => {
   } catch (err) { if (seq === rv.seq) { rvRender(null); if (!$("#mk-rv").hidden) mkErr("Конкуренты не прочитаны: " + errText(err)); } } // на чужую вкладку ошибка не переезжает (ревью #619)
   $("#rv-go").textContent = "Показать"; $("#rv-go").disabled = false;
 });
-// mkTab переключает «Ниша», «Прогноз», «Магазин», «План» (отдельная страница, отзыв 14.11) и «Конкуренты».
+// Each marketplace remembers its own last section while «Маркеты» is open.
+const MARKET_PANES = {
+  ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
+  yandex: ["yandex"],
+};
+const marketSection = new Map();
 function mkTab(id) {
+  const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
+  if (!market) return;
+  marketSection.set(market, id);
+  $("#markets-view").dataset.market = market;
+  for (const item of document.querySelectorAll("[data-market-page]")) {
+    item.setAttribute("aria-pressed", String(item.dataset.marketPage === market));
+  }
+  for (const nav of document.querySelectorAll("[data-market-nav]")) nav.hidden = nav.dataset.marketNav !== market;
   mkErr(""); // сообщение одной вкладки не переезжает на другую (живая проверка 14.11)
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
@@ -6525,6 +6538,13 @@ function mkTab(id) {
   if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
+  const page = e.target.closest("[data-market-page]");
+  if (page) {
+    const market = page.dataset.marketPage;
+    hideTip();
+    mkTab(marketSection.get(market) || MARKET_PANES[market][0]);
+    return;
+  }
   const t = e.target.closest("[data-mk-tab]");
   if (t) { hideTip(); mkTab(t.dataset.mkTab); return; }
   if (e.target.closest("[data-mk-conn]")) { hideTip(); return void openSettings("conn"); } // одна страница подключений на все окно (отзыв 15.11)

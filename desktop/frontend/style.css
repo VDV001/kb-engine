@@ -1705,10 +1705,17 @@ body:not(.no-mk-tab) .mk-bar { border-image: linear-gradient(90deg, var(--mk1), 
 .mk-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--z-ink); }
 body:not(.no-mk-title) .mk-title { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .mk-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.mk-market-tabs { margin: 0; padding: 0 18px; }
+.mk-tab:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
+@media (max-width: 520px) {
+  .mk-bar { padding-inline: 12px; gap: 8px; }
+  .mk-market-tabs { padding-inline: 12px; }
+  .mk-tab { padding-inline: 8px; }
+}
 .mk-tab { font: 13px var(--z-font); color: var(--z-muted); background: none; border: 1px solid transparent; border-radius: var(--z-radius); padding: 6px 12px; cursor: pointer; }
 .mk-tab[aria-disabled="true"] { cursor: default; opacity: .75; }
-.mk-tab[aria-selected="true"] { color: var(--z-ink); border-color: var(--z-rule-2); background: var(--z-bg-2); }
-body:not(.no-mk-tab) .mk-tab[aria-selected="true"] { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
+.mk-tab:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--z-ink); border-color: var(--z-rule-2); background: var(--z-bg-2); }
+body:not(.no-mk-tab) .mk-tab:is([aria-selected="true"], [aria-pressed="true"]) { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
 .mk-lead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 18px; }
 /* Шапка в две строки (отзыв 14.11): слева заголовок и под ним источник, оба в строку с многоточием; справа кнопки. */
 .mk-lead-txt { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }

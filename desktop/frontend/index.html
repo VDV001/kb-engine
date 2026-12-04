@@ -176,7 +176,7 @@
       </div>
     </section>
     <!-- «Маркеты» (#580): экран «Ниша» по макету владельца 12.11 — выгрузка ниш из сервиса аналитики -->
-    <section class="mk-view" id="markets-view" hidden>
+    <section class="mk-view" id="markets-view" data-market="ozon" hidden>
       <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
         <linearGradient id="mk-grad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:var(--mk1)"/><stop offset=".5" style="stop-color:var(--mk2)"/><stop offset="1" style="stop-color:var(--mk3)"/></linearGradient>
         <linearGradient id="mk-grad-a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--mk2);stop-opacity:.35"/><stop offset="1" style="stop-color:var(--mk2);stop-opacity:0"/></linearGradient>
@@ -184,17 +184,20 @@
       <div class="mk-bar">
         <span class="mk-prompt" data-tip="dvk markets" data-tip-b="модуль окна: ниши, прогноз и план продаж на Wildberries и Ozon"><b>$</b> dvk markets</span>
         <h2 class="mk-title">Маркеты</h2>
-        <nav class="mk-tabs" role="tablist" aria-label="Разделы Маркетов">
+        <nav class="mk-tabs" aria-label="Маркетплейсы">
+          <button class="mk-tab" type="button" aria-pressed="true" data-market-page="ozon">Ozon</button>
+          <button class="mk-tab" type="button" aria-pressed="false" data-market-page="yandex">Яндекс Маркет</button>
+        </nav>
+        <button class="mk-tab mk-conn-link" type="button" data-mk-conn id="mk-conn" data-tip="Подключения" data-tip-b="Настройки → Подключения: кабинеты маркетплейсов, MPStats и остальные ключи окна на одной странице">Подключения</button>
+      </div>
+        <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Ozon" data-market-nav="ozon">
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="yandex">Яндекс Маркет</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
-        <button class="mk-tab mk-conn-link" type="button" data-mk-conn id="mk-conn" data-tip="Подключения" data-tip-b="Настройки → Подключения: кабинеты маркетплейсов, MPStats и остальные ключи окна на одной странице">Подключения</button>
-      </div>
       <div class="mk-lead" data-mk-pane="niche">
         <div class="mk-lead-txt"><p class="mk-intro" id="mk-intro" data-tip="Выбор ниши на ближайший сезон" data-tip-b="где спрос растет, а продавцов немного. Ниши — из выгрузки файлом («Открыть выгрузку…») или из MPStats по ключу («Из MPStats»)">Выбор ниши на ближайший сезон</p>
         <div class="mk-lead-src"><span class="src-tag" id="mk-src-tag" hidden></span><span class="sh-src" id="mk-file" data-tip="Откуда ниши" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
@@ -226,7 +229,7 @@
         <div class="mk-how" id="mk-how"><b>Как считается оценка.</b> 0-100: рост спроса к прошлому году (40%), выручка на одного продавца по сравнению с лучшей нишей файла (30%), доля выручки у топ-10 — чем меньше, тем легче войти (20%), пик сезона в этом месяце или двух следующих (10%). Если в файле нет продаж по месяцам, часть сезона выпадает, а веса остальных делятся заново. Это подсказка, а не решение.</div>
         <details class="mk-probs" id="mk-probs" hidden><summary id="mk-probs-sum" data-tip="Непрочитанные строки" data-tip-b="строки файла, которые окно не взяло в таблицу, с номером и причиной"></summary><ul id="mk-probs-list"></ul></details>
       </div>
-      <div class="mk-shop ym-view" data-mk-pane="yandex" hidden>
+      <section class="mk-shop ym-view" data-mk-pane="yandex" aria-label="Яндекс Маркет" hidden>
         <form class="ym-controls" id="ym-shop" hidden>
           <label>Магазин<select id="ym-cabinet" required></select></label>
           <label>Заказы с<input id="ym-from" type="date" required></label>
@@ -236,7 +239,7 @@
         <button class="btn" id="ym-open-settings" type="button">Подключить Яндекс Маркет</button>
         <p class="muted ym-note" id="ym-note" role="status" aria-atomic="true"></p>
         <div class="ym-results" id="ym-results" hidden></div>
-      </div>
+      </section>
       <div class="mk-shop" id="mk-shop" data-mk-pane="shop" hidden>
         <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин: продажи, отмены, остатки и советы</p>
           <div class="mk-lead-src"><span class="src-tag" id="sh-src-tag" hidden></span><span class="sh-src" id="sh-file" data-tip="Откуда данные" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
