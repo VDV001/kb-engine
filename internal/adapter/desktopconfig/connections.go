@@ -22,6 +22,8 @@ const (
 	ConnSpeech ConnKind = "speech"
 	// ConnOzon — кабинет Ozon Seller API: Account — Client-Id, ключ в Связке.
 	ConnOzon ConnKind = "ozon"
+	// ConnYandexMarket reads orders and stocks by campaign ID.
+	ConnYandexMarket ConnKind = "yandex-market"
 	// ConnOzonAds — Ozon Performance API: Account — Client ID, секрет в Связке.
 	ConnOzonAds ConnKind = "ozon-ads"
 	// ConnMPStats — ключ API MPStats: аналитика ниш, ключ в Связке.

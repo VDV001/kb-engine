@@ -1297,15 +1297,16 @@ $("#storage-list").addEventListener("click", async (e) => {
   } catch (err) { storageConfirm = null; showError(errText(err)); }
   renderStorage();
 });
-const CONN_KIND = { model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
+const CONN_KIND = { "yandex-market": "Яндекс Маркет", model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
 // CHAT_CONN — подключения, которые чат спрашивает (кабинет Ozon, MPStats): у них
 // кнопка «Чату» и плашка в ряду «ищет в».
 const CHAT_CONN = { ozon: "Ozon", mpstats: "MPStats" };
 function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.kind}`; }
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
+  "yandex-market": "Ключ удалится из системного хранилища. Данные магазина больше не будут загружаться.",
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
-  "ozon-ads": "Секрет и последний рекламный отчёт удалятся.",
+  "ozon-ads": "Секрет и последний рекламный отчет удалятся.",
   mpstats: "Ключ сотрется из Связки ключей, «Прогноз → Из MPStats» перестанет работать.",
   speech: "Ключ сотрется из Связки ключей, диктовка вернется к Apple Speech.",
   google: "Вход сотрется из Связки ключей, закрытые ссылки перестанут читаться.",
@@ -1318,9 +1319,9 @@ let connConfirm = null;
 // Подключения — одна страница на все окно (отзыв 15.11): карточки по макету
 // «Маркетов» — что дает ключ (плашки), последний обмен, проверка, разрешение чату;
 // вкладка «Подключения» в «Маркетах» ведет сюда же.
-const CONN_HEAD = { ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
+const CONN_HEAD = { "yandex-market": "Яндекс Маркет", ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
 const CONN_ABOUT = { ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
-const CONN_GIVES = { "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
+const CONN_GIVES = { "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
 async function renderConnections(fresh) {
@@ -1344,7 +1345,9 @@ async function renderConnections(fresh) {
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats" : "цифры магазина";
     const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
     const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${mkTip("Проверить", "живой запрос туда, куда ходит подключение: принят ли ключ или вход, отвечает ли сервер")}>Проверить</button>`;
-    const go = r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
+    const go = r.kind === "yandex-market" && shop && r.enabled
+      ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
+      : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
     const acts = r.own
       ? `${chk}${share}${go}`
@@ -1368,7 +1371,8 @@ async function renderConnections(fresh) {
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
     stub("Wildberries", "ждет токен", "wait", "Токен API с категориями «Статистика» и «Аналитика», только чтение; подключение — в работе (#600)", ["продажи", "заказы", "остатки", "цены и скидки"]) +
-    stub("Яндекс Маркет", "позже", "wait", "API-ключ кабинета; в первой версии не делаем", ["продажи", "остатки"]) +
+    (has("yandex-market") ? "" : stub("Яндекс Маркет", "не подключен", "", "ID кампании и API-ключ с правами на чтение", CONN_GIVES["yandex-market"],
+      `<button class="btn primary" type="button" data-conn-yandex-add>Подключить Яндекс Маркет</button>`)) +
     (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
   connClipTips();
   dropStaleTip();
@@ -2493,9 +2497,9 @@ const ACCENTS = [
   ["mk-row", "Маркеты: выбранная ниша", "черта градиентом у выбранной строки"],
   ["mk-buttons", "Маркеты: главные кнопки", "«Открыть выгрузку» и «Сравнить» рамкой градиента"],
   ["mk-advice", "Маркеты: советы", "плашка совета цветом его вида: рамка градиентом, заливка и заголовок; без нее — тонкая рамка, цвет остается у значка"],
-  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчёта градиентом"],
+  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчета градиентом"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
-  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчёта по товару градиентом"],
+  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчета по товару градиентом"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -6518,7 +6522,7 @@ function mkTab(id) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "yandex") openYandexMarket(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
   const t = e.target.closest("[data-mk-tab]");
@@ -6596,7 +6600,7 @@ async function adsSelectCabinet() {
   adsRenderReport(null);
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
   const app = native(), pending = adsPending.get(id);
-  note.textContent = pending ? "Ozon готовит отчёт…" : "Читаю список кампаний…";
+  note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
@@ -6628,7 +6632,7 @@ $("#ads-form").addEventListener("submit", async (e) => {
   if (button.disabled || adsPending.has(id)) return;
   const seq = ++adsSeq, app = native();
   button.disabled = true;
-  note.textContent = "Ozon готовит отчёт…";
+  note.textContent = "Ozon готовит отчет…";
   try {
     const pending = app.MarketsOzonAdsReport(id, $("#ads-campaign").value, $("#ads-from").value, $("#ads-to").value);
     adsPending.set(id, pending);
@@ -7153,7 +7157,7 @@ function shSourceLine(v) {
 // Период «Магазина» (#580): Ozon отдает 90 дней, каждая загрузка дописывается
 // к истории кабинета (#614), дни режутся из нее без запроса к Ozon. Быстрые
 // кнопки — от последнего дня назад; «90 дн.» — когда история длиннее.
-const SH_PRESETS = [["all", "всё"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
+const SH_PRESETS = [["all", "все"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
 const shDay = (iso) => iso.split("-").reverse().slice(0, 2).join(".");
 const shDate = (iso) => (iso ? iso.split("-").reverse().join(".") : "—"); // с годом: отзывы бывают за несколько лет
 // shYesterday: «вчера» — только если загружено сегодня; иначе последний день — датой (ревью #604).
@@ -7170,7 +7174,7 @@ function shPeriodRender() {
   if (!on) return;
   $("#sh-presets").innerHTML = SH_PRESETS.filter(([p]) => p !== 90 || shPresetRange(90, v)[0] !== v.windowFrom).map(([p, l]) => {
     const [a, b] = shPresetRange(p, v), cur = a === v.from && b === v.to;
-    const label = p === "all" ? `всё с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
+    const label = p === "all" ? `вся история с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
     return `<button type="button" data-sh-preset="${p}" aria-pressed="${cur}"${mkTip(label, p === "all" ? "вся история кабинета на этом Маке: каждая загрузка из Ozon дописывается к ней" : p === 1 ? "последний загруженный день; загрузите кабинет снова, чтобы увидеть свежие" : `последние ${p} дней истории`)}>${label}</button>`;
   }).join("");
   // Поле, в которое сейчас вводят, не перезаписываем: набор даты с клавиатуры не сбивается (ревью #604).
@@ -7929,7 +7933,7 @@ function shUnitEconomicsCard(p) {
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
-      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулем. Для налога укажите эффективную долю от цены.</p>
       ${p.unitExpenses ? '<p class="note">Расходы по товару взяты из начислений Ozon за выбранный период. Значения можно изменить.</p>' : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
       <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
@@ -7968,7 +7972,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const output = form.querySelector("[data-sh-unit-output]");
   const app = native();
   if (!app?.MarketsUnitEconomics) {
-    output.textContent = "Расчёт доступен в окне приложения.";
+    output.textContent = "Расчет доступен в окне приложения.";
     return;
   }
   const key = form.dataset.shUnit;
@@ -8457,4 +8461,148 @@ $("#mm-body").addEventListener("submit", (e) => {
   const runes = state.mm.data ? state.mm.data.hot.runes : 0;
   if (n < runes) toast("Потолок ниже размера", ` · сейчас в HOT.md ${mmTokens(runes)} знаков, check покажет нарушение`, null, "off");
   mmDo(() => native().MemorySetHotLimit(n), () => ["Потолок сохранен", ` · ${mmTokens(n)} знаков`]);
+});
+
+
+function showYandexConnection() {
+  const form = $("#conn-yandex");
+  form.hidden = false;
+  $("#conn-add-yandex").setAttribute("aria-expanded", "true");
+  form.querySelector("input").focus();
+}
+$("#conn-add-yandex").addEventListener("click", () => {
+  const form = $("#conn-yandex");
+  if (form.hidden) return showYandexConnection();
+  form.hidden = true;
+  $("#conn-add-yandex").setAttribute("aria-expanded", "false");
+});
+
+$("#conn-list").addEventListener("click", (event) => {
+  if (event.target.closest("[data-conn-yandex-add]")) showYandexConnection();
+  const shop = event.target.closest("[data-conn-yandex-shop]");
+  if (shop) {
+    ymCabinet = shop.dataset.connYandexShop;
+    connMarkets("yandex");
+  }
+});
+
+$("#conn-yandex").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  const note = $("#conn-yandex-note");
+  if (button.disabled) return;
+  const app = native();
+  if (!app?.AddYandexMarketConnection) {
+    note.textContent = "Подключение доступно в приложении DVK.";
+    return;
+  }
+  button.disabled = true;
+  note.textContent = "Проверяем магазин и ключ…";
+  try {
+    const fields = new FormData(form);
+    await app.AddYandexMarketConnection(fields.get("name"), fields.get("campaign"), fields.get("key"));
+    form.reset();
+    note.textContent = "";
+    form.hidden = true;
+    $("#conn-add-yandex").setAttribute("aria-expanded", "false");
+    await renderConnections();
+    $("#conn-list [data-conn-yandex-shop]")?.focus();
+  } catch (error) {
+    note.textContent = errText(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+let ymCabinet = "";
+let ymOpenSeq = 0;
+function yandexDates() {
+  if ($("#ym-from").value && $("#ym-to").value) return;
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
+  const from = new Date(today + "T00:00:00Z");
+  from.setUTCDate(from.getUTCDate() - 6);
+  $("#ym-from").value = from.toISOString().slice(0, 10);
+  $("#ym-to").value = today;
+}
+async function openYandexMarket() {
+  const seq = ++ymOpenSeq;
+  const app = native();
+  const form = $("#ym-shop"), connect = $("#ym-open-settings"), note = $("#ym-note");
+  form.hidden = true;
+  connect.hidden = true;
+  if (!app?.MarketsYandex) {
+    note.textContent = "Кабинеты Яндекс Маркета доступны в приложении DVK.";
+    return;
+  }
+  note.textContent = "Читаем подключенные магазины…";
+  try {
+    const rows = (await app.Connections()).filter(row => row.kind === "yandex-market" && row.enabled);
+    if (seq !== ymOpenSeq) return;
+    const select = $("#ym-cabinet");
+    select.replaceChildren(...rows.map(row => new Option(row.name, row.id)));
+    if (rows.some(row => row.id === ymCabinet)) select.value = ymCabinet;
+    form.hidden = rows.length === 0;
+    if (!rows.some(row => row.id === ymCabinet)) $("#ym-results").hidden = true;
+    connect.hidden = false;
+    connect.textContent = rows.length ? "Открыть подключения" : "Подключить Яндекс Маркет";
+    note.textContent = rows.length ? "" : "Добавьте магазин, чтобы загрузить заказы и остатки.";
+    yandexDates();
+  } catch (error) {
+    if (seq === ymOpenSeq) note.textContent = errText(error);
+  }
+}
+$("#ym-open-settings").addEventListener("click", async () => {
+  await openSettings("conn");
+  if (!$("#ym-cabinet").options.length && native()?.AddYandexMarketConnection) showYandexConnection();
+});
+
+const YM_ORDER = {
+  DELIVERED: "Доставлен", CANCELLED: "Отменен", PROCESSING: "В обработке", DELIVERY: "В доставке",
+  PICKUP: "Ожидает получения", RETURNED: "Возвращен", UNPAID: "Не оплачен", PENDING: "Ожидает обработки",
+};
+function renderYandexMarket(view) {
+  const container = $("#ym-results");
+  const pageLimit = 100;
+  const applied = [
+    ["Заказы за период", view.orders, (order) =>
+      `<b>№ ${esc(String(order.id))}</b><span>${esc(YM_ORDER[order.status] || order.status)}</span>
+       <span class="muted">${order.created ? esc(shDay(order.created.slice(0, 10))) : ""}</span>`],
+    ["Остатки по складам", view.stocks, (row) =>
+      `<b>${esc(row.sku)}</b><span class="muted">Склад ${esc(String(row.warehouseId))}</span>
+       <span>${row.available == null ? "Нет данных" : fmt(row.available) + " шт."}</span>`],
+  ];
+  container.innerHTML = applied.map(([title, rows, render]) => `<section class="mk-cn-card ym-report">
+    <h4>${title} · ${fmt(rows.length)}</h4>
+    ${rows.length > pageLimit ? `<p class="muted">Первые ${pageLimit} из ${fmt(rows.length)}</p>` : ""}
+    ${rows.length ? `<ul>${rows.slice(0, pageLimit).map(row => `<li>${render(row)}</li>`).join("")}</ul>` : '<p class="muted">Нет данных.</p>'}
+  </section>`).join("");
+  container.hidden = false;
+  const delivered = view.orders.filter(order => order.status === "DELIVERED");
+  $("#ym-note").textContent = `Доставлено заказов за период — ${fmt(delivered.length)}. Остатки показаны на момент загрузки.`;
+}
+$("#ym-shop").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button[type=submit]");
+  const note = $("#ym-note");
+  if (button.disabled) return;
+  button.disabled = true;
+  const controls = [...event.currentTarget.querySelectorAll("select, input")];
+  const [cabinet, from, to] = controls.map(control => control.value);
+  controls.forEach(control => { control.disabled = true; });
+  ymCabinet = cabinet;
+  note.textContent = "Загружаем заказы и остатки…";
+  $("#ym-results").hidden = true;
+  try {
+    renderYandexMarket(await native().MarketsYandex(cabinet, from, to));
+  } catch (error) {
+    note.textContent = errText(error);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    button.disabled = false;
+  }
+});
+$("#ym-shop").addEventListener("change", () => {
+  $("#ym-results").hidden = true;
+  $("#ym-note").textContent = "";
 });

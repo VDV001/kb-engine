@@ -145,6 +145,8 @@ func (f *folderSettings) checkConn(ctx context.Context, id string, ep checkEndpo
 		return failed(bad)
 	}
 	switch c.Kind {
+	case desktopconfig.ConnYandexMarket:
+		return checkYandexMarket(ctx, c.Account, key)
 	case desktopconfig.ConnOzon:
 		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name)
 	case desktopconfig.ConnOzonAds:
