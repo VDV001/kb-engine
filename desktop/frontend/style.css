@@ -1266,9 +1266,10 @@ body:not(.no-vault-glow) .vault.open .inside::before { opacity: .55; }
 /* «Оформление → Доступы»: выбор значения у элемента */
 .look-h { margin: 18px 0 6px; font-size: 13px; }
 .look-access { display: grid; gap: 10px; }
-.look-access .row { display: grid; grid-template-columns: 150px 1fr; gap: 6px 14px; align-items: center; }
+.look-access .row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 6px 14px; align-items: center; }
+@media (max-width: 720px) { .look-access .row { grid-template-columns: minmax(0, 1fr); } }
 .look-access .row > span { color: var(--z-muted); font-size: 12px; }
-.look-access .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.look-access .opts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-width: 0; overflow-wrap: anywhere; }
 .look-chip { background: var(--z-bg); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 3px 10px; cursor: pointer; color: var(--z-ink); font: inherit; font-size: 12px; display: inline-flex; gap: 8px; align-items: center; }
 .look-chip[aria-pressed="true"] { border-color: var(--z-accent); background: var(--z-accent-wash); }
 .look-chip .gs { width: 30px; height: 7px; border-radius: 2px; }
@@ -1715,7 +1716,8 @@ body:not(.no-mk-title) .mk-title { background: linear-gradient(90deg, var(--mk1)
 .mk-tab { font: 13px var(--z-font); color: var(--z-muted); background: none; border: 1px solid transparent; border-radius: var(--z-radius); padding: 6px 12px; cursor: pointer; }
 .mk-tab[aria-disabled="true"] { cursor: default; opacity: .75; }
 .mk-tab:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--z-ink); border-color: var(--z-rule-2); background: var(--z-bg-2); }
-body:not(.no-mk-tab) .mk-tab:is([aria-selected="true"], [aria-pressed="true"]) { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
+body:not(.no-mk-tab) .mk-tab[aria-selected="true"],
+body:not(.no-mk-market-nav) .mk-tab[data-market-page][aria-pressed="true"] { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
 .mk-lead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 18px; }
 /* Шапка в две строки (отзыв 14.11): слева заголовок и под ним источник, оба в строку с многоточием; справа кнопки. */
 .mk-lead-txt { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }
@@ -2162,3 +2164,24 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 }
 .ym-report li b { flex: 1 1 8em; min-width: 0; }
 @media (max-width: 520px) { .ym-controls label:first-child { flex-basis: 100%; } }
+
+body:not(.no-mk-ym-cards) .ym-report {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
+}
+body:not(.no-mk-ym-controls) .ym-controls :is(select, input):focus-visible {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg), var(--z-bg)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk3)) border-box;
+}
+body:not(.no-mk-ym-load):not(.no-buttons) .ym-controls .btn.primary {
+  border-color: transparent;
+  background: linear-gradient(var(--z-accent), var(--z-accent)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
+}
+body:not(.no-mk-ym-load):not(.no-buttons)[data-mka="full"] .ym-controls .btn.primary:hover {
+  background: linear-gradient(var(--z-accent-hi), var(--z-accent-hi)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
+}
+body[data-mkd="dense"] .ym-report li { padding-block: 3px; }

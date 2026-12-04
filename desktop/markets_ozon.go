@@ -667,18 +667,18 @@ func (f *folderSettings) forecast(ctx context.Context, base string, hc *http.Cli
 }
 
 // SetOzonShare allows or forbids giving the data of connection id (кабинет
-// Ozon или MPStats) to the chat model.
+// Ozon, Яндекс Маркет или MPStats) to the chat model.
 func (f *folderSettings) SetOzonShare(id string, on bool) error {
 	found := false
 	err := f.updateConfig(func(cfg *desktopconfig.Config) {
 		for i, c := range cfg.Connections {
-			if c.ID == id && (c.Kind == desktopconfig.ConnOzon || c.Kind == desktopconfig.ConnMPStats) {
+			if c.ID == id && (c.Kind == desktopconfig.ConnOzon || c.Kind == desktopconfig.ConnMPStats || c.Kind == desktopconfig.ConnYandexMarket) {
 				cfg.Connections[i].Share, found = on, true
 			}
 		}
 	})
 	if err == nil && !found {
-		return errors.New("подключения Ozon или MPStats нет в «Подключениях»")
+		return errors.New("Магазин или MPStats не найден в «Подключениях»")
 	}
 	return err
 }

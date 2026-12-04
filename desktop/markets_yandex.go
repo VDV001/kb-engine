@@ -71,7 +71,10 @@ func (a *App) AddYandexMarketConnection(name, campaignID, key string) (connRow, 
 
 func (f *folderSettings) yandexMarketConn(c desktopconfig.Connection) connRow {
 	row := connRow{ID: c.ID, Kind: string(c.Kind), Name: c.Name, Detail: "Яндекс Маркет, магазин " + c.Account,
-		UsedBy: []string{"Маркеты → Яндекс Маркет"}, Section: "conn", Own: true, Enabled: c.Enabled}
+		UsedBy: []string{"Маркеты → Яндекс Маркет"}, Section: "conn", Own: true, Enabled: c.Enabled, Share: c.Share}
+	if c.Share {
+		row.UsedBy = append(row.UsedBy, "чат: сводка заказов и остатков")
+	}
 	switch {
 	case !c.Enabled:
 		row.Status = "выключено"
@@ -99,6 +102,12 @@ func (a *App) MarketsYandex(connection, from, to string) (yandexmarket.ShopView,
 	if !ok || c.Kind != desktopconfig.ConnYandexMarket || !c.Enabled {
 		return yandexmarket.ShopView{}, errors.New("Выберите подключенный магазин Яндекс Маркета")
 	}
+	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
+	defer cancel()
+	return f.readYandexMarket(ctx, c, from, to)
+}
+
+func (f *folderSettings) readYandexMarket(ctx context.Context, c desktopconfig.Connection, from, to string) (yandexmarket.ShopView, error) {
 	id, err := yandexCampaignID(c.Account)
 	if err != nil {
 		return yandexmarket.ShopView{}, err
@@ -107,7 +116,5 @@ func (a *App) MarketsYandex(connection, from, to string) (yandexmarket.ShopView,
 	if problem != "" {
 		return yandexmarket.ShopView{}, errors.New(problem)
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, 2*time.Minute)
-	defer cancel()
 	return yandexmarket.New(key).Shop(ctx, id, from, to)
 }
