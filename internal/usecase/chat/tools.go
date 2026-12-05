@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
@@ -31,13 +32,36 @@ const rememberPrompt = `
 // rememberTool offers a fact for the portrait (#479): человек одобрит или нет.
 // Разделы — из домена: новый раздел модель видит без правки здесь.
 var rememberTool = func() Tool {
-	sections := []string{}
-	for _, s := range domain.FactSections() {
-		sections = append(sections, string(s))
+	type property struct {
+		Type        string   `json:"type"`
+		Enum        []string `json:"enum,omitempty"`
+		Description string   `json:"description,omitempty"`
 	}
-	enum, _ := json.Marshal(sections) // срез строк Marshal не отвергает
+	type properties struct {
+		Section property `json:"section"`
+		Text    property `json:"text"`
+	}
+	schema := struct {
+		Type       string     `json:"type"`
+		Properties properties `json:"properties"`
+		Required   []string   `json:"required"`
+	}{
+		Type: "object",
+		Properties: properties{
+			Section: property{Type: "string"},
+			Text:    property{Type: "string", Description: "факт одной фразой от третьего лица"},
+		},
+		Required: []string{"section", "text"},
+	}
+	for _, section := range domain.FactSections() {
+		schema.Properties.Section.Enum = append(schema.Properties.Section.Enum, string(section))
+	}
+	parameters, err := jsonv2.Marshal(schema)
+	if err != nil {
+		panic(err) // the schema uses only fixed fields and strings
+	}
 	return Tool{Name: "remember", Description: "Предложить запомнить устойчивый факт о человеке. Факт ждет одобрения человека и в портрет без него не попадет.",
-		Parameters: []byte(`{"type":"object","properties":{"section":{"type":"string","enum":` + string(enum) + `},"text":{"type":"string","description":"факт одной фразой от третьего лица"}},"required":["section","text"]}`)}
+		Parameters: parameters}
 }()
 
 var tools = []Tool{

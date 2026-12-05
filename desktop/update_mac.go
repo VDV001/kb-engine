@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 )
 
@@ -28,71 +27,116 @@ func extractZip(zipPath, dir string, limit int64) error {
 		return err
 	}
 	defer func() { _ = r.Close() }()
-	if err := checkZip(r.File, limit); err != nil {
+	bundle, err := checkZip(r.File, limit)
+	if err != nil {
 		return err
 	}
-	var made []string
-	fail := func(err error) error {
-		for _, p := range made {
-			_ = os.RemoveAll(p)
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	// The archive owns a newly created bundle, so a failed extraction can
+	// remove its work without touching a pre-existing bundle.
+	if err := root.Mkdir(bundle, 0o755); err != nil {
+		return err
+	}
+	extracted := false
+	defer func() {
+		if !extracted {
+			_ = root.RemoveAll(bundle)
 		}
+	}()
+	appRoot, err := root.OpenRoot(bundle)
+	if err != nil {
 		return err
 	}
+	defer func() { _ = appRoot.Close() }()
+
 	var written int64
 	for _, f := range r.File {
-		dst := filepath.Join(dir, f.Name)
-		if top := strings.SplitN(filepath.ToSlash(f.Name), "/", 2)[0]; !slices.Contains(made, filepath.Join(dir, top)) {
-			made = append(made, filepath.Join(dir, top))
+		_, rel, ok := strings.Cut(f.Name, "/")
+		if !ok || rel == "" {
+			continue // the bundle directory already exists
+		}
+		dst, err := filepath.Localize(strings.TrimSuffix(rel, "/"))
+		if err != nil {
+			return err
 		}
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
-				return fail(err)
+			if err := appRoot.MkdirAll(dst, 0o755); err != nil {
+				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-			return fail(err)
+		if err := appRoot.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+			return err
 		}
 		perm := os.FileMode(0o644)
 		if f.Mode()&0o111 != 0 {
 			perm = 0o755
 		}
-		n, err := copyEntry(f, dst, perm, limit-written)
+		n, err := copyEntry(appRoot, f, dst, perm, limit-written)
 		written += n
 		if err != nil {
-			return fail(err)
+			return err
 		}
 	}
+	extracted = true
 	return nil
 }
 
-// checkZip refuses the whole archive before anything is written: путь вне
-// папки, ссылка или общий размер выше предела.
-func checkZip(files []*zip.File, limit int64) error {
+// checkZip checks the complete archive before writing: one app bundle with
+// Contents, regular files and directories, no duplicate names, bounded size.
+func checkZip(files []*zip.File, limit int64) (string, error) {
+	var bundle string
 	var total uint64
+	seen := make(map[string]bool, len(files))
 	for _, f := range files {
-		if !filepath.IsLocal(f.Name) {
-			return fmt.Errorf("архив: путь вне папки: %q", f.Name)
+		name := strings.TrimSuffix(f.Name, "/")
+		if _, err := filepath.Localize(name); err != nil || name == "." || strings.ContainsRune(name, '\\') {
+			return "", fmt.Errorf("архив: путь вне папки: %q", f.Name)
 		}
-		if m := f.Mode(); !m.IsRegular() && !m.IsDir() {
-			return fmt.Errorf("архив: ссылки и устройства не берутся: %q", f.Name)
+		mode := f.Mode()
+		if !mode.IsRegular() && !mode.IsDir() {
+			return "", fmt.Errorf("архив: ссылки и устройства не берутся: %q", f.Name)
+		}
+		top, rel, inside := strings.Cut(name, "/")
+		if !strings.HasSuffix(top, ".app") || top == ".app" || (bundle != "" && bundle != top) {
+			return "", errors.New("в архиве должен быть один бандл .app")
+		}
+		switch {
+		case !inside, rel == "Contents":
+			if !mode.IsDir() {
+				return "", fmt.Errorf("архив: ожидался каталог: %q", f.Name)
+			}
+		case !strings.HasPrefix(rel, "Contents/"):
+			return "", fmt.Errorf("архив: запись вне Contents: %q", f.Name)
+		}
+		if seen[name] {
+			return "", fmt.Errorf("архив: повтор имени: %q", f.Name)
+		}
+		seen[name] = true
+		bundle = top
+		if limit < 0 || f.UncompressedSize64 > uint64(limit)-total {
+			return "", errors.New("архив: распакованное больше предела")
 		}
 		total += f.UncompressedSize64
 	}
-	if total > uint64(limit) {
-		return errors.New("архив: распакованное больше предела")
+	if bundle == "" {
+		return "", errors.New("в архиве должен быть один бандл .app")
 	}
-	return nil
+	return bundle, nil
 }
 
 // copyEntry writes one archive file; больше max байт — отказ (заголовок мог соврать).
-func copyEntry(f *zip.File, dst string, perm os.FileMode, max int64) (int64, error) {
+func copyEntry(root *os.Root, f *zip.File, dst string, perm os.FileMode, max int64) (int64, error) {
 	in, err := f.Open()
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = in.Close() }()
-	out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
+	out, err := root.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, perm)
 	if err != nil {
 		return 0, err
 	}

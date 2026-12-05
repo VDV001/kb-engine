@@ -2,6 +2,7 @@ package chat_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"slices"
 	"strings"
@@ -182,10 +183,34 @@ func TestToolsMode_Remember(t *testing.T) {
 	if i < 0 {
 		t.Fatal("remember не предложен модели")
 	}
-	for _, sec := range domain.FactSections() { // разделы — те, что знает домен
-		if !strings.Contains(string(m.tools[0][i].Parameters), `"`+string(sec)+`"`) {
-			t.Fatalf("раздела %q нет в remember: %s", sec, m.tools[0][i].Parameters)
-		}
+	var schema struct {
+		Type       string `json:"type"`
+		Properties struct {
+			Section struct {
+				Type string   `json:"type"`
+				Enum []string `json:"enum"`
+			} `json:"section"`
+			Text struct {
+				Type        string `json:"type"`
+				Description string `json:"description"`
+			} `json:"text"`
+		} `json:"properties"`
+		Required []string `json:"required"`
+	}
+	if err := json.Unmarshal(m.tools[0][i].Parameters, &schema); err != nil {
+		t.Fatalf("schema remember: %v", err)
+	}
+	if schema.Type != "object" || schema.Properties.Section.Type != "string" ||
+		schema.Properties.Text.Type != "string" || schema.Properties.Text.Description == "" ||
+		!slices.Equal(schema.Required, []string{"section", "text"}) {
+		t.Fatalf("unexpected remember schema: %+v", schema)
+	}
+	var wantSections []string
+	for _, section := range domain.FactSections() {
+		wantSections = append(wantSections, string(section))
+	}
+	if !slices.Equal(schema.Properties.Section.Enum, wantSections) {
+		t.Fatalf("remember sections = %v, want %v", schema.Properties.Section.Enum, wantSections)
 	}
 	m2 := &scriptModel{replies: []chat.ModelReply{{Content: "ок"}}}
 	req.Remember = nil

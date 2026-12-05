@@ -28,7 +28,7 @@ const Suffix = ".lock"
 // Ошибка fn возвращается как есть — замок снимается в любом случае, включая
 // панику: иначе один сбой запирал бы журнал до перезапуска машины.
 func With(path string, fn func() error) error {
-	return hold(path, lock, fn)
+	return hold(os.OpenFile, path, lock, fn)
 }
 
 // ErrBusy — замок держит другой процесс дольше срока ctx.
@@ -46,7 +46,13 @@ const pollEvery = 20 * time.Millisecond
 // Потолок — до pollEvery лишней задержки после освобождения. Путь апгрейда,
 // если задержка станет заметна, — меньший pollEvery: событий flock не шлет.
 func WithContext(ctx context.Context, path string, fn func() error) error {
-	return hold(path, func(f *os.File) error { return poll(ctx, f) }, fn)
+	return hold(os.OpenFile, path, func(f *os.File) error { return poll(ctx, f) }, fn)
+}
+
+// WithRootContext is WithContext for a path relative to an open root. Lock
+// creation and acquisition use the same filesystem boundary as the caller.
+func WithRootContext(ctx context.Context, root *os.Root, path string, fn func() error) error {
+	return hold(root.OpenFile, path, func(f *os.File) error { return poll(ctx, f) }, fn)
 }
 
 // poll tries the lock every pollEvery until it is taken or ctx ends.
@@ -70,8 +76,8 @@ func poll(ctx context.Context, f *os.File) error {
 }
 
 // hold opens the lock file, takes the lock with acquire and runs fn under it.
-func hold(path string, acquire func(*os.File) error, fn func() error) error {
-	f, err := os.OpenFile(path+Suffix, os.O_CREATE|os.O_RDWR, 0o600)
+func hold(open func(string, int, os.FileMode) (*os.File, error), path string, acquire func(*os.File) error, fn func() error) error {
+	f, err := open(path+Suffix, os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return fmt.Errorf("open lock file: %w", err)
 	}

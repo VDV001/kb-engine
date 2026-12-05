@@ -64,6 +64,46 @@ func TestInvalidKeyTouchesNothingOutsideRoot(t *testing.T) {
 	}
 }
 
+func TestObjectOperationsStayWithinStoreRoot(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	s, err := blobfs.New(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	userDir := filepath.Join(outside, "personal")
+	if err := os.Mkdir(userDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	existing := filepath.Join(userDir, "journal.jsonl")
+	if err := os.WriteFile(existing, []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(root, "users")); err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			t.Skipf("cannot create a directory link: %v", err)
+		}
+		t.Fatal(err)
+	}
+
+	ctx := t.Context()
+	const key = "users/personal/journal.jsonl"
+	if _, err := s.Get(ctx, key); err == nil {
+		t.Error("Get followed a link outside the store")
+	}
+	if _, err := s.Put(ctx, key, []byte("changed"), ""); err == nil {
+		t.Error("Put accepted a path outside the store")
+	}
+	if err := s.Delete(ctx, key); err == nil {
+		t.Error("Delete accepted a path outside the store")
+	}
+	if removed, err := s.Purge(ctx, "users/personal/"); err == nil || removed != 0 {
+		t.Errorf("Purge = %d, %v; want refusal with no removals", removed, err)
+	}
+	if data, err := os.ReadFile(existing); err != nil || string(data) != "original" {
+		t.Errorf("file outside the store changed: %q, %v", data, err)
+	}
+}
+
 // Финансы лежат в том же дереве: файл и каталоги — только владельцу.
 func TestWrittenFilesAreOwnerOnly(t *testing.T) {
 	root := t.TempDir()
