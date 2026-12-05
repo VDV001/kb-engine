@@ -60,6 +60,7 @@ type FileDoc struct {
 	path    string
 	size    int64
 	modTime time.Time
+	created time.Time
 	kind    FileKind
 }
 
@@ -89,6 +90,15 @@ func (d FileDoc) Size() int64 { return d.size }
 
 // ModTime returns the last modification time.
 func (d FileDoc) ModTime() time.Time { return d.modTime }
+
+// WithCreationTime returns the file with its creation time, if known.
+func (d FileDoc) WithCreationTime(t time.Time) FileDoc {
+	d.created = t
+	return d
+}
+
+// CreationTime returns the filesystem creation time or zero when unavailable.
+func (d FileDoc) CreationTime() time.Time { return d.created }
 
 // Kind returns the coarse file type.
 func (d FileDoc) Kind() FileKind { return d.kind }

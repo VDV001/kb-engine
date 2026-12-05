@@ -20,6 +20,7 @@ function openSearch(fetch, desktopMode = true) {
   const input = getByRole(document.body, 'searchbox')
   return {
     document,
+    window: document.defaultView,
     input,
     results: document.querySelector('#results'),
     status: document.querySelector('#search-status-text'),
@@ -133,4 +134,20 @@ it('отменяет прежний запрос при вводе и игнор
   await new Promise(resolve => setTimeout(resolve, 0))
   expect(ui.results.textContent).not.toContain('Старая карточка')
   expect(ui.status.textContent).toBe('')
+})
+
+
+it('показывает отдельный возраст создания и изменения файла с годами и днями', async () => {
+  const ui = openSearch((path, query) => {
+    if (path === '/api/sources/search') return sources()
+    if (path === '/api/files/search' && query === 'договор') {
+      return files([{ ...file, created: '2023-11-17T12:00:00Z', modified: '2026-12-01T12:00:00Z' }])
+    }
+    if (path === '/api/files/read') return Response.json({ text: 'Текст договора' })
+  })
+  ui.window.Date.now = () => new Date('2026-12-04T12:00:00Z').getTime()
+  ui.type()
+  await vi.waitFor(() => expect(ui.results.textContent).toContain('Создан 3 года и 17 дней назад'))
+  expect(ui.results.textContent).toContain('Изменен 3 дня назад')
+  expect(ui.results.querySelector('time[datetime="2023-11-17T12:00:00Z"]')).not.toBeNull()
 })
