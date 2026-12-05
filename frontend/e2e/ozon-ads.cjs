@@ -89,6 +89,17 @@ async function scenario(browser, width) {
     await page.goto(site);
     await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
     await page.getByRole('tab', { name: 'Реклама', exact: true }).click();
+    const helpButton = page.getByRole('button', { name: 'Как читать отчет' });
+    await helpButton.click();
+    const guide = page.getByRole('dialog', { name: 'Отчет по рекламе Ozon' });
+    await expect(guide).toContainText('Сверьте один SKU с кабинетом');
+    await expect(guide).toContainText('подтвержденные интервалы действия каждой ставки');
+    await page.keyboard.press('Escape');
+    await expect(helpButton).toBeFocused();
+    await expect(page.locator('#ads-cab')).toHaveValue('fixture');
+    await page.keyboard.press('Tab');
+    await expect(page.locator('#ads-cab')).toBeFocused();
+
     await page.locator('#ads-from').fill(report.from);
     await page.locator('#ads-to').fill(report.to);
     await page.locator('#ads-load').click();
@@ -193,6 +204,22 @@ async function scenario(browser, width) {
     await page.locator('#ads-q').fill('');
     await expect(card).toHaveCSS('background-image', 'none');
     await expect(history).toHaveCSS('background-image', 'none');
+    await page.locator('#theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await page.locator('#theme-btn').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Реклама', exact: true }).click();
+    await page.locator('#ads-from').fill(report.from);
+    await page.locator('#ads-to').fill(report.to);
+    await page.locator('#ads-load').click();
+    await expect(card).toHaveCSS('background-image', 'none');
+    await expect(history).toHaveCSS('background-image', 'none');
+    await page.locator('#open-prefs').click();
+    await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    await expect(page.locator('[data-accent="mk-ads"]')).toHaveAttribute('aria-checked', 'false');
     assert.deepEqual(errors, []);
     console.log(`Chromium desktop ${width}px: CPC statistics, three bids, target DRR, history and appearance toggle — OK`);
   } finally {

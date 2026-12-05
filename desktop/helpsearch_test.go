@@ -13,8 +13,8 @@ const helpSearchCheck = `
 const vm = require("vm"), fs = require("fs");
 const ctx = {};
 vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8") + ";this.api = { HELP, helpTerms, helpHits, helpMarker };", ctx);
-const { HELP, helpTerms, helpHits, helpMarker } = ctx.api;
+vm.runInContext(fs.readFileSync(process.argv[1], "utf8") + ";this.api = { HELP, helpTerms, helpHits, helpMarker, helpGuide };", ctx);
+const { HELP, helpTerms, helpHits, helpMarker, helpGuide } = ctx.api;
 const fail = (m) => { console.error(m); process.exit(1); };
 const find = (q) => HELP.flatMap((s) => helpHits(s, helpTerms(q)).map((it) => it.cmd || it.k.join(" ")));
 if (!find("доход").some((c) => c.includes("--kind income"))) fail("«доход» не нашел fin add --kind income: " + JSON.stringify(find("доход")));
@@ -45,6 +45,16 @@ must("хранилище закрывается", "автозапирание х
 must("машина скан", "машины и их скан");
 must("обновить окно", "обновление окна");
 must("кнопка обновления", "кнопку обновления");
+for (const id of ["local-finance", "storage", "ozon-ads"]) {
+  const guide = helpGuide(id);
+  if (guide?.items.length < 4 || !guide?.lead) fail("неполная справка по задаче: " + id);
+  if (guide.items.some((item) => item.cmd)) fail("в пошаговой справке есть команды терминала: " + id);
+}
+if (helpGuide("browser") || helpGuide("__proto__")) fail("показан раздел без пошаговой справки");
+must("папка после очистки", "отсутствующий каталог данных и очистку");
+must("фактическая цена клика", "разницу между ставкой и ценой клика");
+must("журнал после перезапуска", "проверку сохранения финансового журнала");
+
 must("привязать телефон", "привязку телефона");
 must("nano banana ключ", "подключение Nano Banana своим ключом");
 must("qr телефон", "QR для телефона");

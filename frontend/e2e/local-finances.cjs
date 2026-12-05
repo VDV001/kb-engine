@@ -136,6 +136,10 @@ async function exercise(browser, width) {
   await openModule('Справка');
   await page.locator('#hp-q').fill('записать доход');
   await expect(page.locator('#hp-main')).toContainText('Операция');
+  await page.locator('#hp-q').fill('журнал после перезапуска');
+  await page.getByRole('button', { name: 'Перейти к настройкам финансов' }).click();
+  await expect(page.locator('#settings-title')).toHaveText('Окно');
+  await expect(page.locator('#fin-local-settings-start')).toBeVisible();
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${width}px: локальный журнал, повтор запуска, расход, настройка источника, градиент, перезапуск и справка — OK`);
