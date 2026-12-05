@@ -134,30 +134,67 @@ func (d *storageDesk) Clear(id string) error {
 	if err != nil {
 		return err
 	}
-	if s.ID == "profile" {
-		// Chrome держит SingletonLock в профиле, пока запущен; стирать под ним нельзя.
-		if _, err := os.Lstat(filepath.Join(s.path, "SingletonLock")); err == nil {
-			return errors.New("браузер запущен: сначала выключите его во вкладке «Браузер»")
-		}
+	if s.dir {
+		return s.clearDirectory()
 	}
-	if !s.dir {
-		if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("хранилище: %w", err)
-		}
-		return nil
+	if err := os.Remove(s.path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("хранилище: %w", err)
 	}
-	entries, err := os.ReadDir(s.path)
+	return nil
+}
+
+func (s storageSpec) clearDirectory() error {
+	root, err := openStorageDirectory(s.path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
 	if err != nil {
 		return fmt.Errorf("хранилище: %w", err)
 	}
+	defer func() { _ = root.Close() }()
+	if s.ID == "profile" {
+		// Chrome держит SingletonLock в профиле, пока запущен.
+		if _, err := root.Lstat("SingletonLock"); err == nil {
+			return errors.New("браузер запущен: сначала выключите его во вкладке «Браузер»")
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return fmt.Errorf("хранилище: %w", err)
+		}
+	}
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return fmt.Errorf("хранилище: %w", err)
+	}
 	var errs []error
 	for _, e := range entries {
-		errs = append(errs, os.RemoveAll(filepath.Join(s.path, e.Name())))
+		if err := root.RemoveAll(e.Name()); err != nil {
+			errs = append(errs, err)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+// openStorageDirectory verifies the opened directory so cleanup can stay
+// relative to its handle even if the configured path is replaced.
+func openStorageDirectory(path string) (*os.Root, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, errors.New("ожидался обычный каталог")
+	}
+	root, err := os.OpenRoot(path)
+	if err != nil {
+		return nil, err
+	}
+	opened, err := root.Stat(".")
+	if err != nil {
+		return nil, errors.Join(err, root.Close())
+	}
+	if !os.SameFile(info, opened) {
+		return nil, errors.Join(errors.New("каталог изменился, повторите проверку"), root.Close())
+	}
+	return root, nil
 }
 
 // browserProfileDir is where `kbengine browser serve` keeps its profile when the

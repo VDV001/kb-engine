@@ -99,3 +99,14 @@ func TestHistoryPagesKeepOrderAcrossBatches(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryWithNoDirectory(t *testing.T) {
+	store := filecopyjson.Store{Directory: filepath.Join(t.TempDir(), "history")}
+	ids, next, err := store.RecentIDs("")
+	if ids == nil || len(ids) != 0 || next != "" || err != nil {
+		t.Fatalf("empty history: got %v, %q, %v; want empty page", ids, next, err)
+	}
+	if _, _, err := store.RecentIDs(strings.Repeat("A", 26)); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("missing history with cursor: got %v, want missing cursor", err)
+	}
+}

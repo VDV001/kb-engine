@@ -23,6 +23,7 @@ function createChatNoteDialog({ dialog, api, sources, find, fallbackFocus, expla
   let readingFolders = false;
   let indexRequest = 0;
   let folderRequest = 0;
+  let openRequest = 0;
 
   function showError(message = "") {
     error.textContent = message;
@@ -130,8 +131,13 @@ function createChatNoteDialog({ dialog, api, sources, find, fallbackFocus, expla
 
   retry.addEventListener("click", () => { void checkIndex(savedPath, true); });
   node("open").addEventListener("click", async () => {
+    const request = ++openRequest;
     showError();
-    try { await api().Open(savedPath); } catch (err) { showError("Не удалось открыть заметку. " + explain(err)); }
+    try {
+      await api().Open(savedPath);
+    } catch (err) {
+      if (dialog.open && request === openRequest) showError("Не удалось открыть заметку. " + explain(err));
+    }
   });
   findButton.addEventListener("click", () => {
     const query = title.value.trim().replace(/\.md$/i, "");
@@ -154,6 +160,7 @@ function createChatNoteDialog({ dialog, api, sources, find, fallbackFocus, expla
   return {
     open(button, question, answer) {
       if (dialog.open) return;
+      openRequest++;
       opener = button;
       focusAfterClose = true;
       waitingForSettings = false;

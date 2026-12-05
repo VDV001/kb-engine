@@ -59,13 +59,17 @@ func (a *App) OpenSelectedFile(ref domain.FileRef, reveal bool) error {
 }
 
 type filePreviewStore struct {
-	mu  sync.Mutex
-	dir string
+	mu     sync.Mutex
+	dir    string
+	closed bool
 }
 
 func (p *filePreviewStore) save(name string, data []byte) (string, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return "", os.ErrClosed
+	}
 	if p.dir == "" {
 		dir, err := os.MkdirTemp("", "dvk-checked-versions-")
 		if err != nil {
@@ -79,14 +83,18 @@ func (p *filePreviewStore) save(name string, data []byte) (string, error) {
 	}
 	path := filepath.Join(dir, name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
-		return "", err
+		return "", errors.Join(err, os.RemoveAll(dir))
 	}
+	// ponytail: viewers receive only a path and may read it after launch.
+	// Keep successful copies until shutdown. Earlier reclamation needs a
+	// viewer lifecycle that confirms the path is no longer in use.
 	return path, nil
 }
 
 func (p *filePreviewStore) close() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.closed = true
 	if p.dir != "" {
 		_ = os.RemoveAll(p.dir)
 		p.dir = ""

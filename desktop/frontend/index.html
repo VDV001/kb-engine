@@ -122,6 +122,7 @@
           <button class="btn" data-first-folder="another" type="button" hidden>Выбрать другую папку</button>
           <button class="btn" data-first-folder="sources" type="button" hidden>Открыть источники</button>
           <button class="btn" data-first-folder="cancel" type="button" hidden>Отмена</button>
+          <button class="btn task-help" type="button" data-task-help="first-document" data-first-folder="help" hidden>Как найти первый документ</button>
         </div>
         <ol class="results" id="results"></ol>
       </section>
@@ -689,6 +690,16 @@
             <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска"></label>
           </div>
         </div>
+      </div>
+    </div>
+    <h3 class="look-h" data-view="look">Справка</h3>
+    <div class="look-access" data-view="look">
+      <div class="row">
+        <label for="help-text-size">Размер текста справки</label>
+        <div class="opts"><select id="help-text-size">
+          <option value="normal">Обычный</option>
+          <option value="large">Крупный</option>
+        </select></div>
       </div>
     </div>
     <h3 class="look-h" data-view="look">Здоровье памяти</h3>
