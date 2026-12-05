@@ -113,6 +113,16 @@
           <button class="btn" id="search-retry" type="button" hidden>Повторить</button>
           <button class="btn" id="search-everywhere" type="button" hidden>Искать везде</button>
         </div>
+        <div class="search-status" id="first-folder" hidden>
+          <span class="gs ink-ice feedback-accent" aria-hidden="true"></span>
+          <p id="first-folder-status" role="status" aria-atomic="true"></p>
+          <button class="btn primary" data-first-folder="add" type="button" hidden>Добавить папку</button>
+          <button class="btn primary" data-first-folder="connect" type="button" hidden>Подключить папку</button>
+          <button class="btn" data-first-folder="retry" type="button" hidden>Повторить проверку</button>
+          <button class="btn" data-first-folder="another" type="button" hidden>Выбрать другую папку</button>
+          <button class="btn" data-first-folder="sources" type="button" hidden>Открыть источники</button>
+          <button class="btn" data-first-folder="cancel" type="button" hidden>Отмена</button>
+        </div>
         <ol class="results" id="results"></ol>
       </section>
       <article class="panel preview" id="preview"></article>
