@@ -403,6 +403,63 @@ async function verifyShopInputRaces(browser, width, scheme) {
   }
 }
 
+async function verifyShopSnapshotsKeepSavedCost(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const load = page.locator('#sh-ozon');
+    await load.click();
+    const cost = page.locator('[data-sh-cost="test-11"]');
+    const calculationCost = page.locator('form[data-sh-unit] [name="cost"]');
+    const date = page.locator('#sh-d1');
+    const pendingPeriods = () => page.evaluate(() => window.unitPendingPeriods.length);
+    const saveCost = async (value, index) => {
+      await cost.fill(value);
+      await page.locator('#sh-q').focus();
+      await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(index + 1);
+      await page.evaluate(index => window.unitPendingCosts[index].finish(), index);
+    };
+    await expect(cost).toHaveValue('350');
+
+    await date.fill('2026-11-02');
+    await expect.poll(pendingPeriods).toBe(1);
+    await date.fill('2026-11-03');
+    await expect.poll(pendingPeriods).toBe(2);
+    await saveCost('420', 0);
+    await expect(cost).toHaveValue('420');
+    await page.evaluate(() => window.unitPendingPeriods[0].resolve());
+    await expect(page.locator('#sh-period-status')).toContainText('Применяю выбранные даты');
+    await page.evaluate(() => window.unitPendingPeriods[1].resolve());
+    await expect(page.locator('#sh-period-status')).toBeEmpty();
+    await expect(date).toHaveValue('2026-11-03');
+    await expect(cost).toHaveValue('420', { timeout: 1000 });
+    await expect(calculationCost).toHaveValue('420');
+
+    await page.evaluate(() => {
+      const app = window.go.main.App;
+      const marketsOzon = app.MarketsOzon;
+      app.MarketsOzon = async (...args) => {
+        const snapshot = await marketsOzon(...args);
+        return new Promise(resolve => { window.unitFinishShopRefresh = () => resolve(snapshot); });
+      };
+    });
+    await load.click();
+    await page.waitForFunction(() => typeof window.unitFinishShopRefresh === 'function');
+    await saveCost('470', 1);
+    await expect(cost).toHaveValue('470');
+    await page.evaluate(() => window.unitFinishShopRefresh());
+    await expect(load).toBeEnabled();
+    await expect(date).toHaveValue('2026-11-01');
+    await expect(cost).toHaveValue('470');
+    await expect(calculationCost).toHaveValue('470');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px/${scheme}: себестоимость сохранена при позднем периоде и загрузке кабинета — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyCPCReportRevision(page, width, scheme) {
   const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
   const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
@@ -562,7 +619,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyShopInputRaces, verifyCostSaveOrder, run]) {
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, run]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {
