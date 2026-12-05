@@ -30,6 +30,8 @@ type indexStatus struct {
 	Unrecognized      []skippedRow `json:"unrecognized,omitempty"`
 	UnrecognizedCount int          `json:"unrecognizedCount,omitempty"`
 	Error             string       `json:"error,omitempty"`
+	// Extracting includes the scan for pending files before the first progress update.
+	Extracting bool `json:"extracting,omitzero"`
 	// Recognizing — идет проход распознавания PDF и картинок: сколько из
 	// скольких. Первый проход длится десятки минут, и без счета он неотличим
 	// от зависания.
@@ -234,8 +236,9 @@ func (x *indexer) finish(ctx context.Context, gen int, src *localfiles.Source, s
 func (x *indexer) Status() indexStatus {
 	x.mu.Lock()
 	st := x.status
-	x.mu.Unlock()
+	st.Extracting = x.extracting.Load()
 	st.Recognizing = x.progress.Load()
+	x.mu.Unlock()
 	return st
 }
 

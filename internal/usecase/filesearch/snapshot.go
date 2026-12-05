@@ -37,6 +37,7 @@ type DocRecord struct {
 	Size    int64
 	ModSec  int64
 	ModNsec int32
+	Created time.Time
 }
 
 // Snapshot is the index in a form a store can write and read back. Postings[i]
@@ -63,7 +64,7 @@ func (ix *Index) Snapshot() Snapshot {
 	}
 	for i, d := range ix.docs {
 		m := d.ModTime()
-		s.Docs[i] = DocRecord{Path: d.Path(), Size: d.Size(), ModSec: m.Unix(), ModNsec: int32(m.Nanosecond())}
+		s.Docs[i] = DocRecord{Path: d.Path(), Size: d.Size(), ModSec: m.Unix(), ModNsec: int32(m.Nanosecond()), Created: d.CreationTime()}
 	}
 	for t, p := range ix.postings {
 		s.Terms = append(s.Terms, t)
@@ -92,7 +93,7 @@ func IndexFromSnapshot(s Snapshot) (*Index, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrBadSnapshot, err)
 		}
-		ix.addDoc(d)
+		ix.addDoc(d.WithCreationTime(r.Created))
 	}
 	n := int32(len(ix.docs))
 	for i, t := range s.Terms {
