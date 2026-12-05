@@ -313,9 +313,13 @@
         <section class="sh-loss" id="sh-loss" aria-label="Возможные пропажи" hidden></section>
         <section class="sh-advice" id="sh-advice" aria-label="Советы" hidden></section>
         <div class="sh-chips" id="sh-chips" hidden></div>
-        <div class="mk-filters" id="sh-filters" hidden><input class="mk-q" id="sh-q" type="search" placeholder="Найти товар, артикул или SKU" aria-label="Найти товар" autocomplete="off" spellcheck="false" data-tip="Поиск товара" data-tip-b="по названию, артикулу или SKU; Esc — очистить"></div>
+        <div class="mk-filters" id="sh-filters" hidden>
+          <input class="mk-q" id="sh-q" type="search" placeholder="Найти товар, артикул или SKU" aria-label="Найти товар" autocomplete="off" spellcheck="false" data-tip="Поиск товара" data-tip-b="по названию, артикулу или SKU; Esc — очистить">
+          <button class="btn mk-main sh-card-toggle" id="sh-card-toggle" type="button" aria-expanded="true" aria-controls="sh-card" aria-label="Свернуть карточку товара"><span aria-hidden="true">›</span> Карточка товара</button>
+        </div>
         <div class="mk-grid" id="sh-grid" hidden>
-          <div class="mk-scroll"><table class="mk-table" id="sh-table"></table><p class="mk-none" id="sh-none" hidden>Под фильтр товаров нет.</p></div>
+          <div class="mk-scroll" id="sh-results"><table class="mk-table" id="sh-table"></table><p class="mk-none" id="sh-none" hidden>Под фильтр товаров нет.</p></div>
+          <div id="sh-divider" role="separator" tabindex="0" aria-label="Ширина таблицы товаров" aria-orientation="vertical" aria-controls="sh-results" aria-valuenow="50" title="Перетащите для изменения ширины"></div>
           <aside class="mk-card" id="sh-card" aria-live="polite"></aside>
         </div>
         <details class="mk-probs" id="sh-probs" hidden><summary id="sh-probs-sum"></summary><ul id="sh-probs-list"></ul></details>
