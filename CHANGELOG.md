@@ -8,6 +8,9 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Security
+- Усилены границы доступа к локальным файлам и обновлениям DVK.
+
 ## [0.46.0] — 2026-12-05
 
 ### Added

@@ -65,6 +65,44 @@ func TestExtractZipIsStrict(t *testing.T) {
 	}
 }
 
+func TestExtractZipKeepsExistingBundle(t *testing.T) {
+	dir := t.TempDir()
+	bundle := filepath.Join(dir, "kb.app")
+	if err := os.Mkdir(bundle, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := filepath.Join(bundle, "original")
+	if err := os.WriteFile(original, []byte("existing bundle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	archive := makeZip(t, zf{"kb.app/Contents/MacOS/kb", "bin", 0o755})
+	if err := extractZip(archive, dir, 1<<20); err == nil {
+		t.Fatal("extraction into an existing bundle succeeded")
+	}
+	if data, err := os.ReadFile(original); err != nil || string(data) != "existing bundle" {
+		t.Fatalf("existing bundle changed: %q, %v", data, err)
+	}
+}
+
+func TestExtractZipChecksBundleLayoutBeforeWriting(t *testing.T) {
+	bin := zf{"kb.app/Contents/MacOS/kb", "bin", 0o755}
+	for name, extra := range map[string]zf{
+		"additional app":   {"Another.app/Contents/Info.plist", "plist", 0o644},
+		"outside bundle":   {"notes.txt", "note", 0o644},
+		"outside Contents": {"kb.app/notes.txt", "note", 0o644},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := extractZip(makeZip(t, bin, extra), dir, 1<<20); err == nil {
+				t.Fatal("unexpected entry accepted")
+			}
+			if left, err := os.ReadDir(dir); err != nil || len(left) != 0 {
+				t.Fatalf("unexpected output: %v, %v", left, err)
+			}
+		})
+	}
+}
+
 // Подмена бандла: новый на месте, прежний — рядом .old; негодный архив
 // оставляет окно как было и не оставляет мусора (#651).
 func TestInstallMac(t *testing.T) {
