@@ -151,3 +151,28 @@ func TestIndexer_FailedApplyKeepsSchedule(t *testing.T) {
 		t.Fatal("после неудачной сборки последним считается отклоненный источник: таймер встанет")
 	}
 }
+
+func TestIndexer_ObsoleteFailureKeepsPendingSource(t *testing.T) {
+	oldDir, newDir := t.TempDir(), t.TempDir()
+	path := filepath.Join(newDir, "new.md")
+	if err := os.WriteFile(path, []byte("new document"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, x, err := newAPI(desktopconfig.Config{Roots: []string{oldDir}}, "", extraction{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := localfiles.New([]string{newDir}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pending.Close() })
+	x.pending, x.gen = pending, 2
+	x.finish(t.Context(), 1, pending, filesearch.Stats{}, errors.New("obsolete build stopped"), time.Now())
+	if x.latestSource() != pending {
+		t.Fatal("older failure replaced the source of the next build")
+	}
+	if _, err := pending.DescribeFile(path); err != nil {
+		t.Fatalf("new build lost its open source: %v", err)
+	}
+}

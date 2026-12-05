@@ -79,7 +79,8 @@ export default function App() {
   const [pickedCategory, setPickedCategory] = useState('')
   useUrlSync(tab, search)
 
-  const dashboard = useResource(api.dashboard)
+  const [dashboardAttempt, setDashboardAttempt] = useState(0)
+  const dashboard = useResource(api.dashboard, { key: String(dashboardAttempt) })
   const data = dashboard.status === 'ready' ? dashboard.data : null
 
   return (
@@ -113,7 +114,18 @@ export default function App() {
       />
 
       <main className="mx-auto max-w-screen-2xl px-4 py-8 sm:px-6 lg:px-8">
-        {dashboard.status === 'failed' && <ErrorBox message={dashboard.error} />}
+        {dashboard.status === 'failed' && (
+          <div className="space-y-3">
+            <div role="alert"><ErrorBox message={dashboard.error} /></div>
+            <button
+              type="button"
+              onClick={() => setDashboardAttempt((attempt) => attempt + 1)}
+              className="rounded-md bg-secondary px-4 py-2 text-sm font-medium text-white focus-visible:outline-2 focus-visible:outline-offset-2"
+            >
+              Повторить загрузку
+            </button>
+          </div>
+        )}
         {dashboard.status === 'loading' && <Spinner />}
         {data && (
           <>

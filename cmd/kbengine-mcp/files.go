@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
 	"github.com/daniil/kb-engine/internal/adapter/fileindexgob"
 	"github.com/daniil/kb-engine/internal/adapter/localfiles"
+	"github.com/daniil/kb-engine/internal/adapter/pdfread"
 	"github.com/daniil/kb-engine/internal/usecase/filesearch"
 )
 
@@ -149,17 +151,21 @@ func (x *fileIndex) open() (*localfiles.Source, time.Time, error) {
 	if err != nil {
 		return nil, time.Time{}, err
 	}
+	src, err := x.openConfigured(cfg)
+	return src, info.ModTime(), err
+}
+
+func (x *fileIndex) openConfigured(cfg desktopconfig.Config) (*localfiles.Source, error) {
 	roots, skipped := desktopconfig.NormalizeRoots(cfg.FolderRoots(), x.home)
 	for _, s := range skipped {
 		fmt.Fprintf(x.stderr, "kbengine-mcp: папка пропущена: %s\n", s)
 	}
 	if len(roots) == 0 {
-		return nil, time.Time{}, fmt.Errorf("в %s нет ни одной доступной папки для поиска", x.cfgPath)
+		return nil, fmt.Errorf("в %s нет ни одной доступной папки для поиска", x.cfgPath)
 	}
 	// Текст PDF и картинок распознает окно; MCP только читает его кеш.
-	src, err := localfiles.New(roots, cfg.Exclude,
+	return localfiles.New(roots, cfg.Exclude,
 		localfiles.WithExtracted(extractcache.Cache{Dir: desktopconfig.ExtractDir(x.cfgPath)}))
-	return src, info.ModTime(), err
 }
 
 // run polls the config, builds the index when a search asks for it, rebuilds
@@ -261,12 +267,24 @@ func (x *fileIndex) Search(query string, limit int) ([]filesearch.Hit, error) {
 	if x.loaded.Load() {
 		hits, err := x.svc.Search(query, limit)
 		if !errors.Is(err, filesearch.ErrNotBuilt) {
-			return hits, err
+			return x.filterPDFHits(hits), err
 		}
 		// Индекс выгрузили между проверкой флага и поиском: собрать заново.
 	}
 	x.awaitBuild()
-	return x.svc.Search(query, limit)
+	hits, err := x.svc.Search(query, limit)
+	return x.filterPDFHits(hits), err
+}
+
+func (x *fileIndex) filterPDFHits(hits []filesearch.Hit) []filesearch.Hit {
+	if !slices.ContainsFunc(hits, func(hit filesearch.Hit) bool { return pdfread.IsPDF(hit.Doc.Path()) }) {
+		return hits
+	}
+	mayRead, closeSource := x.pdfSearchPolicy()
+	defer closeSource()
+	return slices.DeleteFunc(hits, func(hit filesearch.Hit) bool {
+		return pdfread.IsPDF(hit.Doc.Path()) && !mayRead(hit.Doc.Path())
+	})
 }
 
 // awaitBuild asks run for a build and waits for it, at most searchWaitMax and
@@ -297,7 +315,24 @@ func (x *fileIndex) awaitBuild() {
 }
 
 // Read answers read_file through the current source; индекс для этого не нужен.
-func (x *fileIndex) Read(path string) (string, error) { return x.svc.Read(path) }
+func (x *fileIndex) Read(path string) (string, error) {
+	if !pdfread.IsPDF(path) {
+		return x.svc.Read(path)
+	}
+	cfg, err := desktopconfig.Read(x.cfgPath)
+	if err != nil {
+		return "", filesearch.ErrNotAllowed
+	}
+	src, err := x.openConfigured(cfg)
+	if err != nil {
+		return "", filesearch.ErrNotAllowed
+	}
+	defer func() { _ = src.Close() }()
+	if err := x.pdfAccess(cfg, src, path); err != nil {
+		return "", err
+	}
+	return src.ReadText(path)
+}
 
 // Stats reports the index size that search_files returns with its hits.
 func (x *fileIndex) Stats() filesearch.Stats { return x.svc.Stats() }

@@ -188,6 +188,7 @@ func run() error {
 		// выделением, в нем Inspect Element. Без меню тег devtools недоступен.
 		EnableDefaultContextMenu: inspectable,
 		OnShutdown: func(context.Context) {
+			app.filePreviews.close()
 			_ = browserHost.Stop() // сервер, запущенный кнопкой, не переживает окно
 			settings.localFinances.stop()
 			removeMenuBar()

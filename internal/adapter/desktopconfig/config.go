@@ -50,6 +50,10 @@ type Config struct {
 	Accents Accents `json:"accents"`
 	// Connections — доступы окна (Google и дальше), без секретов: они в Связке.
 	Connections []Connection `json:"connections,omitempty"`
+	// DeniedPDFSources overrides the existing agent access to specific local folders.
+	DeniedPDFSources []string `json:"deniedPDFSources,omitempty"`
+	// AgentCopySources permits an agent to plan a copy to specific local folders.
+	AgentCopySources []string `json:"agentCopySources,omitempty"`
 	// Chat — модель чата (#436): адрес, имя, режим. Ключ — в Связке ключей.
 	Chat Chat `json:"chat"`
 	// Images — модель изображений, подключенная человеком (#678).

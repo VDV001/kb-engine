@@ -8,6 +8,7 @@ import (
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/google"
+	"github.com/daniil/kb-engine/internal/domain"
 )
 
 // Папка Google Диска как источник (решение владельца 06.11): ищет сам Диск
@@ -22,6 +23,25 @@ var driveKind = map[string]string{
 	"application/vnd.google-apps.spreadsheet":  "таблица Google",
 	"application/vnd.google-apps.presentation": "презентация Google",
 	"application/pdf":                          "PDF",
+}
+
+// searchDriveFor uses the same scope as automatic reading in chat.
+func (f *folderSettings) searchDriveFor(ctx context.Context, source desktopconfig.Source, cfg desktopconfig.Config, q string, agent bool) ([]candidate, string) {
+	if !agent {
+		return f.searchDrive(ctx, source, cfg, q)
+	}
+	if _, access := cfg.ChatDriveCapabilitySource(source.ID); access.Status != domain.CapabilityAvailable {
+		return nil, access.NextAction
+	}
+	items, msg := f.searchDrive(ctx, source, cfg, q)
+	current, access := f.snapshot().cfg.ChatDriveCapabilitySource(source.ID)
+	if access.Status != domain.CapabilityAvailable {
+		return nil, access.NextAction
+	}
+	if current.Conn != source.Conn || current.URL != source.URL {
+		return nil, "Настройки папки изменились. Повторите поиск"
+	}
+	return items, msg
 }
 
 // searchDrive asks Google Drive for q in the source's folder.
@@ -69,16 +89,6 @@ func (g *googleDesk) Search(ctx context.Context, conn, folder, q string) ([]goog
 		return nil, googleErr(err)
 	}
 	return files, nil
-}
-
-// driveConn is the Google connection of Drive folder source id; "" — не папка Диска.
-func (f *folderSettings) driveConn(id string) string {
-	for _, s := range f.snapshot().cfg.WithSources().Sources {
-		if s.ID == id && s.Kind == desktopconfig.KindGDrive {
-			return s.Conn
-		}
-	}
-	return ""
 }
 
 // checkDriveConns refuses a new or changed Drive folder whose connection is

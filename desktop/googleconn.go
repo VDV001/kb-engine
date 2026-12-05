@@ -33,13 +33,10 @@ var errNoGoogle = errors.New("нет подключения Google")
 // connectTimeout — сколько ждать согласия в браузере.
 const connectTimeout = 5 * time.Minute
 
-func clientAccount(id string) string  { return "conn:" + id + ":client" }
-func refreshAccount(id string) string { return "conn:" + id + ":refresh" }
+func clientAccount(id string) string  { return google.ClientAccount(id) }
+func refreshAccount(id string) string { return google.RefreshAccount(id) }
 
-type oauthClient struct {
-	ID     string `json:"id"`
-	Secret string `json:"secret"`
-}
+type oauthClient = google.StoredClient
 
 type googleAccess struct {
 	at  string
@@ -329,11 +326,20 @@ func googleErr(err error) error {
 
 // updateConfig changes the settings under the same locks as the other saves.
 func (f *folderSettings) updateConfig(change func(*desktopconfig.Config)) error {
+	return f.updateConfigChecked(func(cfg *desktopconfig.Config) error {
+		change(cfg)
+		return nil
+	})
+}
+
+func (f *folderSettings) updateConfigChecked(change func(*desktopconfig.Config) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	next := f.cfg
 	next.Connections = slices.Clone(f.cfg.Connections)
-	change(&next)
+	if err := change(&next); err != nil {
+		return err
+	}
 	if err := desktopconfig.CheckConnections(next.Connections); err != nil {
 		return err
 	}

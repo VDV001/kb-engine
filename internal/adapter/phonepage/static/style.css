@@ -82,6 +82,7 @@ button { font: inherit; color: inherit; }
 .hero { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .wm { font-size: 28px; font-weight: 700; letter-spacing: .04em; background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .sub { font-size: 11px; color: var(--z-faint); letter-spacing: .12em; }
+.pair-title { margin: 0; color: var(--z-ink); font-size: 1.125rem; line-height: 1.4; }
 .steps { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; counter-reset: s; font-size: 13px; color: var(--z-ink-2); }
 .steps li { counter-increment: s; display: grid; grid-template-columns: 24px 1fr; gap: 10px; }
 .steps li::before { content: counter(s); width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--z-rule-2); border-radius: 50%; font-size: 11px; color: var(--z-muted); }

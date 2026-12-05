@@ -20,6 +20,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"time"
 )
 
@@ -49,13 +50,14 @@ var extOK = regexp.MustCompile(`^[a-z0-9]{1,5}$`)
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 func run(args []string, in io.Reader, out, errOut io.Writer) int {
-	if len(args) != 2 || args[0] != "-" || !extOK.MatchString(args[1]) {
-		fmt.Fprintln(errOut, "usage: kb-extract - <pdf|png|jpg|…>")
+	ext, page, ok := extractArgs(args)
+	if !ok {
+		fmt.Fprintln(errOut, "usage: kb-extract - <pdf|png|jpg|…> or - pdf-page <page>")
 		return 2
 	}
 	dieTogether()
 	sweepStale(os.TempDir(), time.Now())
-	f, err := os.CreateTemp("", "kb-extract-*."+args[1])
+	f, err := os.CreateTemp("", "kb-extract-*."+ext)
 	if err != nil {
 		fmt.Fprintln(errOut, err)
 		return 2
@@ -70,7 +72,7 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 	cmd := exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
-	cmd.Env = append(os.Environ(), "KB_FILE="+f.Name(), "KB_EXT="+args[1])
+	cmd.Env = append(os.Environ(), "KB_FILE="+f.Name(), "KB_EXT="+ext, "KB_PAGE="+page)
 	hideWindow(cmd)
 	cmd.Stdout, cmd.Stderr = out, errOut
 	if err := cmd.Run(); err != nil {
@@ -81,6 +83,19 @@ func run(args []string, in io.Reader, out, errOut io.Writer) int {
 		return 2
 	}
 	return 0
+}
+
+func extractArgs(args []string) (ext, page string, ok bool) {
+	switch {
+	case len(args) == 2 && args[0] == "-" && extOK.MatchString(args[1]):
+		return args[1], "", true
+	case len(args) == 3 && args[0] == "-" && args[1] == "pdf-page":
+		number, err := strconv.Atoi(args[2])
+		if err == nil && number > 0 {
+			return "pdf", strconv.Itoa(number), true
+		}
+	}
+	return "", "", false
 }
 
 // powershell — системный, по полному пути, а не первый в PATH.

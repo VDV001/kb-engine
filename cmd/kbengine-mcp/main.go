@@ -118,6 +118,10 @@ func run(args []string, stderr io.Writer) error {
 		bg.Go(func() { files.run(ctx) })
 		cfg.Files = files
 		cfg.Versions = newVersionsAgent(files)
+		drive := driveCredentialSearch{tokens: keychain.Store{Service: "kb-desktop"}}
+		cfg.Capabilities = capabilitiesAgent{configPath: expandHome(*filesConfig, userHome()), searchDrive: drive.search}
+		cfg.CopyPlan = copyCapabilitiesAgent{configPath: expandHome(*filesConfig, userHome()), home: userHome(), now: time.Now}
+		tools += " · list_capabilities · search_google_drive · plan_file_copy · get_file_copy"
 		tools += " · search_files · read_file · search_versions · open_version"
 		// kb-серверы из того же списка источников: search_catalog отвечает и
 		// их записями, как общая выдача окна. Токены — в той же Связке ключей.

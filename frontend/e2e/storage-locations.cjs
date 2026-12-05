@@ -50,6 +50,17 @@ async function exercise(browser, width, windows, theme) {
     await page.locator('#open-prefs').click();
     await page.getByRole('button', { name: 'Хранилище', exact: true }).click();
 
+    const help = page.getByRole('button', { name: 'Как открыть расположение' });
+    await help.focus();
+    await page.keyboard.press('Enter');
+    const guide = page.getByRole('dialog', { name: 'Расположение данных DVK' });
+    await expect(guide).toContainText('Показать файл');
+    await expect(guide).toContainText('Открыть папку');
+    await expect(guide.getByRole('button', { name: 'Закрыть справку' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(guide).toHaveCount(0);
+    await expect(help).toBeFocused();
+
     const list = page.locator('#storage-list');
     const row = id => list.locator('li').filter({ has: page.locator(`[data-st-open="${id}"]`) });
     for (const item of rows) await expect(row(item.id).locator('.storage-path')).toHaveText(item.path);

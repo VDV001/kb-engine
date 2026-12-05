@@ -34,8 +34,9 @@
 </svg>
 
 <!-- Привязка: QR из окна DVK открывает эту страницу с ключом во фрагменте. -->
-<section class="pair" id="unpaired" hidden>
+<section class="pair" id="unpaired" aria-labelledby="pair-title" hidden>
   <div class="hero"><svg class="mark big" aria-hidden="true"><use href="#dvk"/></svg><span class="wm">dvk</span><span class="sub">DANIIL VDOVIN KNOWLEDGE</span></div>
+  <h1 class="pair-title" id="pair-title">Подключите телефон к DVK</h1>
   <ol class="steps">
     <li>На компьютере откройте DVK: Настройки → Подключения → kb-сервер</li>
     <li>В карточке «Телефоны» нажмите «Подключить телефон»</li>
@@ -122,6 +123,8 @@
           <dt>сервер</dt><dd id="kv-server">—</dd>
           <dt>ключ</dt><dd id="kv-key">—</dd>
         </dl>
+        <p class="muted">Если компьютер не отвечает, проверьте, что на нем запущен DVK и он подключен к этому же kb-серверу.</p>
+        <button type="button" class="btn wide" id="check-link">Проверить связь</button>
       </div>
       <div class="card" id="push-card">
         <span class="eyebrow">Уведомления</span>

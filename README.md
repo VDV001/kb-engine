@@ -127,6 +127,13 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   records the verdict, and can replace an address with the canonical one from a
   redirect. Its report starts with what it did **not** check.
 
+## DVK user workflows
+
+Use the built-in **«Справка»** to find instructions by task. See the
+[DVK workflow guide](docs/dvk-user-workflows.md) for local search, chat notes,
+confirmed file copies, finance, Ozon reports and the paths on desktop, web
+and phone.
+
 ## Status
 
 Каждая возможность помечена честным статусом. Источник таблицы один — срез

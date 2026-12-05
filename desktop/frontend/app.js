@@ -850,7 +850,7 @@ function fileRow(f, i, hl) {
 const shortPath = (p) => {
   // Домашняя папка — «~», длинный путь — последние три части: имя файла и
   // ближние папки говорят больше, чем начало пути.
-  const parts = p.replace(/^\/Users\/[^/]+/, "~").split("/");
+  const parts = p.replaceAll("\\", "/").replace(/^\/Users\/[^/]+/, "~").split("/");
   return parts.length > 4 ? "…/" + parts.slice(-4, -1).join("/") : parts.slice(0, -1).join("/");
 };
 const exactFileDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
@@ -904,6 +904,7 @@ async function preview(it) {
   if (!it) return;
   const seq = ++previewSeq, hlq = highlighter(state.q), box = $("#preview");
   if (it.type === "kb") {
+    box.closest(".body").classList.remove("file-preview-expanded");
     const e = it.e;
     const hits = rowHits(e), hl = hits.length ? hlFor(hits) : hlq;
     // Мета-строка: подсвечиваются только автор и категория и только по
@@ -921,25 +922,169 @@ async function preview(it) {
     if (b) b.onclick = () => openURL(e.url);
     return;
   }
-  const f = it.f;
+  const f = it.f, app = native();
+  if (app?.FileCard) {
+    box.innerHTML = `<p class="doc-card-status" role="status">Загружается карточка файла…</p>`;
+    try {
+      const card = await app.FileCard(f.path);
+      if (seq !== previewSeq) return;
+      it.card = card;
+      showFileCard(box, card);
+      if (card.format === "pdf" && app.FilePDFPage) {
+        attachPDFReader(box, card, hlq);
+        return;
+      }
+    } catch (e) {
+      if (seq !== previewSeq) return;
+      box.innerHTML = `<p class="doc-card-status" role="status">${esc(errText(e))}</p><button type="button" class="btn" data-act="retry-card">Повторить</button>`;
+      box.querySelector("[data-act=retry-card]").onclick = () => preview(it);
+      return;
+    }
+  }
   const r = await api(`/api/files/read?path=${encodeURIComponent(f.path)}`).catch(() => ({ body: null }));
   if (seq !== previewSeq) return;
-  const text = r.body ? r.body.text : "Не удалось прочитать файл.";
-  box.innerHTML = `<div class="doc">
-    <div class="doc-head"><div class="prompt"><span class="dollar">$</span> cat ${esc(f.name)}</div><div class="doc-title">${esc(f.name)}</div>
-      <div class="doc-path">${esc(f.path.replace(/^\/Users\/[^/]+/, "~"))}</div>
-      <div class="doc-actions"><button class="btn primary" data-act="open">Открыть</button><button class="btn" data-act="reveal">Показать в Finder</button></div></div>
-    <pre class="doc-text">${hlq(text.slice(0, 200000))}</pre></div>`;
-  box.querySelector('[data-act="open"]').onclick = () => openFile(f.path);
-  box.querySelector('[data-act="reveal"]').onclick = () => revealFile(f.path);
+  const text = r.body?.text || (r.body ? "В файле нет текста." : "Не удалось прочитать текст файла.");
+  if (!app?.FileCard) {
+    box.innerHTML = `<div class="doc"><div class="doc-head"><div class="doc-title">${esc(f.name)}</div>
+      <div class="doc-path">${esc(f.path)}</div></div><pre class="doc-text"></pre></div>`;
+  }
+  box.querySelector(".doc-text").innerHTML = hlq(text.slice(0, 200000));
   box.scrollTop = 0;
-  const m = box.querySelector("mark");
-  if (m) m.scrollIntoView({ block: "center" });
+}
+
+const fileIndexStatus = {
+  current: "В поиске",
+  stale: "Поиск еще показывает прежнюю версию",
+  not_indexed: "Файла пока нет в поиске",
+  unknown: "Поиск еще не проверен",
+};
+
+function showFileCard(box, card) {
+  const v = card.version;
+  const versionLabel = v ? `Версия ${v.number}${v.current ? " · актуальная" : ""}` : "";
+  const revealLabel = IS_WIN ? "Папка в Проводнике" : "Папка в Finder";
+  box.innerHTML = `<div class="doc file-card">
+    <div class="doc-head">
+      <div class="doc-title">${esc(card.name)}</div>
+      <p class="file-card-summary">${esc([card.format.toUpperCase(), versionLabel, fileIndexStatus[card.index]].filter(Boolean).join(" · "))}</p>
+      <div class="doc-actions">
+        <button type="button" class="btn primary" data-act="open" aria-keyshortcuts="F6">Открыть версию</button>
+        ${v ? '<button type="button" class="btn" data-act="versions">Артефакты</button>' : ""}
+        <button type="button" class="btn" data-act="reveal">${revealLabel}</button>
+        ${native()?.CopyFilePlan ? '<button type="button" class="btn" data-act="copy-file">Копировать файл…</button>' : ""}
+        <button type="button" class="btn" data-act="expand" aria-controls="results"></button>
+      </div>
+      <details class="file-card-details">
+        <summary>Подробнее</summary>
+        <dl>
+          <dt>Папка источника</dt><dd>${esc(card.source)}</dd>
+          <dt>Путь файла</dt><dd>${esc(card.ref.path)}</dd>
+          <dt>Размер</dt><dd>${sizeText(card.size)}</dd>
+          <dt>Изменен</dt><dd>${esc(exactFileDate.format(new Date(card.modified)))}</dd>
+        </dl>
+        <button class="btn task-help" type="button" data-task-help="files">Как работать с файлом</button>
+      </details>
+    </div>
+    <pre class="doc-text"></pre>
+  </div>`;
+  box.querySelector("[data-act=open]").onclick = () => openFileCard(card);
+  box.querySelector("[data-act=reveal]").onclick = () => openFileCard(card, true);
+  const copyButton = box.querySelector("[data-act=copy-file]");
+  if (copyButton) copyButton.onclick = () => openCopyFile(card, copyButton);
+  const body = box.closest(".body");
+  const expand = box.querySelector("[data-act=expand]");
+  const updateExpand = () => {
+    const expanded = body.classList.contains("file-preview-expanded");
+    expand.textContent = expanded ? "Вернуть выдачу" : "Развернуть карточку";
+    expand.setAttribute("aria-pressed", String(expanded));
+  };
+  expand.onclick = () => {
+    body.classList.toggle("file-preview-expanded");
+    updateExpand();
+  };
+  updateExpand();
+  box.scrollTop = 0;
+  const versionsButton = box.querySelector("[data-act=versions]");
+  if (versionsButton) versionsButton.onclick = () => {
+    pickTab("artifacts");
+    $("#q").value = v.family;
+    search(v.family);
+  };
+}
+
+const pdfStatus = {
+  text: "Текст из PDF",
+  ocr: "Текст распознан с изображения. Сверяйте цитаты с оригиналом.",
+  empty: "На этой странице текст не найден.",
+  partial: "Страница обработана частично. Сверьте результат с оригиналом.",
+};
+
+function attachPDFReader(box, card, hlq) {
+  const text = box.querySelector(".doc-text");
+  text.hidden = true;
+  const nav = document.createElement("section");
+  nav.className = "pdf-reader";
+  nav.setAttribute("aria-label", "Текст PDF по страницам");
+  nav.innerHTML = `<button type="button" class="btn" data-pdf="start">Читать по страницам</button>
+    <form hidden>
+      <button type="button" class="btn" data-pdf="prev" aria-label="Предыдущая страница">Назад</button>
+      <label>Страница <input type="number" min="1" max="1" value="1" required></label><span data-pdf="total"></span>
+      <button type="submit" class="btn">Перейти</button>
+      <button type="button" class="btn" data-pdf="next" aria-label="Следующая страница">Далее</button>
+    </form>
+    <p class="file-card-summary" role="status"></p>
+    <button type="button" class="btn" data-pdf="more" hidden>Еще текст страницы</button>`;
+  text.before(nav);
+  const find = (name) => nav.querySelector(`[data-pdf=${name}]`);
+  const status = nav.querySelector("[role=status]"), form = nav.querySelector("form");
+  const number = nav.querySelector("input"), more = find("more");
+  const buttons = Array.from(nav.querySelectorAll("button"));
+  let current = null, reading = false;
+  async function loadPage(page, offset = 0) {
+    if (reading || !Number.isSafeInteger(page) || page < 1) return;
+    reading = true;
+    buttons.forEach((button) => { button.disabled = true; });
+    status.textContent = `Читается страница ${page}…`;
+    try {
+      const result = await native().FilePDFPage(card.ref, page, offset);
+      if (!nav.isConnected) return;
+      current = result;
+      find("start").hidden = true;
+      form.hidden = false;
+      number.value = String(result.page);
+      number.max = String(result.pages);
+      find("total").textContent = `из ${result.pages}`;
+      status.textContent = pdfStatus[result.status] || "Страница обработана.";
+      text.hidden = false;
+      if (!offset) text.innerHTML = "";
+      text.insertAdjacentHTML("beforeend", hlq(result.text));
+    } catch (e) {
+      if (!nav.isConnected) return;
+      status.textContent = errText(e);
+    } finally {
+      reading = false;
+      buttons.forEach((button) => { button.disabled = false; });
+      find("prev").disabled = !current || current.page <= 1;
+      find("next").disabled = !current || current.page >= current.pages;
+      more.hidden = !current?.next_offset;
+    }
+  }
+  find("start").onclick = () => loadPage(1);
+  find("prev").onclick = () => loadPage(current.page - 1);
+  find("next").onclick = () => loadPage(current.page + 1);
+  more.onclick = () => loadPage(current.page, current.next_offset);
+  form.onsubmit = (e) => { e.preventDefault(); loadPage(number.valueAsNumber); };
+}
+
+function openFileCard(card, reveal = false) {
+  return native().OpenSelectedFile(card.ref, reveal)
+    .catch((e) => toast("Файл недоступен", " · " + errText(e), null, "bad"));
 }
 
 function activate(it, reveal) {
   if (!it) return;
   if (it.type === "kb") return it.e.url && openURL(it.e.url);
+  if (it.card && native()?.OpenSelectedFile) return openFileCard(it.card, reveal);
   reveal ? revealFile(it.f.path) : openFile(it.f.path);
 }
 
@@ -955,6 +1100,7 @@ if (IS_WIN) {
 }
 
 function showEmpty() {
+  $("#preview").closest(".body").classList.remove("file-preview-expanded");
   $("#preview").innerHTML = `<div class="empty"><div class="prompt"><span class="dollar">$</span> cat README</div>
     <p>Поиск по базе знаний и файлам на этом компьютере.</p>
     <p class="muted">Слова ищутся во всех формах: договор, договора, договорами.</p>
@@ -963,7 +1109,7 @@ function showEmpty() {
 
 // --- Клавиатура ----------------------------------------------------------------
 document.addEventListener("keydown", (e) => {
-  if (settingsOpen()) return; // клавиши поиска не трогают панель источников
+  if (settingsOpen() || document.querySelector("dialog[data-esc-own][open]")) return; // клавиши поиска не трогают панель источников
   // В модуле выдача поиска скрыта: стрелки и Enter открывали бы ее старую строку,
   // буквы уводили бы фокус в скрытое поле (ревью #509). Tab листает вкладки, как
   // везде; Esc прячет окно — скрытый запрос он не трогает.
@@ -972,7 +1118,17 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const active = document.activeElement;
+  const firstCardAction = $("#preview .file-card [data-act=open]");
+  if (e.key === "F6" && firstCardAction && state.tab !== "artifacts") {
+    e.preventDefault();
+    (e.shiftKey ? $("#q") : firstCardAction).focus();
+    return;
+  }
+  if (active.closest("#preview :is(button, summary, input)")) return;
   const statusAction = active.closest(":is(#search-status, #first-folder) button");
+  // Keep standard focus order once the user enters a control. The search
+  // field still supports switching tabs and reaching its status actions.
+  if (e.key === "Tab" && active !== $("#q") && active !== document.body && !statusAction) return;
   if (statusAction && (e.key === "Enter" || e.key === " ")) return;
   if (e.key === "Tab" && (active === $("#q") || statusAction) && !moduleOf(state.tab) && state.tab !== "artifacts") {
     const actions = [...document.querySelectorAll(":is(#search-status, #first-folder:not([hidden])) button:not([hidden])")];
@@ -1194,6 +1350,7 @@ async function openSettings(view = "sources") {
     return;
   }
   if (view === "storage") {
+    $("#open-file-actions").hidden = !native()?.CopyFileHistory;
     await renderStorage();
     $("#close-settings").focus();
     return;
@@ -1473,11 +1630,80 @@ const CONN_ABOUT = { ozon: "Client-Id и API-ключ с ролью «Тольк
 const CONN_GIVES = { "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
+const capabilityStatus = {
+  available: "Доступно",
+  disabled: "Выключено",
+  denied: "Без доступа",
+  missing: "Не настроено",
+  unavailable: "Временно недоступно",
+  unsupported: "Не поддерживается",
+};
+function capabilityScope(op, row) {
+  const allowed = row.agent.status === "available";
+  const editable = allowed || row.agent.status === "denied";
+  const id = row.connection_id || row.source_id;
+  const name = row.name ? `<strong>${esc(row.name)}</strong>` : "";
+  const human = capabilityStatus[row.human.status] || capabilityStatus.unsupported;
+  const agent = capabilityStatus[row.agent.status] || capabilityStatus.unsupported;
+  const chat = row.chat ? ` <span class="capability-divider">|</span> Автопоиск чата · ${capabilityStatus[row.chat.status] || capabilityStatus.unsupported}` : "";
+  const allow = op.action === "plan" ? ["Разрешить предлагать", "Запретить предлагать"] : ["Разрешить агенту", "Запретить агенту"];
+  const access = editable && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="${!allowed}">${allow[Number(allowed)]}</button>` : "";
+  const revokeChat = row.chat?.status === "available" && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="false">Запретить автопоиск чату</button>` : "";
+  const note = row.agent.next_action && !editable ? `<p class="d">${esc(row.agent.next_action)}</p>` : "";
+  return `<li class="capability-scope"><div>${name}<p class="d">Вы · ${human} <span class="capability-divider">|</span> Агент${row.chat ? " MCP" : ""} · ${agent}${chat}</p>${note}</div>${access || revokeChat ? `<div class="mk-cn-acts">${access}${revokeChat}</div>` : ""}</li>`;
+}
+function capabilityProperties(schema) {
+  return Object.entries(schema?.properties || {}).map(([name, p]) =>
+    `<li><code>${esc(name)}</code> (${esc(p.type)}) — ${esc(p.description)}</li>`).join("");
+}
+function capabilityCards(state, open) {
+  if (state.error) return `<section class="mk-cn-card capability-panel"><h4>Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry>Повторить</button></section>`;
+  if (!state.rows?.length) return "";
+  return `<section class="capability-panel" aria-labelledby="capability-head"><div class="storage-actions"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div><div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
+    if (op.version !== 1) return `<section class="mk-cn-card"><h4>${esc(op.name)}</h4><p class="d">Описание этой версии откроется после обновления DVK.</p></section>`;
+    const network = op.action === "plan" ? "Агент может подготовить план для этой папки. Копирование запускаете вы в DVK." : op.network ? "В Google передается запрос. Разрешение действует для всех подключенных папок этого аккаунта." : "DVK читает файл на устройстве. Разрешение действует на эту папку.";
+    const prerequisites = (op.prerequisites || []).map((step) => `<li>${esc(step)}</li>`).join("");
+    const sourceButton = scopes.some((row) => row.human.status === "missing" && (row.connection_id || op.local_file)) ?
+      `<button class="btn" type="button" data-capability-sources>Открыть источники</button>` : "";
+    const googleButton = scopes.some((row) => row.human.status === "missing" && !row.connection_id) && op.network ?
+      `<button class="btn" type="button" data-capability-google>Подключить Google Диск</button>` : "";
+    return `<section class="mk-cn-card capability-card"><h4>${esc(op.name)}</h4><p class="d">${network}</p>
+      <ul class="capability-scopes">${scopes.map((row) => capabilityScope(op, row)).join("")}</ul>
+      <div class="mk-cn-acts">${sourceButton}${googleButton}</div>
+      <details class="capability-details" data-capability-details="${esc(op.id)}"${open.has(op.id) ? " open" : ""}>
+        <summary>Форматы и технические сведения</summary>
+        <p class="d">Операция <code>${esc(op.id)}</code> · версия ${fmt(op.version)} · ${op.action === "plan" ? "план с подтверждением" : "только чтение"}</p>
+        ${op.tools?.length ? `<p class="d">Команды ${esc(op.tools.join(", "))}</p>` : ""}
+        <p class="d">Форматы ${esc((op.formats || []).join(", "))}</p>
+        <h5>Что потребуется</h5><ul>${prerequisites}</ul>
+        <h5>Вход</h5><ul>${capabilityProperties(op.input)}</ul>
+        <h5>Результат</h5><ul>${capabilityProperties(op.output)}</ul>
+        <h5>Область доступа агента</h5><ul>${scopes.map((row) => `<li>${esc(row.name || "Без источника")} <code>${esc([row.source_id, row.connection_id, row.agent.status].filter(Boolean).join(" · "))}</code></li>`).join("")}</ul>
+      </details></section>`;
+  }).join("")}</div></section>`;
+}
+async function setCapabilityAccess(button) {
+  const { capabilityAccess: operation, scope, source, on } = button.dataset;
+  button.disabled = true;
+  try {
+    await native().SetCapabilityAccess(operation, scope, on === "true");
+    const enabled = operation === "copy_local_file" ? "Агенту разрешено предлагать копирование" : "Агенту разрешено чтение";
+    toast(on === "true" ? enabled : "Доступ агента отключен", "");
+  } catch (error) {
+    toast("Доступ не изменен", errText(error), null, "bad");
+  }
+  await renderConnections();
+  const buttons = document.querySelectorAll("#conn-list [data-capability-access]");
+  Array.from(buttons).find((x) => x.dataset.capabilityAccess === operation && x.dataset.scope === scope && x.dataset.source === source)?.focus();
+}
 async function renderConnections(fresh) {
   const list = $("#conn-list"), seq = ++connSeq;
   if (!native() || !native().Connections) { list.innerHTML = `<p class="muted">Подключения видны в окне приложения.</p>`; return; }
   let rows = [];
-  try { rows = (await native().Connections()) || []; } catch (e) { list.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+  const catalog = native().CapabilityCatalog ?
+    native().CapabilityCatalog().then(rows => ({ rows }), error => ({ error: errText(error) })) : {};
+  try { rows = (await native().Connections()) || []; } catch (e) { if (seq === connSeq) list.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+  const capabilities = await catalog;
   if (fresh && native().MarketsOzonLoadInfo) {
     const next = {};
     await Promise.all(rows.filter((r) => r.kind === "ozon").map(async (r) => { next[r.id] = await native().MarketsOzonLoadInfo(r.id).catch(() => null); }));
@@ -1516,7 +1742,8 @@ async function renderConnections(fresh) {
   };
   const has = (k) => rows.some((r) => r.kind === k);
   const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}${add ? `<div class="mk-cn-acts">${add}</div>` : ""}</div>`;
-  list.innerHTML = rows.map(card).join("") +
+  const openCaps = new Set(Array.from(list.querySelectorAll("details[open][data-capability-details]"), (el) => el.dataset.capabilityDetails));
+  list.innerHTML = capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
     (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
@@ -1665,6 +1892,15 @@ async function openConnection(sec, id) {
   showError("Этого источника нет в несохраненном списке — сохраните или отмените правки, и строка найдется.");
 }
 $("#conn-list").addEventListener("click", async (e) => {
+  const access = e.target.closest("[data-capability-access]");
+  if (access) return setCapabilityAccess(access);
+  if (e.target.closest("[data-capability-retry]")) return renderConnections();
+  if (e.target.closest("[data-capability-sources]")) return openSettings("sources");
+  if (e.target.closest("[data-capability-google]")) {
+    if ($("#conn-google").hidden) $("#conn-add-google").click();
+    else $("#conn-g-id").focus();
+    return;
+  }
   const b = e.target.closest("[data-go-sec]");
   if (b) return openConnection(b.dataset.goSec, b.dataset.goId);
   const t = e.target.closest("[data-conn-toggle]");
@@ -1920,6 +2156,7 @@ function closeSettings() {
   // сохраняются сразу, им напоминание о сохранении не к месту.
   if (panel.dataset.view === "sources" && dirty()) toast("Не сохранено", " · черновик ждет в панели, ⌘,", null, "off");
   $("#q").focus();
+  chatNoteDialog.resume();
 }
 const settingsOpen = () => panel.classList.contains("open");
 
@@ -3905,6 +4142,30 @@ $("#chat-ctx-pop").addEventListener("click", (e) => {
 });
 document.addEventListener("click", (e) => { if (!$("#chat-ctx-pop").hidden && !e.target.closest("#chat-ctx-pop, #chat-ctx-ring")) closeChatCtx(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#chat-ctx-pop").hidden) { closeChatCtx(); e.stopPropagation(); } }, true);
+const chatNoteDialog = createChatNoteDialog({
+  dialog: $("#chat-note-dialog"),
+  api: native,
+  sources: () => openSettings("sources"),
+  find: (query) => {
+    state.filter = null;
+    pickTab("all");
+    $("#q").value = query;
+    $("#q").focus();
+    search(query);
+  },
+  fallbackFocus: () => $("#chat-q").focus(),
+  explain: errText,
+});
+$("#chat-log").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-chat-note]");
+  if (!button) return;
+  const messages = chatState.chat?.messages || [];
+  const index = Number(button.dataset.chatNote);
+  const answer = messages[index];
+  if (answer?.role !== "assistant" || !answer.text.trim()) return;
+  const question = messages.slice(0, index).findLast((m) => m.role === "user")?.text || "";
+  chatNoteDialog.open(button, question, answer.text);
+});
 function renderChat() {
   renderChatCtx();
   renderCompressOffer();
@@ -3920,9 +4181,11 @@ function renderChat() {
     log.innerHTML = memInChat() + verOffersInChat() + `<div class="chat-hello"><p>Спросите о своих записях и файлах.</p><p class="muted">Ответ — со ссылками на документы; к чату можно вернуться в колонке чатов.</p></div>`;
   } else {
     const folded = (c.compressed && c.compressed.folded) || 0;
+    const saveNote = native()?.SaveChatNote;
     log.innerHTML = c.messages.map((m, i) => (m.role === "user"
       ? `<div class="msg user">${esc(m.text)}${m.from === "phone" ? phoneTag() : ""}</div>`
-      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}</div>`)
+      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}${saveNote && m.role === "assistant" && m.text.trim() ? `
+        <div class="chat-note-entry"><button class="btn" type="button" data-chat-note="${i}" aria-haspopup="dialog">Сохранить как заметку</button></div>` : ""}</div>`)
       + (i === folded - 1 ? `<div class="chat-fold" role="separator">Выше сжато ${folded} сообщ.: модель видит конспект, а не их. Исходный разговор сохранен.</div>` : "")).join("");
   }
   // Вопрос с телефона в этом чате — сразу за сообщениями, до карточек памяти и
@@ -6350,9 +6613,60 @@ $("#look-access").addEventListener("change", (e) => {
 });
 
 // --- Справка (решение владельца 07.11) ----------------------------------------
+const taskGuide = $("#task-guide");
+let taskGuideTrigger;
+document.addEventListener("click", (event) => {
+  const trigger = event.target.closest("[data-task-help]");
+  if (!trigger) return;
+  const guide = helpGuide(trigger.dataset.taskHelp);
+  if (!guide || taskGuide.open) return;
+  taskGuideTrigger = trigger;
+  $("#task-guide-title").textContent = guide.t;
+  $("#task-guide-lead").textContent = guide.lead;
+  $("#task-guide-steps").replaceChildren(...guide.items.map((item) => {
+    const row = document.createElement("li");
+    const title = document.createElement("h3");
+    const body = document.createElement("p");
+    title.textContent = item.k.join(" ");
+    body.textContent = item.d;
+    row.append(title, body);
+    return row;
+  }));
+  taskGuide.showModal();
+});
+function restoreDialogFocus(dialog, trigger) {
+  // The browser may have already restored focus and accepted another Tab
+  // before dispatching the deferred close event.
+  if (!dialog.open && (document.activeElement === document.body || dialog.contains(document.activeElement))) {
+    trigger?.focus();
+  }
+}
+
+taskGuide.addEventListener("close", () => {
+  if (taskGuide.open) return;
+  restoreDialogFocus(taskGuide, taskGuideTrigger);
+  taskGuideTrigger = undefined;
+});
+
 const hp = { terms: helpTerms(""), sec: "", cur: 0, sel: -1, first: true, mark: helpMarker([]) };
 const hpKeys = (k) => k.map((x) => (x === "→" || x === "…" ? `<span class="hp-sep">${x}</span>` : `<span class="kbd">${hp.mark(x)}</span>`)).join(" ");
 const hpHead = (it) => (it.cmd ? `<div class="hp-cmd"><span class="p">$ </span>${hp.mark(it.cmd)}</div>` : hpKeys(it.k));
+const helpDestinations = new Map([
+  ["local-finance", ["Перейти к настройкам финансов", () => openSettings("prefs")]],
+  ["storage", ["Открыть хранилище", () => openSettings("storage")]],
+  ["capabilities", ["Открыть подключения", () => openSettings("conn")]],
+  ["files", ["Вернуться к поиску", () => { pickTab("all"); $("#q").focus(); }]],
+  ["ozon-ads", ["Открыть рекламу Ozon", () => {
+    if (!moduleKeys().includes("module:markets")) return openSettings("prefs");
+    pickTab("module:markets");
+    mkTab("ads");
+    $("[data-mk-tab=ads]").focus();
+  }]],
+]);
+function helpDestinationButton(section) {
+  const action = helpDestinations.get(section.id);
+  return action ? `<button class="btn hp-destination" type="button" data-help-destination="${esc(section.id)}">${action[0]}</button>` : "";
+}
 function hpRender(animate) {
   const q = hp.terms.words.length > 0;
   const hits = new Map(HELP.map((s) => [s.id, helpHits(s, hp.terms)])); // один раз на отрисовку: счета и список не разойдутся
@@ -6368,7 +6682,7 @@ function hpRender(animate) {
   let idx = 0;
   const main = $("#hp-main");
   main.classList.toggle("anim", !!animate);
-  main.innerHTML = shown.length ? shown.map((s) => `<section class="hp-sec"><h3><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}</h3><p class="hp-lead">${esc(s.lead)}</p>` +
+  main.innerHTML = shown.length ? shown.map((s) => `<section class="hp-sec"><h3><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}</h3><p class="hp-lead">${esc(s.lead)}</p>${helpDestinationButton(s)}` +
     hits.get(s.id).map((it) => `<div class="hp-item" data-hi="${idx}" style="--i:${idx++}"><div class="hp-body">${hpHead(it)}<div class="d">${hp.mark(it.d)}</div></div>${it.cmd ? `<button class="hp-copy" data-copy="${esc(it.cmd)}">копировать</button>` : ""}</div>`).join("") + `</section>`).join("")
     : `<div class="hp-empty">Ничего не нашлось по «<b>${esc($("#hp-q").value)}</b>». Попробуйте задачу другими словами: «трата», «пароль», «ссылки», «открыть окно».</div>`;
   hp.sel = q && idx ? 0 : -1;
@@ -6428,7 +6742,15 @@ $("#hp-chips").addEventListener("click", (e) => {
   if (!hp.terms.words.length && hp.sec) hp.cur = HELP.findIndex((s) => s.id === hp.sec);
   hpRender(true);
 });
-$("#hp-main").addEventListener("click", (e) => { const b = e.target.closest(".hp-copy"); if (b) hpCopy(b); });
+$("#hp-main").addEventListener("click", (event) => {
+  const destination = event.target.closest("[data-help-destination]");
+  if (destination) {
+    void helpDestinations.get(destination.dataset.helpDestination)?.[1]();
+    return;
+  }
+  const button = event.target.closest(".hp-copy");
+  if (button) void hpCopy(button);
+});
 // / и ⌘K — в поиск справки, только когда она открыта и курсор не в поле.
 document.addEventListener("keydown", (e) => {
   if ($("#help-view").hidden || settingsOpen()) return;
