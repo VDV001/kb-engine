@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -67,6 +68,68 @@ func TestStorageDesk_missingIsZero(t *testing.T) {
 	for _, it := range d.Items() {
 		if it.Bytes != 0 || it.Files != 0 {
 			t.Errorf("%s: %+v", it.ID, it)
+		}
+	}
+}
+
+func TestStorageOpenUsesKnownLocations(t *testing.T) {
+	d, cfg, profile := newStorage(t)
+	chats := filepath.Join(cfg, "chats")
+	put(t, cfg, "chats/chat.json", 10)
+	prices := put(t, cfg, "prices.json", 0)
+	usage := filepath.Join(cfg, "usage.jsonl")
+	var calls [][]string
+	a := &App{storage: d, run: func(name string, args ...string) error {
+		calls = append(calls, append([]string{name}, args...))
+		return nil
+	}}
+	for _, c := range []struct{ id, path, mode string }{
+		{"chats", chats, storageOpenFolder},
+		{"prices", prices, storageRevealFile},
+		{"usage", usage, storageOpenParent},
+		{"profile", profile, storageOpenParent},
+	} {
+		it := itemByID(t, d, c.id)
+		if it.Path != c.path || it.OpenMode != c.mode {
+			t.Errorf("%s = %q (%q), want %q (%q)", c.id, it.Path, it.OpenMode, c.path, c.mode)
+		}
+		if err := a.StorageOpen(c.id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := a.StorageOpen(prices); err == nil {
+		t.Fatal("accepted a path instead of a storage id")
+	}
+	want := [][]string{openCmd(chats), revealCmd(prices), openCmd(cfg), openCmd(filepath.Dir(profile))}
+	if !slices.EqualFunc(calls, want, slices.Equal) {
+		t.Errorf("calls = %q, want %q", calls, want)
+	}
+	if _, err := os.Stat(usage); !os.IsNotExist(err) {
+		t.Errorf("missing journal should still be absent: %v", err)
+	}
+	if _, err := os.Stat(prices); err != nil {
+		t.Errorf("opening should preserve the prices file: %v", err)
+	}
+}
+
+func TestStorageOpenRejectsUnavailableOrUnexpectedLocations(t *testing.T) {
+	cfg := t.TempDir()
+	profile := filepath.Join(t.TempDir(), "missing", "profile")
+	d := newStorageDesk(cfg, profile)
+	put(t, cfg, "chats", 3) // chats must be a directory
+	if err := os.Mkdir(filepath.Join(cfg, "prices.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	a := &App{storage: d, run: func(string, ...string) error {
+		t.Error("unsupported location reached the file manager")
+		return nil
+	}}
+	for _, id := range []string{"chats", "prices", "profile"} {
+		if it := itemByID(t, d, id); it.Path == "" || it.OpenMode != "" {
+			t.Errorf("unavailable location: %+v", it)
+		}
+		if err := a.StorageOpen(id); err == nil {
+			t.Errorf("%s should not open", id)
 		}
 	}
 }

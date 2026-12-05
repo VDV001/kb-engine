@@ -15,6 +15,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 	"github.com/daniil/kb-engine/internal/adapter/ozonads"
+	"github.com/daniil/kb-engine/internal/domain"
 )
 
 type adsCampaign struct {
@@ -23,21 +24,88 @@ type adsCampaign struct {
 }
 
 type adsProduct struct {
-	SKU         string `json:"sku"`
-	Impressions uint64 `json:"impressions"`
-	Clicks      uint64 `json:"clicks"`
-	Orders      uint64 `json:"orders"`
-	Spend       string `json:"spend"`
-	Sales       string `json:"sales"`
+	SKU            string   `json:"sku"`
+	Impressions    uint64   `json:"impressions"`
+	Clicks         uint64   `json:"clicks"`
+	CTR            *float64 `json:"ctr,omitzero"`
+	Carts          *uint64  `json:"carts,omitzero"`
+	SoldUnits      *uint64  `json:"soldUnits,omitzero"`
+	Orders         *uint64  `json:"orders,omitzero"`
+	Spend          string   `json:"spend"`
+	Sales          string   `json:"sales,omitempty"`
+	ActualDRR      *float64 `json:"actualDrr,omitzero"`
+	OverallDRR     *float64 `json:"overallDrr,omitzero"`
+	AverageCPC     *float64 `json:"averageCpc,omitzero"`
+	CurrentBid     string   `json:"currentBid,omitempty"`
+	CompetitiveBid string   `json:"competitiveBid,omitempty"`
 }
 
 type adsReportView struct {
-	Campaign string       `json:"campaign"`
-	Model    string       `json:"model"`
-	From     string       `json:"from"`
-	To       string       `json:"to"`
-	LoadedAt time.Time    `json:"loadedAt"`
-	Rows     []adsProduct `json:"rows"`
+	Campaign     string       `json:"campaign"`
+	Model        string       `json:"model"`
+	From         string       `json:"from"`
+	To           string       `json:"to"`
+	LoadedAt     time.Time    `json:"loadedAt"`
+	BidsAt       *time.Time   `json:"bidsAt,omitzero"`
+	BidsWarnings []string     `json:"bidsWarnings,omitempty"`
+	Rows         []adsProduct `json:"rows"`
+}
+
+type adsScenarioView struct {
+	ExpenseCap string   `json:"expenseCap"`
+	DRR        *float64 `json:"drr,omitzero"`
+}
+
+// MarketsOzonAdsScenario calculates a local what-if at the observed click volume.
+func (a *App) MarketsOzonAdsScenario(bid string, clicks uint64, reportedSales string) (adsScenarioView, error) {
+	sales, err := adsScenarioSales(reportedSales)
+	if err != nil {
+		return adsScenarioView{}, err
+	}
+	cap, drr, err := domain.FixedVolumeCPC(bid, clicks, sales)
+	if err != nil {
+		return adsScenarioView{}, err
+	}
+	return adsScenarioView{ExpenseCap: cap.String(), DRR: drr}, nil
+}
+
+// MarketsOzonAdsTarget gives the maximum scenario bid for a chosen DRR.
+func (a *App) MarketsOzonAdsTarget(target string, clicks uint64, reportedSales string) (string, error) {
+	sales, err := adsScenarioSales(reportedSales)
+	if err != nil {
+		return "", err
+	}
+	bid, err := domain.TargetCPC(target, clicks, sales)
+	if err != nil || bid == nil {
+		return "", err
+	}
+	return bid.String(), nil
+}
+
+func adsScenarioSales(raw string) (domain.Money, error) {
+	if raw == "" {
+		return domain.Money{}, nil
+	}
+	sales, err := domain.ParseMoney(raw)
+	if err != nil {
+		return domain.Money{}, errors.New("сумма продаж в продвижении не читается")
+	}
+	return sales, nil
+}
+
+func (p *adsProduct) setActuals() {
+	p.CTR = domain.CPCShare(float64(p.Clicks), float64(p.Impressions))
+	spend, spendErr := domain.ParseMoney(p.Spend)
+	if spendErr != nil {
+		return
+	}
+	if p.Clicks != 0 {
+		p.AverageCPC = new(float64(spend.Kopecks()) / 100 / float64(p.Clicks))
+	}
+	sales, salesErr := domain.ParseMoney(p.Sales)
+	if p.ActualDRR == nil && salesErr == nil {
+		p.ActualDRR = domain.CPCShare(float64(spend.Kopecks()), float64(sales.Kopecks()))
+	}
 }
 
 func ozonAdsError(err error) string {
@@ -53,6 +121,16 @@ func ozonAdsError(err error) string {
 	default:
 		return "Ozon Реклама: " + err.Error()
 	}
+}
+
+func ozonAdsBidError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "Ozon не ответил вовремя"
+	}
+	if errors.Is(err, ozonads.ErrForbidden) {
+		return "у ключа Performance API нет доступа к ставкам"
+	}
+	return ozonAdsError(err)
 }
 
 func adsClient(ep checkEndpoints, clientID, secret string) ozonads.Client {
@@ -159,7 +237,7 @@ func (a *App) MarketsOzonAdsLast(id string) (*adsReportView, error) {
 
 // MarketsOzonAdsReport loads one CPC campaign for the selected date range.
 func (a *App) MarketsOzonAdsReport(id, campaign, from, to string) (adsReportView, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 90*time.Second)
+	ctx, cancel := context.WithTimeout(a.ctx, 105*time.Second)
 	defer cancel()
 	return a.settings.loadAdsReport(ctx, liveEndpoints(), id, campaign, from, to, time.Now)
 }
@@ -186,9 +264,42 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 		return adsReportView{}, errors.New(ozonAdsError(err))
 	}
 	view := adsReportView{Campaign: campaign, Model: "CPC", From: from, To: to, LoadedAt: now(), Rows: make([]adsProduct, 0, len(rows))}
+	skus := make([]string, 0, len(rows))
 	for _, row := range rows {
-		view.Rows = append(view.Rows, adsProduct{SKU: row.SKU, Impressions: row.Impressions,
-			Clicks: row.Clicks, Orders: row.Orders, Spend: row.Spend.String(), Sales: row.Sales.String()})
+		skus = append(skus, row.SKU)
+	}
+	if len(skus) > 0 {
+		bidCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		bids := cl.Bids(bidCtx, campaign, skus)
+		cancel()
+		if len(bids.Current)+len(bids.Competitive) > 0 {
+			view.BidsAt = new(now())
+		}
+		for _, source := range []struct {
+			label string
+			err   error
+		}{{"Текущие ставки", bids.CurrentErr}, {"Конкурентные ставки", bids.CompetitiveErr}} {
+			if source.err != nil {
+				view.BidsWarnings = append(view.BidsWarnings, source.label+" не удалось загрузить полностью: "+ozonAdsBidError(source.err))
+			}
+		}
+		for _, row := range rows {
+			product := adsProduct{SKU: row.SKU, Impressions: row.Impressions, Clicks: row.Clicks, Carts: row.Carts, SoldUnits: row.SoldUnits,
+				Spend:     row.Spend.String(),
+				ActualDRR: row.ReportedDRR, OverallDRR: row.OverallDRR,
+				CurrentBid: bids.Current[row.SKU], CompetitiveBid: bids.Competitive[row.SKU]}
+			if !row.OrdersUnavailable {
+				product.Orders = new(row.Orders)
+			}
+			if !row.SalesUnavailable {
+				product.Sales = row.Sales.String()
+			}
+			if product.OverallDRR == nil && row.OverallSales != nil {
+				product.OverallDRR = domain.CPCShare(float64(row.Spend.Kopecks()), float64(row.OverallSales.Kopecks()))
+			}
+			product.setActuals()
+			view.Rows = append(view.Rows, product)
+		}
 	}
 
 	f.ozonAdsMu.Lock()
@@ -237,6 +348,9 @@ func (f *folderSettings) lastAdsReport(id string) (*adsReportView, error) {
 	var view adsReportView
 	if err := json.Unmarshal(data, &view); err != nil {
 		return nil, fmt.Errorf("сохранённый рекламный отчёт не читается: %w", err)
+	}
+	for i := range view.Rows {
+		view.Rows[i].setActuals() // также для снимков до добавления CTR и ДРР
 	}
 	return &view, nil
 }

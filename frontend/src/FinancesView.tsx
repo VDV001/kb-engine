@@ -105,11 +105,13 @@ export function FinancesView({
   finances: loaded,
   financesError,
   masked,
+  localJournal = false,
 }: {
   finances: Finances | null
   /** Причина отказа словами (окно DVK); без нее — отсылка к терминалу serve. */
   financesError?: string
   masked: boolean
+  localJournal?: boolean
 }) {
   const eng = useResource(api.engine)
   // После записи операции журнал перечитывается (#435): данные пришли пропом
@@ -118,6 +120,7 @@ export function FinancesView({
   const [fresh, setFresh] = useState<Finances | null>(null)
   const [rev, setRev] = useState(0)
   const [adding, setAdding] = useState(false)
+  const [firstSaved, setFirstSaved] = useState(false)
   const finances = fresh ?? loaded
   async function reload() {
     setRev((r) => r + 1)
@@ -130,28 +133,36 @@ export function FinancesView({
 
   if (finances === null) {
     if (financesError) return <EmptyFinances text={financesError} />
+    if (localJournal) return <EmptyFinances text="Журнал не прочитан. Откройте «Финансы» заново или проверьте состояние журнала в верхней строке." />
     return (
       <EmptyFinances
         text="Журнал не прочитан — движок ответил отказом. Причина названа в терминале, где висит serve."
       />
     )
   }
+  const empty = finances.transactions.length === 0 && finances.accounts.length === 0
   const form = (
     <AddTransactionForm
       transactions={finances.transactions}
       accounts={finances.accounts}
       today={todayLocal()}
-      onAdded={() => void reload()}
+      onAdded={() => {
+        // The empty layout unmounts the form after the first operation.
+        setFirstSaved(empty)
+        void reload()
+      }}
     />
   )
-  if (finances.transactions.length === 0 && finances.accounts.length === 0) {
+  if (empty) {
     // Пустой журнал на сервере с записью — законное начало: первая операция
     // вносится отсюда же.
     return (
       <>
         <EmptyFinances
           text={
-            ledgerConnected === true
+            localJournal
+              ? 'В журнале пока нет записей. Нажмите «Операция», чтобы добавить расход или доход.'
+              : ledgerConnected === true
               ? 'Журнал подключен и пока пуст — ни одной записи в нем нет.'
               : 'Леджер не подключен — запустите serve с флагами --ledger и --from.'
           }
@@ -168,7 +179,13 @@ export function FinancesView({
       finances={finances}
       masked={masked}
       rev={rev}
-      addButton={<AddButton adding={adding} onToggle={() => setAdding((v) => !v)} />}
+      localJournal={localJournal}
+      addButton={
+        <div className="flex flex-wrap items-center gap-3">
+          <AddButton adding={adding} onToggle={() => setAdding((v) => !v)} />
+          {firstSaved && <span role="status" className="text-xs text-on-surface-variant">Записано: первая операция в журнале</span>}
+        </div>
+      }
       addForm={adding ? form : null}
     />
   )
@@ -202,12 +219,14 @@ function FinancesBody({
   rev,
   addButton,
   addForm,
+  localJournal,
 }: {
   finances: Finances
   masked: boolean
   rev: number
   addButton: ReactNode
   addForm: ReactNode
+  localJournal: boolean
 }) {
   // Несколько месяцев сразу — как в исходном дашборде. Пустой набор значит
   // «за все время».
@@ -324,7 +343,7 @@ function FinancesBody({
           страницы. На узком экране колонка схлопывается и карточка встает
           сверху — там же, где она была в мобильном виде старого дашборда. */}
       <div className="flex flex-col gap-8 xl:flex-row">
-        <aside className="shrink-0 xl:w-72">
+        {(!localJournal || finances.accounts.length > 0) && <aside className="shrink-0 xl:w-72">
           <div className="xl:sticky xl:top-24">
             <AccountsCard
               masked={masked}
@@ -339,16 +358,16 @@ function FinancesBody({
               today={today}
             />
           </div>
-        </aside>
+        </aside>}
         <div className="min-w-0 flex-1">
       {/* ===== Шапка ===== */}
       <section className="mb-16">
         <div className="mb-12 flex flex-col justify-between gap-6 md:flex-row md:items-baseline">
           <div className="max-w-xl">
             <p className="label mb-3 tracking-[0.3em] text-secondary">{periodText}</p>
-            <h1 className="mb-4 text-4xl leading-none tracking-tight md:text-5xl">Финансовый Архив.</h1>
+            <h1 className="mb-4 text-4xl leading-none tracking-tight md:text-5xl">{localJournal ? 'Финансы' : 'Финансовый Архив.'}</h1>
             <p className="leading-relaxed text-on-surface-variant">
-              Структурированный учет расходов и доходов. Данные из леджера, перечитываются на каждый запрос.
+              {localJournal ? 'Ваш журнал расходов и доходов на этом компьютере.' : 'Структурированный учет расходов и доходов. Данные из леджера, перечитываются на каждый запрос.'}
             </p>
           </div>
           {/* Итог по счетам переехал в карточку слева и здесь больше не
@@ -365,6 +384,8 @@ function FinancesBody({
             </div>
           </div>
         </div>
+
+        {localJournal && <div className="mb-6">{addButton}{addForm && <div className="mt-4">{addForm}</div>}</div>}
 
         {/* ===== Выбор периода ===== */}
         <div className="mb-6 overflow-hidden rounded-lg bg-surface-low">
@@ -697,7 +718,7 @@ function FinancesBody({
             <p className="label mt-1 text-[10px] tracking-[0.2em] text-on-surface-variant">Все транзакции</p>
           </div>
           <div className="flex gap-3">
-            {addButton}
+            {!localJournal && addButton}
             <button
               type="button"
               onClick={() => setShowFilters((v) => !v)}
@@ -715,7 +736,7 @@ function FinancesBody({
           </div>
         </div>
 
-        {addForm}
+        {!localJournal && addForm}
 
         {showFilters && (
           <div className="mb-6 rounded-lg bg-surface-low p-4">

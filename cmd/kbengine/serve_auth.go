@@ -171,8 +171,12 @@ const shutdownGrace = 10 * time.Second
 // Shutdown закончил: ListenAndServe выходит сразу после его вызова, а процесс, который
 // завершился раньше, оборвал бы запросы в работе (ревью #696, круг 2).
 func listenAndServeUntil(ctx context.Context, srv *http.Server) error {
+	return serveHTTPUntil(ctx, srv, func() error { return listenAndServe(srv) })
+}
+
+func serveHTTPUntil(ctx context.Context, srv *http.Server, serve func() error) error {
 	errc := make(chan error, 1)
-	go func() { errc <- listenAndServe(srv) }()
+	go func() { errc <- serve() }()
 	select {
 	case err := <-errc: // не поднялся или вышел сам
 		if errors.Is(err, http.ErrServerClosed) {

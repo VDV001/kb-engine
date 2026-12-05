@@ -34,6 +34,9 @@ const (
 	ModuleMarkets ModuleID = "markets"
 )
 
+// ManagedFinanceServer selects the journal run by the desktop window.
+const ManagedFinanceServer = "@local-finances"
+
 // Ошибки списка модулей от окна; вызывающие проверяют errors.Is.
 var (
 	ErrModuleID      = errors.New("у модуля нет id или он повторяется")
@@ -101,7 +104,7 @@ func (c Config) CheckModuleServer(id ModuleID, server string) error {
 		return fmt.Errorf("%w: у модуля %q нет данных на сервере", ErrModuleServer, id)
 	}
 	switch {
-	case server == "":
+	case server == "" || server == ManagedFinanceServer:
 		return nil
 	case IsLocalServer(server):
 		if err := CheckServerURL(server); err != nil {

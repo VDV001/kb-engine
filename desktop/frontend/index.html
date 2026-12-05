@@ -149,6 +149,15 @@
       </div>
       <div class="fin-src br-hint" id="br-hint" hidden></div>
       <div class="br-err" id="br-err" role="alert" hidden></div>
+      <div class="fin-setup" id="fin-local-setup" hidden>
+        <h2>Финансы</h2>
+        <p>Ведите расходы и доходы в журнале на этом компьютере.</p>
+        <div class="fin-setup-actions">
+          <button class="btn primary" id="fin-local-start" type="button">Начать учет на этом компьютере</button>
+          <button class="btn" id="fin-local-options" type="button">Подключить другой источник</button>
+        </div>
+        <p class="fin-setup-status" id="fin-local-status" role="status" aria-atomic="true"></p>
+      </div>
       <iframe id="module-frame" title="Модуль окна"></iframe>
     </section>
 
@@ -179,7 +188,7 @@
       <div class="hp-find">
         <div class="hp-box">
           <span class="hp-k">⌘K</span>
-          <input id="hp-q" type="search" placeholder="что сделать? например: записать доход" aria-label="Найти команду по задаче" autocomplete="off" spellcheck="false">
+          <input id="hp-q" type="search" placeholder="что сделать? например: записать доход" aria-label="Найти подсказку по задаче" autocomplete="off" spellcheck="false">
           <button class="hp-clear" id="hp-clear" aria-label="Очистить поиск" hidden>✕</button>
         </div>
         <div class="hp-chips" id="hp-chips" role="group" aria-label="Разделы справки"></div>
@@ -335,13 +344,38 @@
         </form>
         <p class="mk-fc-note" id="ads-note" role="status"></p>
         <div class="mk-ads-summary" id="ads-summary" hidden></div>
-        <div class="mk-plan-wrap" id="ads-result" hidden>
+        <div id="ads-details" hidden>
+          <p class="mk-fc-note" id="ads-bid-note"></p>
+          <p class="mk-fc-note">ДРР в продвижении считают от продаж, связанных с рекламой. Общий ДРР считают от всех заказов товара. «—» означает, что показатель недоступен.</p>
           <label class="sh-cost">Фильтр по SKU <input id="ads-q" inputmode="numeric"></label>
-          <table class="mk-plan-table">
-            <thead><tr><th scope="col">SKU</th><th scope="col">Показы</th><th scope="col">Клики</th><th scope="col">Заказы</th><th scope="col">Расход, ₽</th><th scope="col">Сумма заказов, ₽</th></tr></thead>
-            <tbody id="ads-rows"></tbody>
-          </table>
+          <div class="mk-plan-wrap" id="ads-result" hidden tabindex="0" role="region" aria-label="Статистика по SKU">
+            <table class="mk-plan-table">
+              <thead><tr>
+                <th scope="col">SKU</th><th scope="col">Ставка, ₽</th><th scope="col">Конкур. ставка, ₽</th>
+                <th scope="col">Средняя цена клика, ₽</th><th scope="col">Показы</th><th scope="col">Клики</th>
+                <th scope="col">CTR</th><th scope="col">В корзину</th><th scope="col">Заказы</th><th scope="col">Продано, шт.</th>
+                <th scope="col">Расход, ₽</th><th scope="col">Продажи в продвижении, ₽</th>
+                <th scope="col">ДРР в продвижении</th><th scope="col">Общий ДРР</th>
+              </tr></thead>
+              <tbody id="ads-rows"></tbody>
+            </table>
+          </div>
           <p class="mk-fc-note" id="ads-count"></p>
+          <section class="mk-ads-scenario" aria-labelledby="ads-scenario-title" id="ads-scenario" hidden>
+            <h3 id="ads-scenario-title">Сравнение ставок при том же объеме</h3>
+            <form class="mk-plan-in" id="ads-scenario-form">
+              <label>SKU <select class="mk-sel" id="ads-scenario-sku"></select></label>
+              <label>Ставка А, ₽/клик <input id="ads-bid-a" inputmode="decimal" required></label>
+              <label>Ставка Б, ₽/клик <input id="ads-bid-b" inputmode="decimal" required></label>
+              <label>Ставка В, ₽/клик <input id="ads-bid-c" inputmode="decimal" required></label>
+              <label>Целевой ДРР, % <input id="ads-target-drr" inputmode="decimal"></label>
+              <button class="btn mk-main" type="submit">Рассчитать</button>
+            </form>
+            <p class="mk-fc-note" id="ads-scenario-base"></p>
+            <div id="ads-scenario-answer" class="mk-ads-answer" aria-live="polite"></div>
+            <p class="mk-fc-note">Сохраняем число кликов и продажи в продвижении за выбранный период. Потолок расхода = ставка × клики, если каждый клик стоит не дороже ставки. Сценарный ДРР = потолок расхода ÷ те же продажи. В аукционе Ozon фактическая цена клика зависит от стратегии.</p>
+            <p class="mk-fc-note">Для прогноза показов, CTR и заказов нужно накопить дневную историю ставок и результатов по SKU. Сейчас доступны итог за период и снимок ставок.</p>
+          </section>
         </div>
       </div>
       <div class="mk-pl" id="mk-rv" data-mk-pane="rivals" hidden>
@@ -541,14 +575,23 @@
     </div>
 
     <h3 data-view="prefs">Модули</h3>
-    <p class="muted" data-view="prefs">Разделы окна со своей вкладкой рядом с поиском. Финансы — на kb-сервере из «Источников» или в своем <code>kbengine serve</code> на этом Mac.</p>
-    <ul class="accent-list" id="module-list" data-view="prefs"></ul>
-    <div class="add-row" id="fin-server" data-view="prefs">
-      <span class="muted">Финансы берут данные из</span>
-      <select id="fin-server-pick" aria-label="Откуда финансы берут данные"></select>
-      <input id="fin-server-url" type="url" spellcheck="false" autocomplete="off" aria-label="Адрес kbengine serve на этом Mac" placeholder="http://127.0.0.1:8097" hidden>
-      <button class="btn" id="fin-server-save" hidden>Сохранить</button>
+    <p class="muted" data-view="prefs">Включенные модули видны рядом с поиском.</p>
+    <div class="fin-local-settings" id="fin-local-settings" data-view="prefs" hidden>
+      <h3>Финансы на этом компьютере</h3>
+      <p class="muted">Начните записывать расходы и доходы. Журнал хранится на этом устройстве.</p>
+      <button class="btn primary" id="fin-local-settings-start" type="button">Начать учет на этом компьютере</button>
+      <p id="fin-local-settings-status" role="status" aria-atomic="true"></p>
     </div>
+    <ul class="accent-list" id="module-list" data-view="prefs"></ul>
+    <details id="fin-advanced" data-view="prefs">
+      <summary>Расширенные настройки финансов</summary>
+      <div class="add-row" id="fin-server">
+        <span class="muted">Финансы берут данные из</span>
+        <select id="fin-server-pick" aria-label="Откуда финансы берут данные"></select>
+        <input id="fin-server-url" type="url" spellcheck="false" autocomplete="off" aria-label="Адрес локального kbengine serve" placeholder="http://127.0.0.1:8097" hidden>
+        <button class="btn" id="fin-server-save" hidden>Сохранить</button>
+      </div>
+    </details>
 
     <p class="muted" data-view="look">Где в окне цвета спектра. Меняется сразу; «Все» и «Ничего» не стирают твой выбор.</p>
     <div class="accent-presets" id="accent-presets" data-view="look">

@@ -58,9 +58,11 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   portrait goes to its provider with every chat; the window says so. An unsent
   question is kept as a draft per chat (0600, next to the history) and comes
   back after a restart. The
-  **Finances** module shows the engine's finance pages inside the window; their
-  data comes from a kb server in Sources or from your own `kbengine serve` on
-  this Mac — Settings → Modules → «Финансы берут данные из».
+  **Finances** module can keep a private journal on this computer. Choose
+  **«Начать учет на этом компьютере»** in Settings → Window and add an expense
+  or income with **«Операция»**. The window starts the bundled engine when you
+  open the journal. Advanced finance settings also support a kb server in
+  Sources or a manually started local `kbengine serve`.
   On a fresh profile, **«Добавить папку»** opens the system picker and guides you
   through indexing to the first search. If a source fails, search keeps the
   results it already found and offers **«Повторить»**. **«Искать везде»** clears
@@ -69,8 +71,9 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   and current stock by warehouse. Chat can use the store summary after you
   enable access for that store. Wildberries has its own pages and palette.
   Orders and stock will be available when the Wildberries integration ships.
-  The **Help** module is a cheat sheet of engine commands and window keys:
-  sections on the left, search by task («доход», «пароль»), Enter copies.
+  The **Help** module explains window workflows, keyboard shortcuts, and
+  terminal commands. Search by task («записать доход», «конкурентная ставка»).
+  Enter copies the selected command.
   **Доступы** keeps logins to your products: the card (product, environment,
   address, login) in `credentials.json` next to the window's settings, the
   password only in the macOS Keychain, shown or copied after Touch ID;

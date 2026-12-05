@@ -36,7 +36,7 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(form.elements.acquiring.value).toBe('0')
     expect(form.elements.logistics.value).toBe('140')
     expect(form.elements.storage.value).toBe('')
-    expect(form.elements.storage.placeholder).toBe('Нет данных')
+    expect(form.elements.storage.placeholder).toBe('—')
     expect(form.elements.lastMile).toBeUndefined()
     edit('commission', '14')
     product.unitExpenses = { commission: 16, logistics: 155 }
@@ -44,6 +44,58 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(form.elements.commission.value).toBe('14')
     expect(form.elements.logistics.value).toBe('155')
     expect(form.elements.acquiring.value).toBe('')
+  })
+
+  it('отличает начисления, ручные значения, подтвержденный ноль и пропуски', () => {
+    const { edit, product, render, select } = setup()
+    product.unitExpenses = { commission: 15.1, acquiring: 0, advertising: 4.25 }
+    render()
+    const source = (name) => select(`[data-sh-unit-source="${name}"]`).textContent
+    expect(source('price')).toBe('Заказы за период')
+    expect(source('cost')).toBe('Себестоимость из карточки')
+    expect(source('acquiring')).toBe('Начисления Ozon за период')
+    expect(source('advertising')).toBe('Начисления Ozon за период')
+    expect(source('storage')).toBe('Нет данных')
+    edit('commission', '0')
+    expect(source('commission')).toBe('Вручную')
+    expect(render().elements.commission.value).toBe('0')
+    expect(source('commission')).toBe('Вручную')
+  })
+
+  it('считает резерв от текущей прямой логистики и оставляет факт возвратов справкой', async () => {
+    const { calculate, edit, product, render, select, submit } = setup()
+    product.unitExpenses = { logistics: 101.15, returns: 30 }
+    expect(render().elements.returns.value).toBe('50,58')
+    expect(select('[data-sh-unit-source="returns"]').textContent).toBe('50% от логистики')
+    expect(select('[data-sh-unit-returns-fact]').textContent).toContain('30 ₽')
+    edit('logistics', '1 000,01 ₽')
+    expect(select('[name="returns"]').value).toBe('500,01')
+    submit()
+    await Promise.resolve()
+    expect(calculate).toHaveBeenCalledWith(expect.objectContaining({ logistics: '1 000,01 ₽', returns: '500,01' }))
+    edit('returns', '75')
+    edit('logistics', '200')
+    product.unitExpenses = { logistics: 130, returns: 25 }
+    expect(render().elements.logistics.value).toBe('200')
+    expect(select('[name="returns"]').value).toBe('75')
+    expect(select('[data-sh-unit-source="returns"]').textContent).toBe('Вручную')
+    select('[data-sh-unit-reset]').click()
+    expect(select('[name="logistics"]').value).toBe('130')
+    expect(select('[name="returns"]').value).toBe('65')
+    expect(select('output').textContent).toBe('')
+  })
+
+  it('оставляет резерв пустым при неизвестной или неверной логистике и считает нулевую', () => {
+    const { edit, product, render, select } = setup()
+    product.unitExpenses = { returns: 5 }
+    expect(render().elements.returns.value).toBe('')
+    expect(select('[data-sh-unit-source="returns"]').textContent).toBe('Укажите логистику')
+    edit('logistics', '0')
+    expect(select('[name="returns"]').value).toBe('0')
+    edit('logistics', '1,005')
+    expect(select('[name="returns"]').value).toBe('')
+    edit('logistics', '1e2')
+    expect(select('[name="returns"]').value).toBe('')
   })
 
   it('берёт расходы только из явно выбранной кампании за совпадающий период', () => {
