@@ -7726,6 +7726,76 @@ function shPeriodRender() {
   // Поле, в которое сейчас вводят, не перезаписываем: набор даты с клавиатуры не сбивается (ревью #604).
   for (const [id, val] of [["#sh-d1", v.from], ["#sh-d2", v.to]]) { const i = $(id); i.min = v.windowFrom; i.max = v.windowTo; if (document.activeElement !== i) i.value = val; }
 }
+
+// Ширина карточки — настройка окна. Выбор товара и фильтры живут отдельно.
+const shGrid = $("#sh-grid"), shDivider = $("#sh-divider"), shDetails = $("#sh-card"), shToggle = $("#sh-card-toggle");
+const SH_CARD_WIDTH_KEY = "shop-card-width", SH_CARD_MIN = 300, SH_TABLE_MIN = 320;
+let shDrag = null;
+try {
+  const width = Number(localStorage.getItem(SH_CARD_WIDTH_KEY));
+  if (Number.isFinite(width) && width > 0) shGrid.style.setProperty("--sh-card-width", `${width}px`);
+} catch { /* ширина сохранится до закрытия окна */ }
+
+function shPaneWidths() {
+  const table = $("#sh-results").offsetWidth, card = shDetails.offsetWidth;
+  return { table, card, available: table + card };
+}
+function shDividerAria() {
+  const { table, card, available } = shPaneWidths();
+  if (!shDivider.offsetWidth || !available) return;
+  const percent = width => Math.round(width * 100 / available);
+  shDivider.setAttribute("aria-valuemin", String(percent(SH_TABLE_MIN)));
+  shDivider.setAttribute("aria-valuemax", String(percent(available - SH_CARD_MIN)));
+  shDivider.setAttribute("aria-valuenow", String(percent(table)));
+  shDivider.setAttribute("aria-valuetext", `Таблица ${table} пикселей, карточка ${card} пикселей`);
+}
+function shResizeCard(width) {
+  const { available } = shPaneWidths();
+  const bounded = Math.round(Math.max(SH_CARD_MIN, Math.min(available - SH_TABLE_MIN, width)));
+  shGrid.style.setProperty("--sh-card-width", `${bounded}px`);
+  shDividerAria();
+}
+function shSaveCardWidth() {
+  try { localStorage.setItem(SH_CARD_WIDTH_KEY, String(shDetails.offsetWidth)); } catch { /* только до закрытия окна */ }
+}
+shToggle.addEventListener("click", () => {
+  const visible = shDetails.hidden;
+  shDetails.hidden = shDivider.hidden = !visible;
+  shGrid.classList.toggle("sh-card-collapsed", !visible);
+  shToggle.setAttribute("aria-expanded", String(visible));
+  shToggle.setAttribute("aria-label", visible ? "Свернуть карточку товара" : "Развернуть карточку товара");
+  shToggle.firstElementChild.textContent = visible ? "›" : "‹";
+  shDividerAria();
+});
+shDivider.addEventListener("pointerdown", e => {
+  if (e.button !== 0 || shDrag) return;
+  shDivider.focus();
+  shDivider.setPointerCapture(e.pointerId);
+  shDrag = { id: e.pointerId, x: e.clientX, width: shDetails.offsetWidth };
+  shGrid.classList.add("sh-resizing");
+  e.preventDefault();
+});
+shDivider.addEventListener("pointermove", e => {
+  if (shDrag?.id === e.pointerId) shResizeCard(shDrag.width + shDrag.x - e.clientX);
+});
+function shFinishResize(e) {
+  if (shDrag?.id !== e.pointerId) return;
+  if (shDetails.offsetWidth !== shDrag.width) shSaveCardWidth();
+  shDrag = null;
+  shGrid.classList.remove("sh-resizing");
+}
+for (const event of ["pointerup", "pointercancel", "lostpointercapture"]) shDivider.addEventListener(event, shFinishResize);
+shDivider.addEventListener("keydown", e => {
+  const { card, available } = shPaneWidths();
+  const step = e.shiftKey ? 64 : 24;
+  const width = { ArrowLeft: card + step, ArrowRight: card - step, Home: available - SH_TABLE_MIN, End: SH_CARD_MIN }[e.key];
+  if (width === undefined) return;
+  e.preventDefault();
+  shResizeCard(width);
+  shSaveCardWidth();
+});
+new ResizeObserver(shDividerAria).observe(shGrid);
+
 // shPeriod: ответ устаревшего запроса (щелкнули второй период, сменили кабинет)
 // отбрасывается по номеру; выбранный товар держится по SKU, а не по строке (ревью #604).
 let shPeriodSeq = 0;

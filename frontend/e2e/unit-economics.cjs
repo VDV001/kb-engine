@@ -23,7 +23,8 @@ async function open(browser, width, colorScheme) {
       from: '2026-11-01', to: '2026-11-07', counts: {}, hints: {}, problems: [], total: values,
       products: [{ ...values, name: 'Тестовый товар', sku: '11', article: 'test-11', scheme: 'FBO', avgPrice: 1000, reviews: 0, issues: [],
         money: { hasCost: true, unitCost: 350, sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
-        unitExpenses: { logistics: ++runs === 1 ? 101.15 : 140, commission: 15, acquiring: 0, returns: 30 } }],
+        unitExpenses: { logistics: ++runs === 1 ? 101.15 : 140, commission: 15, acquiring: 0, returns: 30 } },
+      { ...values, ordered: 2, name: 'Тестовый комплект', sku: '22', article: 'test-22', scheme: 'FBO', avgPrice: 900, reviews: 0, issues: [] }],
     });
     window.go = { main: { App: {
       Sources: async () => ({ sources: [], exclude: [] }), Tabs: async () => [],
@@ -46,12 +47,75 @@ async function open(browser, width, colorScheme) {
   return { page, errors };
 }
 
+async function checkShopSplit(page, width, scheme) {
+  const query = page.getByRole('searchbox', { name: 'Найти товар' });
+  const table = page.locator('#sh-results');
+  const detail = page.locator('#sh-card');
+  const divider = page.getByRole('separator', { name: 'Ширина таблицы товаров' });
+  const toggle = page.locator('#sh-card-toggle');
+  const paneWidth = locator => locator.evaluate(element => element.offsetWidth);
+  await query.fill('Тестовый');
+  await table.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+  await expect(detail.getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  const expanded = await paneWidth(table);
+
+  if (width > 900) {
+    const original = await paneWidth(detail);
+    await divider.scrollIntoViewIfNeeded();
+    const box = await divider.boundingBox();
+    assert.ok(box);
+    const x = box.x + box.width / 2, y = Math.min(810, Math.max(24, box.y + 40));
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 120, y, { steps: 6 });
+    await page.mouse.up();
+    assert.ok(await paneWidth(detail) > original + 90);
+    assert.ok(await paneWidth(table) < expanded - 90);
+    await expect(divider).toBeFocused();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await paneWidth(detail), original + 96);
+    await expect(divider).toHaveAttribute('aria-valuetext', /Таблица \d+ пикселей, карточка \d+ пикселей/);
+    assert.equal(await page.evaluate(() => localStorage.getItem('shop-card-width')), String(original + 96));
+    await page.keyboard.press('Home');
+    assert.equal(await paneWidth(table), 320);
+    await page.keyboard.press('End');
+    assert.equal(await paneWidth(detail), 300);
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await paneWidth(detail), 324);
+  } else {
+    await expect(divider).toBeHidden();
+    assert.equal(await paneWidth(detail), expanded);
+    const tableBox = await table.boundingBox(), detailBox = await detail.boundingBox();
+    assert.ok(detailBox.y >= tableBox.y + tableBox.height);
+  }
+
+  const adjusted = await paneWidth(detail);
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(detail).toBeHidden();
+  await expect(divider).toBeHidden();
+  assert.ok(width > 900 ? await paneWidth(table) > expanded : await paneWidth(table) === expanded);
+  if (output) await page.screenshot({ path: join(output, `shop-collapsed-${width}-${scheme}.png`) });
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(query).toHaveValue('Тестовый');
+  await expect(detail.getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  assert.equal(await paneWidth(detail), adjusted);
+  if (output) await page.screenshot({ path: join(output, `shop-expanded-${width}-${scheme}.png`) });
+
+  await query.fill('');
+  await table.getByRole('row', { name: /Тестовый товар/ }).locator('td').first().click();
+  console.log(`${width}px/${scheme}: таблица, ширина, стрелка и выбранный товар — OK`);
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
     await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
     await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await checkShopSplit(page, width, scheme);
     await page.locator('.sh-unit summary').click();
     const form = page.locator('form[data-sh-unit]');
     const field = name => form.locator(`[name="${name}"]`);
