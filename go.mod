@@ -11,6 +11,7 @@ require (
 	// Потолок: 45 невыпущенных коммитов. Путь: заменить на v2.11.1 (или новее), когда тег выйдет.
 	github.com/xuri/excelize/v2 v2.11.1
 	golang.org/x/net v0.63.0
+	golang.org/x/sys v0.50.0
 	golang.org/x/text v0.44.0
 	golang.org/x/time v0.16.0
 )
@@ -43,5 +44,4 @@ require (
 	golang.org/x/crypto v0.59.0 // indirect
 	golang.org/x/oauth2 v0.35.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
 )

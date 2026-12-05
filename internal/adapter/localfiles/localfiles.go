@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/daniil/kb-engine/internal/domain"
@@ -115,6 +116,7 @@ type Source struct {
 	roots    []string   // как заданы: путь снаружи может прийти в этом написании
 	resolved []string   // с раскрытыми симлинками: по ним идет обход и чтение
 	dirs     []*os.Root // открыты один раз, а не на каждое чтение
+	close    sync.Once
 	exclude  map[string]bool
 	// extracted — текст PDF и картинок, распознанный окном; nil — их нет.
 	extracted Extracted
@@ -156,10 +158,13 @@ func New(roots, excludeDirs []string, opts ...Option) (*Source, error) {
 
 // Close releases the opened roots.
 func (s *Source) Close() error {
-	for _, d := range s.dirs {
-		_ = d.Close() // только чтение: ошибка закрытия ничего не теряет
-	}
-	s.dirs = nil
+	// The slice is immutable once New returns. An in-flight reader can keep
+	// its root pointer and receive an ordinary closed-root error.
+	s.close.Do(func() {
+		for _, d := range s.dirs {
+			_ = d.Close()
+		}
+	})
 	return nil
 }
 

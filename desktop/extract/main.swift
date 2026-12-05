@@ -33,7 +33,11 @@ func ocr(_ image: CGImage) throws -> String {
 func render(_ page: PDFPage) -> CGImage? {
     let box = page.bounds(for: .mediaBox)
     let scale: CGFloat = 2
-    let w = Int(box.width * scale), h = Int(box.height * scale)
+    let scaledWidth = box.width * scale, scaledHeight = box.height * scale
+    guard scaledWidth.isFinite, scaledHeight.isFinite,
+          scaledWidth > 0, scaledWidth <= 8000, scaledHeight > 0, scaledHeight <= 8000
+    else { return nil }
+    let w = Int(scaledWidth), h = Int(scaledHeight)
     guard w > 0, h > 0,
           let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
@@ -66,15 +70,60 @@ func imageText(_ data: Data) throws -> String? {
     return try ocr(image)
 }
 
-guard CommandLine.arguments.count == 3, CommandLine.arguments[1] == "-" else {
-    FileHandle.standardError.write("usage: kb-extract - <pdf|png|jpg|...> < file\n".data(using: .utf8)!)
+struct PageResult: Encodable {
+    let page: Int
+    let pages: Int
+    let status: String
+    let text: String
+}
+
+func pdfPage(_ data: Data, number: Int) throws -> PageResult {
+    guard let document = PDFDocument(data: data), !document.isLocked else { exit(2) }
+    guard (1...max(document.pageCount, 1)).contains(number), number <= document.pageCount else { exit(4) }
+    guard let page = document.page(at: number - 1) else {
+        return PageResult(page: number, pages: document.pageCount, status: "partial", text: "")
+    }
+    let layer = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    var text = layer
+    var status = "text"
+    if layer.count < minTextPerPage, let image = render(page) {
+        do {
+            let recognized = try ocr(image)
+            if recognized.count > layer.count {
+                text = recognized
+                status = "ocr"
+            }
+        } catch {
+            status = "partial"
+        }
+    } else if layer.isEmpty {
+        status = "partial"
+    }
+    if text.isEmpty && status != "partial" { status = "empty" }
+    if text.utf8.count > 240_000 {
+        text = String(decoding: text.utf8.prefix(240_000), as: UTF8.self)
+        status = "partial"
+    }
+    return PageResult(page: number, pages: document.pageCount, status: status, text: text)
+}
+
+let args = CommandLine.arguments
+let pageMode = args.count == 4 && args[1] == "-" && args[2] == "pdf-page"
+guard pageMode || (args.count == 3 && args[1] == "-") else {
+    FileHandle.standardError.write("usage: kb-extract - <pdf|png|jpg|...> or - pdf-page <page> < file\n".data(using: .utf8)!)
     exit(64)
 }
 let data = FileHandle.standardInput.readDataToEndOfFile()
 do {
-    let text = CommandLine.arguments[2].lowercased() == "pdf" ? try pdfText(data) : try imageText(data)
-    guard let text else { exit(2) }
-    FileHandle.standardOutput.write(text.data(using: .utf8)!)
+    if pageMode {
+        guard let number = Int(args[3]), number > 0 else { exit(4) }
+        let page = try pdfPage(data, number: number)
+        FileHandle.standardOutput.write(try JSONEncoder().encode(page))
+    } else {
+        let text = args[2].lowercased() == "pdf" ? try pdfText(data) : try imageText(data)
+        guard let text else { exit(2) }
+        FileHandle.standardOutput.write(text.data(using: .utf8)!)
+    }
 } catch {
     FileHandle.standardError.write("kb-extract: \(error)\n".data(using: .utf8)!)
     exit(1)

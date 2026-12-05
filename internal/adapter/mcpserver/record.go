@@ -45,6 +45,10 @@ type Config struct {
 	Memory MemoryAgent
 	// Versions — версии документов (#547); nil — search_versions и open_version не объявляются.
 	Versions VersionFinder
+	// Capabilities uses the settings selected with --files-config.
+	Capabilities CapabilityProvider
+	// CopyPlan supports proposing copies and reading their outcomes.
+	CopyPlan CopyPlanProvider
 }
 
 // journal — счетчик вызовов, приделанный к регистрации инструментов.
@@ -99,12 +103,12 @@ func addTool[In any](
 
 // addToolCtx is addTool for a tool that goes to the network: контекст вызова
 // (отмена клиентом, остановка сервера) доходит до запросов.
-func addToolCtx[In any](
+func addToolCtx[In, Out any](
 	s *mcp.Server,
 	j journal,
 	t *mcp.Tool,
 	argsOf func(In) []string,
-	h func(context.Context, In) (map[string]any, error),
+	h func(context.Context, In) (Out, error),
 ) {
 	mcp.AddTool(s, t, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		startedAt := j.now()

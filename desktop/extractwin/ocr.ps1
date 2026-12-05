@@ -48,7 +48,14 @@ if ($img) { Read-Stream $img; exit 0 }
 
 # Страницы PDF — картинкой в размер, который OCR принимает; не больше 30, как на Маке.
 $pages = [Math]::Min($doc.PageCount, 30)
-for ($i = 0; $i -lt $pages; $i++) {
+$start = 0
+if ($env:KB_PAGE) {
+    $number = [int]$env:KB_PAGE
+    if ($number -lt 1 -or $number -gt $doc.PageCount) { exit 4 }
+    $start = $number - 1
+    $pages = $number
+}
+for ($i = $start; $i -lt $pages; $i++) {
     $page = $doc.GetPage($i)
     $k = [Math]::Min(($max - 100) / $page.Size.Width, ($max - 100) / $page.Size.Height)
     # Не больше 200 dpi (Size — в DIP, 96 на дюйм): этого OCR хватает, а в
@@ -59,7 +66,20 @@ for ($i = 0; $i -lt $pages; $i++) {
     $o.DestinationHeight = [uint32][Math]::Floor($page.Size.Height * $k)
     $ms = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
     AwaitAction ($page.RenderToStreamAsync($ms, $o))
-    Read-Stream $ms
+    if ($env:KB_PAGE) {
+        $status = 'ocr'
+        try {
+            $text = [string](Read-Stream $ms)
+            if (-not $text.Trim()) { $status = 'empty' }
+            if ($text.Length -gt 120000) { $text = $text.Substring(0, 120000); $status = 'partial' }
+        } catch {
+            $text = ''
+            $status = 'partial'
+        }
+        @{page = $number; pages = [int]$doc.PageCount; status = $status; text = $text} | ConvertTo-Json -Compress
+    } else {
+        Read-Stream $ms
+    }
     $page.Dispose()
 }
 exit 0

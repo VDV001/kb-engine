@@ -1328,6 +1328,38 @@ body:not(.no-vault-glow) .vault.open .inside::before { opacity: .55; }
    появление — акценты help-* в «Оформлении», выключаются как остальные. */
 .app.module-open .help-view:not([hidden]) { display: flex; }
 .help-view { flex-direction: column; min-height: 0; margin-top: 16px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); overflow: hidden; }
+.hp-destination { margin-block: .25rem .75rem; }
+.task-help { text-decoration: underline; text-underline-offset: .22em; }
+.task-guide {
+  width: min(38rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 0;
+  border: 1px solid var(--z-rule);
+  border-radius: var(--z-radius);
+  background: var(--z-bg-2);
+  color: var(--z-ink);
+}
+.task-guide::backdrop { background: rgb(0 0 0 / .48); }
+.task-guide-header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  padding: .875rem 1.125rem;
+  border-bottom: 1px solid var(--z-rule);
+  background: var(--z-bg-2);
+}
+.task-guide-header h2 { margin: 0; font-size: 1.1rem; }
+.task-guide-content { padding: 1rem 1.125rem; overflow-wrap: anywhere; }
+.task-guide-content > p { margin: 0 0 1rem; color: var(--z-muted); }
+.task-guide-content ol { margin: 0; padding-inline-start: 1.4rem; }
+.task-guide-content li + li { margin-top: .875rem; }
+.task-guide-content h3 { margin: 0 0 .25rem; font-size: .95rem; }
+.task-guide-content li p { margin: 0; line-height: 1.55; }
+
 .hp-bar { display: flex; align-items: center; gap: 12px; padding: 12px 18px; border-bottom: 1px solid var(--z-rule); background: var(--z-bg); }
 .hp-prompt { color: var(--z-muted); white-space: nowrap; }
 .hp-prompt b { color: var(--z-accent); font-weight: 400; }
@@ -2183,6 +2215,20 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .mk-cn-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Настройки → Подключения карточками «Маркетов» (отзыв 15.11) */
 .settings .mk-cn-intro { margin: 0 0 12px; }
+.capability-panel { grid-column: 1 / -1; min-width: 0; }
+.capability-panel > h4 { margin: 2px 0 8px; }
+.capability-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
+.capability-card { border-inline-start: 3px solid var(--mk1, var(--z-rule)); }
+.capability-card :is(p, li, code) { overflow-wrap: anywhere; }
+.capability-scopes { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
+.capability-scope { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--z-rule); }
+.capability-scope strong { display: block; margin-bottom: 2px; font-size: 13px; }
+.capability-divider { margin-inline: 2px; color: var(--z-faint); }
+.capability-details { font-size: 12px; color: var(--z-muted); }
+.capability-details summary { color: var(--z-ink); cursor: pointer; }
+.capability-details h5 { font-size: inherit; margin: 8px 0 2px; color: var(--z-ink); }
+.capability-details ul { padding-inline-start: 20px; margin: 0; }
+.capability-details[open] summary { margin-bottom: 6px; }
 .conn-grid .mk-cn-card.on { border-color: var(--z-rule); background: var(--z-bg); } /* рамка как у остальных Настроек (отзыв 15.11) */
 .conn-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin-bottom: 14px; }
 .conn-grid .mk-cn-card h4 { flex-wrap: wrap; overflow-wrap: anywhere; } /* адрес kb-сервера без пробелов не растягивает колонку (отзыв 16.11) */
@@ -2295,3 +2341,88 @@ body:not(.no-mk-ym-controls) .ym-controls :is(select, input):focus-visible {
     linear-gradient(110deg, var(--mk1), var(--mk3)) border-box;
 }
 body[data-mkd="dense"] .ym-report li { padding-block: 3px; }
+
+.file-card .doc-actions { flex-wrap: wrap; }
+.file-card-summary, .doc-card-status { color: var(--z-muted); font-size: 12px; }
+.file-card-summary { margin: 6px 0 0; }
+.doc-card-status { margin: 12px 18px; }
+.file-card-details { margin-top: 12px; color: var(--z-ink-2); font-size: 12px; }
+.file-card-details summary { cursor: pointer; width: fit-content; }
+.file-card-details dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 12px; }
+.file-card-details dt { color: var(--z-muted); }
+.file-card-details dd { margin: 0; overflow-wrap: anywhere; user-select: text; }
+@media (max-width: 520px) {
+  .file-card-details dl { grid-template-columns: minmax(0, 1fr); }
+}
+
+.storage-actions, .file-action-buttons, #copy-file-draft {
+  display: flex;
+  gap: .6rem;
+  flex-wrap: wrap;
+  align-items: end;
+  margin-block: .75rem;
+}
+#copy-file-draft label { display: grid; gap: .25rem; min-width: 0; }
+#copy-file-draft select {
+  max-width: min(100%, 28rem);
+  padding: .4rem;
+  background: var(--z-bg);
+  color: var(--z-ink);
+  border: 1px solid var(--z-rule);
+  border-radius: var(--z-radius);
+}
+.file-action-paths { margin-block: .65rem; }
+.file-action-paths dt { color: var(--z-muted); }
+.file-action-paths dd { margin: .1rem 0 .65rem; overflow-wrap: anywhere; }
+.file-action-history + .file-action-history { border-top: 1px solid var(--z-rule); padding-top: .75rem; }
+#file-actions-status:not(:empty) { margin-top: .75rem; }
+/* A Markdown draft shares the window's palette and button accents. */
+.chat-note-entry { margin: 10px 0 2px; }
+.chat-note-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(640px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  display: block;
+  overflow: auto;
+  color: var(--z-ink);
+  overflow-wrap: anywhere;
+}
+.chat-note-dialog:not([open]) { display: none; }
+.chat-note-dialog::backdrop { background: #0008; }
+body.no-buttons .chat-note-dialog::before { background: var(--z-rule-2); }
+.chat-note-dialog h2 { margin: 0 0 12px; font-size: 17px; }
+.chat-note-dialog fieldset {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.chat-note-dialog label { margin-top: 4px; color: var(--z-ink-2); }
+.chat-note-dialog small, #chat-note-path, #chat-note-index { color: var(--z-muted); }
+.chat-note-dialog :is(input, textarea, select) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--z-rule-2);
+  border-radius: var(--z-radius);
+  padding: 7px 9px;
+  font: inherit;
+  color: var(--z-ink);
+  background: var(--z-bg-2);
+}
+.chat-note-dialog textarea { min-height: 96px; resize: vertical; }
+.chat-note-dialog :focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+.chat-note-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.chat-note-dialog #chat-note-add-folder { justify-self: start; }
+.chat-note-saved { margin-bottom: 4px; font-weight: 600; }
+#chat-note-error { margin-bottom: 0; color: var(--z-bad); }
+.file-card .doc-head { position: static; }
+.pdf-reader { padding: 12px 18px 0; }
+.pdf-reader form:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
+.pdf-reader input { width: 4.5rem; min-height: 30px; color: var(--z-ink); background: var(--z-bg); border: 1px solid var(--z-rule); border-radius: 4px; }
+.pdf-reader [data-pdf="more"] { margin-top: 8px; }
+.body.file-preview-expanded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.body.file-preview-expanded > .panel:first-child { display: none; }

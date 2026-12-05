@@ -854,6 +854,13 @@ for (const id of ["desk", "desk-main"]) {
     show(false);
   });
 }
+$("check-link").addEventListener("click", async () => {
+  const button = $("check-link");
+  button.disabled = true;
+  try { await poll(); }
+  finally { button.disabled = false; }
+});
+
 // --- голос (#648) -----------------------------------------------------------
 // Телефон записывает, окно распознает (решение 16.11): звук — WAV 16 кГц одним
 // куском до 90 с, зашифрован ключом чата, лежит в файлах ящика, сообщение

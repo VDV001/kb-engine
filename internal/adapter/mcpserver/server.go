@@ -228,6 +228,12 @@ func addOptionalTools(s *mcp.Server, j journal, cfg Config) {
 	if cfg.Versions != nil {
 		addVersionTools(s, j, cfg.Versions)
 	}
+	if cfg.Capabilities != nil {
+		addCapabilityTools(s, j, cfg.Capabilities)
+	}
+	if cfg.CopyPlan != nil {
+		addCopyTools(s, j, cfg.CopyPlan)
+	}
 }
 
 func jsonResult(v any) (*mcp.CallToolResult, any, error) {

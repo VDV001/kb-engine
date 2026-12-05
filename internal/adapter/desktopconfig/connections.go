@@ -45,6 +45,9 @@ type Connection struct {
 	// Share — человек разрешил давать данные подключения модели чата (кабинет
 	// Ozon: инструменты магазина, #580); по умолчанию нет.
 	Share bool `json:"share,omitempty"`
+	// AgentPolicyVersion marks a decision to apply Share to the previously
+	// available Drive search in the window's chat as well as to MCP.
+	AgentPolicyVersion int `json:"agentPolicyVersion,omitempty"`
 }
 
 // CheckConnections validates the list: id есть и без повторов, подпись не

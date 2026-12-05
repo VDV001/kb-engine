@@ -267,6 +267,22 @@ func (s *Service) Search(query string, limit int) ([]Hit, error) {
 	return hits, nil
 }
 
+// HasIndexed reports whether the published index includes this exact path.
+func (s *Service) HasIndexed(path string) bool {
+	s.mu.RLock()
+	ix := s.ix
+	s.mu.RUnlock()
+	if ix == nil {
+		return false
+	}
+	for _, doc := range ix.docs {
+		if doc.Path() == path {
+			return true
+		}
+	}
+	return false
+}
+
 // Read returns one file's text through the same source, and so under the same
 // rules: a path the walk would not index is refused with ErrNotAllowed.
 func (s *Service) Read(path string) (string, error) { return s.source().ReadText(path) }
@@ -279,4 +295,25 @@ func (s *Service) source() Source {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.src
+}
+
+// FileIndexState compares the current file with the metadata held by search.
+func (s *Service) FileIndexState(card domain.FileCard) string {
+	s.mu.RLock()
+	ix := s.ix
+	s.mu.RUnlock()
+	if ix == nil {
+		return "unknown"
+	}
+	// ponytail: one linear pass when showing one card. For batches, add an
+	// immutable path lookup to Index rather than walking twice per row.
+	for _, doc := range ix.docs {
+		if doc.Path() == card.Ref.Path {
+			if doc.Size() == card.Size && doc.ModTime().Equal(card.Modified) {
+				return "current"
+			}
+			return "stale"
+		}
+	}
+	return "not_indexed"
 }

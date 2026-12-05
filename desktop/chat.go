@@ -452,12 +452,16 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 // чат, поэтому найденное потом читается по ref.
 func (d *chatDesk) Find(q string) ([]chatDoc, error) {
 	q = strings.TrimSpace(q)
-	if q == "" || d.search == nil {
+	find := d.find
+	if find == nil {
+		find = d.search
+	}
+	if q == "" || find == nil {
 		return nil, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), findTimeout)
 	defer cancel()
-	docs, err := d.search(ctx, q, findLimit)
+	docs, err := find(ctx, q, findLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -752,29 +756,76 @@ func (f readerFunc) Read(ctx context.Context, ref string) (chat.Doc, error) { re
 // поиске. Путь: чтение записи по id у источника (каталог, GET /api/entries/{id}).
 const maxSeenEntries = 500
 
+func (d *chatDesk) openFromSources(ctx context.Context, files *filesearch.Service, doc chat.Doc, web bool) (chat.Doc, error) {
+	ref := doc.Ref
+	if p, ok := strings.CutPrefix(ref, "file:"); ok {
+		if web && strings.EqualFold(filepath.Ext(p), ".pdf") {
+			cfg := d.settings.snapshot().cfg
+			if status := cfg.PDFCapabilityAccessForFile(p, d.settings.home); status.Status != domain.CapabilityAvailable {
+				return chat.Doc{}, errors.New(status.NextAction)
+			}
+		}
+		text, err := files.Read(p)
+		if err != nil {
+			return chat.Doc{}, err
+		}
+		return chat.Doc{Ref: ref, Title: filepath.Base(p), Source: filepath.Dir(p), Text: text}, nil
+	}
+	return d.openSearchURL(ctx, doc, web)
+}
+
+func (d *chatDesk) openSearchURL(ctx context.Context, doc chat.Doc, web bool) (chat.Doc, error) {
+	ref := doc.Ref
+	// Ссылка — только пришедшая из поиска (находка Диска): ее текст читается
+	// через подключение. Ссылку, которую модель придумала сама (подсказка
+	// из чужого документа), окно не открывает (ревью #467, безопасность).
+	if strings.HasPrefix(ref, "url:") {
+		// Находка папки Диска — подключением своего источника (ревью #467).
+		if doc.SourceID != "" && d.driveRead != nil {
+			cfg := d.settings.snapshot().cfg
+			source, access := cfg.ChatDriveCapabilitySource(doc.SourceID)
+			if access.Status != domain.CapabilityAvailable {
+				return chat.Doc{}, errors.New(access.NextAction)
+			}
+			return d.driveRead(ctx, source.Conn, ref)
+		}
+		if web && d.attach != nil {
+			return d.attach(ctx, ref)
+		}
+	}
+	return doc, nil
+}
+
 // useSources wires the chat to the window's sources: записи — общая выдача
 // (каталоги и kb-серверы), файлы — индекс папок; файл читается через индекс,
 // то есть с той же проверкой, что «Открыть».
 func (d *chatDesk) useSources(files *filesearch.Service) {
 	// find — общая выдача без памяти инструмента read: entries — записи, их
 	// помнит чат окна, docs — записи и файлы вперемешку.
-	find := func(ctx context.Context, q string, limit int) (entries, docs []chat.Doc, err error) {
-		res := d.settings.SearchSources(ctx, q)
+	find := func(ctx context.Context, q string, limit int, agent bool) (entries, docs []chat.Doc, err error) {
+		res := d.settings.searchSources(ctx, q, agent)
 		snap := d.settings.snapshot().cfg.WithSources()
 		entries = entryDocs(res)
 		hits, err := files.Search(q, limit)
 		if err != nil && !errors.Is(err, filesearch.ErrNotBuilt) {
 			return nil, nil, err
 		}
-		return entries, interleave(entries, fileDocs(hits, snap.Sources, d.settings.home), limit), nil
+		local := fileDocs(hits, snap.Sources, d.settings.home)
+		if agent {
+			local = slices.DeleteFunc(local, func(doc chat.Doc) bool {
+				path := strings.TrimPrefix(doc.Ref, "file:")
+				return strings.EqualFold(filepath.Ext(path), ".pdf") && snap.PDFCapabilityAccessForFile(path, d.settings.home).Status != domain.CapabilityAvailable
+			})
+		}
+		return entries, interleave(entries, local, limit), nil
 	}
 	d.search = func(ctx context.Context, q string, limit int) ([]chat.Doc, error) {
-		entries, docs, err := find(ctx, q, limit)
+		entries, docs, err := find(ctx, q, limit, true)
 		d.remember(entries)
 		return docs, err
 	}
 	d.find = func(ctx context.Context, q string, limit int) ([]chat.Doc, error) {
-		_, docs, err := find(ctx, q, limit)
+		_, docs, err := find(ctx, q, limit, false)
 		return docs, err
 	}
 	d.read = func(ctx context.Context, ref string) (chat.Doc, error) {
@@ -789,37 +840,15 @@ func (d *chatDesk) useSources(files *filesearch.Service) {
 		}
 		return d.open(ctx, doc)
 	}
-	// openDoc reads a document that came from a search: файл — через индекс (та
-	// же проверка, что «Открыть»), находка Диска — подключением своего
-	// источника; прочую ссылку скачивает только окно (web).
-	openDoc := func(ctx context.Context, doc chat.Doc, web bool) (chat.Doc, error) {
-		ref := doc.Ref
-		if p, ok := strings.CutPrefix(ref, "file:"); ok {
-			text, err := files.Read(p)
-			if err != nil {
-				return chat.Doc{}, err
-			}
-			return chat.Doc{Ref: ref, Title: filepath.Base(p), Source: filepath.Dir(p), Text: text}, nil
-		}
-		// Ссылка — только пришедшая из поиска (находка Диска): ее текст читается
-		// через подключение. Ссылку, которую модель придумала сама (подсказка
-		// из чужого документа), окно не открывает (ревью #467, безопасность).
-		if strings.HasPrefix(ref, "url:") {
-			// Находка папки Диска — подключением своего источника (ревью #467).
-			if conn := d.settings.driveConn(doc.SourceID); conn != "" && d.driveRead != nil {
-				return d.driveRead(ctx, conn, ref)
-			}
-			if web && d.attach != nil {
-				return d.attach(ctx, ref)
-			}
-		}
-		return doc, nil
+	d.open = func(ctx context.Context, doc chat.Doc) (chat.Doc, error) {
+		return d.openFromSources(ctx, files, doc, true)
 	}
-	d.open = func(ctx context.Context, doc chat.Doc) (chat.Doc, error) { return openDoc(ctx, doc, true) }
 	// Телефон ссылку из записи не скачивает: автор записи на общем kb-сервере
 	// иначе заставил бы Мак сходить во внутреннюю сеть или прочитать закрытый
 	// документ подключением владельца (ревью безопасности #636).
-	d.openFound = func(ctx context.Context, doc chat.Doc) (chat.Doc, error) { return openDoc(ctx, doc, false) }
+	d.openFound = func(ctx context.Context, doc chat.Doc) (chat.Doc, error) {
+		return d.openFromSources(ctx, files, doc, false)
+	}
 }
 
 // remember keeps the records of a search: модель читает только то, что видела.

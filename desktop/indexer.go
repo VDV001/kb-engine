@@ -176,10 +176,7 @@ func (x *indexer) launch(src *localfiles.Source, onlyLatest bool) {
 	go func() {
 		x.build.Lock()
 		defer x.build.Unlock()
-		if x.superseded(gen) {
-			if src != x.currentSource() {
-				_ = src.Close() // пока ждали, владелец выбрал другие папки
-			}
+		if x.skipObsoleteBuild(gen, src) {
 			return
 		}
 		start := time.Now()
@@ -203,7 +200,7 @@ func (x *indexer) finish(ctx context.Context, gen int, src *localfiles.Source, s
 	switch {
 	case err != nil:
 		log.Printf("files: %v", err)
-		if src != x.src {
+		if src != x.src && (gen == x.gen || src != x.pending) {
 			_ = src.Close()
 			// Последним снова считается рабочий источник: иначе rerun по
 			// таймеру не запускался бы больше никогда (ревью #381).
@@ -287,16 +284,31 @@ func (x *indexer) noteRecognized(path string, err error) {
 	}
 }
 
-func (x *indexer) superseded(gen int) bool {
+func (x *indexer) skipObsoleteBuild(gen int, src *localfiles.Source) bool {
 	x.mu.Lock()
 	defer x.mu.Unlock()
-	return gen != x.gen
+	if gen == x.gen {
+		return false
+	}
+	// The next build may have been queued for the same source by a file write.
+	if src != x.src && src != x.pending {
+		_ = src.Close()
+	}
+	return true
 }
 
 func (x *indexer) currentSource() *localfiles.Source {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	return x.src
+}
+
+// latestSource is the source selected for the next build, which may have
+// changed while the preceding build is still running.
+func (x *indexer) latestSource() *localfiles.Source {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	return x.pending
 }
 
 // skippedRow is one unreadable file as the window shows it: причина словами

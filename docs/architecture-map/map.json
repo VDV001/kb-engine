@@ -4,7 +4,7 @@
     "владелец записывает трату",
     "страница сама говорит, что отстала"
   ],
-  "commit": "2c0f5d3",
+  "commit": "3f2a4a23",
   "layers": [
     {
       "id": "actors",
@@ -1094,6 +1094,46 @@
       "kind": "client",
       "sources": [
         "cmd/kbengine-mcp/main.go:36"
+      ]
+    },
+    {
+      "id": "dvk-file-actions",
+      "title": "Действия с файлом в DVK",
+      "subtitle": "карточка, план и подтверждение",
+      "layer": "surfaces",
+      "kind": "client",
+      "sources": [
+        "desktop/filecopy.go:20"
+      ]
+    },
+    {
+      "id": "uc-file-copy",
+      "title": "Подтвержденное копирование",
+      "subtitle": "одна операция с сохраненным итогом",
+      "layer": "usecase",
+      "kind": "service",
+      "sources": [
+        "internal/usecase/filecopy/service.go:35"
+      ]
+    },
+    {
+      "id": "adp-file-actions",
+      "title": "Локальная история действий",
+      "subtitle": "раздельные записи плана, решения и итога",
+      "layer": "adapters",
+      "kind": "service",
+      "sources": [
+        "internal/adapter/filecopyjson/store.go:19"
+      ]
+    },
+    {
+      "id": "adp-file-copy",
+      "title": "Копирование в разрешенный корень",
+      "subtitle": "проверенная ревизия и атомарное создание без перезаписи",
+      "layer": "adapters",
+      "kind": "service",
+      "sources": [
+        "internal/adapter/localfiles/copy.go:54"
       ]
     },
     {
@@ -2334,7 +2374,7 @@
           "to": "fe-dashboard",
           "call": "рендер вкладки overview",
           "detail": "frontend/src/App.tsx:103 — сводка получает stats, entries и onPickTag; audits уходит в HealthView (App.tsx:107), а не сюда",
-          "source": "frontend/src/App.tsx:121",
+          "source": "frontend/src/App.tsx:133",
           "unverified": false
         }
       ],
@@ -2670,7 +2710,7 @@
           "to": "fe-catalog",
           "call": "<CatalogView entries={data.entries} />",
           "symbol": "CatalogView",
-          "source": "frontend/src/App.tsx:155",
+          "source": "frontend/src/App.tsx:167",
           "detail": "frontend/src/App.tsx:136 — вью получает записи пропсом и фильтрует их у себя: сервер отдает весь список одним ответом, поиск и фильтры живут на странице",
           "unverified": false
         },
@@ -3177,7 +3217,7 @@
           "to": "fe-architecture",
           "call": "вкладка Architecture",
           "symbol": "ArchitectureView",
-          "source": "frontend/src/App.tsx:186",
+          "source": "frontend/src/App.tsx:198",
           "detail": "frontend/src/App.tsx:182 — десятая вкладка витрины; до нее карты жили отдельными HTML-страницами и собирались своим build.py"
         },
         {
@@ -3319,7 +3359,7 @@
           "to": "fe-cheatsheets",
           "call": "<CheatsheetsView entries={data.entries} />",
           "detail": "App.tsx отдает виду уже загруженные записи: своих запросов CheatsheetsView не делает, и второй источник тех же данных разошелся бы с первым. Вкладка — вход к артефактам, которые открывают посмотреть клавишу, а не ищут по названию",
-          "source": "frontend/src/App.tsx:169",
+          "source": "frontend/src/App.tsx:181",
           "symbol": "CheatsheetsView",
           "unverified": false
         },
@@ -4032,6 +4072,63 @@
       ]
     },
     {
+      "id": "dvk-confirmed-file-copy",
+      "title": "Владелец подтверждает копирование файла",
+      "summary": "DVK сверяет ревизию, показывает точное назначение и сохраняет результат по ID.",
+      "steps": [
+        {
+          "n": 1,
+          "from": "owner",
+          "to": "dvk-file-actions",
+          "call": "Проверить назначение",
+          "detail": "Окно принимает выбранный источник и ID подключенной папки. (desktop/filecopy.go:21)",
+          "source": "desktop/filecopy.go:21",
+          "unverified": false,
+          "symbol": "CopyFilePlan"
+        },
+        {
+          "n": 2,
+          "from": "dvk-file-actions",
+          "to": "uc-file-copy",
+          "call": "Plan",
+          "detail": "План содержит пути, выбранную ревизию и срок действия. (desktop/filecopy.go:41)",
+          "source": "desktop/filecopy.go:41",
+          "unverified": false,
+          "symbol": "Plan"
+        },
+        {
+          "n": 3,
+          "from": "uc-file-copy",
+          "to": "adp-file-actions",
+          "call": "Store.Claim",
+          "detail": "Перед началом записи фиксируется единственное решение по ID. (internal/usecase/filecopy/service.go:79)",
+          "source": "internal/usecase/filecopy/service.go:79",
+          "unverified": false,
+          "symbol": "Claim"
+        },
+        {
+          "n": 4,
+          "from": "dvk-file-actions",
+          "to": "adp-file-copy",
+          "call": "CopyVerified",
+          "detail": "На подтверждении повторно проверяются источник, выбранные байты и папка назначения. (desktop/filecopy.go:70)",
+          "source": "desktop/filecopy.go:70",
+          "unverified": false,
+          "symbol": "CopyVerified"
+        },
+        {
+          "n": 5,
+          "from": "uc-file-copy",
+          "to": "adp-file-actions",
+          "call": "Store.Finish",
+          "detail": "По ID читается итог. Если сохранилось только решение, итог считается неизвестным. (internal/usecase/filecopy/service.go:94)",
+          "source": "internal/usecase/filecopy/service.go:94",
+          "unverified": false,
+          "symbol": "Finish"
+        }
+      ]
+    },
+    {
       "id": "mcp-search",
       "title": "Агент ищет по базе через MCP",
       "summary": "kbengine-mcp по stdio → адаптер → тот же usecase, что у витрины и терминала",
@@ -4042,7 +4139,7 @@
           "to": "cmd-mcp",
           "call": "tools/call search_catalog",
           "detail": "Клиент запускает бинарь процессом и говорит по JSON-RPC поверх stdin/stdout (cmd/kbengine-mcp/main.go). Диагностика уходит в stderr: любая лишняя строка в stdout ломает разбор у клиента",
-          "source": "cmd/kbengine-mcp/main.go:141",
+          "source": "cmd/kbengine-mcp/main.go:147",
           "symbol": "StdioTransport",
           "unverified": false
         },
@@ -4092,7 +4189,7 @@
           "to": "adp-mcp-journal",
           "call": "addTool(s, j, tool, argsOf, handler)",
           "detail": "Журнал вызовов приделан к РЕГИСТРАЦИИ инструмента в internal/adapter/mcpserver/record.go, а не к телу обработчика: четвертый инструмент попадет в счетчик тем, что он объявлен, а не тем, что автор вспомнил про журнал. Тот же прием, что у runLogged вокруг единственного диспетчера команд",
-          "source": "internal/adapter/mcpserver/record.go:90",
+          "source": "internal/adapter/mcpserver/record.go:94",
           "symbol": "addTool",
           "unverified": false
         },

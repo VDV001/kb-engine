@@ -64,6 +64,12 @@ type fileHitOut struct {
 
 // addFileTools registers search_files and read_file over f.
 func addFileTools(s *mcp.Server, j journal, f FileSearcher) {
+	if reader, ok := f.(fileCardReader); ok {
+		addFileCardTool(s, j, reader)
+	}
+	if reader, ok := f.(pdfPageReader); ok {
+		addPDFPageTool(s, j, reader)
+	}
 	addTool(s, j, &mcp.Tool{
 		Name: "search_files",
 		Description: "Поиск по файлам владельца на этой машине: заметки, документы, " +

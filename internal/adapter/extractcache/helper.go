@@ -57,13 +57,17 @@ func HelperNextTo(exe string) (Helper, bool) {
 // os.Root, через которую файл открыл вызывающий, не обходится (ревью #379).
 // Вывод сверх предела не читается: процесс останавливается.
 func (h Helper) Extract(ctx context.Context, r io.Reader, ext string) (string, error) {
+	return h.extract(ctx, r, ext)
+}
+
+func (h Helper) extract(ctx context.Context, r io.Reader, args ...string) (string, error) {
 	timeout := h.Timeout
 	if timeout == 0 {
 		timeout = helperTimeout
 	}
 	run, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	cmd := exec.CommandContext(run, h.Bin, "-", ext)
+	cmd := exec.CommandContext(run, h.Bin, append([]string{"-"}, args...)...)
 	cmd.Stdin = r
 	// После отмены трубы закрываются через секунду, даже если их держит
 	// потомок процесса: иначе Wait ждал бы копирования stderr вечно.
@@ -83,7 +87,6 @@ func (h Helper) Extract(ctx context.Context, r io.Reader, ext string) (string, e
 		cancel() // остальной текст не нужен
 	}
 	werr := cmd.Wait()
-	var exit *exec.ExitError
 	switch {
 	// Таймаут — первым: после него WaitDelay закрывает трубу, и чтение
 	// заканчивается ошибкой «file already closed», а не EOF (так на Linux в CI,
@@ -92,13 +95,27 @@ func (h Helper) Extract(ctx context.Context, r io.Reader, ext string) (string, e
 		return "", fmt.Errorf("%w after %s", ErrTimeout, timeout)
 	case rerr != nil:
 		return "", fmt.Errorf("kb-extract: %w", rerr)
-	case full:
-	case errors.As(werr, &exit) && exit.ExitCode() == 2:
-		return "", ErrUnreadable
-	case werr != nil:
-		return "", fmt.Errorf("kb-extract: %w: %s", werr, strings.TrimSpace(stderr.String()))
+	case !full:
+		if err := helperExitError(werr, &stderr); err != nil {
+			return "", err
+		}
 	}
 	// ToValidUTF8 убирает и руну, разрезанную пределом: отдельная обрезка
 	// хвоста срезала целые символы («Итого: 5» → «Итого: », ревью #379).
 	return strings.ToValidUTF8(string(b), ""), nil
+}
+
+func helperExitError(err error, stderr *bytes.Buffer) error {
+	if err == nil {
+		return nil
+	}
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		switch exit.ExitCode() {
+		case 2:
+			return ErrUnreadable
+		case 4:
+			return ErrPDFPageRange
+		}
+	}
+	return fmt.Errorf("kb-extract: %w: %s", err, strings.TrimSpace(stderr.String()))
 }

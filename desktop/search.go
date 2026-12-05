@@ -73,6 +73,10 @@ type candidate struct {
 // все найденное, срез до searchLimit — после нее: иначе дубль за пределом
 // среза у источника выше показался бы у нижнего.
 func (f *folderSettings) SearchSources(ctx context.Context, q string) sourcesSearch {
+	return f.searchSources(ctx, q, false)
+}
+
+func (f *folderSettings) searchSources(ctx context.Context, q string, agent bool) sourcesSearch {
 	snap := f.snapshot()
 	rows := sourceRows(snap.cfg)
 	lists := make([]sourcesearch.Found[candidate], len(rows))
@@ -88,7 +92,7 @@ func (f *folderSettings) SearchSources(ctx context.Context, q string) sourcesSea
 			case desktopconfig.KindServer:
 				items, msg = f.searchServer(ctx, r.Source, snap, q)
 			case desktopconfig.KindGDrive:
-				items, msg = f.searchDrive(ctx, r.Source, snap.cfg, q)
+				items, msg = f.searchDriveFor(ctx, r.Source, snap.cfg, q, agent)
 			default:
 				return // папки считает countFolders: их выдача — /api/files/search
 			}

@@ -155,6 +155,7 @@
         <div class="fin-setup-actions">
           <button class="btn primary" id="fin-local-start" type="button">Начать учет на этом компьютере</button>
           <button class="btn" id="fin-local-options" type="button">Подключить другой источник</button>
+          <button class="btn task-help" type="button" data-task-help="local-finance">Как вести журнал</button>
         </div>
         <p class="fin-setup-status" id="fin-local-status" role="status" aria-atomic="true"></p>
       </div>
@@ -351,6 +352,7 @@
         <div class="mk-fc-run">
           <p class="mk-intro">Ozon · расходы и заказы по товарам в кампаниях с оплатой за клик</p>
           <button class="btn" type="button" data-mk-conn>Подключения</button>
+          <button class="btn task-help" type="button" data-task-help="ozon-ads">Как читать отчет</button>
         </div>
         <form class="mk-plan-in" id="ads-form">
           <label>Кабинет <select class="mk-sel" id="ads-cab" required></select></label>
@@ -668,6 +670,10 @@
     <div class="problems-view" id="problems-view" data-view="problems"></div>
 
     <p class="muted" data-view="storage">Сколько места занимает то, что окно копит на диске. Каждый пункт очищается отдельно и называет, что пропадет. Настройки, источники, ключи и «Доступы» здесь не затрагиваются.</p>
+    <div class="storage-actions" data-view="storage">
+      <button class="btn task-help" type="button" data-task-help="storage">Как открыть расположение</button>
+      <button class="btn" type="button" id="open-file-actions" hidden>История действий с файлами</button>
+    </div>
     <ul class="conn-list storage-list" id="storage-list" data-view="storage"></ul>
 
 
@@ -860,10 +866,66 @@
     </div>
     </div>
   </aside>
+  <dialog class="more-card chat-note-dialog" id="chat-note-dialog" aria-labelledby="chat-note-heading">
+    <h2 id="chat-note-heading">Заметка из ответа</h2>
+    <form id="chat-note-form">
+      <fieldset id="chat-note-fields">
+        <label for="chat-note-title">Заголовок</label>
+        <input id="chat-note-title" type="text" required autocomplete="off" aria-describedby="chat-note-title-hint">
+        <small id="chat-note-title-hint">Заголовок станет именем файла Markdown.</small>
+        <label for="chat-note-body">Текст заметки</label>
+        <textarea id="chat-note-body" rows="7" required></textarea>
+        <label for="chat-note-folder">Папка</label>
+        <select id="chat-note-folder" aria-describedby="chat-note-folder-hint"></select>
+        <small id="chat-note-folder-hint"></small>
+        <button type="button" class="btn" id="chat-note-add-folder" hidden>Подключить папку</button>
+      </fieldset>
+      <div class="chat-note-actions">
+        <button type="button" class="btn" id="chat-note-cancel">Отмена</button>
+        <button type="submit" class="btn primary" id="chat-note-save" disabled>Сохранить заметку</button>
+      </div>
+    </form>
+    <div id="chat-note-result" hidden>
+      <p class="chat-note-saved">Заметка сохранена</p>
+      <p id="chat-note-path"></p>
+      <p id="chat-note-index" role="status"></p>
+      <div class="chat-note-actions">
+        <button type="button" class="btn primary" id="chat-note-open">Открыть заметку</button>
+        <button type="button" class="btn" id="chat-note-find" hidden>Найти по заголовку</button>
+        <button type="button" class="btn" id="chat-note-retry" hidden>Повторить обновление поиска</button>
+        <button type="button" class="btn" id="chat-note-done">Готово</button>
+      </div>
+    </div>
+    <p id="chat-note-error" role="alert" tabindex="-1" hidden></p>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <dialog class="task-guide" id="task-guide" data-esc-own aria-labelledby="task-guide-title">
+    <header class="task-guide-header">
+      <h2 id="task-guide-title"></h2>
+      <form method="dialog"><button class="btn" type="submit" autofocus>Закрыть справку</button></form>
+    </header>
+    <div class="task-guide-content">
+      <p id="task-guide-lead"></p>
+      <ol id="task-guide-steps"></ol>
+    </div>
+  </dialog>
+
+  <dialog class="task-guide" id="file-actions" data-esc-own aria-labelledby="file-actions-title">
+    <header class="task-guide-header">
+      <h2 id="file-actions-title"></h2>
+      <button class="btn" id="file-actions-close" type="button" autofocus>Закрыть</button>
+    </header>
+    <div class="task-guide-content">
+      <div id="file-actions-body"></div>
+      <p id="file-actions-status" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
 
   <script src="finsource.js"></script>
   <script src="help.js"></script>
+  <script src="chatnote.js"></script>
   <script src="app.js"></script>
+  <script src="filecopy.js"></script>
 </body>
 </html>
