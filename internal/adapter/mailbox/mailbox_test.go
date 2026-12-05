@@ -68,16 +68,19 @@ func TestAppendSince(t *testing.T) {
 
 // Двое пишут сразу (телефон и компьютер): ни одно сообщение не теряется, номера разные.
 func TestAppendConcurrent(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	st, _, id := setup(t)
+	start := make(chan struct{})
 	var wg sync.WaitGroup
 	for range 6 {
 		wg.Go(func() {
+			<-start
 			if _, err := st.Append(ctx, id, msg(t, "a", domain.MailPhone, randText())); err != nil {
 				t.Error(err)
 			}
 		})
 	}
+	close(start)
 	wg.Wait()
 	p, _ := st.Since(ctx, id, 0, 0)
 	all := p.Messages
