@@ -84,6 +84,6 @@ func extractionError(err error) error {
 	case errors.Is(err, extractcache.ErrPDFPageProtocol):
 		return fmt.Errorf("обновите DVK, чтобы открыть постраничный текст: %w", err)
 	default:
-		return errors.New("Не удалось извлечь текст страницы. Откройте PDF в системной программе.")
+		return errors.New("не удалось извлечь текст страницы. Откройте PDF в системной программе")
 	}
 }
