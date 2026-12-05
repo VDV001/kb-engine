@@ -74,6 +74,8 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   In **Ozon → Магазин**, importing a cost table shows which prices changed and
   which rows need fixing. Use **«Последний отчет импорта»** or the report number
   to reopen the result after restarting DVK.
+  In **Ozon → Реклама**, **«История наблюдений»** shows local bid snapshots and
+  daily SKU results. Choose one day when loading statistics to add a daily result.
   The **Help** module explains window workflows, keyboard shortcuts, and
   terminal commands. Search by task («записать доход», «конкурентная ставка»).
   Enter copies the selected command.

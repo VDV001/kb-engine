@@ -13,6 +13,7 @@ const report = {
   campaign: '42', model: 'CPC', from: '2026-11-02', to: '2026-11-03',
   loadedAt: '2026-11-04T07:00:00Z', bidsAt: '2026-11-04T07:00:02Z',
   bidsWarnings: ['Конкурентные ставки не удалось загрузить полностью.'],
+  historyWarning: 'Последнее наблюдение не удалось сохранить.',
   rows: [
     { sku: '101', impressions: 100, clicks: 20, ctr: 20, carts: 0, orders: 2,
       soldUnits: 3, spend: '60.00', sales: '500.00', actualDrr: 12, overallDrr: 5,
@@ -29,6 +30,8 @@ async function scenario(browser, width) {
     await page.addInitScript(savedReport => {
       const readAccents = () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}');
       window.adsCalls = [];
+      window.historyCalls = [];
+      let delayed = false;
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }),
         Tabs: async () => [],
@@ -44,6 +47,21 @@ async function scenario(browser, width) {
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
           return savedReport;
+        },
+        MarketsOzonAdsHistory: async (cabinet, campaign, sku) => {
+          window.historyCalls.push([cabinet, campaign, sku]);
+          if (window.failNextHistory) { window.failNextHistory = false; throw new Error('История недоступна'); }
+          if (sku === '101') return {
+            bidSnapshots: [{ at: '2026-11-04T07:00:02Z', currentBid: '10' }],
+            dailyResults: [{ date: '2026-11-03', loadedAt: '2026-11-04T07:00:00Z', impressions: 120, clicks: 0, orders: 0, spend: '0.00', ctr: 0 }],
+          };
+          if (!delayed) {
+            delayed = true;
+            return new Promise(resolve => { window.finishOldHistory = () => resolve({
+              bidSnapshots: [{ at: '2026-11-04T06:00:00Z', currentBid: '999' }], dailyResults: [],
+            }); });
+          }
+          return { bidSnapshots: [], dailyResults: [] };
         },
         // The Go unit tests cover the calculations. This stub checks routing
         // from the native report row and renders the values returned by Wails.
@@ -83,6 +101,7 @@ async function scenario(browser, width) {
       '—', '—', '—', '100', '0', '0 %', '—', '—', '—', '0,00', '—', '—', '—',
     ]);
     await expect(page.locator('#ads-bid-note')).toContainText('Конкурентные ставки не удалось загрузить полностью.');
+    await expect(page.locator('#ads-bid-note')).toContainText('Последнее наблюдение не удалось сохранить.');
 
     const card = page.locator('#ads-scenario');
     const choice = card.getByLabel('SKU');
@@ -113,12 +132,56 @@ async function scenario(browser, width) {
       await page.screenshot({ path: join(output, `ozon-ads-scenario-${width}.png`) });
     }
 
+    const history = page.locator('#ads-history');
+    const historySKU = history.getByLabel('SKU в истории');
+    const bids = history.getByRole('region', { name: 'Таблица снимков ставок' });
+    const days = history.getByRole('region', { name: 'Таблица результатов по дням' });
+    await history.getByText('История наблюдений', { exact: true }).click();
+    await expect(historySKU).toHaveValue('101');
+    await expect(bids.locator('tbody td')).toHaveText(['10 ₽', '—']);
+    await expect(days.locator('tbody th')).toHaveText('2026-11-03');
+    await expect(days.locator('tbody td').first()).toHaveText('120');
+    await expect(days.locator('tbody td').nth(3)).toHaveText('0');
+    await expect(days.locator('tbody td').nth(5)).toHaveText('—');
+    await expect(history).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+    assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(await bids.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (output) {
+      await days.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(output, `ozon-ads-history-${width}.png`) });
+    }
+
+    await historySKU.selectOption('102');
+    await expect(history.getByRole('status')).toContainText('Читаю историю');
+    await historySKU.selectOption('101');
+    await expect(bids.locator('tbody td').first()).toHaveText('10 ₽');
+    await page.evaluate(() => window.finishOldHistory());
+    await expect(bids.locator('tbody td').first()).toHaveText('10 ₽');
+    await expect(history).not.toContainText('999');
+    await expect(choice).toHaveValue('101');
+    await expect(target).toHaveValue('12,5');
+
+    await historySKU.selectOption('102');
+    await expect(history).toContainText('Снимков ставок пока нет');
+    await expect(history).toContainText('Выберите один день');
+    await page.evaluate(() => { window.failNextHistory = true; });
+    const refresh = history.getByRole('button', { name: 'Обновить историю' });
+    await refresh.click();
+    await expect(history.getByRole('status')).toContainText('История недоступна');
+    await refresh.click();
+    await expect(history).toContainText('Дневных результатов пока нет');
+    assert.deepEqual(await page.evaluate(() => window.historyCalls), [
+      ['fixture', '42', '101'], ['fixture', '42', '102'], ['fixture', '42', '101'],
+      ['fixture', '42', '102'], ['fixture', '42', '102'], ['fixture', '42', '102'],
+    ]);
+
     await choice.selectOption('102');
     await calculate.click();
     await expect(card.locator('#ads-scenario-answer p').first()).toContainText('потолок расхода 0,00 ₽ · сценарный ДРР —');
     await expect(card).toContainText('Предел ставки для заданного ДРР недоступен без кликов и суммы продаж.');
     await page.locator('#ads-q').fill('не существует');
     await expect(card).toBeHidden();
+    await expect(history).toBeHidden();
     await expect(page.locator('#ads-count')).toContainText('не найдены');
 
     await page.locator('#open-prefs').click();
@@ -129,8 +192,9 @@ async function scenario(browser, width) {
     await page.locator('#close-settings').click();
     await page.locator('#ads-q').fill('');
     await expect(card).toHaveCSS('background-image', 'none');
+    await expect(history).toHaveCSS('background-image', 'none');
     assert.deepEqual(errors, []);
-    console.log(`Chromium desktop ${width}px: CPC statistics, three bids, target DRR and appearance toggle — OK`);
+    console.log(`Chromium desktop ${width}px: CPC statistics, three bids, target DRR, history and appearance toggle — OK`);
   } finally {
     await page.close();
   }
