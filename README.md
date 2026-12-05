@@ -129,6 +129,8 @@ Built with TDD + DDD + Clean Architecture. Design notes:
 
 ## DVK user workflows
 
+See the [v0.50.0 changelog](CHANGELOG.md#0500--2026-12-06) for the file, help, Ozon and MCP changes.
+
 Use the built-in **«Справка»** to find instructions by task. See the
 [DVK workflow guide](docs/dvk-user-workflows.md) for step-by-step help with
 documents, chat, file copies, finance and Ozon reports. The
