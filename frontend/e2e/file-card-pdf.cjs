@@ -25,7 +25,9 @@ async function exercise(browser, width, windows, theme) {
       window.pdfCalls = [];
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }), Tabs: async () => [], Modules: async () => [],
-        Accents: async () => ({ off: [] }), IndexStatus: async () => ({ indexed: 2, skipped: 0 }),
+        Accents: async () => JSON.parse(sessionStorage.getItem('pdf-look') || '{"off":[]}'),
+        SetAccents: async value => sessionStorage.setItem('pdf-look', JSON.stringify(value)),
+        IndexStatus: async () => ({ indexed: 2, skipped: 0 }),
         UpdateState: async () => ({}), ServerStates: async () => [],
         FileCard: async (path) => ({
           ref: path === ref.path ? ref : other,
@@ -34,6 +36,7 @@ async function exercise(browser, width, windows, theme) {
         }),
         FilePDFPage: async (selected, page, offset) => {
           window.pdfCalls.push([selected.revision, page, offset]);
+          if (page === 3 && window.partialPDF) return { page, pages: 3, text: '', status: 'partial' };
           if (page === 3) throw new Error('Файл изменился. Выберите его снова.');
           const status = page === 2 ? 'ocr' : 'text';
           return { reference: { ...selected, page }, page, pages: 3, status,
@@ -83,6 +86,14 @@ async function exercise(browser, width, windows, theme) {
     }
     assert.ok(await card.evaluate((el) => el.scrollWidth <= el.clientWidth));
     if (output) await page.screenshot({ path: join(output, `file-card-pdf-${width}-${theme}.png`) });
+    await card.getByRole('button', { name: 'Оформление текста' }).click();
+    const sizes = page.getByRole('group', { name: 'Размер текста PDF' });
+    await sizes.getByRole('button', { name: 'Крупный' }).click();
+    await expect(sizes.getByRole('button', { name: 'Крупный' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(sizes.getByRole('button', { name: 'Крупный' })).toBeFocused();
+    await page.locator('#close-settings').click();
+    await expect(card.getByRole('button', { name: 'Оформление текста' })).toBeFocused();
+    await expect(card.locator('.doc-text')).toHaveCSS('font-size', '17px');
 
     await card.getByRole('button', { name: 'Следующая страница' }).click();
     await expect(card).toContainText('Файл изменился. Выберите его снова.');
@@ -96,6 +107,16 @@ async function exercise(browser, width, windows, theme) {
     assert.deepEqual(await page.evaluate(() => window.pdfCalls),
       [['open', 'test-checksum', false], ['test-checksum', 1, 0], ['test-checksum', 1, 12], ['test-checksum', 2, 0], ['test-checksum', 3, 0],
        ['open', 'test-checksum', false], ['open', 'other-checksum', true]]);
+    await page.evaluate(() => { window.partialPDF = true; });
+    await card.getByRole('button', { name: 'Читать по страницам' }).click();
+    await card.getByRole('spinbutton', { name: 'Страница' }).fill('3');
+    await card.getByRole('button', { name: 'Перейти' }).click();
+    await expect(card).toContainText('Не удалось извлечь текст страницы');
+    await expect(card.locator('.doc-text')).toBeEmpty();
+    await page.reload();
+    await page.locator('#open-prefs').click();
+    await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    await expect(sizes.getByRole('button', { name: 'Крупный' })).toHaveAttribute('aria-pressed', 'true');
     assert.deepEqual(errors, []);
     console.log(`${width}px ${windows ? 'Windows' : 'macOS'} ${theme}: file details, PDF navigation and revision handling — OK`);
   } finally {

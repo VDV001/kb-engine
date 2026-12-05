@@ -16,6 +16,8 @@ async function open(browser, width, colorScheme) {
   await page.addInitScript(() => {
     let runs = 0, accents = { off: [] };
     window.unitRequests = [];
+    window.unitExcelRequests = [];
+    window.unitPendingPeriods = [];
     window.imageRequests = [];
     window.imageSettingsReads = 0;
     let imageSettings = { url: '', model: '', hasKey: false };
@@ -23,7 +25,11 @@ async function open(browser, width, colorScheme) {
       cancelled: 0, refuse: 0, refused: 0, stock: 9, delivered: 3, returned: 0, onAccount: 1850 };
     const cabinet = () => ({
       source: 'ozon', path: 'test-store', file: 'Тестовый кабинет', period: '01.11–07.11', periodDays: 7,
-      from: '2026-11-01', to: '2026-11-07', counts: {}, hints: {}, problems: [], total: values,
+      from: window.unitReloadFrom || (window.unitOtherYear ? '2027-11-01' : '2026-11-01'),
+      to: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
+      windowFrom: window.unitOtherYear ? '2027-10-01' : '2026-10-01',
+      windowTo: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
+      counts: {}, hints: {}, problems: [], total: values,
       products: [{ ...values, name: 'Тестовый товар', sku: '11', article: 'test-11', scheme: 'FBO', avgPrice: 1000, reviews: 0, issues: [],
         money: { hasCost: true, unitCost: 350, sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
         unitExpenses: { logistics: ++runs === 1 ? 101.15 : 140, commission: 15, acquiring: 0, returns: 30 } },
@@ -36,6 +42,10 @@ async function open(browser, width, colorScheme) {
       IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }), MarketsRead: async () => ({}),
       Connections: async () => [{ id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' }],
       MarketsOzon: async () => cabinet(),
+      MarketsOzonPeriod: (path, from, to) => new Promise((resolve, reject) => {
+        const snapshot = { ...cabinet(), path, from, to, period: 'Устаревший ответ периода' };
+        window.unitPendingPeriods.push({ resolve: () => resolve(snapshot), reject });
+      }),
       MarketsUnitEconomics: async fields => {
         window.unitRequests.push(fields);
         if (fields.cost === '0' && fields.commission === '100') {
@@ -43,6 +53,10 @@ async function open(browser, width, colorScheme) {
             breakEvenReason: 'сумма процентных расходов составляет 100% или больше' };
         }
         return { profit: '390.00', margin: '39.00', roi: '111.43', breakEven: '540.01' };
+      },
+      MarketsUnitEconomicsExcel: async request => {
+        window.unitExcelRequests.push(request);
+        return 'fixture.xlsx';
       },
       ChatSettings: async () => ({}),
       SetChatSettings: async () => {},
@@ -171,6 +185,75 @@ async function verifyOwnImage(page, width, scheme) {
   console.log(`${width}px/${scheme}: пресет, сохранение черновика, первый запуск и пропорция файла — OK`);
 }
 
+async function verifyPeriodBoundaries(page) {
+  const form = page.locator('form[data-sh-unit]');
+  const calculate = form.getByRole('button', { name: 'Рассчитать' });
+  const excel = form.getByRole('button', { name: 'Сохранить Excel' });
+  const date = page.locator('#sh-d1');
+  const old = await date.inputValue();
+  const year = old.slice(0, 4);
+  const revised = `${year}-11-02`;
+  const reloaded = `${year}-10-22`;
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+
+  await date.fill(revised);
+  const editing = { calculate: await calculate.isDisabled(), excel: await excel.isDisabled() };
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(1);
+  await expect(page.locator('#sh-period-status')).toContainText('Применяю выбранные даты');
+  await expect(form).toHaveAttribute('aria-busy', 'true');
+  const pending = { calculate: await calculate.isDisabled(), excel: await excel.isDisabled() };
+  await page.evaluate(() => window.unitPendingPeriods[0].reject(new Error('ошибка тестового периода')));
+  await expect(page.locator('#mk-err')).toContainText('ошибка тестового периода');
+  const restored = await date.inputValue();
+  await expect(excel).toBeEnabled();
+  await expect(form).toHaveAttribute('aria-busy', 'false');
+  await expect(form.locator('output')).toContainText('390,00');
+
+  // A new request is delayed while a full refresh of the same path succeeds.
+  await date.fill(revised);
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(2);
+  await page.evaluate(value => { window.unitReloadFrom = value; }, reloaded);
+  await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+  await expect(date).toHaveValue(reloaded);
+  await page.evaluate(async () => {
+    window.unitPendingPeriods[1].resolve();
+    await new Promise(requestAnimationFrame);
+  });
+  assert.deepEqual({
+    editing, pending, restored,
+    current: await date.inputValue(),
+    stale: (await page.locator('#sh-file').textContent()).includes('Устаревший ответ периода'),
+  }, {
+    editing: { calculate: true, excel: true },
+    pending: { calculate: true, excel: true },
+    restored: old, current: reloaded, stale: false,
+  });
+  await expect(excel).toBeDisabled();
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+  assert.equal(await page.evaluate(() => window.unitExcelRequests.length), 1);
+
+  // Changing the selected product during a period request is intentional.
+  await date.fill(revised);
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(3);
+  await page.locator('#sh-results').getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+  await expect(page.locator('#sh-card').getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  await page.evaluate(() => window.unitPendingPeriods[2].resolve());
+  await expect(form).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#sh-card').getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  await expect(date).toHaveValue(revised);
+  await expect(excel).toBeDisabled();
+  await form.locator('[name="cost"]').fill('270');
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+  await excel.click();
+  await expect.poll(() => page.evaluate(() => window.unitExcelRequests.length)).toBe(2);
+  const current = await page.evaluate(() => window.unitExcelRequests[1]);
+  assert.equal(current.product.sku, '22');
+  assert.equal(current.product.from, revised);
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -200,15 +283,45 @@ async function run(browser, width, scheme) {
     await expect(field('returns')).toHaveValue('75');
     await expect(field('lastMile')).toHaveValue('25');
     await expect(source('lastMile')).toHaveText('Вручную');
+    const excel = form.getByRole('button', { name: 'Сохранить Excel' });
+    await expect(excel).toBeDisabled();
     await form.getByRole('button', { name: 'Рассчитать' }).click();
     await expect(form.locator('output')).toContainText('390,00');
+    await expect(excel).toBeEnabled();
+    await excel.click();
+    await expect.poll(() => page.evaluate(() => window.unitExcelRequests.length)).toBe(1);
+    const report = await page.evaluate(() => window.unitExcelRequests[0]);
+    assert.equal(report.product.sku, '11');
+    assert.equal(report.product.period, '01.11–07.11');
+    assert.equal(report.product.from, '2026-11-01');
+    assert.equal(report.product.to, '2026-11-07');
+    assert.equal(report.fields.lastMile, '25');
+    assert.equal(report.fields.storage, '');
+    assert.equal(report.sources.lastMile, 'Вручную');
+    await expect(page.getByText('fixture.xlsx')).toBeVisible();
+    if (output) {
+      await excel.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(output, `unit-economics-excel-${width}-${scheme}.png`) });
+    }
+    const table = page.locator('#sh-results');
+    await table.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+    await page.locator('.sh-unit > summary').click();
+    await expect(excel).toBeDisabled();
+    await table.getByRole('row', { name: /Тестовый товар/ }).locator('td').first().click();
+    await expect(excel).toBeEnabled();
     await expect(form.locator('output')).toContainText('ROI: 111,43 %');
     await expect(form.locator('output')).toContainText('Цена безубыточности: 540,01 ₽');
     await form.getByText('Как считаются ROI и цена безубыточности').click();
     await expect(form.getByText(/одну выкупленную штуку/)).toBeVisible();
     assert.equal(await page.evaluate(() => window.unitRequests.at(-1).returns), '75');
     assert.equal(await page.evaluate(() => window.unitRequests.at(-1).lastMile), '25');
+    await page.evaluate(() => { window.unitOtherYear = true; });
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await expect(field('lastMile')).toHaveValue('25');
+    await expect(excel).toBeDisabled();
+    await expect(form.locator('output')).toBeEmpty();
     await field('cost').fill('0');
+    await expect(excel).toBeDisabled();
     await field('commission').fill('100');
     await form.getByRole('button', { name: 'Рассчитать' }).click();
     await expect(form.locator('output')).toContainText('ROI: — (себестоимость равна нулю)');
@@ -242,6 +355,8 @@ async function run(browser, width, scheme) {
       await page.screenshot({ path: join(output, `unit-economics-${width}-${scheme}.png`) });
     }
     await verifyOwnImage(page, width, scheme);
+    await verifyPeriodBoundaries(page);
+    console.log(`${width}px/${scheme}: период pending, откат, поздний ответ и выбранный SKU — OK`);
     assert.deepEqual(errors, []);
     console.log(`${width}px/${scheme}: источники, резерв, reload, расчет, сброс и палитра Ozon — OK`);
   } finally {
