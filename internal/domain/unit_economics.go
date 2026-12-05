@@ -9,6 +9,15 @@ import (
 // ErrInvalidUnitEconomics means the inputs cannot describe a single sale.
 var ErrInvalidUnitEconomics = errors.New("юнит-экономика")
 
+var (
+	// ErrUnitBreakEvenRates marks a scenario without positive contribution from a higher price.
+	ErrUnitBreakEvenRates = errors.New("сумма процентных расходов составляет 100% или больше")
+	// ErrUnitBreakEvenRange marks a break-even price outside the supported money range.
+	ErrUnitBreakEvenRange = errors.New("цена безубыточности выходит за предел суммы")
+)
+
+const unitRateWhole int64 = 10_000
+
 // UnitEconomicsInput describes one completed sale. Fixed expenses are amounts
 // per sale, percentage expenses are basis points of the sale price.
 type UnitEconomicsInput struct {
@@ -18,7 +27,9 @@ type UnitEconomicsInput struct {
 
 // UnitEconomics is a validated estimate of the profit on one completed sale.
 type UnitEconomics struct {
-	price, profit Money
+	price, profit, cost Money
+	fixed               int64
+	rates               [4]int64
 }
 
 // NewUnitEconomics deducts fixed expenses and rounds each percentage expense to
@@ -51,24 +62,29 @@ func NewUnitEconomics(in UnitEconomicsInput) (*UnitEconomics, error) {
 			return nil, err
 		}
 	}
-	for _, entry := range []struct {
+	fixed := total
+	var rates [4]int64
+	for i, entry := range [...]struct {
 		name string
 		rate int64
 	}{
 		{"комиссия", in.CommissionBP}, {"эквайринг", in.AcquiringBP},
 		{"реклама", in.AdvertisingBP}, {"налог", in.TaxBP},
 	} {
-		const whole = 10_000
-		if entry.rate < 0 || entry.rate > whole {
+		if entry.rate < 0 || entry.rate > unitRateWhole {
 			return nil, fmt.Errorf("%w: %s: ставка должна быть от 0 до 100 %%", ErrInvalidUnitEconomics, entry.name)
 		}
-		// Split the price before multiplying to avoid overflowing int64.
-		amount := price/whole*entry.rate + (price%whole*entry.rate+whole/2)/whole
-		if err := add(entry.name, amount); err != nil {
+		rates[i] = entry.rate
+		if err := add(entry.name, roundedUnitFee(price, entry.rate)); err != nil {
 			return nil, err
 		}
 	}
-	return &UnitEconomics{price: in.Price, profit: NewMoney(price - total)}, nil
+	return &UnitEconomics{price: in.Price, profit: NewMoney(price - total), cost: in.Cost, fixed: fixed, rates: rates}, nil
+}
+
+func roundedUnitFee(price, rate int64) int64 {
+	// Split the price before multiplying to avoid overflowing int64.
+	return price/unitRateWhole*rate + (price%unitRateWhole*rate+unitRateWhole/2)/unitRateWhole
 }
 
 // Profit returns the net amount left from one sale under the supplied assumptions.
@@ -77,4 +93,50 @@ func (e *UnitEconomics) Profit() Money { return e.profit }
 // Margin returns profit as a percentage of the sale price.
 func (e *UnitEconomics) Margin() float64 {
 	return float64(e.profit.Kopecks()) * 100 / float64(e.price.Kopecks())
+}
+
+// ROI returns profit as a percentage of the acquisition cost of one sale.
+// A zero acquisition cost gives no defined percentage.
+func (e *UnitEconomics) ROI() (float64, bool) {
+	if e.cost.IsZero() {
+		return 0, false
+	}
+	return float64(e.profit.Kopecks()) * 100 / float64(e.cost.Kopecks()), true
+}
+
+// BreakEvenPrice returns the first positive price from which all higher prices
+// also cover the supplied expenses. Profit at adjacent kopecks is not
+// monotonic because each percentage fee is rounded independently.
+func (e *UnitEconomics) BreakEvenPrice() (Money, error) {
+	gain := unitRateWhole
+	for _, rate := range e.rates {
+		gain -= rate
+	}
+	if gain <= 0 {
+		return Money{}, ErrUnitBreakEvenRates
+	}
+	var lastLoss int64
+	for remainder := range unitRateWhole {
+		left := remainder
+		for _, rate := range e.rates {
+			left -= roundedUnitFee(remainder, rate)
+		}
+		if left >= e.fixed {
+			continue
+		}
+		// Adding 10,000 kopecks to a price increases the amount left by
+		// exactly gain. Each remainder thus has its own arithmetic series.
+		maxBlocks := (math.MaxInt64 - remainder) / unitRateWhole
+		if maxBlocks*gain+left < e.fixed {
+			lastLoss = max(lastLoss, maxBlocks*unitRateWhole+remainder)
+			continue
+		}
+		// The bound above also proves that e.fixed-left fits in int64.
+		lossBlocks := (e.fixed - left - 1) / gain
+		lastLoss = max(lastLoss, lossBlocks*unitRateWhole+remainder)
+	}
+	if lastLoss == math.MaxInt64 {
+		return Money{}, ErrUnitBreakEvenRange
+	}
+	return NewMoney(lastLoss + 1), nil
 }

@@ -362,6 +362,7 @@
           <button class="btn mk-main" type="submit" id="ads-load" disabled>Загрузить статистику</button>
         </form>
         <p class="mk-fc-note" id="ads-note" role="status"></p>
+        <button class="btn mk-ads-retry" id="ads-retry" type="button" hidden>Повторить загрузку кампаний</button>
         <div class="mk-ads-summary" id="ads-summary" hidden></div>
         <div id="ads-details" hidden>
           <p class="mk-fc-note" id="ads-bid-note"></p>
@@ -394,6 +395,32 @@
             <div id="ads-scenario-answer" class="mk-ads-answer" aria-live="polite"></div>
             <p class="mk-fc-note">Сохраняем число кликов и продажи в продвижении за выбранный период. Потолок расхода = ставка × клики, если каждый клик стоит не дороже ставки. Сценарный ДРР = потолок расхода ÷ те же продажи. В аукционе Ozon фактическая цена клика зависит от стратегии.</p>
             <p class="mk-fc-note">Для прогноза показов, CTR и заказов нужно накопить дневную историю ставок и результатов по SKU. Для сравнения доступны сохраненные наблюдения ниже.</p>
+          </section>
+          <section class="mk-ads-scenario" id="ads-profitability" aria-labelledby="ads-profit-title" hidden>
+            <h3 id="ads-profit-title">Окупаемость рекламы</h3>
+            <p class="mk-fc-note">Укажите затраты на проданную единицу за период отчета. Включите себестоимость, комиссии и прочие затраты на продажу. Расход этой кампании DVK вычитает отдельно.</p>
+            <form class="mk-plan-in" id="ads-profit-form">
+              <label>SKU для расчета <select class="mk-sel" id="ads-profit-sku"></select></label>
+              <label>Затраты без рекламы, ₽ за шт. <input id="ads-profit-cost" inputmode="decimal" maxlength="32"></label>
+              <button class="btn mk-main" type="submit">Рассчитать окупаемость</button>
+            </form>
+            <p class="mk-fc-note" id="ads-profit-basis"></p>
+            <div class="ads-profit-results" aria-live="polite">
+              <div data-profit-product></div>
+              <div data-profit-campaign></div>
+              <p id="ads-profit-note" hidden></p>
+            </div>
+            <section class="ads-bid-advice" id="ads-bid-advice" aria-labelledby="ads-bid-advice-title" hidden>
+              <h4 id="ads-bid-advice-title">Ориентир по ставке</h4>
+              <p id="ads-bid-advice-status" role="status"></p>
+              <dl id="ads-bid-advice-values"></dl>
+              <details>
+                <summary>Как рассчитан ориентир</summary>
+                <p class="mk-fc-note" id="ads-bid-advice-method"></p>
+              </details>
+            </section>
+            <p class="mk-fc-note">Расчет использует атрибуцию Ozon. В итоге кампании учитываются все SKU отчета. Затраты вводятся вручную для этого отчета.</p>
+            <button class="btn" type="button" id="ads-profit-copy" hidden>Скопировать вопрос для чата</button>
           </section>
           <details class="mk-ads-history" id="ads-history" hidden>
             <summary>История наблюдений</summary>

@@ -16,6 +16,9 @@ async function open(browser, width, colorScheme) {
   await page.addInitScript(() => {
     let runs = 0, accents = { off: [] };
     window.unitRequests = [];
+    window.imageRequests = [];
+    window.imageSettingsReads = 0;
+    let imageSettings = { url: '', model: '', hasKey: false };
     const values = { ordered: 3, orderedSum: 3000, buyout: 1, boughtOut: 3, boughtSum: 3000, cancel: 0,
       cancelled: 0, refuse: 0, refused: 0, stock: 9, delivered: 3, returned: 0, onAccount: 1850 };
     const cabinet = () => ({
@@ -33,7 +36,30 @@ async function open(browser, width, colorScheme) {
       IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }), MarketsRead: async () => ({}),
       Connections: async () => [{ id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' }],
       MarketsOzon: async () => cabinet(),
-      MarketsUnitEconomics: async fields => { window.unitRequests.push(fields); return { profit: '390.00', margin: '39.00' }; },
+      MarketsUnitEconomics: async fields => {
+        window.unitRequests.push(fields);
+        if (fields.cost === '0' && fields.commission === '100') {
+          return { profit: '-125.00', margin: '-12.50', roiUnavailable: 'себестоимость равна нулю',
+            breakEvenReason: 'сумма процентных расходов составляет 100% или больше' };
+        }
+        return { profit: '390.00', margin: '39.00', roi: '111.43', breakEven: '540.01' };
+      },
+      ChatSettings: async () => ({}),
+      SetChatSettings: async () => {},
+      ImageSettings: async () => {
+        if (++window.imageSettingsReads === 1) {
+          return new Promise(resolve => { window.resolveShopImageSettings = () => resolve({ url: '', model: '', hasKey: false }); });
+        }
+        return imageSettings;
+      },
+      SetImageSettings: async (url, model, key) => {
+        imageSettings = { url, model, hasKey: key === 'only-a-test-key' };
+      },
+      MarketsImageGenerate: async (...args) => {
+        window.imageRequests.push(args);
+        return { data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/W8sAAAAASUVORK5CYII=',
+          cost: '0.07', model: imageSettings.model };
+      },
     } } };
   });
   await page.route('**/*', route => {
@@ -109,6 +135,42 @@ async function checkShopSplit(page, width, scheme) {
   console.log(`${width}px/${scheme}: таблица, ширина, стрелка и выбранный товар — OK`);
 }
 
+async function verifyOwnImage(page, width, scheme) {
+  // A background read from Shop is deliberately held while the form is edited.
+  await expect.poll(() => page.evaluate(() => !!window.resolveShopImageSettings)).toBe(true);
+  await page.getByRole('button', { name: 'Настроить свою модель' }).click();
+  await expect.poll(() => page.evaluate(() => window.imageSettingsReads)).toBeGreaterThan(1);
+  const provider = page.getByLabel('Модель и шлюз');
+  await expect(provider).toBeFocused();
+  const key = page.getByLabel('API-ключ выбранного шлюза');
+  await provider.selectOption('openrouter-2');
+  await key.fill('only-a-test-key');
+  await page.evaluate(async () => {
+    window.resolveShopImageSettings();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(provider).toHaveValue('openrouter-2');
+  await expect(key).toHaveValue('only-a-test-key');
+  await page.locator('#chat-settings-save').click();
+  await expect(page.locator('#img-key-saved')).toBeVisible();
+  await expect(key).toHaveValue('');
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  const own = page.getByRole('button', { name: 'Нарисовать своей моделью' });
+  await expect(own).toBeDisabled();
+  await page.getByLabel('Задание для своей модели').fill('Тестовое задание без запроса во внешний шлюз');
+  await expect(own).toBeEnabled();
+  await own.click();
+  await expect(page.getByText('1 × 1 px')).toBeVisible();
+  await expect(page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.')).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => window.imageRequests), [['test-store', '11', 'Тестовое задание без запроса во внешний шлюз']]);
+  if (output) {
+    await page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(output, `own-image-${width}-${scheme}.png`) });
+  }
+  console.log(`${width}px/${scheme}: пресет, сохранение черновика, первый запуск и пропорция файла — OK`);
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -116,7 +178,7 @@ async function run(browser, width, scheme) {
     await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
     await checkShopSplit(page, width, scheme);
-    await page.locator('.sh-unit summary').click();
+    await page.locator('.sh-unit > summary').click();
     const form = page.locator('form[data-sh-unit]');
     const field = name => form.locator(`[name="${name}"]`);
     const source = name => form.locator(`[data-sh-unit-source="${name}"]`);
@@ -124,20 +186,41 @@ async function run(browser, width, scheme) {
     await expect(field('acquiring')).toHaveValue('0');
     await expect(source('acquiring')).toHaveText('Начисления Ozon за период');
     await expect(field('storage')).toHaveValue('');
+    await expect(field('lastMile')).toHaveValue('');
+    await expect(source('lastMile')).toHaveText('Нет данных');
     await expect(source('storage')).toHaveText('Нет данных');
     await expect(field('returns')).toHaveValue('50,58');
     await expect(form.locator('[data-sh-unit-returns-fact]')).toContainText('30 ₽');
     await field('logistics').fill('200');
     await expect(field('returns')).toHaveValue('100');
     await field('returns').fill('75');
+    await field('lastMile').fill('25');
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
     await expect(field('logistics')).toHaveValue('200');
     await expect(field('returns')).toHaveValue('75');
+    await expect(field('lastMile')).toHaveValue('25');
+    await expect(source('lastMile')).toHaveText('Вручную');
     await form.getByRole('button', { name: 'Рассчитать' }).click();
     await expect(form.locator('output')).toContainText('390,00');
+    await expect(form.locator('output')).toContainText('ROI: 111,43 %');
+    await expect(form.locator('output')).toContainText('Цена безубыточности: 540,01 ₽');
+    await form.getByText('Как считаются ROI и цена безубыточности').click();
+    await expect(form.getByText(/одну выкупленную штуку/)).toBeVisible();
     assert.equal(await page.evaluate(() => window.unitRequests.at(-1).returns), '75');
+    assert.equal(await page.evaluate(() => window.unitRequests.at(-1).lastMile), '25');
+    await field('cost').fill('0');
+    await field('commission').fill('100');
+    await form.getByRole('button', { name: 'Рассчитать' }).click();
+    await expect(form.locator('output')).toContainText('ROI: — (себестоимость равна нулю)');
+    await expect(form.locator('output')).toContainText('Цена безубыточности: — (сумма процентных расходов составляет 100% или больше)');
+    assert.equal(await form.locator('output').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    if (output) {
+      await form.locator('output').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(output, `unit-economics-roi-${width}-${scheme}.png`) });
+    }
     await form.getByRole('button', { name: 'Сбросить ручные правки' }).click();
     await expect(field('logistics')).toHaveValue('140');
+    await expect(field('lastMile')).toHaveValue('');
     await expect(field('returns')).toHaveValue('70');
     await expect(form.locator('output')).toBeEmpty();
 
@@ -158,6 +241,7 @@ async function run(browser, width, scheme) {
       await form.locator(".sh-unit-fields").scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(output, `unit-economics-${width}-${scheme}.png`) });
     }
+    await verifyOwnImage(page, width, scheme);
     assert.deepEqual(errors, []);
     console.log(`${width}px/${scheme}: источники, резерв, reload, расчет, сброс и палитра Ozon — OK`);
   } finally {

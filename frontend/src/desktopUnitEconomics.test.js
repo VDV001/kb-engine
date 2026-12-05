@@ -28,7 +28,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
-  it('подставляет расходы из начислений, показывает отсутствие данных и убирает отдельную последнюю милю', () => {
+  it('подставляет начисления и сохраняет отдельно введенную последнюю милю', () => {
     const { edit, product, render } = setup()
     product.unitExpenses = { commission: 15.1, acquiring: 0, logistics: 140 }
     let form = render()
@@ -37,12 +37,14 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(form.elements.logistics.value).toBe('140')
     expect(form.elements.storage.value).toBe('')
     expect(form.elements.storage.placeholder).toBe('—')
-    expect(form.elements.lastMile).toBeUndefined()
+    expect(form.elements.lastMile.value).toBe('')
+    edit('lastMile', '12,50')
     edit('commission', '14')
     product.unitExpenses = { commission: 16, logistics: 155 }
     form = render()
     expect(form.elements.commission.value).toBe('14')
     expect(form.elements.logistics.value).toBe('155')
+    expect(form.elements.lastMile.value).toBe('12,50')
     expect(form.elements.acquiring.value).toBe('')
   })
 
