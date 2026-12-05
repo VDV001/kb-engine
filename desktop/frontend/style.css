@@ -843,16 +843,29 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .chat-view {
   --chat-l: 248px;
   --chat-r: 280px;
-  --chat-area-min: 320px;
+  --chat-area-min: 322px; /* 320 px внутри рамки */
   --chat-grip-width: 12px;
   --chat-pane-room: calc(100% - var(--chat-area-min) - 2 * var(--chat-grip-width));
-  --chat-pane-half: calc(var(--chat-pane-room) / 2);
+  --chat-l-share: clamp(var(--chat-l-min), calc(var(--chat-pane-room) / 2), calc(var(--chat-pane-room) - var(--chat-r-min)));
+  --chat-r-share: calc(var(--chat-pane-room) - var(--chat-l-share));
+  --chat-l-width: min(var(--chat-l), max(var(--chat-l-share), calc(var(--chat-pane-room) - var(--chat-r))));
+  --chat-r-width: min(var(--chat-r), max(var(--chat-r-share), calc(var(--chat-pane-room) - var(--chat-l))));
   min-height: 0;
   margin-top: 16px;
 }
+/* Последний сдвинутый разделитель получает место первым. Желаемая ширина
+   второй панели хранится отдельно и восстанавливается на широком экране. */
+.chat-view[data-pane-priority="l"] {
+  --chat-l-width: min(var(--chat-l), calc(var(--chat-pane-room) - var(--chat-r-min)));
+  --chat-r-width: min(var(--chat-r), calc(var(--chat-pane-room) - var(--chat-l-width)));
+}
+.chat-view[data-pane-priority="r"] {
+  --chat-r-width: min(var(--chat-r), calc(var(--chat-pane-room) - var(--chat-l-min)));
+  --chat-l-width: min(var(--chat-l), calc(var(--chat-pane-room) - var(--chat-r-width)));
+}
 .chat-side, .chat-docs { flex: none; min-height: 0; overflow: hidden; transition: width .3s var(--z-ease), opacity .2s; }
-.chat-side { width: min(var(--chat-l), max(var(--chat-pane-half), calc(var(--chat-pane-room) - var(--chat-r)))); }
-.chat-docs { width: min(var(--chat-r), max(var(--chat-pane-half), calc(var(--chat-pane-room) - var(--chat-l)))); border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
+.chat-side { width: var(--chat-l-width); }
+.chat-docs { width: var(--chat-r-width); border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
 .chat-view.hide-r .chat-side { width: min(var(--chat-l), calc(var(--chat-pane-room) + var(--chat-grip-width))); }
 .chat-view.hide-l .chat-docs { width: min(var(--chat-r), calc(var(--chat-pane-room) + var(--chat-grip-width))); }
 .chat-view.hide-l .chat-side, .chat-view.hide-r .chat-docs { width: 0; opacity: 0; border-width: 0; }

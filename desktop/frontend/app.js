@@ -5620,14 +5620,23 @@ const chatPanes = (() => { try { return JSON.parse(localStorage.getItem("chat-pa
 const saveChatPanes = () => { try { localStorage.setItem("chat-panes", JSON.stringify(chatPanes)); } catch { /* только на сеанс */ } };
 function applyChatPanes() {
   const view = $("#chat-view");
+  view.dataset.panePriority = chatPanes.widthPriority || "";
   for (const [side, pane] of Object.entries(CHAT_PANES)) {
     const p = chatPanes[side] || {};
     const hidden = Boolean(p.hidden);
     $(pane.selector).inert = hidden;
     view.classList.toggle("hide-" + side, hidden);
     view.style.setProperty("--chat-" + side, (p.w || pane.def) + "px");
+    view.style.setProperty("--chat-" + side + "-min", pane.min + "px");
     $("#chat-pane-" + side).setAttribute("aria-pressed", String(!hidden));
   }
+}
+function setChatPaneWidth(side, width) {
+  chatPanes[side] = { ...(chatPanes[side] || {}), w: width };
+  chatPanes.widthPriority = side;
+  const view = $("#chat-view");
+  view.dataset.panePriority = side;
+  view.style.setProperty("--chat-" + side, width + "px");
 }
 function toggleChatPane(side) {
   chatPanes[side] = { ...(chatPanes[side] || {}), hidden: !(chatPanes[side] || {}).hidden };
@@ -5660,8 +5669,7 @@ document.querySelectorAll(".chat-grip").forEach((g) => {
     const move = (ev) => {
       if (ev.pointerId !== pointerId) return;
       const w = snapWidth(side, side === "l" ? w0 + ev.clientX - x0 : w0 - (ev.clientX - x0));
-      chatPanes[side] = { ...(chatPanes[side] || {}), w };
-      view.style.setProperty("--chat-" + side, w + "px");
+      setChatPaneWidth(side, w);
     };
     const finish = (ev) => {
       if (ev.pointerId !== pointerId) return;
@@ -5676,17 +5684,19 @@ document.querySelectorAll(".chat-grip").forEach((g) => {
     g.addEventListener("pointercancel", finish, options);
     g.addEventListener("lostpointercapture", finish, options);
   });
-  g.addEventListener("dblclick", () => { chatPanes[side] = { ...(chatPanes[side] || {}), w: CHAT_PANES[side].def }; saveChatPanes(); applyChatPanes(); });
+  g.addEventListener("dblclick", () => {
+    setChatPaneWidth(side, CHAT_PANES[side].def);
+    saveChatPanes();
+  });
   // Клавиатура: стрелки двигают край по SNAP.
   g.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const c = CHAT_PANES[side], cur = (chatPanes[side] || {}).w || c.def;
+    const c = CHAT_PANES[side], cur = Math.round($(c.selector).getBoundingClientRect().width);
     const grow = (e.key === "ArrowRight") === (side === "l");
     const next = grow ? c.snap.find((x) => x > cur) ?? c.max : [...c.snap].reverse().find((x) => x < cur) ?? c.min;
-    chatPanes[side] = { ...(chatPanes[side] || {}), w: next };
+    setChatPaneWidth(side, next);
     saveChatPanes();
-    applyChatPanes();
   });
 });
 applyChatPanes();
@@ -8264,7 +8274,7 @@ async function shRead(src) {
 const SH_STAGES = [["posts", "отправления за 90 дней"], ["stock", "остатки"], ["accruals", "начисления"], ["returns", "возвраты"]];
 // shLoad: номер последней загрузки кабинета и ее пройденные этапы; событие
 // прежней загрузки (упала, а запоздавший список дочитался) не засчитывается.
-const shLoad = { seq: 0, cur: 0, done: null };
+const shLoad = { seq: 0, intent: 0, cur: 0, done: null };
 if (window.runtime) window.runtime.EventsOn("markets:stage", (ev) => { if (shLoad.done && ev.load === shLoad.cur) { shLoad.done.add(ev.stage); shStagesRender(); } });
 function shStagesRender() {
   const d = shLoad.done;
@@ -8295,30 +8305,35 @@ function shProgress(what, staged, load) {
     t.textContent = done ? `✓ ${done} · ${new Date().toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}` : "";
   };
 }
-// shCabinets — включенные кабинеты Ozon; выбор виден, когда их больше одного.
+// Прогноз и Магазин читают один список, но только Магазин меняет свой селектор.
 async function shCabinets() {
-  let rows = [];
-  try { rows = ((await native().Connections()) || []).filter((c) => c.kind === "ozon" && c.enabled); } catch (_) { /* нет подключений — кнопка ведет их добавить */ }
-  const sel = $("#sh-cab"), cur = shOzon() ? sh.v.path : sel.value;
-  sel.innerHTML = rows.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
-  if (rows.some((c) => c.id === cur)) sel.value = cur;
-  sel.hidden = rows.length < 2;
+  try { return ((await native().Connections()) || []).filter((c) => c.kind === "ozon" && c.enabled); }
+  catch { return []; }
+}
+function shRenderCabinets(rows, selected) {
+  const select = $("#sh-cab");
+  select.replaceChildren(...rows.map((c) => new Option(c.name, c.id)));
+  if (rows.some((c) => c.id === selected)) select.value = selected;
+  select.hidden = rows.length < 2;
   shImportReportButton();
-  return rows;
 }
 async function openShop() {
   shRender();
   if (!sh.first) return;
   sh.first = false;
-  const app = native(), load = shLoad.seq;
+  const app = native(), { seq, intent } = shLoad;
+  const current = () => seq === shLoad.seq && intent === shLoad.intent;
   let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch (_) { /* нет хранилища */ }
-  if (app?.Connections) await shCabinets();
-  if (load !== shLoad.seq) return;
+  if (app?.Connections) {
+    const rows = await shCabinets();
+    if (!current()) return;
+    shRenderCabinets(rows, $("#sh-cab").value);
+  }
   // Запоздалый кэш не должен заменять кабинет, который уже выбрали вручную.
   if (p.startsWith("ozon:") && app?.MarketsOzonLast) {
     let saved;
     try { saved = await app.MarketsOzonLast(p.slice(5)); } catch { /* последней загрузки нет — загрузим */ }
-    if (load !== shLoad.seq) return;
+    if (!current()) return;
     if (saved) {
       sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
@@ -8340,21 +8355,32 @@ function shLastLine() {
 $("#sh-ozon").addEventListener("click", async () => {
   hideTip();
   if (sh.loading) return;
-  if (!native() || !native().MarketsOzon) return mkErr("Магазин работает в окне приложения.");
-  const selected = $("#sh-cab").value;
+  if (!native()?.MarketsOzon) return mkErr("Магазин работает в окне приложения.");
+  const intent = ++shLoad.intent, selected = $("#sh-cab").value;
   const rows = await shCabinets();
-  if (!rows.length) { await openSettings("conn"); return showOzonForm(); }
+  if (intent !== shLoad.intent || sh.loading) return;
   const cabinet = rows.find(({ id }) => id === selected) ?? rows[0];
-  $("#sh-cab").value = cabinet.id;
+  shRenderCabinets(rows, cabinet?.id);
+  if (!cabinet) { await openSettings("conn"); return showOzonForm(); }
   sh.issue = ""; sh.q = ""; $("#sh-q").value = "";
   await shRead("ozon:" + cabinet.id);
 });
 $("#sh-open").addEventListener("click", async () => {
   hideTip();
-  if (!native() || !native().MarketsPickFileTitled) return mkErr("Магазин работает в окне приложения.");
+  const app = native();
+  if (sh.loading) return;
+  if (!app?.MarketsPickFileTitled) return mkErr("Магазин работает в окне приложения.");
+  const intent = ++shLoad.intent;
   let p = "";
-  try { p = await native().MarketsPickFileTitled("Отчет Ozon «По товарам»"); } catch (e) { return mkErr("Файл не выбран: " + errText(e)); }
-  if (p) { sh.issue = ""; sh.q = ""; $("#sh-q").value = ""; await shRead(p); }
+  try {
+    p = await app.MarketsPickFileTitled("Отчет Ozon «По товарам»");
+  } catch (err) {
+    if (intent === shLoad.intent) mkErr("Файл не выбран: " + errText(err));
+    return;
+  }
+  if (!p || intent !== shLoad.intent || sh.loading) return;
+  sh.issue = ""; sh.q = ""; $("#sh-q").value = "";
+  await shRead(p);
 });
 // srcTag — ярлык источника данных: файл, MPStats или кабинет Ozon; "" — прячет.
 const SRC_TAGS = { file: ["Файл", "данные из файла с этого Мака: окно только читает его"], mps: ["MPStats", "данные из MPStats по ключу: запросы уходят в MPStats и тратят тариф"], ozon: ["Кабинет Ozon", "данные из кабинета по ключу Seller API, только чтение"] };
@@ -8649,7 +8675,7 @@ function shList() {
       : missingLast && (ps[a][k] == null || ps[b][k] == null) ? (ps[a][k] == null) - (ps[b][k] == null) // «—» — в конце при любом направлении (ревью #598)
       : sh.dir * ((ps[a][k] || 0) - (ps[b][k] || 0))));
 }
-function shTable() {
+function shTable(renderCard = true) {
   const ps = sh.v.products, list = shList();
   if (!list.includes(sh.sel)) sh.sel = list.length ? list[0] : -1;
   const th = (k, label, cls, tip) => `<th class="${cls}"${sh.sort === k ? ` aria-sort="${sh.dir > 0 ? "ascending" : "descending"}"` : ""}><button type="button" data-sh-sort="${k}"${mkTip(label, tip + " · нажмите — сортировка")}>${label}${sh.sort === k ? (sh.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
@@ -8659,7 +8685,7 @@ function shTable() {
     list.map((i) => { const p = ps[i]; return `<tr tabindex="0" data-sh-n="${i}" aria-selected="${i === sh.sel}"><td>${esc(p.name)}<span class="sku">${p.article ? esc(p.article) + shCopyBtn(p.article) + " · " : ""}${shOzonSKU(p.sku)}${p.scheme ? " · " + esc(p.scheme) : ""}</span></td>` +
       shCols().map(([k]) => `<td class="n${bad(k, p) ? " bad" : ""}">${shVal(k, p)}</td>`).join("") + `<td>${tags(p)}</td></tr>`; }).join("") + "</tbody>";
   $("#sh-none").hidden = list.length > 0;
-  shCard();
+  if (renderCard) shCard();
 }
 // shWhy — выводы по товару из тех же чисел, что в таблице.
 function shWhy(p) {
@@ -9498,13 +9524,20 @@ $("#mk-shop").addEventListener("change", async (e) => {
   } catch (err) {
     if (inCabinet() && isLatest()) {
       // Предыдущая запись могла сохраниться, пока поле показывало последнюю правку.
-      if (previous) shTable();
+      if (previous) shRepaintCosts([article]);
       mkErr("Себестоимость не сохранена: " + errText(err));
     }
   } finally {
     if (isLatest()) shCostSaves.delete(key);
   }
 });
+function shRepaintCosts(articles) {
+  const product = sh.v.products[sh.sel];
+  const input = $("#sh-card input[data-sh-cost]:focus");
+  const editing = input && input.value !== input.defaultValue;
+  // Перестройка таблицы не заменяет карточку другого товара или поле с черновиком.
+  shTable(!!product && articles.includes(product.article) && !editing);
+}
 // shApplyCosts пересчитывает прибыль на месте: артикул → рубли, null — убрать.
 function shApplyCosts(costs, repaint = true) {
   for (const p of sh.v.products) {
@@ -9513,7 +9546,7 @@ function shApplyCosts(costs, repaint = true) {
     Object.assign(m, { unitCost: unit ?? 0, hasCost: unit !== null, cost: unit !== null ? unit * Math.max(m.units, 0) : 0 });
     p.profit = unit !== null && (m.units || m.total) ? m.total - m.cost : null;
   }
-  if (repaint) shTable();
+  if (repaint) shRepaintCosts(Object.keys(costs));
 }
 
 // Просмотр работает с сохраненным результатом, отдельно от загрузки CSV/XLSX.
