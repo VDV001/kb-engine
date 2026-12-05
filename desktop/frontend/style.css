@@ -2106,9 +2106,20 @@ body:not(.no-mk-ads) .mk-ads-summary { border-color: transparent; background: li
 #ads-details { display: grid; gap: 10px; min-width: 0; }
 #ads-details .mk-fc-note { line-height: 1.5; margin: 0; }
 #ads-details[hidden], .mk-ads-scenario[hidden] { display: none; }
-.mk-ads-scenario { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); }
-body:not(.no-mk-ads) .mk-ads-scenario { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
-.mk-ads-scenario h3 { margin: 0; font-size: 14px; }
+.mk-ads-scenario, .mk-ads-history { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); }
+body:not(.no-mk-ads) :is(.mk-ads-scenario, .mk-ads-history) { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
+:is(.mk-ads-scenario, .mk-ads-history) h3 { margin: 0; font-size: 14px; }
+.mk-ads-history > summary { cursor: pointer; color: var(--z-ink); font-size: 14px; }
+.mk-ads-history:not([open]) > .mk-ads-history-body { display: none; }
+.mk-ads-history-body, .mk-ads-history-results, .mk-ads-history-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
+.mk-ads-history-body { padding-top: 4px; }
+.mk-ads-history-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 8px; }
+.mk-ads-history-controls label { display: grid; gap: 4px; color: var(--z-muted); font-size: 12px; }
+.mk-ads-history-results { gap: 16px; }
+.mk-ads-history .mk-plan-table { text-align: right; }
+.mk-ads-history .mk-plan-table th[scope="row"] { color: var(--z-ink); white-space: nowrap; }
+#ads-history-bids .mk-plan-table th { white-space: normal; }
+.mk-ads-history-note:empty { display: none; }
 .mk-ads-answer { display: grid; gap: 4px; font-size: 13px; color: var(--z-ink); }
 .mk-ads-answer:empty { display: none; }
 .mk-ads-answer p { margin: 0; }

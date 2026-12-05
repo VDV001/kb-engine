@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -41,14 +42,15 @@ type adsProduct struct {
 }
 
 type adsReportView struct {
-	Campaign     string       `json:"campaign"`
-	Model        string       `json:"model"`
-	From         string       `json:"from"`
-	To           string       `json:"to"`
-	LoadedAt     time.Time    `json:"loadedAt"`
-	BidsAt       *time.Time   `json:"bidsAt,omitzero"`
-	BidsWarnings []string     `json:"bidsWarnings,omitempty"`
-	Rows         []adsProduct `json:"rows"`
+	Campaign       string       `json:"campaign"`
+	Model          string       `json:"model"`
+	From           string       `json:"from"`
+	To             string       `json:"to"`
+	LoadedAt       time.Time    `json:"loadedAt"`
+	BidsAt         *time.Time   `json:"bidsAt,omitzero"`
+	BidsWarnings   []string     `json:"bidsWarnings,omitempty"`
+	HistoryWarning string       `json:"historyWarning,omitempty"`
+	Rows           []adsProduct `json:"rows"`
 }
 
 type adsScenarioView struct {
@@ -310,6 +312,9 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 	if err := f.saveAdsReport(id, view); err != nil {
 		return adsReportView{}, fmt.Errorf("отчёт не сохранён на диске: %w", err)
 	}
+	if err := f.saveAdsHistory(id, view); err != nil {
+		view.HistoryWarning = "Не удалось сохранить рекламные наблюдения на этом компьютере."
+	}
 	return view, nil
 }
 
@@ -321,7 +326,12 @@ func (f *folderSettings) adsReportPath(id string) string {
 // ponytail: one report per advertising cabinet. A new successful load replaces
 // it atomically. To compare periods, store reports by campaign and date range.
 func (f *folderSettings) saveAdsReport(id string, view adsReportView) error {
-	path := f.adsReportPath(id)
+	return writeAdsFile(f.adsReportPath(id), func(w io.Writer) error {
+		return json.NewEncoder(w).Encode(view)
+	})
+}
+
+func writeAdsFile(path string, write func(io.Writer) error) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -330,8 +340,11 @@ func (f *folderSettings) saveAdsReport(id string, view adsReportView) error {
 		return err
 	}
 	defer func() { _ = os.Remove(tmp.Name()) }() // после rename временного файла уже нет
-	encodeErr := json.NewEncoder(tmp).Encode(view)
-	if err := errors.Join(encodeErr, tmp.Close()); err != nil {
+	writeErr := write(tmp)
+	if writeErr == nil {
+		writeErr = tmp.Sync()
+	}
+	if err := errors.Join(writeErr, tmp.Close()); err != nil {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
@@ -359,8 +372,11 @@ func (f *folderSettings) dropAdsReport(id string) error {
 	f.ozonAdsMu.Lock()
 	defer f.ozonAdsMu.Unlock()
 	err := os.Remove(f.adsReportPath(id))
-	if err != nil && !errors.Is(err, os.ErrNotExist) {
-		return fmt.Errorf("подключение убрано, но рекламный отчёт остался на диске: %w", err)
+	if errors.Is(err, os.ErrNotExist) {
+		err = nil
+	}
+	if err := errors.Join(err, os.RemoveAll(f.adsHistoryDir(id))); err != nil {
+		return fmt.Errorf("подключение убрано, но рекламные данные остались на диске: %w", err)
 	}
 	return nil
 }

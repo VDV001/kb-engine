@@ -391,8 +391,31 @@
             <p class="mk-fc-note" id="ads-scenario-base"></p>
             <div id="ads-scenario-answer" class="mk-ads-answer" aria-live="polite"></div>
             <p class="mk-fc-note">Сохраняем число кликов и продажи в продвижении за выбранный период. Потолок расхода = ставка × клики, если каждый клик стоит не дороже ставки. Сценарный ДРР = потолок расхода ÷ те же продажи. В аукционе Ozon фактическая цена клика зависит от стратегии.</p>
-            <p class="mk-fc-note">Для прогноза показов, CTR и заказов нужно накопить дневную историю ставок и результатов по SKU. Сейчас доступны итог за период и снимок ставок.</p>
+            <p class="mk-fc-note">Для прогноза показов, CTR и заказов нужно накопить дневную историю ставок и результатов по SKU. Для сравнения доступны сохраненные наблюдения ниже.</p>
           </section>
+          <details class="mk-ads-history" id="ads-history" hidden>
+            <summary>История наблюдений</summary>
+            <div class="mk-ads-history-body">
+              <p class="mk-fc-note" id="ads-history-campaign"></p>
+              <div class="mk-ads-history-controls">
+                <label>SKU в истории <select class="mk-sel" id="ads-history-sku"></select></label>
+                <button type="button" class="btn" id="ads-history-refresh">Обновить историю</button>
+              </div>
+              <p class="mk-fc-note mk-ads-history-note" id="ads-history-note" role="status"></p>
+              <div class="mk-ads-history-results" id="ads-history-results" hidden>
+                <section class="mk-ads-history-section" aria-labelledby="ads-history-bids-title">
+                  <h3 id="ads-history-bids-title">Снимки ставок</h3>
+                  <p class="mk-fc-note">Время снимка указано по часам устройства. Ставки могли меняться между снимками.</p>
+                  <div id="ads-history-bids"></div>
+                </section>
+                <section class="mk-ads-history-section" aria-labelledby="ads-history-days-title">
+                  <h3 id="ads-history-days-title">Результаты отдельных дней</h3>
+                  <p class="mk-fc-note">Каждая строка — итог Ozon за отдельный день. Чтобы оценить влияние ставки на результат, нужны отдельные измерения.</p>
+                  <div id="ads-history-days"></div>
+                </section>
+              </div>
+            </div>
+          </details>
         </div>
       </div>
       <div class="mk-pl" id="mk-rv" data-mk-pane="rivals" hidden>

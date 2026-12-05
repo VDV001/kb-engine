@@ -7027,18 +7027,22 @@ const adsCount = (value) => value == null ? "—" : fmt(value);
 const adsPercent = (value) => value == null ? "—" : value.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " %";
 const adsMoney = (value) => value == null || value === "" ? "—" : adsDecimal(value) + " ₽";
 const adsBidFields = ["#ads-bid-a", "#ads-bid-b", "#ads-bid-c"];
+const adsHistory = $("#ads-history"), adsHistorySKU = $("#ads-history-sku");
+let adsHistorySeq = 0;
 
 function adsRenderReport(report) {
   adsReport = report;
   const summary = $("#ads-summary");
   summary.hidden = !report;
   $("#ads-details").hidden = $("#ads-result").hidden = !report?.rows?.length;
-  if (!report) { adsResetScenario(); return; }
+  if (!report) { adsResetScenario(); adsHistoryOptions([]); return; }
   const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
   summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${adsStamp(report.loadedAt)}`;
+  $("#ads-history-campaign").textContent = `Кампания «${campaign}»`;
   $("#ads-bid-note").textContent = [
     report.bidsAt ? `Снимок ставок Ozon на ${adsStamp(report.bidsAt)}.` : "Снимок ставок отсутствует.",
     ...(report.bidsWarnings || []),
+    ...(report.historyWarning ? [report.historyWarning] : []),
   ].join(" ");
   adsRenderRows(true);
 }
@@ -7062,9 +7066,63 @@ function adsRenderRows(resetBids = false) {
   select.replaceChildren(...rows.map((r) => new Option(r.sku, r.sku)));
   if (rows.some((r) => r.sku === previous)) select.value = previous;
   $("#ads-scenario").hidden = !rows.length;
+  adsHistoryOptions(rows, resetBids);
   if (resetBids || select.value !== previous) adsPrefillScenario();
   else adsResetScenario();
 }
+
+function adsHistoryOptions(rows, refresh = false) {
+  const previous = adsHistorySKU.value;
+  adsHistorySKU.replaceChildren(...rows.map((row) => new Option(row.sku, row.sku)));
+  if (rows.some((row) => row.sku === previous)) adsHistorySKU.value = previous;
+  adsHistory.hidden = !rows.length || !native()?.MarketsOzonAdsHistory;
+  if (adsHistory.hidden) {
+    ++adsHistorySeq;
+    adsHistory.open = false;
+  } else if (adsHistory.open && (refresh || previous !== adsHistorySKU.value)) {
+    adsReadHistory();
+  }
+}
+
+function adsHistoryTable(header, rows, name) {
+  return `<div class="mk-plan-wrap" tabindex="0" role="region" aria-label="${esc(name)}"><table class="mk-plan-table">
+    <thead><tr>${header.map((value) => `<th scope="col">${esc(value)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(([key, ...values]) => `<tr><th scope="row">${esc(key)}</th>${values.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`).join("")}</tbody>
+    </table></div>`;
+}
+function adsHistoryResult(history) {
+  const stamp = (value) => Number.isNaN(Date.parse(value)) ? "—" : adsStamp(value);
+  const bids = (history?.bidSnapshots || []).map((row) => [stamp(row.at), adsMoney(row.currentBid), adsMoney(row.competitiveBid)]);
+  const days = (history?.dailyResults || []).map((row) => [row.date || "—", adsCount(row.impressions), adsCount(row.clicks),
+    adsPercent(row.ctr), adsCount(row.orders), adsMoney(row.spend), adsMoney(row.sales), stamp(row.loadedAt)]);
+  $("#ads-history-bids").innerHTML = bids.length
+    ? adsHistoryTable(["Время снимка", "Ставка", "Конкурентная ставка"], bids, "Таблица снимков ставок")
+    : '<p class="mk-fc-note">Снимков ставок пока нет. DVK сохраняет их при загрузке доступных ставок.</p>';
+  $("#ads-history-days").innerHTML = days.length
+    ? adsHistoryTable(["День отчета", "Показы", "Клики", "CTR", "Заказы", "Расход", "Продажи в продвижении", "Данные получены"], days, "Таблица результатов по дням")
+    : '<p class="mk-fc-note">Дневных результатов пока нет. Выберите один день в фильтре периода и нажмите «Загрузить статистику».</p>';
+}
+async function adsReadHistory() {
+  const seq = ++adsHistorySeq, app = native();
+  const cabinet = $("#ads-cab").value, campaign = adsReport?.campaign, sku = adsHistorySKU.value;
+  if (adsHistory.hidden || !adsHistory.open || !cabinet || !campaign || !sku || !app?.MarketsOzonAdsHistory) return;
+  const note = $("#ads-history-note"), results = $("#ads-history-results");
+  const current = () => seq === adsHistorySeq && adsHistory.open && !adsHistory.hidden;
+  note.textContent = "Читаю историю наблюдений…";
+  results.hidden = true;
+  try {
+    const history = await app.MarketsOzonAdsHistory(cabinet, campaign, sku);
+    if (!current()) return;
+    adsHistoryResult(history);
+    results.hidden = false;
+    note.textContent = "";
+  } catch (err) {
+    if (current()) note.textContent = `Не удалось открыть историю. ${errText(err)} Нажмите «Обновить историю», чтобы попробовать снова.`;
+  }
+}
+adsHistory.addEventListener("toggle", adsReadHistory);
+adsHistorySKU.addEventListener("change", adsReadHistory);
+$("#ads-history-refresh").addEventListener("click", adsReadHistory);
 
 function adsPrefillScenario() {
   const row = adsResetScenario();

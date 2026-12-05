@@ -73,3 +73,37 @@ it('скрывает прежний отчёт, если список досту
   await openAds()
   expect(select('#ads-result').hidden).toBe(false)
 })
+
+it('отбрасывает историю прежнего SKU и различает отсутствие результата и ноль', async () => {
+  let finish
+  const history = vi.fn((_cabinet, _campaign, sku) => sku === '101'
+    ? new Promise(resolve => { finish = resolve })
+    : Promise.resolve({ bidSnapshots: [], dailyResults: [{ date: '2026-11-03', loadedAt: '2026-11-04T07:00:00Z', clicks: 0, impressions: 5, spend: '0.00', ctr: 0 }] }))
+  const backend = {
+    Connections: async () => [{ id: 'one', name: 'Первый', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
+    MarketsOzonAdsLast: async () => ({
+      campaign: '42', from: '2026-11-02', to: '2026-11-03', loadedAt: '2026-11-04T00:00:00Z',
+      rows: [{ sku: '101' }, { sku: '102' }],
+    }),
+    MarketsOzonAdsHistory: history,
+  }
+  const { select, openAds } = setup(backend)
+  await openAds()
+  const panel = select('#ads-history')
+  panel.open = true
+  panel.dispatchEvent(new Event('toggle'))
+  const sku = select('#ads-history-sku')
+  sku.value = '102'
+  sku.dispatchEvent(new Event('change'))
+  await Promise.resolve()
+  finish({ bidSnapshots: [{ at: '2026-11-05T00:00:00Z', currentBid: '999' }], dailyResults: [] })
+  await Promise.resolve()
+
+  expect(history.mock.calls).toEqual([['one', '42', '101'], ['one', '42', '102']])
+  expect(select('#ads-history-bids').textContent).toContain('Снимков ставок пока нет')
+  expect(select('#ads-history-bids').textContent).not.toContain('999')
+  expect([...select('#ads-history-days').querySelectorAll('tbody tr td')].map(cell => cell.textContent)).toEqual([
+    '5', '0', '0 %', '—', '0,00 ₽', '—', expect.any(String),
+  ])
+})
