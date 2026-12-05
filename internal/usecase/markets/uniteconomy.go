@@ -130,8 +130,11 @@ var ErrNoCostColumns = errors.New("в таблице нет колонок «а�
 type CostRowStatus string
 
 const (
-	CostApplied    CostRowStatus = "applied"
-	CostRejected   CostRowStatus = "rejected"
+	// CostApplied identifies the row whose value was saved.
+	CostApplied CostRowStatus = "applied"
+	// CostRejected identifies a row with an invalid article or amount.
+	CostRejected CostRowStatus = "rejected"
+	// CostSuperseded identifies a valid row replaced by a later row for that article.
 	CostSuperseded CostRowStatus = "superseded"
 )
 
