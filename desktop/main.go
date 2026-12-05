@@ -127,6 +127,8 @@ func run() error {
 		return srv.ListenAndServe()
 	}
 
+	settings.localFinances = &localFinanceHost{home: home}
+	defer settings.localFinances.stop()
 	app := newApp(idx.files, settings, idx)
 	app.update = newUpdateDesk(version, ghrelease.Client{Base: ghrelease.Releases, HTTP: &http.Client{Timeout: 5 * time.Minute}},
 		releasePublicKey(), goruntime.GOOS+"-"+goruntime.GOARCH, applyBuild(app, home))
@@ -187,6 +189,7 @@ func run() error {
 		EnableDefaultContextMenu: inspectable,
 		OnShutdown: func(context.Context) {
 			_ = browserHost.Stop() // сервер, запущенный кнопкой, не переживает окно
+			settings.localFinances.stop()
 			removeMenuBar()
 			cancel()
 		},

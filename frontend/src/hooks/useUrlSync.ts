@@ -10,7 +10,7 @@ export function useUrlSync(tab: Tab, search: string): void {
   useEffect(() => {
     const next = writeUrlState(tab, search)
     if (next !== window.location.search) {
-      window.history.replaceState(null, '', next || window.location.pathname)
+      window.history.replaceState(null, '', (next || window.location.pathname) + window.location.hash)
     }
   }, [tab, search])
 }

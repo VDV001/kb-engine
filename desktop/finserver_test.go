@@ -108,3 +108,19 @@ func TestAppProxy_saysWhyNoServer(t *testing.T) {
 		}
 	}
 }
+
+func TestUseManagedFinanceChoiceKeepsAdvancedSources(t *testing.T) {
+	s := finServerSettings(t, "server-a")
+	if err := s.setModuleServer(desktopconfig.ModuleFinances, desktopconfig.ManagedFinanceServer, true); err != nil {
+		t.Fatal(err)
+	}
+	if up, ok := s.appUpstream(); ok || up.URL != "" {
+		t.Fatal("managed choice fell back to another source before boot")
+	}
+	if err := s.SetModuleServer(desktopconfig.ModuleFinances, "server-a"); err != nil {
+		t.Fatal(err)
+	}
+	if up, ok := s.appUpstream(); !ok || up.URL != "https://a.example.org" || up.Token != "tok-a" {
+		t.Fatal("previous advanced source or token changed")
+	}
+}

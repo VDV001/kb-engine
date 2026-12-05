@@ -265,6 +265,12 @@ func writeNoServerPage(w http.ResponseWriter, why string) {
 func (f *folderSettings) appUpstream() (appUpstream, bool) {
 	cfg := f.snapshot().cfg
 	choice := cfg.ModuleServer(desktopconfig.ModuleFinances)
+	if choice == desktopconfig.ManagedFinanceServer {
+		if !cfg.ModuleOn(desktopconfig.ModuleFinances) {
+			return appUpstream{}, false
+		}
+		return f.localFinances.upstream()
+	}
 	if desktopconfig.IsLocalServer(choice) {
 		// Правило «только этот Mac» — и здесь, а не только при выборе в окне:
 		// config.json правят руками и пишут другие сборки (ревью #508).

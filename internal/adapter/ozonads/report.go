@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -75,16 +76,28 @@ func reportColumns(r *csv.Reader) (map[string]int, error) {
 		}
 		cols := make(map[string]int, len(cells))
 		for i, cell := range cells {
-			key, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(cell)), ",")
-			if key == "продажи" { // «Продажи» в приложенном к документации CSV, «Выручка» в примере метода.
-				key = "выручка"
-			}
+			key := reportColumn(cell)
 			cols[key] = i
+		}
+		promotedSales, cabinetLabels := cols["продажи в продвижении"]
+		if cabinetLabels {
+			cols["выручка"] = promotedSales
+		}
+		if i, ok := cols["дрр"]; ok {
+			if _, explicit := cols["дрр в продвижении"]; explicit || cabinetLabels {
+				// In the interface export "ДРР" beside "ДРР в продвижении" is overall.
+				if _, hasOverall := cols["общий дрр"]; !hasOverall {
+					cols["общий дрр"] = i
+				}
+			} else {
+				// The historical CPC API report calls the attributed share "ДРР".
+				cols["дрр в продвижении"] = i
+			}
 		}
 		if _, ok := cols["sku"]; !ok {
 			continue
 		}
-		for _, key := range []string{"показы", "клики", "расход", "заказы", "выручка"} {
+		for _, key := range []string{"показы", "клики", "расход"} {
 			if _, ok := cols[key]; !ok {
 				return nil, fmt.Errorf("в рекламном отчёте Ozon нет колонки «%s»", key)
 			}
@@ -103,7 +116,7 @@ func parseRow(sku string, cells []string, cols map[string]int) (Row, error) {
 	for _, field := range []struct {
 		name   string
 		target *uint64
-	}{{"показы", &row.Impressions}, {"клики", &row.Clicks}, {"заказы", &row.Orders}} {
+	}{{"показы", &row.Impressions}, {"клики", &row.Clicks}} {
 		i := cols[field.name]
 		if i >= len(cells) {
 			return Row{}, fmt.Errorf("нет значения «%s»", field.name)
@@ -114,19 +127,130 @@ func parseRow(sku string, cells []string, cols map[string]int) (Row, error) {
 		}
 		*field.target = value
 	}
+	orders, err := reportOptionalCount(cells, cols, "заказы")
+	if err != nil {
+		return Row{}, err
+	}
+	row.OrdersUnavailable = orders == nil
+	if orders != nil {
+		row.Orders = *orders
+	}
 	for _, field := range []struct {
 		name   string
-		target *domain.Money
-	}{{"расход", &row.Spend}, {"выручка", &row.Sales}} {
-		i := cols[field.name]
-		if i >= len(cells) {
-			return Row{}, fmt.Errorf("нет значения «%s»", field.name)
-		}
-		value, err := domain.ParseMoney(cells[i])
+		target **uint64
+	}{{"в корзину", &row.Carts}, {"продано товаров", &row.SoldUnits}} {
+		*field.target, err = reportOptionalCount(cells, cols, field.name)
 		if err != nil {
-			return Row{}, fmt.Errorf("неверное значение «%s»", field.name)
+			return Row{}, err
 		}
-		*field.target = value
+	}
+	spend, err := reportOptionalMoney(cells, cols, "расход")
+	if err != nil {
+		return Row{}, err
+	}
+	if spend == nil {
+		return Row{}, errors.New("нет значения «расход»")
+	}
+	row.Spend = *spend
+	sales, err := reportOptionalMoney(cells, cols, "выручка")
+	if err != nil {
+		return Row{}, err
+	}
+	row.SalesUnavailable = sales == nil
+	if sales != nil {
+		row.Sales = *sales
+	}
+	if row.OverallSales, err = reportOptionalMoney(cells, cols, "заказано на сумму"); err != nil {
+		return Row{}, err
+	}
+	for _, field := range []struct {
+		name   string
+		target **float64
+	}{{"дрр в продвижении", &row.ReportedDRR}, {"общий дрр", &row.OverallDRR}} {
+		*field.target, err = reportOptionalPercent(cells, cols, field.name)
+		if err != nil {
+			return Row{}, err
+		}
 	}
 	return row, nil
+}
+
+// reportColumn keeps count and money variants of the same label separate,
+// while leaving model orders and model sales outside the SKU totals.
+func reportColumn(cell string) string {
+	label := strings.Join(strings.Fields(strings.ToLower(cell)), " ")
+	key, unit, _ := strings.Cut(label, ",")
+	key = strings.TrimSpace(key)
+	unit = strings.TrimSpace(unit)
+	switch key {
+	case "продажи", "заказы":
+		switch unit {
+		case "шт.", "шт", "штук":
+			if key == "продажи" {
+				return "продано товаров"
+			}
+			return "заказы"
+		case "₽", "р", "р.", "руб", "руб.", "рублей", "₽, с ндс":
+			return "выручка"
+		}
+		if key == "продажи" {
+			return "выручка"
+		}
+	case "заказы (шт.)", "заказы (шт)", "заказы в штуках", "заказы товара", "количество заказов":
+		return "заказы"
+	case "заказано товаров", "продажи (шт.)", "продажи в штуках", "продано товаров (шт.)":
+		return "продано товаров"
+	case "сумма заказов", "заказы в рублях":
+		return "выручка"
+	case "корзины", "добавление в корзину", "добавления в корзину", "добавлено в корзину", "добавления товара в корзину":
+		return "в корзину"
+	}
+	return strings.TrimSpace(key)
+}
+
+func reportCell(cells []string, cols map[string]int, name string) string {
+	if i, ok := cols[name]; ok && i < len(cells) {
+		raw := strings.TrimSpace(cells[i])
+		if raw != "—" && raw != "-" {
+			return raw
+		}
+	}
+	return ""
+}
+
+func reportOptionalCount(cells []string, cols map[string]int, name string) (*uint64, error) {
+	raw := reportCell(cells, cols, name)
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := strconv.ParseUint(grouping.Replace(raw), 10, 64)
+	if err != nil {
+		return nil, fmt.Errorf("неверное значение «%s»", name)
+	}
+	return new(value), nil
+}
+
+func reportOptionalMoney(cells []string, cols map[string]int, name string) (*domain.Money, error) {
+	raw := reportCell(cells, cols, name)
+	if raw == "" {
+		return nil, nil
+	}
+	value, err := domain.ParseMoney(raw)
+	if err != nil {
+		return nil, fmt.Errorf("неверное значение «%s»", name)
+	}
+	return new(value), nil
+}
+
+func reportOptionalPercent(cells []string, cols map[string]int, name string) (*float64, error) {
+	raw := reportCell(cells, cols, name)
+	if raw == "" {
+		return nil, nil
+	}
+	number := strings.ReplaceAll(grouping.Replace(strings.TrimSuffix(raw, "%")), ",", ".")
+	value, err := strconv.ParseFloat(number, 64)
+	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) || value < 0 {
+		return nil, fmt.Errorf("неверное значение «%s»", name)
+	}
+	return new(value), nil
 }

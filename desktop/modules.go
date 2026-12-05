@@ -56,6 +56,10 @@ func (f *folderSettings) SetModules(list []desktopconfig.Module) error {
 // SetModuleServer saves where a module with data (финансы) takes it: пусто —
 // первый kb-сервер, id сервера из источников или адрес kbengine serve на этом Mac.
 func (f *folderSettings) SetModuleServer(id desktopconfig.ModuleID, server string) error {
+	return f.setModuleServer(id, server, false)
+}
+
+func (f *folderSettings) setModuleServer(id desktopconfig.ModuleID, server string, enable bool) error {
 	server = strings.TrimRight(strings.TrimSpace(server), "/")
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -66,8 +70,11 @@ func (f *folderSettings) SetModuleServer(id desktopconfig.ModuleID, server strin
 	next.Modules = slices.Clone(f.cfg.Modules)
 	if i := slices.IndexFunc(next.Modules, func(x desktopconfig.Module) bool { return x.ID == id }); i >= 0 {
 		next.Modules[i].Server = server
+		if enable {
+			next.Modules[i].Enabled = true
+		}
 	} else {
-		next.Modules = append(next.Modules, desktopconfig.Module{ID: id, Server: server})
+		next.Modules = append(next.Modules, desktopconfig.Module{ID: id, Server: server, Enabled: enable})
 	}
 	return f.saveModulesLocked(next)
 }

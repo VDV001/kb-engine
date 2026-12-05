@@ -16,13 +16,21 @@ import (
 
 // storageItem is one row of the screen.
 type storageItem struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Loses  string `json:"loses"`  // что пропадет при очистке, словами окна
-	Danger bool   `json:"danger"` // очистка необратима для человека, а не для кэша
-	Bytes  int64  `json:"bytes"`
-	Files  int    `json:"files"`
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Loses    string `json:"loses"`  // что пропадет при очистке, словами окна
+	Danger   bool   `json:"danger"` // очистка необратима для человека, а не для кэша
+	Bytes    int64  `json:"bytes"`
+	Files    int    `json:"files"`
+	Path     string `json:"path"`
+	OpenMode string `json:"openMode"`
 }
+
+const (
+	storageOpenFolder = "folder"
+	storageRevealFile = "file"
+	storageOpenParent = "parent"
+)
 
 type storageSpec struct {
 	storageItem
@@ -49,9 +57,60 @@ func (d *storageDesk) Items() []storageItem {
 	for _, s := range d.specs {
 		it := s.storageItem
 		it.Bytes, it.Files = measure(s.path)
+		it.Path = s.path
+		_, it.OpenMode = s.openTarget()
 		out = append(out, it)
 	}
 	return out
+}
+
+// openTarget offers the immediate parent for data that does not exist yet.
+// Lstat rejects a symbolic link or a type mismatch at the entry being opened.
+func (s storageSpec) openTarget() (path, mode string) {
+	if !filepath.IsAbs(s.path) {
+		return "", ""
+	}
+	info, err := os.Lstat(s.path)
+	switch {
+	case err == nil && s.dir && info.IsDir():
+		return s.path, storageOpenFolder
+	case err == nil && !s.dir && info.Mode().IsRegular():
+		return s.path, storageRevealFile
+	case errors.Is(err, fs.ErrNotExist):
+		parent := filepath.Dir(s.path)
+		if info, err := os.Lstat(parent); err == nil && info.IsDir() {
+			return parent, storageOpenParent
+		}
+	}
+	return "", ""
+}
+
+func (d *storageDesk) spec(id string) (storageSpec, error) {
+	i := slices.IndexFunc(d.specs, func(s storageSpec) bool { return s.ID == id })
+	if i < 0 {
+		return storageSpec{}, fmt.Errorf("хранилище: нет пункта %q", id)
+	}
+	return d.specs[i], nil
+}
+
+// StorageOpen opens the location of a known storage item in the file manager.
+func (a *App) StorageOpen(id string) error {
+	if a.storage == nil {
+		return errors.New("хранилище недоступно")
+	}
+	s, err := a.storage.spec(id)
+	if err != nil {
+		return err
+	}
+	path, mode := s.openTarget()
+	switch mode {
+	case storageRevealFile:
+		return revealResult(a.runArgv(revealCmd(path)))
+	case storageOpenFolder, storageOpenParent:
+		return a.runArgv(openCmd(path))
+	default:
+		return errors.New("расположение пока недоступно")
+	}
 }
 
 // measure sums regular files under path by Stat; ссылки не разворачиваются.
@@ -71,11 +130,10 @@ func measure(path string) (bytes int64, files int) {
 
 // Clear wipes one item by its id; чужие id отказ, соседние пункты не задеты.
 func (d *storageDesk) Clear(id string) error {
-	i := slices.IndexFunc(d.specs, func(s storageSpec) bool { return s.ID == id })
-	if i < 0 {
-		return fmt.Errorf("хранилище: нет пункта %q", id)
+	s, err := d.spec(id)
+	if err != nil {
+		return err
 	}
-	s := d.specs[i]
 	if s.ID == "profile" {
 		// Chrome держит SingletonLock в профиле, пока запущен; стирать под ним нельзя.
 		if _, err := os.Lstat(filepath.Join(s.path, "SingletonLock")); err == nil {

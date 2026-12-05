@@ -1,0 +1,139 @@
+package ozonads
+
+import (
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+func TestReportOrderVariantsAndUnknowns(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fields, values string
+		orders               uint64
+		sold                 *uint64
+		unknown              bool
+		carts                *uint64
+	}{
+		{"units", "Продажи, шт.;Продажи, ₽;В корзину", "2;400;0", 0, new(uint64(2)), true, new(uint64(0))},
+		{"qualified", "Заказы (шт.);Сумма заказов, ₽;Добавления в корзину", "3;400;5", 3, nil, false, new(uint64(5))},
+		{"model only", "Заказы модели;Продажи, ₽", "8;400", 0, nil, true, nil},
+		{"empty cells", "Заказы;Продажи, ₽;В корзину", "—;400;", 0, nil, true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := parseCSV(fmt.Appendf(nil, "SKU;Показы;Клики;Расход, ₽;%s\n101;100;10;30;%s\n", tc.fields, tc.values))
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows = %+v, err = %v", rows, err)
+			}
+			row := rows[0]
+			if row.Orders != tc.orders || row.OrdersUnavailable != tc.unknown || row.Sales.Kopecks() != 40_000 {
+				t.Errorf("row = %+v", row)
+			}
+			if row.SoldUnits == nil && tc.sold != nil || row.SoldUnits != nil && (tc.sold == nil || *row.SoldUnits != *tc.sold) {
+				t.Errorf("units = %v, want %v", row.SoldUnits, tc.sold)
+			}
+			if row.Carts == nil && tc.carts != nil || row.Carts != nil && (tc.carts == nil || *row.Carts != *tc.carts) {
+				t.Errorf("carts = %v, want %v", row.Carts, tc.carts)
+			}
+		})
+	}
+	_, err := parseCSV([]byte("SKU;Показы;Клики;Расход;Заказы;Выручка\n101;100;10;30;unknown;400\n"))
+	if err == nil {
+		t.Fatal("malformed count was accepted")
+	}
+}
+
+func TestReportRetailAndPromotedDRRAreSeparate(t *testing.T) {
+	t.Parallel()
+	report := "SKU;Показы;Клики;Расход;Продано товаров;Продажи в продвижении;ДРР в продвижении;ДРР;Добавление в корзину;Заказано на сумму\n" +
+		"101;100;10;30;2;400;7,5%;2,5%;0;1200\n" +
+		"102;100;10;0;0;—;—;0%;0;—\n"
+	rows, err := parseCSV([]byte(report))
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("rows = %+v, err = %v", rows, err)
+	}
+	got := rows[0]
+	if !got.OrdersUnavailable || got.SoldUnits == nil || *got.SoldUnits != 2 ||
+		got.ReportedDRR == nil || *got.ReportedDRR != 7.5 || got.OverallDRR == nil || *got.OverallDRR != 2.5 ||
+		got.OverallSales == nil || got.OverallSales.Kopecks() != 120_000 {
+		t.Errorf("metrics = %+v", got)
+	}
+	if !rows[1].SalesUnavailable || rows[1].ReportedDRR != nil || rows[1].OverallDRR == nil || *rows[1].OverallDRR != 0 {
+		t.Errorf("missing and zero metrics conflated: %+v", rows[1])
+	}
+	rows, err = parseCSV([]byte("SKU;Показы;Клики;Расход;ДРР;Заказано на сумму;Общий ДРР\n101;100;10;30;7,5;1200;2,5\n"))
+	if err != nil || len(rows) != 1 || !rows[0].SalesUnavailable || *rows[0].ReportedDRR != 7.5 || *rows[0].OverallDRR != 2.5 {
+		t.Fatalf("historical report = %+v, err = %v", rows, err)
+	}
+	rows, err = parseCSV([]byte("SKU;Показы;Клики;Расход;Продажи в продвижении;ДРР\n101;100;10;30;400;2,5\n"))
+	if err != nil || len(rows) != 1 || rows[0].OverallDRR == nil || *rows[0].OverallDRR != 2.5 ||
+		rows[0].ReportedDRR != nil || rows[0].SalesUnavailable || rows[0].Sales.Kopecks() != 40_000 {
+		t.Fatalf("current cabinet labels = %+v, err = %v", rows, err)
+	}
+}
+
+func TestBidsReadPagedProductsAndBatchedCompetitive(t *testing.T) {
+	t.Parallel()
+	skus := make([]string, 201)
+	for i := range skus {
+		skus[i] = strconv.Itoa(1000 + i)
+	}
+	var pages, batches int
+	client := Client{ClientID: "fixture", Secret: "fixture", HTTP: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+		q := r.URL.Query()
+		body := ""
+		if r.URL.Path != "/api/client/token" && (r.Method != http.MethodGet || r.Header.Get("Authorization") != "Bearer fixture") {
+			t.Fatalf("unexpected bid request: %s %s", r.Method, r.URL.Path)
+		}
+		switch r.URL.Path {
+		case "/api/client/token":
+			body = `{"access_token":"fixture"}`
+		case "/api/client/campaign/42/v2/products":
+			pages++
+			if q.Get("page") != strconv.Itoa(pages) || q.Get("pageSize") != "100" {
+				t.Fatalf("pagination = %v", q)
+			}
+			products := make([]string, 0, 100)
+			switch pages {
+			case 1:
+				for _, sku := range skus[:100] {
+					products = append(products, fmt.Sprintf(`{"sku":%q,"bid":"5000000"}`, sku))
+				}
+			case 2:
+				products = append(products, `{"sku":"1200","bid":"10999500"}`, `{"sku":"1199","bid":"0"}`)
+			default:
+				t.Fatal("unexpected product page")
+			}
+			body = `{"products":[` + strings.Join(products, ",") + ` ]}`
+		case "/api/client/campaign/42/products/bids/competitive":
+			batches++
+			switch batches {
+			case 1:
+				if !slices.Equal(q["skus"], skus[:200]) {
+					t.Fatal("wrong first batch")
+				}
+				body = `{"campaignId":"42","bids":[{"sku":"1000","bid":"11000000"},{"sku":"1001","bid":"0"}]}`
+			case 2:
+				if !slices.Equal(q["skus"], skus[200:]) {
+					t.Fatal("wrong last batch")
+				}
+				return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(""))}, nil
+			default:
+				t.Fatal("unexpected competitive batch")
+			}
+		default:
+			t.Fatalf("unexpected request: %s", r.URL.Path)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	got := client.Bids(t.Context(), "42", append(skus, skus[0]))
+	if pages != 2 || batches != 2 || got.CurrentErr != nil || got.CompetitiveErr == nil ||
+		got.Current["1000"] != "5" || got.Current["1200"] != "10.9995" || got.Current["1199"] != "" ||
+		got.Competitive["1000"] != "11" || got.Competitive["1001"] != "" {
+		t.Fatalf("pages=%d batches=%d result=%+v", pages, batches, got)
+	}
+}

@@ -51,9 +51,13 @@ type Campaign struct {
 
 // Row contains statistics for a SKU over the requested campaign period.
 type Row struct {
-	SKU                         string
-	Impressions, Clicks, Orders uint64
-	Spend, Sales                domain.Money
+	SKU                                 string
+	Impressions, Clicks, Orders         uint64
+	OrdersUnavailable, SalesUnavailable bool
+	Carts, SoldUnits                    *uint64
+	Spend, Sales                        domain.Money
+	OverallSales                        *domain.Money
+	ReportedDRR, OverallDRR             *float64
 }
 
 type session struct {

@@ -451,7 +451,7 @@ const tabItems = (t, kb, files) =>
 const MODULES = {
   chat: { name: "Чат", what: "вопросы к своим документам — ответ со ссылками на записи и файлы", view: "chat",
     icon: '<path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 4v-4H6.5A2.5 2.5 0 0 1 4 13.5z"/>' },
-  finances: { name: "Финансы", what: "счета, траты, отчеты — с kb-сервера или своего kbengine serve", src: "/app/?tab=finances", // сразу раздел финансов, а не главная витрины
+  finances: { name: "Финансы", what: "расходы, доходы и отчеты", src: "/app/?tab=finances", // сразу раздел финансов, а не главная витрины
     icon: '<circle cx="12" cy="12" r="8"/><path d="M10 16.5V7.5h3a2.5 2.5 0 0 1 0 5H8.5M8.5 14.5h5"/>' },
   stats: { name: "Статистика", what: "токены на вход и на выход, вызовы модели, ошибки — по дням, назначениям и моделям", view: "stats",
     icon: '<path d="M4 20h16M7 16.5V12M12 16.5V6.5M17 16.5V9.5"/>' },
@@ -1402,14 +1402,31 @@ async function renderStorage() {
   list.innerHTML = rows.map((r) => {
     const ask = storageConfirm === r.id ? `<span class="conn-confirm">${esc(r.loses)}
       <button class="btn" data-st-yes="${esc(r.id)}">${r.danger ? "Стереть" : "Очистить"}</button><button class="btn" data-st-no>Отмена</button></span>` : "";
+    const openLabel = r.openMode === "file" ? "Показать файл" : "Открыть папку";
+    const pending = r.path && (r.openMode === "parent" ? "Данных по этому пути пока нет" : !r.openMode ? "Расположение пока недоступно" : "");
+    const location = r.path ? `<code class="storage-path">${esc(r.path).replace(/[/\\]/g, "$&<wbr>")}</code>` : "";
     return `<li data-danger="${r.danger}">
     <span class="n">${esc(r.name)}</span>
     <span class="st">${sizeText(r.bytes)}</span>
     <span class="d">${fmt(r.files)} ${plural(r.files, "файл", "файла", "файлов")}</span>
-    <span class="conn-acts"><button class="btn" data-st-ask="${esc(r.id)}" ${r.bytes ? "" : "disabled"}>${r.danger ? "Стереть…" : "Очистить…"}</button></span>${ask}</li>`;
+    ${location}
+    ${pending ? `<span class="storage-location-note">${pending}</span>` : ""}
+    <span class="conn-acts">
+      <button class="btn primary" data-st-open="${esc(r.id)}" aria-label="${openLabel} — ${esc(r.name)}" ${r.openMode && native().StorageOpen ? "" : "disabled"}>${openLabel}</button>
+      <button class="btn" data-st-ask="${esc(r.id)}" ${r.bytes ? "" : "disabled"}>${r.danger ? "Стереть…" : "Очистить…"}</button>
+    </span>${ask}</li>`;
   }).join("") + `<li class="storage-total">Всего: ${sizeText(total)}</li>`;
 }
 $("#storage-list").addEventListener("click", async (e) => {
+  const open = e.target.closest("[data-st-open]");
+  if (open) {
+    open.disabled = true;
+    showError("");
+    try { await native().StorageOpen(open.dataset.stOpen); }
+    catch (err) { showError(`Не удалось открыть расположение. ${errText(err)}`); }
+    finally { open.disabled = false; }
+    return;
+  }
   const ask = e.target.closest("[data-st-ask]"), yes = e.target.closest("[data-st-yes]");
   try {
     if (ask) storageConfirm = ask.dataset.stAsk;
@@ -3094,15 +3111,26 @@ function showModule(id) {
   else if (mod && mod.view === "help") { if (!helpWasOpen) openHelp(); }
   else if (mod && mod.view === "markets") openMarkets();
   else if (mod) {
-    $("#fin-src").hidden = id !== "finances";
-    renderFinSrc();
-    brOpen(id === "browser");
+    const finance = id === "finances";
+    $("#fin-src").hidden = !finance;
+    $("#fin-local-setup").hidden = true;
     const frame = $("#module-frame");
+    brOpen(id === "browser");
+    frame.hidden = finance && !showFinancesContent();
+    if (frame.hidden) {
+      $("#fin-src").hidden = true;
+      if (frame.dataset.src) frame.src = "about:blank";
+      frame.dataset.src = "";
+      frame.dataset.shown = "finances";
+      return true;
+    }
+    if (finance) renderFinSrc();
     // Браузер открывается заново каждый раз, когда вкладку выбрали: если serve запустили
     // после первой попытки, пояснение «не запущен» не должно висеть до перезапуска окна.
     const reopen = id === "browser" && frame.dataset.shown !== id;
     frame.dataset.shown = id;
-    if (frame.dataset.src !== mod.src || reopen) { frame.src = mod.src; frame.dataset.src = mod.src; frame.title = mod.name; }
+    const src = finance && financeChoice() === MANAGED_FINANCES ? mod.src + "#local-journal" : mod.src;
+    if (frame.dataset.src !== src || reopen) { frame.src = src; frame.dataset.src = src; frame.title = mod.name; }
   }
   return !!mod;
 }
@@ -3118,21 +3146,87 @@ function renderModules() {
 // Откуда «Финансы» берут данные (решение владельца 07.11): первый kb-сервер,
 // сервер из «Источников» или свой kbengine serve на этом Mac — адрес вписывают.
 const FIN_LOCAL = "http://127.0.0.1:8097";
+const MANAGED_FINANCES = "@local-finances";
+const financeChoice = () => state.modules.find((x) => x.id === "finances")?.server || "";
+const financeSource = () => finSource(financeChoice(), state.known.filter((x) => x.kind === "server"), label);
+let localFinanceState = "idle";
+let localFinanceStatus = "";
+
+function renderLocalFinanceControls() {
+  const supported = !!native()?.UseLocalFinances;
+  const managed = financeChoice() === MANAGED_FINANCES;
+  const busy = localFinanceState === "loading";
+  $("#fin-local-settings").hidden = !supported;
+  const start = $("#fin-local-start");
+  const settingsStart = $("#fin-local-settings-start");
+  start.hidden = !supported;
+  start.disabled = settingsStart.disabled = busy;
+  $("#fin-local-options").disabled = busy;
+  start.textContent = managed ? "Повторить" : "Начать учет на этом компьютере";
+  settingsStart.textContent = managed ? "Открыть локальные финансы" : "Начать учет на этом компьютере";
+  $("#fin-local-status").textContent = localFinanceStatus;
+  $("#fin-local-settings-status").textContent = localFinanceStatus;
+}
+
+function showFinancesContent() {
+  const managed = financeChoice() === MANAGED_FINANCES;
+  if (managed && localFinanceState === "idle") startLocalFinances(false);
+  const showSetup = native()?.UseLocalFinances && (managed ? localFinanceState !== "ready" : financeSource().kind === "none");
+  $("#fin-local-setup").hidden = !showSetup;
+  renderLocalFinanceControls();
+  return !showSetup;
+}
+
+async function startLocalFinances(choose) {
+  if (!native()?.UseLocalFinances || localFinanceState === "loading") return;
+  localFinanceState = "loading";
+  localFinanceStatus = "Открываем журнал…";
+  renderLocalFinanceControls();
+  try {
+    if (choose) {
+      await native().UseLocalFinances();
+      state.modules = withModule("finances", { enabled: true, server: MANAGED_FINANCES });
+      state.tab = "module:finances";
+      closeSettings();
+    } else {
+      await native().EnsureLocalFinances();
+    }
+    finAlive = null;
+    localFinanceState = "ready";
+    localFinanceStatus = "";
+  } catch {
+    localFinanceState = "error";
+    localFinanceStatus = "Не удалось открыть журнал. Попробуйте еще раз.";
+  }
+  renderLocalFinanceControls();
+  refreshTabs();
+}
+$("#fin-local-settings-start").addEventListener("click", () => startLocalFinances(true));
+$("#fin-local-start").addEventListener("click", () => startLocalFinances(financeChoice() !== MANAGED_FINANCES));
+async function openFinanceSettings() {
+  $("#fin-advanced").open = true;
+  await openSettings("prefs");
+  $("#fin-server-pick").focus();
+}
+$("#fin-local-options").addEventListener("click", openFinanceSettings);
 const isLocalServer = finIsLocal; // правило — в finsource.js
 function renderFinServer() {
   const cur = (state.modules.find((x) => x.id === "finances") || {}).server || "";
   const servers = state.known.filter((x) => x.kind === "server");
   const pick = $("#fin-server-pick"), url = $("#fin-server-url");
   const local = isLocalServer(cur);
-  const gone = finSource(cur, servers, label).kind === "gone";
+  const managed = cur === MANAGED_FINANCES;
+  const gone = !managed && finSource(cur, servers, label).kind === "gone";
   pick.innerHTML = `<option value="">первого kb-сервера из «Источников»</option>` +
     servers.map((x) => `<option value="${esc(x.id)}">сервера «${esc(label(x))}»${x.enabled ? "" : " — выключен"}</option>`).join("") +
     (gone ? `<option value="${esc(cur)}">сервера, которого нет в «Источниках»</option>` : "") +
-    `<option value="local">этого Mac — свой kbengine serve</option>`;
+    (managed ? `<option value="${MANAGED_FINANCES}" disabled>локальный журнал DVK</option>` : "") +
+    `<option value="local">свой локальный сервер по адресу</option>`;
   pick.value = local ? "local" : cur;
   pick.disabled = !native();
   if (document.activeElement !== url) url.value = local ? cur : FIN_LOCAL;
   url.hidden = $("#fin-server-save").hidden = !local;
+  renderLocalFinanceControls();
   renderFinSrc();
 }
 // renderFinSrc — строка над витриной «Финансов»: откуда данные и как сменить.
@@ -3141,8 +3235,8 @@ function renderFinSrc() {
   const cur = (state.modules.find((x) => x.id === "finances") || {}).server || "";
   const src = finSource(cur, state.known.filter((x) => x.kind === "server"), label);
   const editable = !!native();
-  $("#fin-src-name").textContent = src.text;
-  $("#fin-src-hint").textContent = editable && src.kind !== "local" ? "· журнал на этом Mac? выберите «этого Mac — свой kbengine serve»" : "";
+  $("#fin-src-name").textContent = cur === MANAGED_FINANCES ? "Локальный журнал" : src.text;
+  $("#fin-src-hint").textContent = cur === MANAGED_FINANCES ? "· данные на этом компьютере" : "";
   $("#fin-src-change").hidden = !editable;
 }
 // Состояние serve над витриной: зеленая точка «на связи» или красная «нет связи».
@@ -3162,6 +3256,12 @@ async function probeFin() {
   let code = 0;
   try { code = (await fetch("/app/api/capabilities", { cache: "no-store" })).status; } catch { /* нет ответа — как 0 */ }
   const now = finServeAlive(code);
+  if (!now && financeChoice() === MANAGED_FINANCES && localFinanceState === "ready") {
+    localFinanceState = "error";
+    localFinanceStatus = "Локальный журнал не отвечает. Нажмите «Повторить».";
+    refreshTabs();
+    return;
+  }
   const flipped = finServeFlipped(finAlive, now);
   finAlive = now;
   renderFinLive();
@@ -3177,6 +3277,7 @@ $("#fin-live").addEventListener("click", () => { // руками: перечит
 });
 $("#module-frame").addEventListener("load", () => { finAlive = null; probeFin(); });
 $("#fin-src-change").addEventListener("click", async () => {
+  $("#fin-advanced").open = true;
   await openSettings("prefs");
   const row = $("#fin-server"), pick = $("#fin-server-pick");
   row.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -3271,12 +3372,14 @@ function saveFinServer(value) {
     if (isLocalServer(saved)) $("#fin-server-url").value = saved; // поле в фокусе renderFinServer не трогает
     toast("Финансы", saved ? (isLocalServer(saved) ? ` · данные из ${saved}` : " · данные с выбранного сервера") : " · данные с первого kb-сервера", null, "info");
     const f = $("#module-frame");
+    refreshTabs();
     if (f.dataset.src) f.src = f.dataset.src; // открытая витрина перечитывает данные с нового места
   }).catch(async (err) => {
     showError("Сервер финансов не сохранен: " + errText(err));
     state.modules = prev;
     try { state.modules = (await native().Modules()) || prev; } catch { /* остается прежнее */ }
     renderFinServer();
+    refreshTabs();
   });
 }
 $("#fin-server-pick").addEventListener("change", (e) => {
@@ -6256,7 +6359,7 @@ function hpRender(animate) {
   const shown = q ? HELP.filter((s) => (!hp.sec || s.id === hp.sec) && hits.get(s.id).length) : [HELP[hp.cur]];
   const total = HELP.reduce((n, s) => n + s.items.length, 0);
   const found = q ? shown.reduce((n, s) => n + hits.get(s.id).length, 0) : total;
-  $("#hp-count").textContent = q ? `найдено ${found} из ${total}` : `${total} ${plural(total, "команда", "команды", "команд")} и клавиш`;
+  $("#hp-count").textContent = q ? `найдено ${found} из ${total}` : `${total} ${plural(total, "подсказка", "подсказки", "подсказок")}`;
   $("#hp-nav").innerHTML = HELP.map((s, i) => {
     const n = hits.get(s.id).length;
     return `<button data-hs="${i}" aria-current="${q ? hp.sec === s.id : i === hp.cur}" class="${q && !n ? "none" : ""}"><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}<span class="n">${n}</span></button>`;
@@ -6916,32 +7019,103 @@ $("#markets-view").addEventListener("click", (e) => {
   }
 });
 // «Маркеты → Реклама»: окно показывает последний отчёт кабинета и выбранный период.
-let adsSeq = 0, adsReport = null;
+let adsSeq = 0, adsReport = null, adsScenarioSeq = 0;
 const adsPending = new Map();
+const adsStamp = (value) => new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
+const adsDecimal = (value) => value == null || value === "" ? "—" : String(value).replace(".", ",");
+const adsCount = (value) => value == null ? "—" : fmt(value);
+const adsPercent = (value) => value == null ? "—" : value.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " %";
+const adsMoney = (value) => value == null || value === "" ? "—" : adsDecimal(value) + " ₽";
+const adsBidFields = ["#ads-bid-a", "#ads-bid-b", "#ads-bid-c"];
 
 function adsRenderReport(report) {
   adsReport = report;
   const summary = $("#ads-summary");
   summary.hidden = !report;
-  $("#ads-result").hidden = !report?.rows?.length;
-  if (!report) return;
-  const stamp = new Date(report.loadedAt).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
+  $("#ads-details").hidden = $("#ads-result").hidden = !report?.rows?.length;
+  if (!report) { adsResetScenario(); return; }
   const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
-  summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${stamp}`;
-  adsRenderRows();
+  summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${adsStamp(report.loadedAt)}`;
+  $("#ads-bid-note").textContent = [
+    report.bidsAt ? `Снимок ставок Ozon на ${adsStamp(report.bidsAt)}.` : "Снимок ставок отсутствует.",
+    ...(report.bidsWarnings || []),
+  ].join(" ");
+  adsRenderRows(true);
 }
 
-function adsRenderRows() {
+function adsRenderRows(resetBids = false) {
   const query = $("#ads-q").value.trim();
   const filtered = (adsReport?.rows || []).filter((r) => !query || r.sku.includes(query));
-  // ponytail: первые 200 строк в DOM; длинный отчёт можно сузить по SKU.
+  // ponytail: первые 200 строк и SKU сценария; длинный отчет можно сузить фильтром.
   const rows = filtered.slice(0, 200);
-  const dec = (x) => esc(String(x).replace(".", ","));
-  $("#ads-rows").innerHTML = rows.map((r) =>
-    `<tr><th scope="row">${shOzonSKU(r.sku)}</th><td>${fmt(r.impressions)}</td><td>${fmt(r.clicks)}</td><td>${fmt(r.orders)}</td><td>${dec(r.spend)}</td><td>${dec(r.sales)}</td></tr>`
-  ).join("");
+  $("#ads-rows").innerHTML = rows.map((r) => {
+    const cells = [adsDecimal(r.currentBid), adsDecimal(r.competitiveBid),
+      r.averageCpc?.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) ?? "—",
+      adsCount(r.impressions), adsCount(r.clicks), adsPercent(r.ctr), adsCount(r.carts),
+      adsCount(r.orders), adsCount(r.soldUnits), adsDecimal(r.spend), adsDecimal(r.sales),
+      adsPercent(r.actualDrr), adsPercent(r.overallDrr)];
+    return `<tr><th scope="row">${shOzonSKU(r.sku)}</th>${cells.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`;
+  }).join("");
+  $("#ads-result").hidden = !rows.length;
   $("#ads-count").textContent = filtered.length ? `Показано ${rows.length} из ${filtered.length}` : "Товары с таким SKU не найдены.";
+  const select = $("#ads-scenario-sku"), previous = select.value;
+  select.replaceChildren(...rows.map((r) => new Option(r.sku, r.sku)));
+  if (rows.some((r) => r.sku === previous)) select.value = previous;
+  $("#ads-scenario").hidden = !rows.length;
+  if (resetBids || select.value !== previous) adsPrefillScenario();
+  else adsResetScenario();
 }
+
+function adsPrefillScenario() {
+  const row = adsResetScenario();
+  $("#ads-bid-a").value = "5";
+  $("#ads-bid-b").value = row?.currentBid ? Number(row.currentBid).toFixed(2).replace(".", ",") : "10";
+  $("#ads-bid-c").value = row?.competitiveBid ? Number(row.competitiveBid).toFixed(2).replace(".", ",") : "11";
+}
+
+function adsResetScenario() {
+  ++adsScenarioSeq;
+  $("#ads-scenario-answer").replaceChildren();
+  const row = adsReport?.rows?.find((r) => r.sku === $("#ads-scenario-sku").value);
+  $("#ads-scenario-base").textContent = row
+    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)}`
+    : "";
+  return row;
+}
+
+$("#ads-scenario-sku").addEventListener("change", adsPrefillScenario);
+for (const id of [...adsBidFields, "#ads-target-drr"]) $(id).addEventListener("input", adsResetScenario);
+$("#ads-scenario-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const row = adsResetScenario(), seq = adsScenarioSeq, app = native();
+  if (!row || !app?.MarketsOzonAdsScenario) return;
+  const answer = $("#ads-scenario-answer");
+  const bids = adsBidFields.map((id) => $(id).value.trim());
+  const target = $("#ads-target-drr").value.trim();
+  const requests = bids.map(async (bid) => app.MarketsOzonAdsScenario(bid, row.clicks, row.sales ?? ""));
+  const targetRequest = target ? app.MarketsOzonAdsTarget(target, row.clicks, row.sales ?? "") : "";
+  const results = await Promise.allSettled([...requests, targetRequest]);
+  if (seq !== adsScenarioSeq) return;
+  const labels = ["Ставка А", "Ставка Б", "Ставка В"];
+  for (const [i, result] of results.slice(0, bids.length).entries()) {
+    const item = document.createElement("p");
+    item.textContent = result.status === "fulfilled"
+      ? `${labels[i]} (${adsMoney(bids[i])}) · потолок расхода ${adsMoney(result.value.expenseCap)} · сценарный ДРР ${adsPercent(result.value.drr)}`
+      : `${labels[i]} · ${errText(result.reason)}`;
+    answer.append(item);
+  }
+  if (!target) return;
+  const result = results[bids.length];
+  const item = document.createElement("p");
+  if (result.status === "rejected") {
+    item.textContent = errText(result.reason);
+  } else {
+    item.textContent = result.value === ""
+      ? "Предел ставки для заданного ДРР недоступен без кликов и суммы продаж."
+      : `Для ДРР ${target}% при том же объеме · до ${adsMoney(result.value)} за клик`;
+  }
+  answer.append(item);
+});
 
 async function openAds() {
   const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
@@ -6997,7 +7171,7 @@ async function adsSelectCabinet() {
 }
 
 $("#ads-cab").addEventListener("change", adsSelectCabinet);
-$("#ads-q").addEventListener("input", adsRenderRows);
+$("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = $("#ads-cab").value, button = $("#ads-load"), note = $("#ads-note");
@@ -8286,6 +8460,43 @@ function shUnitAnswer(state, fields) {
     ? answer.text : "";
 }
 
+// Half of an entered amount, rounded up at half a kopeck. Decimal arithmetic
+// keeps amounts like 101,15 exact. Validation of the scenario stays in Go.
+function shUnitReturnReserve(raw) {
+  const amount = raw.replace(/[ \u00a0\u202f₽]/g, "").replace(/(?:рублей|рубля|рубль|руб\.|руб|р\.|р)$/, "").trim();
+  const parts = /^\+?(\d{1,17})(?:[,.](\d{0,2}))?$/.exec(amount);
+  if (!parts) return "";
+  const kopecks = BigInt(parts[1]) * 100n + BigInt((parts[2] || "").padEnd(2, "0"));
+  if (kopecks > 9223372036854775807n) return "";
+  const half = (kopecks + 1n) / 2n;
+  const fraction = half % 100n;
+  return String(half / 100n) + (fraction ? "," + String(fraction).padStart(2, "0").replace(/0$/, "") : "");
+}
+
+function shUnitValues(p, state, cpc) {
+  const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
+  const fields = {
+    ...actual,
+    ...(cpc && state.ads === adsReport ? { advertising: cpc } : {}),
+    price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
+    cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
+    ...state.overrides,
+  };
+  if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(fields.logistics ?? "");
+  const sources = {};
+  for (const [name] of shUnitFields) {
+    if (Object.hasOwn(state.overrides, name)) sources[name] = "Вручную";
+    else if (name === "returns") sources[name] = fields.returns ? "50% от логистики" : "Укажите логистику";
+    else if (name === "tax") sources[name] = "Вручную";
+    else if (!fields[name]) sources[name] = "Нет данных";
+    else if (name === "price") sources[name] = "Заказы за период";
+    else if (name === "cost") sources[name] = "Себестоимость из карточки";
+    else if (name === "advertising" && cpc && state.ads === adsReport) sources[name] = "Выбранная кампания CPC";
+    else sources[name] = "Начисления Ozon за период";
+  }
+  return { fields, sources, actualReturns };
+}
+
 function shUnitEconomicsCard(p) {
   shRememberUnitOpen();
   const key = JSON.stringify([sh.v.path, p.sku, p.article]);
@@ -8293,48 +8504,61 @@ function shUnitEconomicsCard(p) {
   shUnitScenarios.set(key, state);
   const cpc = shUnitCPC(p, adsReport);
   const account = cpc ? $("#ads-cab")?.selectedOptions[0]?.textContent : "";
-  const fields = {
-    ...shUnitActual(p.unitExpenses),
-    ...(cpc && state.ads === adsReport ? { advertising: cpc } : {}),
-    price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
-    cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
-    ...state.overrides,
-  };
+  const { fields, sources, actualReturns } = shUnitValues(p, state, cpc);
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" value="${esc(fields[name] ?? "")}"${required ? " required" : ` placeholder="${name === "tax" ? "Вручную" : "Нет данных"}"`}></label>`).join("");
+    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`).join("");
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
-      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулем. Для налога укажите эффективную долю от цены.</p>
-      ${p.unitExpenses ? '<p class="note">Расходы по товару взяты из начислений Ozon за выбранный период. Значения можно изменить.</p>' : ""}
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
+      <p class="note">При смене прямой логистики резерв пересчитывается до ручной правки.</p>
+      ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
-      <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
+      <div class="sh-unit-actions">
+        <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
+        <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
+      </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
     </form></details>`;
 }
 
-$("#mk-shop").addEventListener("click", (e) => {
-  const form = e.target.closest("[data-sh-unit-ads]")?.form;
-  if (!form) return;
-  const p = sh.v?.products[sh.sel], cpc = p && shUnitCPC(p, adsReport);
-  if (!cpc) return;
-  const state = shUnitScenarios.get(form.dataset.shUnit);
-  state.ads = adsReport;
-  delete state.overrides.advertising;
-  form.elements.advertising.value = cpc;
+function shUnitClearAnswer(form, state) {
   state.answer = null;
   if (state.pending) state.pending.edited = true;
   form.querySelector("[data-sh-unit-output]").textContent = "";
+}
+
+function shUnitRefreshFields(form, p, state, skip = "") {
+  const { fields, sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
+  for (const [name] of shUnitFields) {
+    if (name !== skip) form.elements[name].value = fields[name] ?? "";
+    form.querySelector(`[data-sh-unit-source="${name}"]`).textContent = sources[name];
+  }
+  shUnitClearAnswer(form, state);
+}
+
+$("#mk-shop").addEventListener("click", (e) => {
+  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset]");
+  const form = button?.form, p = sh.v?.products[sh.sel];
+  if (!form || !p) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (button.hasAttribute("data-sh-unit-reset")) {
+    state.overrides = {};
+    state.ads = null;
+  } else {
+    if (!shUnitCPC(p, adsReport)) return;
+    state.ads = adsReport;
+    delete state.overrides.advertising;
+  }
+  shUnitRefreshFields(form, p, state);
 });
 
 $("#mk-shop").addEventListener("input", (e) => {
-  const form = e.target.closest("form[data-sh-unit]");
-  if (!form) return;
+  const form = e.target.closest("form[data-sh-unit]"), p = sh.v?.products[sh.sel];
+  if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
   state.overrides[e.target.name] = e.target.value;
-  state.answer = null;
-  if (state.pending) state.pending.edited = true;
-  form.querySelector("[data-sh-unit-output]").textContent = "";
+  shUnitRefreshFields(form, p, state, e.target.name);
 });
 
 $("#mk-shop").addEventListener("submit", async (e) => {

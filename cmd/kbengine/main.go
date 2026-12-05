@@ -144,6 +144,10 @@ func runWithStdin(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 	if args[0] == "--version" || args[0] == "-v" {
 		return runVersion(nil, stdout, stderr)
 	}
+	// Private startup protocol for the bundled desktop engine.
+	if args[0] == "serve-local-finances" {
+		return runServeLocalFinances(args[1:], stdin, stdout, stderr)
+	}
 	cmd, ok := commands[args[0]]
 	if !ok {
 		fmt.Fprintf(stderr, "unknown command %q\n", args[0])

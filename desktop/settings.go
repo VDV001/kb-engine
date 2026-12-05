@@ -63,6 +63,7 @@ type sourcesView struct {
 // (привязки Wails), а не через HTTP API: иначе любой, кто достучался до API,
 // мог бы направить индекс на чужие папки.
 type folderSettings struct {
+	localFinances *localFinanceHost
 	browserTok    browserTokenCache              // токен «Браузера», пока файл не изменился (browserproxy.go)
 	ozonPosts     ozonPostCache                  // отправления кабинетов Ozon на 10 минут (markets_ozon.go)
 	shopLoads     shopLoadCache                  // последний загруженный «Магазин» кабинета — для выбранных дней

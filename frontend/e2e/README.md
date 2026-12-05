@@ -24,3 +24,20 @@ NODE_PATH="$runner/node_modules" node frontend/e2e/first-folder.cjs
 Проверяются выбор и отмена, индексация и фокус ввода, открытие найденного файла,
 настройка палитры и восстановление её после перезагрузки. Набор размеров —
 320, 390, 680, 681 и 1280 px, со стилями Mac и Windows.
+
+## Финансы, Маркеты и Хранилище
+
+Сначала соберите витрину для сценария финансов из корня репозитория.
+
+```sh
+npm --prefix frontend run build
+NODE_PATH="$runner/node_modules" node frontend/e2e/local-finances.cjs
+NODE_PATH="$runner/node_modules" node frontend/e2e/ozon-ads.cjs
+NODE_PATH="$runner/node_modules" node frontend/e2e/unit-economics.cjs
+NODE_PATH="$runner/node_modules" node frontend/e2e/storage-locations.cjs
+```
+
+Сценарии используют синтетические ответы. Они проверяют штатные действия в
+интерфейсе при 390 и 1280 px. Запись журнала на диск отдельно проверяет тест
+`TestLocalFinancesWritesAndReopensJournal` в `cmd/kbengine`. Системные окна Finder
+и Проводника и реальный рекламный кабинет требуют отдельного живого прогона.
