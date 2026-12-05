@@ -2650,15 +2650,15 @@ function renderFirstFolder(focus = false) {
   const name = firstFolder.path.split(/[\\/]/).filter(Boolean).at(-1) || firstFolder.path;
   const views = {
     loading: ["Читаем настройки источников…"],
-    start: ["Добавьте папку, чтобы найти первый документ.", "add"],
+    start: ["Добавьте папку, чтобы найти первый документ.", "add", "help"],
     choosing: ["Выберите папку в системном диалоге."],
     confirm: [`Подключить папку «${name}»?`, "connect", "cancel"],
     saving: [`Подключаем папку «${name}»…`],
     indexing: [`Ищем документы в папке «${name}»…`],
     recognizing: [`Папка «${name}» подключена. Обработка PDF и изображений продолжается в фоне. Можно искать.`],
     empty: [`В папке «${name}» нет документов, доступных для поиска.`, "another", "retry", "sources"],
-    blocked: [firstFolder.detail, "another", "sources"],
-    failed: [firstFolder.detail, "retry", "another", "sources"],
+    blocked: [firstFolder.detail, "another", "sources", "help"],
+    failed: [firstFolder.detail, "retry", "another", "sources", "help"],
     ready: ["Папка подключена. Введите слово из имени или фразу из документа."],
     "read-error": [firstFolder.detail, "retry", "sources"],
   };
@@ -3089,6 +3089,7 @@ function applyAccents() {
   mhApply(); // палитра, скорость, ползунки и громкость сигнала здоровья памяти
   agApply(); // палитра и поведение кнопок «Артефактов»
   searchFeedbackApply();
+  document.body.dataset.helpText = helpTextSize();
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
@@ -3108,6 +3109,8 @@ function renderAccents() {
   renderLookAccess();
   renderLookHeader();
   renderLookSearch();
+  $("#help-text-size").value = helpTextSize();
+  $("#help-text-size").disabled = !editable;
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
@@ -5609,17 +5612,31 @@ $("#chat-log").addEventListener("keydown", (e) => {
 // Колонки чата: видимость (значок в шапке) и ширина (край тянется) —
 // удобство одного Мака, в localStorage. Ширина прилипает к SNAP в пределах
 // 14 px; двойной щелчок по краю — обычная ширина.
-const CHAT_PANES = { l: { def: 248, min: 180, max: 440, snap: [200, 248, 320, 400] }, r: { def: 280, min: 220, max: 520, snap: [240, 280, 360, 480] } };
+const CHAT_PANES = {
+  l: { selector: "#chat-side", def: 248, min: 180, max: 440, snap: [200, 248, 320, 400] },
+  r: { selector: "#chat-docs-pane", def: 280, min: 220, max: 520, snap: [240, 280, 360, 480] },
+};
 const chatPanes = (() => { try { return JSON.parse(localStorage.getItem("chat-panes") || "{}"); } catch { return {}; } })();
 const saveChatPanes = () => { try { localStorage.setItem("chat-panes", JSON.stringify(chatPanes)); } catch { /* только на сеанс */ } };
 function applyChatPanes() {
   const view = $("#chat-view");
-  for (const side of ["l", "r"]) {
+  view.dataset.panePriority = chatPanes.widthPriority || "";
+  for (const [side, pane] of Object.entries(CHAT_PANES)) {
     const p = chatPanes[side] || {};
-    view.classList.toggle("hide-" + side, !!p.hidden);
-    view.style.setProperty("--chat-" + side, (p.w || CHAT_PANES[side].def) + "px");
-    $("#chat-pane-" + side).setAttribute("aria-pressed", String(!p.hidden));
+    const hidden = Boolean(p.hidden);
+    $(pane.selector).inert = hidden;
+    view.classList.toggle("hide-" + side, hidden);
+    view.style.setProperty("--chat-" + side, (p.w || pane.def) + "px");
+    view.style.setProperty("--chat-" + side + "-min", pane.min + "px");
+    $("#chat-pane-" + side).setAttribute("aria-pressed", String(!hidden));
   }
+}
+function setChatPaneWidth(side, width) {
+  chatPanes[side] = { ...(chatPanes[side] || {}), w: width };
+  chatPanes.widthPriority = side;
+  const view = $("#chat-view");
+  view.dataset.panePriority = side;
+  view.style.setProperty("--chat-" + side, width + "px");
 }
 function toggleChatPane(side) {
   chatPanes[side] = { ...(chatPanes[side] || {}), hidden: !(chatPanes[side] || {}).hidden };
@@ -5639,38 +5656,47 @@ function snapWidth(side, w) {
 document.querySelectorAll(".chat-grip").forEach((g) => {
   const side = g.dataset.side;
   g.addEventListener("pointerdown", (e) => {
+    const view = $("#chat-view");
+    if (!e.isPrimary || e.button !== 0 || view.classList.contains("dragging")) return;
     e.preventDefault();
     hideTip();
-    g.setPointerCapture(e.pointerId);
-    const view = $("#chat-view"), x0 = e.clientX, w0 = (chatPanes[side] || {}).w || CHAT_PANES[side].def;
+    const { pointerId, clientX: x0 } = e;
+    g.setPointerCapture(pointerId);
+    const w0 = $(CHAT_PANES[side].selector).getBoundingClientRect().width;
+    const gesture = new AbortController();
     view.classList.add("dragging");
     g.classList.add("on");
     const move = (ev) => {
+      if (ev.pointerId !== pointerId) return;
       const w = snapWidth(side, side === "l" ? w0 + ev.clientX - x0 : w0 - (ev.clientX - x0));
-      chatPanes[side] = { ...(chatPanes[side] || {}), w };
-      view.style.setProperty("--chat-" + side, w + "px");
+      setChatPaneWidth(side, w);
     };
-    const up = () => {
-      g.removeEventListener("pointermove", move);
+    const finish = (ev) => {
+      if (ev.pointerId !== pointerId) return;
+      gesture.abort();
       view.classList.remove("dragging");
       g.classList.remove("on");
       saveChatPanes();
     };
-    g.addEventListener("pointermove", move);
-    g.addEventListener("pointerup", up, { once: true });
-    g.addEventListener("pointercancel", up, { once: true });
+    const options = { signal: gesture.signal };
+    g.addEventListener("pointermove", move, options);
+    g.addEventListener("pointerup", finish, options);
+    g.addEventListener("pointercancel", finish, options);
+    g.addEventListener("lostpointercapture", finish, options);
   });
-  g.addEventListener("dblclick", () => { chatPanes[side] = { ...(chatPanes[side] || {}), w: CHAT_PANES[side].def }; saveChatPanes(); applyChatPanes(); });
+  g.addEventListener("dblclick", () => {
+    setChatPaneWidth(side, CHAT_PANES[side].def);
+    saveChatPanes();
+  });
   // Клавиатура: стрелки двигают край по SNAP.
   g.addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
-    const c = CHAT_PANES[side], cur = (chatPanes[side] || {}).w || c.def;
+    const c = CHAT_PANES[side], cur = Math.round($(c.selector).getBoundingClientRect().width);
     const grow = (e.key === "ArrowRight") === (side === "l");
     const next = grow ? c.snap.find((x) => x > cur) ?? c.max : [...c.snap].reverse().find((x) => x < cur) ?? c.min;
-    chatPanes[side] = { ...(chatPanes[side] || {}), w: next };
+    setChatPaneWidth(side, next);
     saveChatPanes();
-    applyChatPanes();
   });
 });
 applyChatPanes();
@@ -6711,6 +6737,15 @@ taskGuide.addEventListener("close", () => {
   taskGuideTrigger = undefined;
 });
 
+function helpTextSize() {
+  return state.accents.look?.["help-text-size"] === "large" ? "large" : "normal";
+}
+$("#help-text-size").addEventListener("change", (event) => {
+  if (!native()) return;
+  const look = { ...state.accents.look, "help-text-size": event.target.value };
+  saveAccents({ ...state.accents, look });
+});
+
 const helpViewKey = "dvk.help.view";
 function helpViewPreference() {
   try {
@@ -6724,17 +6759,28 @@ const hp = { terms: helpTerms(""), sec: "", cur: 0, sel: -1, first: true, view: 
 const helpViewItems = (items) => items.filter((it) => hp.view === "all" || Boolean(it.cmd) === (hp.view === "commands"));
 const hpKeys = (k) => k.map((x) => (x === "→" || x === "…" ? `<span class="hp-sep">${x}</span>` : `<span class="kbd">${hp.mark(x)}</span>`)).join(" ");
 const hpHead = (it) => (it.cmd ? `<div class="hp-cmd"><span class="p">$ </span>${hp.mark(it.cmd)}</div>` : hpKeys(it.k));
+function openHelpMarket(tab, trigger) {
+  if (!moduleKeys().includes("module:markets")) return openSettings("prefs", trigger);
+  pickTab("module:markets");
+  mkTab(tab);
+  $(`[data-mk-tab="${tab}"]`).focus();
+}
+function openHelpSearch() {
+  pickTab("all");
+  $("#q").focus();
+}
 const helpDestinations = new Map([
   ["start", ["Открыть справочник KB", () => openURL("https://github.com/VDV001/kb-engine/blob/main/docs/kb-surface-guide.md")]],
   ["local-finance", ["Перейти к настройкам финансов", () => openSettings("prefs")]],
   ["storage", ["Открыть хранилище", () => openSettings("storage")]],
   ["capabilities", ["Открыть подключения", () => openSettings("conn")]],
-  ["files", ["Вернуться к поиску", () => { pickTab("all"); $("#q").focus(); }]],
-  ["ozon-ads", ["Открыть рекламу Ozon", () => {
-    if (!moduleKeys().includes("module:markets")) return openSettings("prefs");
-    pickTab("module:markets");
-    mkTab("ads");
-    $("[data-mk-tab=ads]").focus();
+  ["first-document", ["Перейти к поиску", openHelpSearch]],
+  ["files", ["Вернуться к поиску", openHelpSearch]],
+  ["ozon-ads", ["Открыть рекламу Ozon", (trigger) => openHelpMarket("ads", trigger)]],
+  ["unit-economics", ["Открыть магазин Ozon", (trigger) => openHelpMarket("shop", trigger)]],
+  ["help-appearance", ["Настроить текст справки", async (trigger) => {
+    await openSettings("look", trigger);
+    $("#help-text-size").focus();
   }]],
 ]);
 function helpDestinationButton(section) {
@@ -6770,6 +6816,7 @@ function hpRender(animate) {
   main.innerHTML = shown.length ? shown.map((s) => `<section class="hp-sec"><h3><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}</h3><p class="hp-lead">${esc(s.lead)}</p>${hp.view === "commands" ? "" : helpDestinationButton(s)}` +
     hits.get(s.id).map((it) => `<div class="hp-item" data-hi="${idx}" style="--i:${idx++}"><div class="hp-body">${hpHead(it)}<div class="d">${hp.mark(it.d)}</div></div>${it.cmd ? `<button class="hp-copy" data-copy="${esc(it.cmd)}">копировать</button>` : ""}</div>`).join("") + `</section>`).join("")
     : `<div class="hp-empty">Ничего не нашлось по «<b>${esc($("#hp-q").value)}</b>». Попробуйте другие слова или выберите «Все подсказки».</div>`;
+  if (animate) main.scrollTop = 0;
   hp.sel = q && idx ? 0 : -1;
   hpPaintSel();
 }
@@ -6840,7 +6887,7 @@ $("#hp-chips").addEventListener("click", (e) => {
 $("#hp-main").addEventListener("click", (event) => {
   const destination = event.target.closest("[data-help-destination]");
   if (destination) {
-    void helpDestinations.get(destination.dataset.helpDestination)?.[1]();
+    void helpDestinations.get(destination.dataset.helpDestination)?.[1](destination);
     return;
   }
   const button = event.target.closest(".hp-copy");
@@ -7436,7 +7483,7 @@ $("#markets-view").addEventListener("click", (e) => {
   }
 });
 // «Маркеты → Реклама»: окно показывает последний отчёт кабинета и выбранный период.
-let adsSeq = 0, adsReport = null, adsScenarioSeq = 0;
+let adsSeq = 0, adsReport = null, adsReportRevision = 0, adsScenarioSeq = 0;
 const adsPending = new Map();
 const adsStamp = (value) => new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
 const adsDecimal = (value) => value == null || value === "" ? "—" : String(value).replace(".", ",");
@@ -7449,6 +7496,7 @@ let adsHistorySeq = 0;
 
 function adsRenderReport(report) {
   adsReport = report;
+  ++adsReportRevision;
   adsProfitCosts.clear();
   adsProfitOptions([]);
   const summary = $("#ads-summary");
@@ -8152,6 +8200,7 @@ function fcChart(v) {
 // считает домен; окно показывает и объясняет. Помнит только путь — в localStorage.
 const sh = { v: null, q: "", issue: "", sort: "ordered", dir: -1, sel: 0, first: true, only: null, adv: "", periodState: "" };
 const SH_KEY = "dvk.markets.shop";
+let shCostSnapshot = null;
 const SH_ISSUE = {
   cancels: ["отменяют больше половины", "отменили больше половины заказов: чаще всего товара нет на складе к сроку или долгая доставка"],
   stock: ["кончается остаток", "Ozon советует срочно поставить, товара не было на складе неделю и больше из последних четырех или запаса меньше чем на две недели продаж"],
@@ -8209,15 +8258,22 @@ async function shRead(src) {
   const cab = oz && [...$("#sh-cab").options].find((o) => o.value === src.slice(5));
   const load = ++shLoad.seq;
   const stop = shProgress(oz ? `Загружаю кабинет${cab ? " «" + cab.textContent + "»" : ""} из Ozon` : "Читаю отчет", oz, load);
-  let done = "";
+  const costSnapshot = oz ? shTrackCosts(src.slice(5)) : null;
+  let done = "", loaded = false;
   try {
     sh.v = oz ? await native().MarketsOzon(src.slice(5), load) : await native().MarketsShop(src);
+    loaded = true;
     Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
     shSave();
     if (oz && [...$("#sh-cab").options].some((o) => o.value === sh.v.path)) $("#sh-cab").value = sh.v.path;
     done = `${oz ? "Загружено из Ozon" : "Отчет прочитан"}: товаров ${fmt(sh.v.products.length)}`;
   } catch (e) { mkErr((oz ? "Не загрузил кабинет: " : "Не прочитал отчет: ") + errText(e)); }
-  finally { sh.loading = false; $("#sh-open").disabled = b.disabled = false; stop(done); }
+  finally {
+    shFinishTrackedCosts(costSnapshot, loaded);
+    sh.loading = false;
+    $("#sh-open").disabled = b.disabled = false;
+    stop(done);
+  }
   shRender(true);
 }
 // Этапы «Загрузить из Ozon» в порядке полосы; события «markets:stage» шлет
@@ -8226,7 +8282,7 @@ async function shRead(src) {
 const SH_STAGES = [["posts", "отправления за 90 дней"], ["stock", "остатки"], ["accruals", "начисления"], ["returns", "возвраты"]];
 // shLoad: номер последней загрузки кабинета и ее пройденные этапы; событие
 // прежней загрузки (упала, а запоздавший список дочитался) не засчитывается.
-const shLoad = { seq: 0, cur: 0, done: null };
+const shLoad = { seq: 0, intent: 0, cur: 0, done: null };
 if (window.runtime) window.runtime.EventsOn("markets:stage", (ev) => { if (shLoad.done && ev.load === shLoad.cur) { shLoad.done.add(ev.stage); shStagesRender(); } });
 function shStagesRender() {
   const d = shLoad.done;
@@ -8257,35 +8313,44 @@ function shProgress(what, staged, load) {
     t.textContent = done ? `✓ ${done} · ${new Date().toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" })}` : "";
   };
 }
-// shCabinets — включенные кабинеты Ozon; выбор виден, когда их больше одного.
+// Прогноз и Магазин читают один список, но только Магазин меняет свой селектор.
 async function shCabinets() {
-  let rows = [];
-  try { rows = ((await native().Connections()) || []).filter((c) => c.kind === "ozon" && c.enabled); } catch (_) { /* нет подключений — кнопка ведет их добавить */ }
-  const sel = $("#sh-cab"), cur = shOzon() ? sh.v.path : sel.value;
-  sel.innerHTML = rows.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
-  if (rows.some((c) => c.id === cur)) sel.value = cur;
-  sel.hidden = rows.length < 2;
+  try { return ((await native().Connections()) || []).filter((c) => c.kind === "ozon" && c.enabled); }
+  catch { return []; }
+}
+function shRenderCabinets(rows, selected) {
+  const select = $("#sh-cab");
+  select.replaceChildren(...rows.map((c) => new Option(c.name, c.id)));
+  if (rows.some((c) => c.id === selected)) select.value = selected;
+  select.hidden = rows.length < 2;
   shImportReportButton();
-  return rows;
 }
 async function openShop() {
   shRender();
   if (!sh.first) return;
   sh.first = false;
+  const app = native(), { seq, intent } = shLoad;
+  const current = () => seq === shLoad.seq && intent === shLoad.intent;
   let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch (_) { /* нет хранилища */ }
-  if (native() && native().Connections) await shCabinets();
-  // Кабинет — последней загрузкой с этого Мака, без похода в Ozon (отзыв
-  // владельца 13.11); не загружался ни разу — грузим, как раньше.
-  if (p.startsWith("ozon:") && native() && native().MarketsOzonLast) {
-    try {
-      sh.v = await native().MarketsOzonLast(p.slice(5));
+  if (app?.Connections) {
+    const rows = await shCabinets();
+    if (!current()) return;
+    shRenderCabinets(rows, $("#sh-cab").value);
+  }
+  // Запоздалый кэш не должен заменять кабинет, который уже выбрали вручную.
+  if (p.startsWith("ozon:") && app?.MarketsOzonLast) {
+    let saved;
+    try { saved = await app.MarketsOzonLast(p.slice(5)); } catch { /* последней загрузки нет — загрузим */ }
+    if (!current()) return;
+    if (saved) {
+      sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
-      if ([...$("#sh-cab").options].some((o) => o.value === sh.v.path)) $("#sh-cab").value = sh.v.path;
+      if ([...$("#sh-cab").options].some((o) => o.value === saved.path)) $("#sh-cab").value = saved.path;
       shLastLine();
       return shRender();
-    } catch (_) { /* последней загрузки нет — загрузим */ }
+    }
   }
-  if (p && native() && native().MarketsShop) await shRead(p);
+  if (p && app?.MarketsShop) await shRead(p);
 }
 // shLastLine — строка «последняя загрузка …» над плитками: что на экране и как обновить.
 function shLastLine() {
@@ -8298,18 +8363,32 @@ function shLastLine() {
 $("#sh-ozon").addEventListener("click", async () => {
   hideTip();
   if (sh.loading) return;
-  if (!native() || !native().MarketsOzon) return mkErr("Магазин работает в окне приложения.");
+  if (!native()?.MarketsOzon) return mkErr("Магазин работает в окне приложения.");
+  const intent = ++shLoad.intent, selected = $("#sh-cab").value;
   const rows = await shCabinets();
-  if (!rows.length) { await openSettings("conn"); return showOzonForm(); }
+  if (intent !== shLoad.intent || sh.loading) return;
+  const cabinet = rows.find(({ id }) => id === selected) ?? rows[0];
+  shRenderCabinets(rows, cabinet?.id);
+  if (!cabinet) { await openSettings("conn"); return showOzonForm(); }
   sh.issue = ""; sh.q = ""; $("#sh-q").value = "";
-  await shRead("ozon:" + (rows.length > 1 ? $("#sh-cab").value : rows[0].id));
+  await shRead("ozon:" + cabinet.id);
 });
 $("#sh-open").addEventListener("click", async () => {
   hideTip();
-  if (!native() || !native().MarketsPickFileTitled) return mkErr("Магазин работает в окне приложения.");
+  const app = native();
+  if (sh.loading) return;
+  if (!app?.MarketsPickFileTitled) return mkErr("Магазин работает в окне приложения.");
+  const intent = ++shLoad.intent;
   let p = "";
-  try { p = await native().MarketsPickFileTitled("Отчет Ozon «По товарам»"); } catch (e) { return mkErr("Файл не выбран: " + errText(e)); }
-  if (p) { sh.issue = ""; sh.q = ""; $("#sh-q").value = ""; await shRead(p); }
+  try {
+    p = await app.MarketsPickFileTitled("Отчет Ozon «По товарам»");
+  } catch (err) {
+    if (intent === shLoad.intent) mkErr("Файл не выбран: " + errText(err));
+    return;
+  }
+  if (!p || intent !== shLoad.intent || sh.loading) return;
+  sh.issue = ""; sh.q = ""; $("#sh-q").value = "";
+  await shRead(p);
 });
 // srcTag — ярлык источника данных: файл, MPStats или кабинет Ozon; "" — прячет.
 const SRC_TAGS = { file: ["Файл", "данные из файла с этого Мака: окно только читает его"], mps: ["MPStats", "данные из MPStats по ключу: запросы уходят в MPStats и тратят тариф"], ozon: ["Кабинет Ozon", "данные из кабинета по ключу Seller API, только чтение"] };
@@ -8435,6 +8514,7 @@ new ResizeObserver(shDividerAria).observe(shGrid);
 let shPeriodSeq = 0, shDateTimer = 0;
 function shInvalidatePeriod() {
   clearTimeout(shDateTimer);
+  shCostSnapshot = null;
   return ++shPeriodSeq;
 }
 
@@ -8453,18 +8533,23 @@ async function shPeriod(from, to) {
   const app = native();
   if (sh.loading || !sh.v || !app?.MarketsOzonPeriod) return;
   const seq = shInvalidatePeriod(), path = sh.v.path;
+  const costSnapshot = shTrackCosts(path);
   shSetPeriodState("waiting");
   mkErr("");
+  let loaded = false;
   try {
     const v = await app.MarketsOzonPeriod(path, from, to);
     if (seq !== shPeriodSeq || sh.v?.path !== path) return;
     const sku = sh.v.products[sh.sel]?.sku;
     sh.v = v;
+    loaded = true;
     sh.only = null; sh.adv = "";
     sh.sel = Math.max(0, v.products.findIndex((p) => p.sku === sku));
   } catch (err) {
     if (seq !== shPeriodSeq || sh.v?.path !== path) return;
     mkErr("Период не применен: " + errText(err));
+  } finally {
+    shFinishTrackedCosts(costSnapshot, loaded);
   }
   shSetPeriodState("");
   shRender(true);
@@ -8604,7 +8689,7 @@ function shList() {
       : missingLast && (ps[a][k] == null || ps[b][k] == null) ? (ps[a][k] == null) - (ps[b][k] == null) // «—» — в конце при любом направлении (ревью #598)
       : sh.dir * ((ps[a][k] || 0) - (ps[b][k] || 0))));
 }
-function shTable() {
+function shTable(renderCard = true) {
   const ps = sh.v.products, list = shList();
   if (!list.includes(sh.sel)) sh.sel = list.length ? list[0] : -1;
   const th = (k, label, cls, tip) => `<th class="${cls}"${sh.sort === k ? ` aria-sort="${sh.dir > 0 ? "ascending" : "descending"}"` : ""}><button type="button" data-sh-sort="${k}"${mkTip(label, tip + " · нажмите — сортировка")}>${label}${sh.sort === k ? (sh.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
@@ -8614,7 +8699,7 @@ function shTable() {
     list.map((i) => { const p = ps[i]; return `<tr tabindex="0" data-sh-n="${i}" aria-selected="${i === sh.sel}"><td>${esc(p.name)}<span class="sku">${p.article ? esc(p.article) + shCopyBtn(p.article) + " · " : ""}${shOzonSKU(p.sku)}${p.scheme ? " · " + esc(p.scheme) : ""}</span></td>` +
       shCols().map(([k]) => `<td class="n${bad(k, p) ? " bad" : ""}">${shVal(k, p)}</td>`).join("") + `<td>${tags(p)}</td></tr>`; }).join("") + "</tbody>";
   $("#sh-none").hidden = list.length > 0;
-  shCard();
+  if (renderCard) shCard();
 }
 // shWhy — выводы по товару из тех же чисел, что в таблице.
 function shWhy(p) {
@@ -9297,7 +9382,7 @@ function shUnitValues(p, state, cpc) {
   const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
   const fields = {
     ...actual,
-    ...(cpc && state.ads === adsReport ? { advertising: cpc } : {}),
+    ...(cpc && state.adsRevision === adsReportRevision ? { advertising: cpc } : {}),
     price: p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
     cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
     ...state.overrides,
@@ -9311,7 +9396,7 @@ function shUnitValues(p, state, cpc) {
     else if (!fields[name]) sources[name] = "Нет данных";
     else if (name === "price") sources[name] = "Заказы за период";
     else if (name === "cost") sources[name] = "Себестоимость из карточки";
-    else if (name === "advertising" && cpc && state.ads === adsReport) sources[name] = "Выбранная кампания CPC";
+    else if (name === "advertising" && cpc && state.adsRevision === adsReportRevision) sources[name] = "Выбранная кампания CPC";
     else sources[name] = "Начисления Ozon за период";
   }
   return { fields, sources, actualReturns };
@@ -9336,6 +9421,7 @@ function shUnitEconomicsCard(p) {
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
+        <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
         <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
@@ -9377,10 +9463,11 @@ $("#mk-shop").addEventListener("click", (e) => {
   }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
-    state.ads = null;
+    state.adsRevision = null;
   } else {
     if (!shUnitCPC(p, adsReport)) return;
-    state.ads = adsReport;
+    // Черновик хранит только номер отчета. Предыдущие строки CPC освобождаются при загрузке нового отчета.
+    state.adsRevision = adsReportRevision;
     delete state.overrides.advertising;
   }
   shUnitRefreshFields(form, p, state);
@@ -9427,26 +9514,74 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const current = $("#sh-card form[data-sh-unit]");
   if (current?.dataset.shUnit === key) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
 });
-// Себестоимость из карточки: сохраняется по Enter или уходу из поля, прибыль пересчитывается на месте.
+// Ответ кабинета может содержать снимок до сохранения затрат. Храним
+// только подтвержденные правки того же кабинета на время текущего запроса.
+function shTrackCosts(cabinet) {
+  const token = Symbol();
+  shCostSnapshot = { cabinet, token, costs: null };
+  return token;
+}
+function shRememberTrackedCosts(cabinet, costs) {
+  if (shCostSnapshot?.cabinet !== cabinet) return;
+  Object.assign(shCostSnapshot.costs ??= Object.create(null), costs);
+}
+function shFinishTrackedCosts(token, loaded) {
+  const snapshot = shCostSnapshot;
+  if (!snapshot || snapshot.token !== token) return;
+  shCostSnapshot = null;
+  if (loaded && snapshot.costs && shOzon() && snapshot.cabinet === sh.v.path) {
+    shApplyCosts(snapshot.costs, false);
+  }
+}
+// Сохраняем правки одного артикула в порядке ввода. Очереди других кабинетов и артикулов независимы.
+const shCostSaves = new Map();
 $("#mk-shop").addEventListener("change", async (e) => {
-  const inp = e.target.closest("[data-sh-cost]");
-  if (!inp || !shOzon() || !native() || !native().MarketsSetCost) return;
-  const art = inp.dataset.shCost, raw = inp.value.trim();
-  let unit = 0;
-  try { unit = await native().MarketsSetCost(sh.v.path, art, raw); } catch (err) { mkErr("Себестоимость не сохранена: " + errText(err)); return; }
-  mkErr("");
-  shApplyCosts({ [art]: raw ? unit : null }); // сохраненное окном, а не свой разбор ввода (ревью #598)
-  toast("Себестоимость", raw ? ` · ${art}: ${shRub(unit)}` : ` · ${art}: убрана`);
+  const input = e.target.closest("[data-sh-cost]"), app = native();
+  if (!input || !shOzon() || !app?.MarketsSetCost) return;
+  const cabinet = sh.v.path, article = input.dataset.shCost, raw = input.value.trim();
+  const key = JSON.stringify([cabinet, article]);
+  const previous = shCostSaves.get(key);
+  const pending = (previous?.catch(() => {}) ?? Promise.resolve())
+    .then(() => app.MarketsSetCost(cabinet, article, raw));
+  shCostSaves.set(key, pending);
+  const inCabinet = () => shOzon() && sh.v.path === cabinet;
+  const isLatest = () => shCostSaves.get(key) === pending;
+  try {
+    const unit = await pending;
+    const costs = { [article]: raw ? unit : null };
+    shRememberTrackedCosts(cabinet, costs);
+    if (!inCabinet()) return;
+    shApplyCosts(costs, isLatest());
+    if (isLatest()) {
+      mkErr("");
+      toast("Себестоимость", raw ? ` · ${article}: ${shRub(unit)}` : ` · ${article}: убрана`);
+    }
+  } catch (err) {
+    if (inCabinet() && isLatest()) {
+      // Предыдущая запись могла сохраниться, пока поле показывало последнюю правку.
+      if (previous) shRepaintCosts([article]);
+      mkErr("Себестоимость не сохранена: " + errText(err));
+    }
+  } finally {
+    if (isLatest()) shCostSaves.delete(key);
+  }
 });
+function shRepaintCosts(articles) {
+  const product = sh.v.products[sh.sel];
+  const input = $("#sh-card input[data-sh-cost]:focus");
+  const editing = input && input.value !== input.defaultValue;
+  // Перестройка таблицы не заменяет карточку другого товара или поле с черновиком.
+  shTable(!!product && articles.includes(product.article) && !editing);
+}
 // shApplyCosts пересчитывает прибыль на месте: артикул → рубли, null — убрать.
-function shApplyCosts(costs) {
+function shApplyCosts(costs, repaint = true) {
   for (const p of sh.v.products) {
     if (!Object.hasOwn(costs, p.article)) continue;
     const unit = costs[p.article], m = (p.money ||= { units: 0, sales: 0, commission: 0, delivery: 0, partners: 0, other: 0, total: 0, unitCost: 0, hasCost: false, cost: 0 });
     Object.assign(m, { unitCost: unit ?? 0, hasCost: unit !== null, cost: unit !== null ? unit * Math.max(m.units, 0) : 0 });
     p.profit = unit !== null && (m.units || m.total) ? m.total - m.cost : null;
   }
-  shTable();
+  if (repaint) shRepaintCosts(Object.keys(costs));
 }
 
 // Просмотр работает с сохраненным результатом, отдельно от загрузки CSV/XLSX.
@@ -9525,12 +9660,14 @@ $("#sh-costs").addEventListener("click", async (e) => {
     catch (err) { return mkErr("Файл не выбран: " + errText(err)); }
     if (!path || !sameCabinet()) return;
     const result = await native().MarketsImportCosts(cabinet, path);
+    const costs = result.costs ?? {};
+    shRememberTrackedCosts(cabinet, costs);
     if (!sameCabinet()) return;
     const problems = result.problems || [];
     const rejected = result.report?.rejected ?? problems.length;
     const summary = ` · применено ${fmt(result.read)}${rejected ? ` · пропущено ${fmt(rejected)}` : ""}`;
     toast("Себестоимость", summary, null, rejected ? "bad" : "");
-    shApplyCosts(result.costs || {}); // на месте, без новой загрузки кабинета (ревью #598)
+    shApplyCosts(costs); // на месте, без новой загрузки кабинета (ревью #598)
     if (result.report && !$("#mk-shop").hidden && !$("#markets-view").hidden) {
       button.disabled = false;
       shImportShow(cabinet, button, result.report);
