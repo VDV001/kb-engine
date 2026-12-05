@@ -67,3 +67,27 @@ func TestCapabilitiesMatchScopeAndPreserveExistingFolderRead(t *testing.T) {
 		t.Fatal("unknown operation changed settings")
 	}
 }
+
+func TestSetCapabilityAccessPreservesUnrecognizedDrivePolicy(t *testing.T) {
+	conn := Connection{ID: "account", Kind: ConnGoogle, Enabled: true, AgentPolicyVersion: 99}
+	cfg := Config{
+		Connections: []Connection{conn},
+		Sources: []Source{{
+			ID: "drive", Kind: KindGDrive, Conn: conn.ID, Enabled: true,
+			URL: "https://drive.google.com/drive/folders/sample",
+		}},
+	}
+	for _, allow := range []bool{true, false} {
+		if err := cfg.SetCapabilityAccess(domain.SearchGoogleDriveID, conn.ID, allow); err == nil {
+			t.Errorf("allow=%t: unsupported policy accepted", allow)
+		}
+		if got := cfg.Connections[0]; got != conn {
+			t.Errorf("allow=%t: policy changed: %+v", allow, got)
+		}
+	}
+	for _, get := range []func(string) (Source, domain.CapabilityAccess){cfg.DriveCapabilitySource, cfg.ChatDriveCapabilitySource} {
+		if _, got := get("drive"); got.Status != domain.CapabilityUnsupported {
+			t.Errorf("unrecognized policy exposed an agent capability: %+v", got)
+		}
+	}
+}

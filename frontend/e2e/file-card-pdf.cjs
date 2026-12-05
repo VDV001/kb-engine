@@ -59,6 +59,8 @@ async function exercise(browser, width, windows, theme) {
     await expect(card).toContainText('Поиск еще показывает прежнюю версию');
     await page.keyboard.press('F6');
     await expect(card.getByRole('button', { name: 'Открыть версию', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate(() => window.pdfCalls[0])).toEqual(['open', 'test-checksum', false]);
     for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
     await expect(card.locator('summary')).toBeFocused();
     await page.keyboard.press('Enter');
@@ -92,7 +94,7 @@ async function exercise(browser, width, windows, theme) {
     await expect(card).toContainText(other.path);
     await card.getByRole('button', { name: windows ? 'Папка в Проводнике' : 'Папка в Finder' }).click();
     assert.deepEqual(await page.evaluate(() => window.pdfCalls),
-      [['test-checksum', 1, 0], ['test-checksum', 1, 12], ['test-checksum', 2, 0], ['test-checksum', 3, 0],
+      [['open', 'test-checksum', false], ['test-checksum', 1, 0], ['test-checksum', 1, 12], ['test-checksum', 2, 0], ['test-checksum', 3, 0],
        ['open', 'test-checksum', false], ['open', 'other-checksum', true]]);
     assert.deepEqual(errors, []);
     console.log(`${width}px ${windows ? 'Windows' : 'macOS'} ${theme}: file details, PDF navigation and revision handling — OK`);
