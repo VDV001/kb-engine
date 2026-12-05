@@ -16,13 +16,27 @@ async function open(browser, width, colorScheme) {
   await page.addInitScript(() => {
     let runs = 0, accents = { off: [] };
     window.unitRequests = [];
+    window.unitExcelRequests = [];
+    window.unitPendingPeriods = [];
+    window.unitPendingCosts = [];
+    const savedCosts = new Map([['test-store', 350], ['other-store', 500]]);
+    const seller = { id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' };
+    const otherSeller = { ...seller, id: 'other-store', name: 'Другой кабинет' };
+    const advertiser = { ...seller, id: 'test-ads', name: 'Рекламный кабинет', kind: 'ozon-ads' };
+    window.imageRequests = [];
+    window.imageSettingsReads = 0;
+    let imageSettings = { url: '', model: '', hasKey: false };
     const values = { ordered: 3, orderedSum: 3000, buyout: 1, boughtOut: 3, boughtSum: 3000, cancel: 0,
       cancelled: 0, refuse: 0, refused: 0, stock: 9, delivered: 3, returned: 0, onAccount: 1850 };
-    const cabinet = () => ({
-      source: 'ozon', path: 'test-store', file: 'Тестовый кабинет', period: '01.11–07.11', periodDays: 7,
-      from: '2026-11-01', to: '2026-11-07', counts: {}, hints: {}, problems: [], total: values,
+    const cabinet = (id = seller.id) => ({
+      source: 'ozon', path: id, file: id === seller.id ? seller.name : otherSeller.name, period: '01.11–07.11', periodDays: 7,
+      from: window.unitReloadFrom || (window.unitOtherYear ? '2027-11-01' : '2026-11-01'),
+      to: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
+      windowFrom: window.unitOtherYear ? '2027-10-01' : '2026-10-01',
+      windowTo: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
+      counts: {}, hints: {}, problems: [], total: values,
       products: [{ ...values, name: 'Тестовый товар', sku: '11', article: 'test-11', scheme: 'FBO', avgPrice: 1000, reviews: 0, issues: [],
-        money: { hasCost: true, unitCost: 350, sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
+        money: { hasCost: true, unitCost: savedCosts.get(id), sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
         unitExpenses: { logistics: ++runs === 1 ? 101.15 : 140, commission: 15, acquiring: 0, returns: 30 } },
       { ...values, ordered: 2, name: 'Тестовый комплект', sku: '22', article: 'test-22', scheme: 'FBO', avgPrice: 900, reviews: 0, issues: [] }],
     });
@@ -31,9 +45,57 @@ async function open(browser, width, colorScheme) {
       Modules: async () => [{ id: 'markets', enabled: true }], Accents: async () => accents,
       SetAccents: async next => { accents = next; }, UpdateState: async () => ({}), ServerStates: async () => [],
       IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }), MarketsRead: async () => ({}),
-      Connections: async () => [{ id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' }],
-      MarketsOzon: async () => cabinet(),
-      MarketsUnitEconomics: async fields => { window.unitRequests.push(fields); return { profit: '390.00', margin: '39.00' }; },
+      Connections: async () => [
+        seller, ...(window.unitExtraCabinet ? [otherSeller] : []), ...(window.unitAdSpend ? [advertiser] : []),
+      ],
+      MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }],
+      MarketsOzonAdsLast: async () => ({
+        campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
+        rows: [{ sku: '11', spend: String(window.unitAdSpend) }],
+      }),
+      MarketsOzon: async id => cabinet(id),
+      MarketsOzonLast: async id => {
+        if (!window.unitDelayRestore) return cabinet(id);
+        return new Promise(resolve => { window.unitFinishCachedCabinet = () => resolve(cabinet(id)); });
+      },
+      MarketsSetCost: (id, article, value) => new Promise(resolve => {
+        window.unitPendingCosts.push({ id, article, value, finish: () => {
+          savedCosts.set(id, Number(value));
+          resolve(Number(value));
+        } });
+      }),
+      MarketsOzonPeriod: (path, from, to) => new Promise((resolve, reject) => {
+        const snapshot = { ...cabinet(), path, from, to, period: 'Устаревший ответ периода' };
+        window.unitPendingPeriods.push({ resolve: () => resolve(snapshot), reject });
+      }),
+      MarketsUnitEconomics: async fields => {
+        window.unitRequests.push(fields);
+        if (fields.cost === '0' && fields.commission === '100') {
+          return { profit: '-125.00', margin: '-12.50', roiUnavailable: 'себестоимость равна нулю',
+            breakEvenReason: 'сумма процентных расходов составляет 100% или больше' };
+        }
+        return { profit: '390.00', margin: '39.00', roi: '111.43', breakEven: '540.01' };
+      },
+      MarketsUnitEconomicsExcel: async request => {
+        window.unitExcelRequests.push(request);
+        return 'fixture.xlsx';
+      },
+      ChatSettings: async () => ({}),
+      SetChatSettings: async () => {},
+      ImageSettings: async () => {
+        if (++window.imageSettingsReads === 1) {
+          return new Promise(resolve => { window.resolveShopImageSettings = () => resolve({ url: '', model: '', hasKey: false }); });
+        }
+        return imageSettings;
+      },
+      SetImageSettings: async (url, model, key) => {
+        imageSettings = { url, model, hasKey: key === 'only-a-test-key' };
+      },
+      MarketsImageGenerate: async (...args) => {
+        window.imageRequests.push(args);
+        return { data: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/W8sAAAAASUVORK5CYII=',
+          cost: '0.07', model: imageSettings.model };
+      },
     } } };
   });
   await page.route('**/*', route => {
@@ -109,6 +171,342 @@ async function checkShopSplit(page, width, scheme) {
   console.log(`${width}px/${scheme}: таблица, ширина, стрелка и выбранный товар — OK`);
 }
 
+async function verifyOwnImage(page, width, scheme) {
+  // A background read from Shop is deliberately held while the form is edited.
+  await expect.poll(() => page.evaluate(() => !!window.resolveShopImageSettings)).toBe(true);
+  await page.getByRole('button', { name: 'Настроить свою модель' }).click();
+  await expect.poll(() => page.evaluate(() => window.imageSettingsReads)).toBeGreaterThan(1);
+  const provider = page.getByLabel('Модель и шлюз');
+  await expect(provider).toBeFocused();
+  const key = page.getByLabel('API-ключ выбранного шлюза');
+  await provider.selectOption('openrouter-2');
+  await key.fill('only-a-test-key');
+  await page.evaluate(async () => {
+    window.resolveShopImageSettings();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(provider).toHaveValue('openrouter-2');
+  await expect(key).toHaveValue('only-a-test-key');
+  await page.locator('#chat-settings-save').click();
+  await expect(page.locator('#img-key-saved')).toBeVisible();
+  await expect(key).toHaveValue('');
+  await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+
+  const own = page.getByRole('button', { name: 'Нарисовать своей моделью' });
+  await expect(own).toBeDisabled();
+  await page.getByLabel('Задание для своей модели').fill('Тестовое задание без запроса во внешний шлюз');
+  await expect(own).toBeEnabled();
+  await own.click();
+  await expect(page.getByText('1 × 1 px')).toBeVisible();
+  await expect(page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.')).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => window.imageRequests), [['test-store', '11', 'Тестовое задание без запроса во внешний шлюз']]);
+  if (output) {
+    await page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.').scrollIntoViewIfNeeded();
+    await page.screenshot({ path: join(output, `own-image-${width}-${scheme}.png`) });
+  }
+  console.log(`${width}px/${scheme}: пресет, сохранение черновика, первый запуск и пропорция файла — OK`);
+}
+
+async function verifyPeriodBoundaries(page) {
+  const form = page.locator('form[data-sh-unit]');
+  const calculate = form.getByRole('button', { name: 'Рассчитать' });
+  const excel = form.getByRole('button', { name: 'Сохранить Excel' });
+  const date = page.locator('#sh-d1');
+  const old = await date.inputValue();
+  const year = old.slice(0, 4);
+  const revised = `${year}-11-02`;
+  const reloaded = `${year}-10-22`;
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+
+  await date.fill(revised);
+  const editing = { calculate: await calculate.isDisabled(), excel: await excel.isDisabled() };
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(1);
+  await expect(page.locator('#sh-period-status')).toContainText('Применяю выбранные даты');
+  await expect(form).toHaveAttribute('aria-busy', 'true');
+  const pending = { calculate: await calculate.isDisabled(), excel: await excel.isDisabled() };
+  await page.evaluate(() => window.unitPendingPeriods[0].reject(new Error('ошибка тестового периода')));
+  await expect(page.locator('#mk-err')).toContainText('ошибка тестового периода');
+  const restored = await date.inputValue();
+  await expect(excel).toBeEnabled();
+  await expect(form).toHaveAttribute('aria-busy', 'false');
+  await expect(form.locator('output')).toContainText('390,00');
+
+  // A new request is delayed while a full refresh of the same path succeeds.
+  await date.fill(revised);
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(2);
+  await page.evaluate(value => { window.unitReloadFrom = value; }, reloaded);
+  await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+  await expect(date).toHaveValue(reloaded);
+  await page.evaluate(async () => {
+    window.unitPendingPeriods[1].resolve();
+    await new Promise(requestAnimationFrame);
+  });
+  assert.deepEqual({
+    editing, pending, restored,
+    current: await date.inputValue(),
+    stale: (await page.locator('#sh-file').textContent()).includes('Устаревший ответ периода'),
+  }, {
+    editing: { calculate: true, excel: true },
+    pending: { calculate: true, excel: true },
+    restored: old, current: reloaded, stale: false,
+  });
+  await expect(excel).toBeDisabled();
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+  assert.equal(await page.evaluate(() => window.unitExcelRequests.length), 1);
+
+  // Changing the selected product during a period request is intentional.
+  await date.fill(revised);
+  await expect.poll(() => page.evaluate(() => window.unitPendingPeriods.length)).toBe(3);
+  await page.locator('#sh-results').getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+  await expect(page.locator('#sh-card').getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  await page.evaluate(() => window.unitPendingPeriods[2].resolve());
+  await expect(form).toHaveAttribute('aria-busy', 'false');
+  await expect(page.locator('#sh-card').getByRole('heading', { name: 'Тестовый комплект' })).toBeVisible();
+  await expect(date).toHaveValue(revised);
+  await expect(excel).toBeDisabled();
+  await form.locator('[name="cost"]').fill('270');
+  await calculate.click();
+  await expect(excel).toBeEnabled();
+  await excel.click();
+  await expect.poll(() => page.evaluate(() => window.unitExcelRequests.length)).toBe(2);
+  const current = await page.evaluate(() => window.unitExcelRequests[1]);
+  assert.equal(current.product.sku, '22');
+  assert.equal(current.product.from, revised);
+}
+
+async function verifyCostSaveOrder(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.evaluate(() => { window.unitExtraCabinet = true; });
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const load = page.getByRole('button', { name: 'Загрузить из Ozon', exact: true });
+    const sellers = page.locator('#sh-cab');
+    const cost = page.locator('[data-sh-cost="test-11"]');
+    const changeCost = value => cost.evaluate((input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    const calls = () => page.evaluate(() => window.unitPendingCosts.map(({ id, article, value }) => [id, article, value]));
+    const finish = index => page.evaluate(index => window.unitPendingCosts[index].finish(), index);
+
+    await load.click();
+    await expect(cost).toHaveValue('350');
+    await changeCost('420');
+    await expect.poll(calls).toEqual([['test-store', 'test-11', '420']]);
+    await sellers.selectOption('other-store');
+    await load.click();
+    await expect(cost).toHaveValue('500');
+    await finish(0);
+    await expect(cost).toHaveValue('500');
+
+    await sellers.selectOption('test-store');
+    await load.click();
+    await expect(cost).toHaveValue('420');
+    await changeCost('430');
+    await changeCost('440');
+    await expect.poll(calls).toEqual([
+      ['test-store', 'test-11', '420'], ['test-store', 'test-11', '430'],
+    ]);
+    await finish(1);
+    await expect.poll(calls).toEqual([
+      ['test-store', 'test-11', '420'], ['test-store', 'test-11', '430'], ['test-store', 'test-11', '440'],
+    ]);
+    await expect(cost).toHaveValue('440');
+    await finish(2);
+    await expect(cost).toHaveValue('440');
+    await load.click();
+    await expect(cost).toHaveValue('440');
+    console.log(`${width}px/${scheme}: позднее сохранение привязано к кабинету, записи по артикулу идут по порядку — OK`);
+    await verifyCPCReportRevision(page, width, scheme);
+    await verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyShopInputRaces(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.evaluate(() => { window.unitExtraCabinet = true; });
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const sellers = page.locator('#sh-cab');
+    const load = page.locator('#sh-ozon');
+    await expect(sellers).toBeVisible();
+    await page.evaluate(() => {
+      const app = window.go.main.App;
+      const connections = app.Connections;
+      const marketsOzon = app.MarketsOzon;
+      window.unitPendingConnections = [];
+      window.unitShopLoads = [];
+      app.Connections = () => new Promise(resolve => {
+        window.unitPendingConnections.push(async () => resolve(await connections()));
+      });
+      app.MarketsOzon = (...args) => {
+        window.unitShopLoads.push(args[0]);
+        return marketsOzon(...args);
+      };
+    });
+    const lookups = () => page.evaluate(() => window.unitPendingConnections.length);
+    const loads = () => page.evaluate(() => window.unitShopLoads);
+    const lookupDone = index => page.evaluate(index => window.unitPendingConnections[index](), index);
+    const firstCost = page.locator('[data-sh-cost="test-11"]');
+
+    await sellers.selectOption('test-store');
+    await load.click();
+    await expect.poll(lookups).toBe(1);
+    await sellers.selectOption('other-store');
+    await load.click();
+    await expect.poll(lookups).toBe(2);
+    await lookupDone(1);
+    await expect(firstCost).toHaveValue('500');
+    await expect(load).toBeEnabled();
+    await lookupDone(0);
+    assert.deepEqual(await loads(), ['other-store']);
+    await expect(sellers).toHaveValue('other-store');
+
+    await firstCost.fill('420');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(1);
+    await page.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+    const secondCost = page.locator('[data-sh-cost="test-22"]');
+    await secondCost.fill('999');
+    await page.evaluate(() => window.unitPendingCosts[0].finish());
+    await expect(secondCost).toBeFocused();
+    await expect(secondCost).toHaveValue('999');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.map(({ id, article, value }) => [id, article, value]))).toEqual([
+      ['other-store', 'test-11', '420'], ['other-store', 'test-22', '999'],
+    ]);
+    await page.evaluate(() => window.unitPendingCosts[1].finish());
+    await expect(secondCost).toHaveValue('999');
+
+    await secondCost.fill('1000');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(3);
+    await secondCost.fill('1010');
+    await page.evaluate(() => window.unitPendingCosts[2].finish());
+    await expect(secondCost).toBeFocused();
+    await expect(secondCost).toHaveValue('1010');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.at(-1)?.value)).toBe('1010');
+    await page.evaluate(() => window.unitPendingCosts[3].finish());
+    await expect(secondCost).toHaveValue('1010');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px/${scheme}: поздний список кабинетов и сохранение другого артикула — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyShopSnapshotsKeepSavedCost(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const load = page.locator('#sh-ozon');
+    await load.click();
+    const cost = page.locator('[data-sh-cost="test-11"]');
+    const calculationCost = page.locator('form[data-sh-unit] [name="cost"]');
+    const date = page.locator('#sh-d1');
+    const pendingPeriods = () => page.evaluate(() => window.unitPendingPeriods.length);
+    const saveCost = async (value, index) => {
+      await cost.fill(value);
+      await page.locator('#sh-q').focus();
+      await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(index + 1);
+      await page.evaluate(index => window.unitPendingCosts[index].finish(), index);
+    };
+    await expect(cost).toHaveValue('350');
+
+    await date.fill('2026-11-02');
+    await expect.poll(pendingPeriods).toBe(1);
+    await date.fill('2026-11-03');
+    await expect.poll(pendingPeriods).toBe(2);
+    await saveCost('420', 0);
+    await expect(cost).toHaveValue('420');
+    await page.evaluate(() => window.unitPendingPeriods[0].resolve());
+    await expect(page.locator('#sh-period-status')).toContainText('Применяю выбранные даты');
+    await page.evaluate(() => window.unitPendingPeriods[1].resolve());
+    await expect(page.locator('#sh-period-status')).toBeEmpty();
+    await expect(date).toHaveValue('2026-11-03');
+    await expect(cost).toHaveValue('420', { timeout: 1000 });
+    await expect(calculationCost).toHaveValue('420');
+
+    await page.evaluate(() => {
+      const app = window.go.main.App;
+      const marketsOzon = app.MarketsOzon;
+      app.MarketsOzon = async (...args) => {
+        const snapshot = await marketsOzon(...args);
+        return new Promise(resolve => { window.unitFinishShopRefresh = () => resolve(snapshot); });
+      };
+    });
+    await load.click();
+    await page.waitForFunction(() => typeof window.unitFinishShopRefresh === 'function');
+    await saveCost('470', 1);
+    await expect(cost).toHaveValue('470');
+    await page.evaluate(() => window.unitFinishShopRefresh());
+    await expect(load).toBeEnabled();
+    await expect(date).toHaveValue('2026-11-01');
+    await expect(cost).toHaveValue('470');
+    await expect(calculationCost).toHaveValue('470');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px/${scheme}: себестоимость сохранена при позднем периоде и загрузке кабинета — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyCPCReportRevision(page, width, scheme) {
+  const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
+  const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
+  const advertising = page.locator('form[data-sh-unit] [name="advertising"]');
+  const transfer = page.getByRole('button', { name: /Взять ДРР кампании/ });
+  const advertisingSource = page.locator('[data-sh-unit-source="advertising"]');
+
+  await page.evaluate(() => { window.unitAdSpend = 300; });
+  await ads.click();
+  await expect(page.locator('#ads-rows')).toContainText('300');
+  await shop.click();
+  await page.locator('.sh-unit > summary').click();
+  await transfer.click();
+  await expect(advertising).toHaveValue('10');
+  await expect(advertisingSource).toHaveText('Выбранная кампания CPC');
+
+  await page.evaluate(() => { window.unitAdSpend = 450; });
+  await ads.click();
+  await expect(page.locator('#ads-rows')).toContainText('450');
+  await shop.click();
+  await expect(advertising).toHaveValue('');
+  await expect(advertisingSource).toHaveText('Нет данных');
+  await transfer.click();
+  await expect(advertising).toHaveValue('15');
+  console.log(`${width}px/${scheme}: старый ДРР сбрасывается после замены отчета, новый требует явного выбора — OK`);
+}
+
+async function verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme) {
+  await page.addInitScript(() => {
+    window.unitExtraCabinet = true;
+    window.unitDelayRestore = true;
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+  await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+  await page.waitForFunction(() => typeof window.unitFinishCachedCabinet === 'function');
+  const sellers = page.locator('#sh-cab');
+  const cost = page.locator('[data-sh-cost="test-11"]');
+  await sellers.selectOption('other-store');
+  await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+  await expect(cost).toHaveValue('500');
+  await page.evaluate(() => window.unitFinishCachedCabinet());
+  await expect(sellers).toHaveValue('other-store');
+  await expect(cost).toHaveValue('500');
+  console.log(`${width}px/${scheme}: позднее открытие кэша не заменяет выбранный кабинет — OK`);
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -116,7 +514,7 @@ async function run(browser, width, scheme) {
     await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
     await checkShopSplit(page, width, scheme);
-    await page.locator('.sh-unit summary').click();
+    await page.locator('.sh-unit > summary').click();
     const form = page.locator('form[data-sh-unit]');
     const field = name => form.locator(`[name="${name}"]`);
     const source = name => form.locator(`[data-sh-unit-source="${name}"]`);
@@ -124,20 +522,71 @@ async function run(browser, width, scheme) {
     await expect(field('acquiring')).toHaveValue('0');
     await expect(source('acquiring')).toHaveText('Начисления Ozon за период');
     await expect(field('storage')).toHaveValue('');
+    await expect(field('lastMile')).toHaveValue('');
+    await expect(source('lastMile')).toHaveText('Нет данных');
     await expect(source('storage')).toHaveText('Нет данных');
     await expect(field('returns')).toHaveValue('50,58');
     await expect(form.locator('[data-sh-unit-returns-fact]')).toContainText('30 ₽');
     await field('logistics').fill('200');
     await expect(field('returns')).toHaveValue('100');
     await field('returns').fill('75');
+    await field('lastMile').fill('25');
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
     await expect(field('logistics')).toHaveValue('200');
     await expect(field('returns')).toHaveValue('75');
+    await expect(field('lastMile')).toHaveValue('25');
+    await expect(source('lastMile')).toHaveText('Вручную');
+    const excel = form.getByRole('button', { name: 'Сохранить Excel' });
+    await expect(excel).toBeDisabled();
     await form.getByRole('button', { name: 'Рассчитать' }).click();
     await expect(form.locator('output')).toContainText('390,00');
+    await expect(excel).toBeEnabled();
+    await excel.click();
+    await expect.poll(() => page.evaluate(() => window.unitExcelRequests.length)).toBe(1);
+    const report = await page.evaluate(() => window.unitExcelRequests[0]);
+    assert.equal(report.product.sku, '11');
+    assert.equal(report.product.period, '01.11–07.11');
+    assert.equal(report.product.from, '2026-11-01');
+    assert.equal(report.product.to, '2026-11-07');
+    assert.equal(report.fields.lastMile, '25');
+    assert.equal(report.fields.storage, '');
+    assert.equal(report.sources.lastMile, 'Вручную');
+    await expect(page.getByText('fixture.xlsx')).toBeVisible();
+    if (output) {
+      await excel.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(output, `unit-economics-excel-${width}-${scheme}.png`) });
+    }
+    const table = page.locator('#sh-results');
+    await table.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+    await page.locator('.sh-unit > summary').click();
+    await expect(excel).toBeDisabled();
+    await table.getByRole('row', { name: /Тестовый товар/ }).locator('td').first().click();
+    await expect(excel).toBeEnabled();
+    await expect(form.locator('output')).toContainText('ROI: 111,43 %');
+    await expect(form.locator('output')).toContainText('Цена безубыточности: 540,01 ₽');
+    await form.getByText('Как считаются ROI и цена безубыточности').click();
+    await expect(form.getByText(/одну выкупленную штуку/)).toBeVisible();
     assert.equal(await page.evaluate(() => window.unitRequests.at(-1).returns), '75');
+    assert.equal(await page.evaluate(() => window.unitRequests.at(-1).lastMile), '25');
+    await page.evaluate(() => { window.unitOtherYear = true; });
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await expect(field('lastMile')).toHaveValue('25');
+    await expect(excel).toBeDisabled();
+    await expect(form.locator('output')).toBeEmpty();
+    await field('cost').fill('0');
+    await expect(excel).toBeDisabled();
+    await field('commission').fill('100');
+    await form.getByRole('button', { name: 'Рассчитать' }).click();
+    await expect(form.locator('output')).toContainText('ROI: — (себестоимость равна нулю)');
+    await expect(form.locator('output')).toContainText('Цена безубыточности: — (сумма процентных расходов составляет 100% или больше)');
+    assert.equal(await form.locator('output').evaluate(el => el.scrollWidth <= el.clientWidth), true);
+    if (output) {
+      await form.locator('output').scrollIntoViewIfNeeded();
+      await page.screenshot({ path: join(output, `unit-economics-roi-${width}-${scheme}.png`) });
+    }
     await form.getByRole('button', { name: 'Сбросить ручные правки' }).click();
     await expect(field('logistics')).toHaveValue('140');
+    await expect(field('lastMile')).toHaveValue('');
     await expect(field('returns')).toHaveValue('70');
     await expect(form.locator('output')).toBeEmpty();
 
@@ -158,6 +607,9 @@ async function run(browser, width, scheme) {
       await form.locator(".sh-unit-fields").scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(output, `unit-economics-${width}-${scheme}.png`) });
     }
+    await verifyOwnImage(page, width, scheme);
+    await verifyPeriodBoundaries(page);
+    console.log(`${width}px/${scheme}: период pending, откат, поздний ответ и выбранный SKU — OK`);
     assert.deepEqual(errors, []);
     console.log(`${width}px/${scheme}: источники, резерв, reload, расчет, сброс и палитра Ozon — OK`);
   } finally {
@@ -167,12 +619,14 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
-      args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
-    try {
-      await run(browser, width, scheme);
-    } finally {
-      await browser.close();
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, run]) {
+      const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
+        args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
+      try {
+        await scenario(browser, width, scheme);
+      } finally {
+        await browser.close();
+      }
     }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

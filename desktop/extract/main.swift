@@ -30,7 +30,7 @@ func ocr(_ image: CGImage) throws -> String {
 
 // render draws a PDF page at twice its size: мелкий шрифт скана Vision на
 // исходном масштабе читает с ошибками.
-func render(_ page: PDFPage) -> CGImage? {
+func render(_ page: PDFPage) -> CGContext? {
     let box = page.bounds(for: .mediaBox)
     let scale: CGFloat = 2
     let scaledWidth = box.width * scale, scaledHeight = box.height * scale
@@ -40,13 +40,26 @@ func render(_ page: PDFPage) -> CGImage? {
     let w = Int(scaledWidth), h = Int(scaledHeight)
     guard w > 0, h > 0,
           let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
-                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
+                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.noneSkipLast.rawValue)
     else { return nil }
     ctx.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
     ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
     ctx.scaleBy(x: scale, y: scale)
     page.draw(with: .mediaBox, to: ctx)
-    return ctx.makeImage()
+    return ctx
+}
+
+// The bitmap is RGB with a skipped fourth byte. Check every pixel to keep
+// small marks and thin lines eligible for OCR.
+func isWhite(_ context: CGContext) -> Bool {
+    guard let pixels = context.data else { return false }
+    for row in 0..<context.height {
+        let line = pixels.advanced(by: row * context.bytesPerRow).assumingMemoryBound(to: UInt32.self)
+        for column in 0..<context.width {
+            if UInt32(bigEndian: line[column]) & 0xffffff00 != 0xffffff00 { return false }
+        }
+    }
+    return true
 }
 
 func pdfText(_ data: Data) throws -> String? {
@@ -57,7 +70,7 @@ func pdfText(_ data: Data) throws -> String? {
     }
     var pages: [String] = []
     for i in 0..<min(doc.pageCount, maxOCRPages) {
-        if let page = doc.page(at: i), let image = render(page) {
+        if let page = doc.page(at: i), let image = render(page)?.makeImage() {
             pages.append(try ocr(image))
         }
     }
@@ -85,8 +98,17 @@ func pdfPage(_ data: Data, number: Int) throws -> PageResult {
     }
     let layer = (page.string ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
     var text = layer
-    var status = "text"
-    if layer.count < minTextPerPage, let image = render(page) {
+    var status = layer.isEmpty ? "partial" : "text"
+    if layer.count < minTextPerPage {
+        guard let context = render(page) else {
+            return PageResult(page: number, pages: document.pageCount, status: layer.isEmpty ? "partial" : "text", text: layer)
+        }
+        if layer.isEmpty && isWhite(context) {
+            return PageResult(page: number, pages: document.pageCount, status: "empty", text: "")
+        }
+        guard let image = context.makeImage() else {
+            return PageResult(page: number, pages: document.pageCount, status: layer.isEmpty ? "partial" : "text", text: layer)
+        }
         do {
             let recognized = try ocr(image)
             if recognized.count > layer.count {
@@ -96,10 +118,7 @@ func pdfPage(_ data: Data, number: Int) throws -> PageResult {
         } catch {
             status = "partial"
         }
-    } else if layer.isEmpty {
-        status = "partial"
     }
-    if text.isEmpty && status != "partial" { status = "empty" }
     if text.utf8.count > 240_000 {
         text = String(decoding: text.utf8.prefix(240_000), as: UTF8.self)
         status = "partial"

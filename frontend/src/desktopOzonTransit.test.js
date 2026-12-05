@@ -4,7 +4,7 @@ import { expect, it } from 'vitest'
 it('показывает отсортированные количества в пути только для кабинета Ozon', () => {
   const app = readFileSync('../desktop/frontend/app.js', 'utf8')
   const columns = app.slice(app.indexOf('const SH_COLS ='), app.indexOf('const shHint ='))
-  const list = app.slice(app.indexOf('function shList()'), app.indexOf('function shTable()'))
+  const list = app.slice(app.indexOf('function shList()'), app.indexOf('function shTable('))
   const sh = {
     q: '', issue: '', only: null, sort: 'toCustomer', dir: 1,
     v: { source: 'ozon', products: [

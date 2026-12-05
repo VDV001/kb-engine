@@ -9,6 +9,14 @@ import (
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
+// Version zero keeps legacy arrangements. Version one applies an explicit
+// decision to both MCP and the window's chat.
+const driveAgentPolicyVersion = 1
+
+func supportsDriveAgentPolicy(version int) bool {
+	return version == 0 || version == driveAgentPolicyVersion
+}
+
 var (
 	capAvailable          = domain.CapabilityAccess{Status: domain.CapabilityAvailable}
 	capDisabledSource     = domain.CapabilityAccess{Status: domain.CapabilityDisabled, NextAction: "Включите источник в «Источниках»"}
@@ -150,7 +158,7 @@ func (c Config) driveAccess(source Source) (human, agent domain.CapabilityAccess
 		return capMissingGoogle, capMissingGoogle
 	case !conn.Enabled:
 		return capDisabledGoogle, capDisabledGoogle
-	case conn.AgentPolicyVersion != 0 && conn.AgentPolicyVersion != 1:
+	case !supportsDriveAgentPolicy(conn.AgentPolicyVersion):
 		return capAvailable, capUnsupportedPolicy
 	case !conn.Share:
 		return capAvailable, capDenied
@@ -206,8 +214,11 @@ func (c *Config) SetCapabilityAccess(operation, scope string, allowed bool) erro
 	case domain.SearchGoogleDriveID:
 		for i, conn := range c.Connections {
 			if conn.ID == scope && conn.Kind == ConnGoogle {
+				if !supportsDriveAgentPolicy(conn.AgentPolicyVersion) {
+					return errors.New(capUnsupportedPolicy.NextAction)
+				}
 				c.Connections[i].Share = allowed
-				c.Connections[i].AgentPolicyVersion = 1
+				c.Connections[i].AgentPolicyVersion = driveAgentPolicyVersion
 				return nil
 			}
 		}

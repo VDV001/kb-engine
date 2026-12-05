@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
-const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('// Себестоимость из карточки'))
+const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('const shCostSaves'))
 
 function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null) {
   document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
-  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport)
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', calculator + '\nreturn shUnitEconomicsCard')
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport, 1)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -28,7 +28,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
-  it('подставляет расходы из начислений, показывает отсутствие данных и убирает отдельную последнюю милю', () => {
+  it('подставляет начисления и сохраняет отдельно введенную последнюю милю', () => {
     const { edit, product, render } = setup()
     product.unitExpenses = { commission: 15.1, acquiring: 0, logistics: 140 }
     let form = render()
@@ -37,12 +37,14 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(form.elements.logistics.value).toBe('140')
     expect(form.elements.storage.value).toBe('')
     expect(form.elements.storage.placeholder).toBe('—')
-    expect(form.elements.lastMile).toBeUndefined()
+    expect(form.elements.lastMile.value).toBe('')
+    edit('lastMile', '12,50')
     edit('commission', '14')
     product.unitExpenses = { commission: 16, logistics: 155 }
     form = render()
     expect(form.elements.commission.value).toBe('14')
     expect(form.elements.logistics.value).toBe('155')
+    expect(form.elements.lastMile.value).toBe('12,50')
     expect(form.elements.acquiring.value).toBe('')
   })
 
@@ -156,13 +158,13 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(select('details').open).toBe(true)
     submit()
     render()
-    expect(select('button').disabled).toBe(true)
+    expect(select('button[type=submit]').disabled).toBe(true)
     submit()
     expect(calculate).toHaveBeenCalledTimes(1)
     edit('commission', '5')
     finish({ profit: '650.00', margin: '65.00' })
     await Promise.resolve()
-    expect(select('button').disabled).toBe(false)
+    expect(select('button[type=submit]').disabled).toBe(false)
     expect(select('output').textContent).toBe('')
     select('details').open = false
     render()

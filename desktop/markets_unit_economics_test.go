@@ -1,9 +1,15 @@
 package main
 
 import (
+	"errors"
+	"io/fs"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
 
 func TestMarketsUnitEconomicsManualInput(t *testing.T) {
@@ -56,5 +62,85 @@ func TestMarketsUnitEconomicsUsesMarketsAppearance(t *testing.T) {
 				t.Errorf("%s: missing %s", tc.path, want)
 			}
 		}
+	}
+}
+
+func TestMarketsUnitEconomicsOutcomeMetrics(t *testing.T) {
+	t.Parallel()
+	app := &App{}
+	got, err := app.MarketsUnitEconomics(unitEconomicsInput{
+		Price: "0,05", Cost: "0,01", Commission: "40", Acquiring: "40",
+	})
+	if err != nil || got.ROI != "0.00" || got.BreakEven != "0.05" {
+		t.Fatalf("zero ROI with a real cost and a rounded threshold: %+v %v", got, err)
+	}
+	got, err = app.MarketsUnitEconomics(unitEconomicsInput{Price: "100", Cost: "0", Commission: "100"})
+	if err != nil || got.ROI != "" || got.ROIUnavailable == "" || got.BreakEven != "" || got.BreakEvenReason == "" {
+		t.Fatalf("unavailable metrics should include explanations: %+v %v", got, err)
+	}
+}
+
+func TestUnitEconomicsExcelSavesSelectedScenario(t *testing.T) {
+	t.Parallel()
+	req := unitEconomicsExport{
+		Product: unitEconomicsProduct{SKU: "00011", Name: "=1+2", Article: "T-11", Period: "01.11–07.11", From: "2026-11-01", To: "2026-11-07"},
+		Fields:  unitEconomicsInput{Price: "100", Cost: "0", Logistics: "0", Commission: "100"},
+		Sources: map[string]string{"price": "Вручную", "logistics": "Начисления Ozon за период"},
+	}
+	path := filepath.Join(t.TempDir(), "расчет.xlsx")
+	if err := writeUnitEconomicsExcel(path, req); err != nil {
+		t.Fatal(err)
+	}
+	w, err := excelize.OpenFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = w.Close() })
+	rows, err := w.GetRows("Юнит-экономика")
+	if err != nil {
+		t.Fatal(err)
+	}
+	find := func(label string) []string {
+		t.Helper()
+		for _, row := range rows {
+			if len(row) > 0 && row[0] == label {
+				return row
+			}
+		}
+		t.Fatalf("missing %s in %v", label, rows)
+		return nil
+	}
+	want := map[string][]string{
+		"SKU":   {"SKU", "00011"},
+		"Товар": {"Товар", "=1+2"},
+		"Период исходных данных":  {"Период исходных данных", "01.11–07.11"},
+		"Начало периода":          {"Начало периода", "2026-11-01"},
+		"Конец периода":           {"Конец периода", "2026-11-07"},
+		"Логистика":               {"Логистика", "0", "₽ за штуку", "Начисления Ozon за период"},
+		"Последняя миля отдельно": {"Последняя миля отдельно", "", "₽ за штуку", "Нет данных, в расчете 0"},
+		"ROI":                 {"ROI", "", "%", "себестоимость равна нулю"},
+		"Цена безубыточности": {"Цена безубыточности", "", "₽ за штуку", "сумма процентных расходов составляет 100% или больше"},
+	}
+	for label, expected := range want {
+		if got := find(label); !slices.Equal(got, expected) {
+			t.Errorf("%s: got %q, want %q", label, got, expected)
+		}
+	}
+	if value, err := w.GetCellFormula("Юнит-экономика", "B3"); err != nil || value != "" {
+		t.Fatalf("product name must not be executable: %q %v", value, err)
+	}
+	if err := writeUnitEconomicsExcel(path, req); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("an existing workbook should be preserved: %v", err)
+	}
+}
+
+func TestUnitEconomicsExcelKeepsLargeAmountsAsText(t *testing.T) {
+	t.Parallel()
+	const amount = "9007199254740992.50"
+	if got := unitExcelValue(amount); got != amount {
+		t.Fatalf("large amount should remain exact text: %v", got)
+	}
+	if got := unitExcelValue("0.00"); got != 0.0 {
+		t.Fatalf("an explicit zero should remain numeric: %v", got)
 	}
 }

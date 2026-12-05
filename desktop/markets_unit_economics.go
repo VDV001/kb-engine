@@ -23,14 +23,30 @@ type unitEconomicsInput struct {
 }
 
 type unitEconomicsView struct {
-	Profit string `json:"profit"`
-	Margin string `json:"margin"`
+	Profit          string `json:"profit"`
+	Margin          string `json:"margin"`
+	ROI             string `json:"roi,omitempty"`
+	ROIUnavailable  string `json:"roiUnavailable,omitempty"`
+	BreakEven       string `json:"breakEven,omitempty"`
+	BreakEvenReason string `json:"breakEvenReason,omitempty"`
 }
 
 var unitPercent = regexp.MustCompile(`^[0-9]+([.,][0-9]{1,2})?$`)
 
 // MarketsUnitEconomics estimates one sale from the scenario in the product card.
 func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, error) {
+	in, err := parseUnitEconomics(raw)
+	if err != nil {
+		return unitEconomicsView{}, err
+	}
+	result, err := domain.NewUnitEconomics(in)
+	if err != nil {
+		return unitEconomicsView{}, err
+	}
+	return viewUnitEconomics(result), nil
+}
+
+func parseUnitEconomics(raw unitEconomicsInput) (domain.UnitEconomicsInput, error) {
 	var in domain.UnitEconomicsInput
 	for _, entry := range []struct {
 		name, text string
@@ -49,7 +65,7 @@ func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, e
 		}
 		amount, err := domain.ParseMoney(entry.text)
 		if err != nil {
-			return unitEconomicsView{}, fmt.Errorf("%s: введите сумму в рублях, до двух знаков после запятой", entry.name)
+			return domain.UnitEconomicsInput{}, fmt.Errorf("%s: введите сумму в рублях, до двух знаков после запятой", entry.name)
 		}
 		*entry.target = amount
 	}
@@ -67,18 +83,29 @@ func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, e
 			continue
 		}
 		if !unitPercent.MatchString(value) {
-			return unitEconomicsView{}, fmt.Errorf("%s: введите процент с точностью до двух знаков", entry.name)
+			return domain.UnitEconomicsInput{}, fmt.Errorf("%s: введите процент с точностью до двух знаков", entry.name)
 		}
 		// Two decimal places in a percentage correspond to one basis point.
 		rate, err := domain.ParseMoney(value)
 		if err != nil {
-			return unitEconomicsView{}, fmt.Errorf("%s: введите процент от 0 до 100", entry.name)
+			return domain.UnitEconomicsInput{}, fmt.Errorf("%s: введите процент от 0 до 100", entry.name)
 		}
 		*entry.target = rate.Kopecks()
 	}
-	result, err := domain.NewUnitEconomics(in)
-	if err != nil {
-		return unitEconomicsView{}, err
+	return in, nil
+}
+
+func viewUnitEconomics(result *domain.UnitEconomics) unitEconomicsView {
+	view := unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}
+	if roi, ok := result.ROI(); ok {
+		view.ROI = strconv.FormatFloat(roi, 'f', 2, 64)
+	} else {
+		view.ROIUnavailable = "себестоимость равна нулю"
 	}
-	return unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}, nil
+	if price, err := result.BreakEvenPrice(); err == nil {
+		view.BreakEven = price.String()
+	} else {
+		view.BreakEvenReason = err.Error()
+	}
+	return view
 }

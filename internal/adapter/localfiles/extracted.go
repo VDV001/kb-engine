@@ -2,6 +2,8 @@ package localfiles
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -24,12 +26,24 @@ type Extracted interface {
 	Has(path string, size int64, mod time.Time) bool
 }
 
+// VerifiedExtracted reads only text bound to the current file digest.
+type VerifiedExtracted interface {
+	Extracted
+	VerifiedRevision(path string, size int64, mod time.Time) string
+	TextForRevision(path string, size int64, mod time.Time, digest string) (string, bool)
+}
+
 // Option configures a Source.
 type Option func(*Source)
 
 // WithExtracted indexes PDFs and images whose text e already has. Без него PDF
 // и картинки не индексируются и не читаются.
 func WithExtracted(e Extracted) Option { return func(s *Source) { s.extracted = e } }
+
+// WithVerifiedExtracted ignores legacy metadata-only cache entries.
+func WithVerifiedExtracted(e VerifiedExtracted) Option {
+	return func(s *Source) { s.extracted, s.verifiedExtracted = e, e }
+}
 
 func isImage(name string) bool { return domain.FileKindOf(name) == domain.FileKindImage }
 
@@ -47,7 +61,7 @@ func (s *Source) Pending(ctx context.Context, fn func(doc domain.FileDoc) error)
 	}
 	return s.walk(ctx, func(shown string, info os.FileInfo, imgs int) error {
 		name := info.Name()
-		if !extractable(name) || !s.allowedExtract(name, imgs) || s.extracted.Has(shown, info.Size(), info.ModTime()) {
+		if !extractable(name) || !s.allowedExtract(name, imgs) || s.hasExtracted(shown, info) {
 			return nil
 		}
 		doc, err := domain.NewFileDoc(shown, info.Size(), info.ModTime())
@@ -64,10 +78,10 @@ func (s *Source) Pending(ctx context.Context, fn func(doc domain.FileDoc) error)
 // (ревью #379: ключ брался из обхода, а файл читался позже).
 func (s *Source) OpenExtract(path string) (*os.File, os.FileInfo, error) {
 	i, rel, ok := s.locate(path)
-	if !ok || s.extracted == nil || !extractable(rel) || s.throughSkipped(rel) || !s.indexable(filepath.Base(rel)) || !plainFile(s.dirs[i], rel) {
+	if !ok || s.extracted == nil || !extractable(rel) || s.throughSkipped(rel) || !s.indexable(filepath.Base(rel)) {
 		return nil, nil, fmt.Errorf("%w: %q", ErrNotAllowed, path)
 	}
-	f, err := s.dirs[i].Open(rel)
+	f, err := openCardPath(s.dirs[i], rel)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -79,6 +93,28 @@ func (s *Source) OpenExtract(path string) (*os.File, os.FileInfo, error) {
 	return f, info, nil
 }
 
+// SnapshotForExtraction provides the same checked bytes for recognition and its digest.
+func (s *Source) SnapshotForExtraction(path string) ([]byte, os.FileInfo, error) {
+	f, _, err := s.OpenExtract(path)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return readCard(f, path)
+}
+
+// ponytail: computing the digest still reads the whole bounded file. Large
+// sets of unchanged scans can slow repeated indexing passes. To reuse a
+// verified digest, retain a reliable change token for the open file.
+func (s *Source) extractionDigest(path string) (string, os.FileInfo, error) {
+	data, info, err := s.SnapshotForExtraction(path)
+	if err != nil {
+		return "", nil, err
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:]), info, nil
+}
+
 // allowedExtract applies the folder cap: картинки из папки кадров не берутся.
 func (s *Source) allowedExtract(name string, imgs int) bool {
 	return !isImage(name) || imgs <= MaxImagesPerDir
@@ -86,7 +122,15 @@ func (s *Source) allowedExtract(name string, imgs int) bool {
 
 // hasExtracted reports whether the text of this version of the file is ready.
 func (s *Source) hasExtracted(shown string, info os.FileInfo) bool {
-	return s.extracted != nil && s.extracted.Has(shown, info.Size(), info.ModTime())
+	if s.verifiedExtracted == nil {
+		return s.extracted != nil && s.extracted.Has(shown, info.Size(), info.ModTime())
+	}
+	want := s.verifiedExtracted.VerifiedRevision(shown, info.Size(), info.ModTime())
+	if want == "" {
+		return false
+	}
+	got, _, err := s.extractionDigest(shown)
+	return err == nil && got == want
 }
 
 // countImages returns how many images lie directly in dir.

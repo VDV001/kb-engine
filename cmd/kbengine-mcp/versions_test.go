@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,8 +14,41 @@ import (
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
+	"github.com/daniil/kb-engine/internal/adapter/localfiles"
 	"github.com/daniil/kb-engine/internal/adapter/versionbook"
 )
+
+func TestVersionsAgentUsesVerifiedAliasWithoutReopening(t *testing.T) {
+	dir := t.TempDir()
+	real := filepath.Join(dir, "documents")
+	docx(t, filepath.Join(real, "Overview_2026_12_01.docx"), "first")
+	docx(t, filepath.Join(real, "Overview_2026_12_03.docx"), "second")
+	alias := filepath.Join(dir, "alias")
+	if err := os.Symlink(real, alias); err != nil {
+		t.Skipf("filesystem cannot create a folder alias: %v", err)
+	}
+	cfgPath := filepath.Join(dir, "config.json")
+	saveConfig(t, cfgPath, desktopconfig.Config{Roots: []string{alias}}, time.Now())
+	x, err := newFileIndex(cfgPath, dir, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = x.src.Close() })
+	d := versionbook.New(func() *localfiles.Source {
+		t.Error("versions opened a second source after checking the request alias")
+		return nil
+	}, "")
+	agent := &versionsAgent{files: x, desk: d}
+	families, err := agent.Families(t.Context(), "Overview")
+	if err != nil || len(families) != 1 || len(families[0].Versions) != 2 {
+		t.Fatalf("families = %+v, %v", families, err)
+	}
+	for _, version := range families[0].Versions {
+		if filepath.Dir(version.Path) != alias {
+			t.Errorf("wanted verified alias %q, got %q", alias, version.Path)
+		}
+	}
+}
 
 func docx(t *testing.T, path string, paras ...string) {
 	t.Helper()

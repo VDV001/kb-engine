@@ -82,7 +82,11 @@ func New(source func() *localfiles.Source, marksPath string) *Desk {
 // Families returns the families matching q (пустой — все, где есть что
 // сравнить), свежие сверху. fresh собирает список заново.
 func (d *Desk) Families(ctx context.Context, q string, fresh bool) ([]FamilyView, error) {
-	src := d.source()
+	return d.FamiliesFromSource(ctx, d.source(), q, fresh)
+}
+
+// FamiliesFromSource uses the caller's already verified view of the roots.
+func (d *Desk) FamiliesFromSource(ctx context.Context, src *localfiles.Source, q string, fresh bool) ([]FamilyView, error) {
 	if src == nil {
 		return []FamilyView{}, nil
 	}
@@ -267,7 +271,11 @@ func (d *Desk) Compare(ctx context.Context, a, b string) (CompareView, error) {
 // Text returns the text of a version of the last list: чат и вкладка читают
 // только то, что окно само показало. Файлы не меняются.
 func (d *Desk) Text(ctx context.Context, path string) (string, error) {
-	src := d.source()
+	return d.TextFromSource(ctx, d.source(), path)
+}
+
+// TextFromSource reads the listed version through the caller's authorized source.
+func (d *Desk) TextFromSource(ctx context.Context, src *localfiles.Source, path string) (string, error) {
 	if src == nil {
 		return "", versions.ErrNoSource
 	}

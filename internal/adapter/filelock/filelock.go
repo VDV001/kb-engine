@@ -16,6 +16,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"time"
 )
@@ -52,7 +53,22 @@ func WithContext(ctx context.Context, path string, fn func() error) error {
 // WithRootContext is WithContext for a path relative to an open root. Lock
 // creation and acquisition use the same filesystem boundary as the caller.
 func WithRootContext(ctx context.Context, root *os.Root, path string, fn func() error) error {
-	return hold(root.OpenFile, path, func(f *os.File) error { return poll(ctx, f) }, fn)
+	open := func(name string, flags int, mode os.FileMode) (*os.File, error) {
+		// On macOS, concurrent openat with O_CREATE through os.Root can
+		// return ENOENT while another caller creates the lock. Elect one
+		// creator and open the resulting lock without O_CREATE.
+		existing := flags &^ os.O_CREATE
+		f, err := root.OpenFile(name, existing, mode)
+		if !errors.Is(err, fs.ErrNotExist) {
+			return f, err
+		}
+		f, err = root.OpenFile(name, flags|os.O_EXCL, mode)
+		if errors.Is(err, fs.ErrExist) || errors.Is(err, fs.ErrNotExist) {
+			return root.OpenFile(name, existing, mode)
+		}
+		return f, err
+	}
+	return hold(open, path, func(f *os.File) error { return poll(ctx, f) }, fn)
 }
 
 // poll tries the lock every pollEvery until it is taken or ctx ends.

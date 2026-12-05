@@ -32,8 +32,18 @@ async function run(browser, width, theme) {
         const p = policy();
         return [
           {operation: operation('read_pdf_page', 'Читать PDF по страницам', 'read', false), scopes: [scope('docs', localName, p.read_pdf_page)]},
-          {operation: operation('search_google_drive', 'Искать файлы на Google Диске', 'read', true), scopes: [scope('drive', 'Общая папка', p.search_google_drive, 'google')]},
+          {
+            operation: operation('search_google_drive', 'Искать файлы на Google Диске', 'read', true),
+            scopes: [{
+              ...scope('drive', 'Общая папка', p.search_google_drive, 'google'),
+              ...(sessionStorage.getItem('futureDrivePolicy') ? { agent: { status: 'unsupported', next_action: 'Обновите DVK для этой версии разрешений' } } : {}),
+            }],
+          },
           {operation: operation('copy_local_file', 'Предложить копирование файла', 'plan', false), scopes: [scope('docs', localName, p.copy_local_file)]},
+          {
+            operation: { ...operation('future_action', 'Новая возможность', 'read', false), version: 99 },
+            scopes: [scope('future', 'Папка из новой версии', true)],
+          },
         ];
       },
       SetCapabilityAccess: async (id, scope, on) => {
@@ -55,6 +65,15 @@ async function run(browser, width, theme) {
   await page.evaluate(() => openSettings('conn'));
   const pdf = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Читать PDF по страницам'})});
   const copy = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Предложить копирование файла'})});
+  const drive = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Искать файлы на Google Диске'})});
+  const future = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Новая возможность'})});
+  await expect(future.getByRole('status')).toContainText('Требуется обновление DVK');
+  await expect(future.getByRole('button')).toHaveCount(0);
+  await expect(future).not.toContainText('Папка из новой версии');
+  await future.locator('summary').click();
+  await expect(future).toContainText('future_action');
+  await expect(future).toContainText('99');
+  if (screenshots) await future.screenshot({path: path.join(screenshots, `capability-schema-${width}-${theme}.png`)});
   await expect(pdf).toBeVisible();
   await pdf.locator('summary').focus();
   await page.keyboard.press('Enter');
@@ -66,6 +85,9 @@ async function run(browser, width, theme) {
   await expect(pdf).toContainText('Агент · Без доступа');
   await expect(pdf).toContainText('Вы · Доступно');
   await expect(pdf.getByText('application/pdf')).toBeVisible();
+  await drive.getByRole('button', {name: 'Разрешить агенту'}).click();
+  await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeFocused();
+  await expect(drive).toContainText('Вы · Доступно');
   await copy.getByRole('button', {name: 'Разрешить предлагать'}).click();
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeFocused();
   assert.equal(await page.locator('.capability-card').evaluateAll(els => els.some(el => el.scrollWidth > el.clientWidth)), false);
@@ -76,9 +98,17 @@ async function run(browser, width, theme) {
   await page.evaluate(() => openSettings('conn'));
   await expect(pdf.getByRole('button', {name: 'Разрешить агенту'})).toBeVisible();
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
+  await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('futureDrivePolicy', 'true'));
+  await page.reload();
+  await page.evaluate(() => openSettings('conn'));
+  await expect(drive).toContainText('Агент · Не поддерживается');
+  await expect(drive).toContainText('Обновите DVK для этой версии разрешений');
+  await expect(drive.getByRole('button')).toHaveCount(0);
+  await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(`${width}px ${theme}: permissions, details, keyboard, persistence, long names and overflow passed`);
+  console.log(`${width}px ${theme}: permissions, version gates, details, keyboard, persistence, long names and overflow passed`);
 }
 
 (async () => {

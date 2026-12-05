@@ -119,59 +119,122 @@ func (s Store) Claim(id, action string) (bool, error) {
 	return err == nil, err
 }
 
+const historyPageSize = 30
+
 type planEntry struct {
 	name string
 	at   int64
 }
 
-func (s Store) plans() ([]planEntry, error) {
-	files, err := os.ReadDir(filepath.Clean(s.Directory))
+func comparePlans(a, b planEntry) int {
+	if a.at != b.at {
+		return cmp.Compare(b.at, a.at)
+	}
+	return cmp.Compare(a.name, b.name)
+}
+
+func lookupCursor(root *os.Root, after string) (planEntry, error) {
+	if after == "" {
+		return planEntry{}, nil
+	}
+	name, err := storeName(after, ".plan")
+	if err != nil {
+		return planEntry{}, fs.ErrNotExist
+	}
+	info, err := root.Lstat(name)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return planEntry{}, fs.ErrNotExist
 	}
 	if err != nil {
-		return nil, err
+		return planEntry{}, err
 	}
-	var plans []planEntry
-	for _, file := range files {
-		id, found := strings.CutSuffix(file.Name(), ".plan")
-		if !found || !file.Type().IsRegular() {
-			continue
-		}
-		if info, err := file.Info(); err == nil {
-			plans = append(plans, planEntry{id, info.ModTime().UnixNano()})
-		}
+	if !info.Mode().IsRegular() {
+		return planEntry{}, fs.ErrNotExist
 	}
-	slices.SortFunc(plans, func(a, b planEntry) int {
-		if a.at == b.at {
-			return cmp.Compare(a.name, b.name)
-		}
-		return cmp.Compare(b.at, a.at)
-	})
-	return plans, nil
+	return planEntry{after, info.ModTime().UnixNano()}, nil
 }
 
 // RecentIDs returns at most 30 plans after an optional cursor.
 func (s Store) RecentIDs(after string) ([]string, string, error) {
-	plans, err := s.plans()
+	root, err := os.OpenRoot(filepath.Clean(s.Directory))
+	if errors.Is(err, fs.ErrNotExist) {
+		if after != "" {
+			return nil, "", fs.ErrNotExist
+		}
+		return []string{}, "", nil
+	}
 	if err != nil {
 		return nil, "", err
 	}
-	if after != "" {
-		i := slices.IndexFunc(plans, func(p planEntry) bool { return p.name == after })
-		if i == -1 {
-			return nil, "", fs.ErrNotExist
-		}
-		plans = plans[i+1:]
+	defer func() { _ = root.Close() }()
+	cursor, err := lookupCursor(root, after)
+	if err != nil {
+		return nil, "", err
 	}
-	const pageSize = 30
-	ids := make([]string, 0, min(pageSize, len(plans)))
+	plans, err := readPlanPage(root, cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	ids := make([]string, 0, min(historyPageSize, len(plans)))
 	for _, plan := range plans[:cap(ids)] {
 		ids = append(ids, plan.name)
 	}
 	next := ""
-	if len(plans) > pageSize {
+	if len(plans) > historyPageSize {
 		next = ids[len(ids)-1]
 	}
 	return ids, next, nil
+}
+
+// readPlanPage keeps one directory batch and a page plus one lookahead entry.
+// ponytail: each page still scans the directory to sort by file modification
+// time. Latency grows linearly with history size. If that becomes noticeable,
+// index the immutable plan IDs and their order while retaining old cursors.
+func readPlanPage(root *os.Root, cursor planEntry) ([]planEntry, error) {
+	dir, err := root.Open(".")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = dir.Close() }()
+	const batchSize = 64
+	plans := make([]planEntry, 0, historyPageSize+1)
+	for {
+		files, err := dir.ReadDir(batchSize)
+		if errors.Is(err, io.EOF) {
+			return plans, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range files {
+			plans = keepRecentPlan(plans, root, file, cursor)
+		}
+	}
+}
+
+func keepRecentPlan(plans []planEntry, root *os.Root, file fs.DirEntry, cursor planEntry) []planEntry {
+	name := file.Name()
+	id, found := strings.CutSuffix(name, ".plan")
+	if !found || !file.Type().IsRegular() {
+		return plans
+	}
+	if _, err := storeName(id, ""); err != nil {
+		return plans
+	}
+	info, err := root.Lstat(name)
+	if err != nil || !info.Mode().IsRegular() {
+		return plans
+	}
+	plan := planEntry{id, info.ModTime().UnixNano()}
+	if cursor.name != "" && comparePlans(plan, cursor) <= 0 {
+		return plans
+	}
+	at, _ := slices.BinarySearchFunc(plans, plan, comparePlans)
+	if at == cap(plans) {
+		return plans
+	}
+	if len(plans) == cap(plans) {
+		plans = plans[:len(plans)-1]
+	}
+	return slices.Insert(plans, at, plan)
 }

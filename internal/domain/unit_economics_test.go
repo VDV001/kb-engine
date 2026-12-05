@@ -88,3 +88,83 @@ func TestUnitEconomicsRoundsEachFeeToAKopeck(t *testing.T) {
 		t.Errorf("profit = %d kopecks, want 3", got)
 	}
 }
+
+func TestUnitEconomicsROIUsesCostPrice(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		cost int64
+		rate int64
+		want float64
+		ok   bool
+	}{
+		{"positive", 60, 1500, 100 * 25.0 / 60, true},
+		{"loss", 120, 0, 100 * -20.0 / 120, true},
+		{"zero cost", 0, 0, 0, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			result, err := domain.NewUnitEconomics(domain.UnitEconomicsInput{
+				Price: domain.NewMoney(100), Cost: domain.NewMoney(tc.cost), CommissionBP: tc.rate,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := result.ROI(); got != tc.want || ok != tc.ok {
+				t.Fatalf("ROI = %g, %v, want %g, %v", got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+}
+
+func TestUnitEconomicsBreakEvenPriceUsesRoundedFees(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name       string
+		fixed      int64
+		commission int64
+		acquiring  int64
+		want       int64
+		wantErr    error
+	}{
+		{name: "no expenses", want: 1},
+		{name: "one rounded fee", fixed: 3, commission: 2500, want: 4},
+		{name: "early break-even followed by a loss", fixed: 1, commission: 4000, acquiring: 4000, want: 5},
+		{name: "next rounding period", fixed: 2001, commission: 4000, acquiring: 4000, want: 10005},
+		{name: "no positive contribution", fixed: 1, commission: 10000, wantErr: domain.ErrUnitBreakEvenRates},
+		{name: "fees exceed price", fixed: 1, commission: 7000, acquiring: 5000, wantErr: domain.ErrUnitBreakEvenRates},
+		{name: "last supported price", fixed: math.MaxInt64, want: math.MaxInt64},
+		{name: "outside Money", fixed: math.MaxInt64, commission: 1, wantErr: domain.ErrUnitBreakEvenRange},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := domain.UnitEconomicsInput{
+				Price: domain.NewMoney(1), Cost: domain.NewMoney(tc.fixed),
+				CommissionBP: tc.commission, AcquiringBP: tc.acquiring,
+			}
+			result, err := domain.NewUnitEconomics(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := result.BreakEvenPrice()
+			if got.Kopecks() != tc.want || !errors.Is(err, tc.wantErr) {
+				t.Fatalf("price = %v, %v, want %d kopecks, %v", got, err, tc.want, tc.wantErr)
+			}
+			if tc.wantErr != nil {
+				return
+			}
+			if tc.want > 1 {
+				in.Price = domain.NewMoney(tc.want - 1)
+				below, err := domain.NewUnitEconomics(in)
+				if err != nil || below.Profit().Kopecks() >= 0 {
+					t.Fatalf("price just below the threshold must make a loss, got %v, %v", below, err)
+				}
+			}
+			for offset := range min(int64(10_000), math.MaxInt64-tc.want+1) {
+				in.Price = domain.NewMoney(tc.want + offset)
+				sale, err := domain.NewUnitEconomics(in)
+				if err != nil || sale.Profit().Kopecks() < 0 {
+					t.Fatalf("price %s at or above the threshold made a loss, got %v, %v", in.Price, sale, err)
+				}
+			}
+		})
+	}
+}

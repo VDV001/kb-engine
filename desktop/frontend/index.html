@@ -122,6 +122,7 @@
           <button class="btn" data-first-folder="another" type="button" hidden>Выбрать другую папку</button>
           <button class="btn" data-first-folder="sources" type="button" hidden>Открыть источники</button>
           <button class="btn" data-first-folder="cancel" type="button" hidden>Отмена</button>
+          <button class="btn task-help" type="button" data-task-help="first-document" data-first-folder="help" hidden>Как найти первый документ</button>
         </div>
         <ol class="results" id="results"></ol>
       </section>
@@ -191,6 +192,11 @@
           <span class="hp-k">⌘K</span>
           <input id="hp-q" type="search" placeholder="что сделать? например: записать доход" aria-label="Найти подсказку по задаче" autocomplete="off" spellcheck="false">
           <button class="hp-clear" id="hp-clear" aria-label="Очистить поиск" hidden>✕</button>
+        </div>
+        <div class="hp-views" id="hp-views" role="group" aria-label="Показывать в справке">
+          <button class="btn" type="button" data-help-view="all">Все подсказки</button>
+          <button class="btn" type="button" data-help-view="app">В приложении</button>
+          <button class="btn" type="button" data-help-view="commands">Команды и пути</button>
         </div>
         <div class="hp-chips" id="hp-chips" role="group" aria-label="Разделы справки"></div>
         <div class="hp-hint"><span class="kbd">/</span> или <span class="kbd">⌘K</span> — поиск · <span class="kbd">↑</span><span class="kbd">↓</span> — строка · <span class="kbd">Enter</span> — скопировать · <span class="kbd">Esc</span> — очистить, еще раз — спрятать окно</div>
@@ -320,6 +326,7 @@
           <section id="sh-import-body" class="sh-import-body" aria-label="Строки импорта" tabindex="0" hidden></section>
         </dialog>
         <div class="sh-period" id="sh-period" role="group" aria-label="Период" hidden><span class="sh-period-l">Период</span><div class="mk-seg" id="sh-presets"></div><label class="sh-date">с <input type="date" id="sh-d1" data-tip="Начало периода" data-tip-b="первый день, включительно; внутри истории кабинета на этом Маке"></label><label class="sh-date">по <input type="date" id="sh-d2" data-tip="Конец периода" data-tip-b="последний день, включительно; вчера — последний загруженный день"></label></div>
+        <div class="mk-fc-note" id="sh-period-status" role="status"></div>
         <div class="sh-progress" id="sh-progress" role="status" aria-live="polite" hidden><div class="sh-progress-t" id="sh-progress-t"></div><div class="sh-progress-bar" id="sh-progress-bar"><span id="sh-progress-fill"></span></div><ol class="sh-stages" id="sh-stages"></ol></div>
         <p class="mk-empty" id="sh-empty">Загрузите кабинет Ozon по ключу Seller API (добавляется в Настройках → Подключения, только чтение) или откройте отчет «По товарам» (xlsx из кабинета: Аналитика → По товарам). Окно покажет выкуп, отмены и отказы при получении, остатки, проблемы по каждому товару и советы.</p>
         <div class="mk-kpis" id="sh-kpis" hidden></div>
@@ -362,6 +369,7 @@
           <button class="btn mk-main" type="submit" id="ads-load" disabled>Загрузить статистику</button>
         </form>
         <p class="mk-fc-note" id="ads-note" role="status"></p>
+        <button class="btn mk-ads-retry" id="ads-retry" type="button" hidden>Повторить загрузку кампаний</button>
         <div class="mk-ads-summary" id="ads-summary" hidden></div>
         <div id="ads-details" hidden>
           <p class="mk-fc-note" id="ads-bid-note"></p>
@@ -394,6 +402,32 @@
             <div id="ads-scenario-answer" class="mk-ads-answer" aria-live="polite"></div>
             <p class="mk-fc-note">Сохраняем число кликов и продажи в продвижении за выбранный период. Потолок расхода = ставка × клики, если каждый клик стоит не дороже ставки. Сценарный ДРР = потолок расхода ÷ те же продажи. В аукционе Ozon фактическая цена клика зависит от стратегии.</p>
             <p class="mk-fc-note">Для прогноза показов, CTR и заказов нужно накопить дневную историю ставок и результатов по SKU. Для сравнения доступны сохраненные наблюдения ниже.</p>
+          </section>
+          <section class="mk-ads-scenario" id="ads-profitability" aria-labelledby="ads-profit-title" hidden>
+            <h3 id="ads-profit-title">Окупаемость рекламы</h3>
+            <p class="mk-fc-note">Укажите затраты на проданную единицу за период отчета. Включите себестоимость, комиссии и прочие затраты на продажу. Расход этой кампании DVK вычитает отдельно.</p>
+            <form class="mk-plan-in" id="ads-profit-form">
+              <label>SKU для расчета <select class="mk-sel" id="ads-profit-sku"></select></label>
+              <label>Затраты без рекламы, ₽ за шт. <input id="ads-profit-cost" inputmode="decimal" maxlength="32"></label>
+              <button class="btn mk-main" type="submit">Рассчитать окупаемость</button>
+            </form>
+            <p class="mk-fc-note" id="ads-profit-basis"></p>
+            <div class="ads-profit-results" aria-live="polite">
+              <div data-profit-product></div>
+              <div data-profit-campaign></div>
+              <p id="ads-profit-note" hidden></p>
+            </div>
+            <section class="ads-bid-advice" id="ads-bid-advice" aria-labelledby="ads-bid-advice-title" hidden>
+              <h4 id="ads-bid-advice-title">Ориентир по ставке</h4>
+              <p id="ads-bid-advice-status" role="status"></p>
+              <dl id="ads-bid-advice-values"></dl>
+              <details>
+                <summary>Как рассчитан ориентир</summary>
+                <p class="mk-fc-note" id="ads-bid-advice-method"></p>
+              </details>
+            </section>
+            <p class="mk-fc-note">Расчет использует атрибуцию Ozon. В итоге кампании учитываются все SKU отчета. Затраты вводятся вручную для этого отчета.</p>
+            <button class="btn" type="button" id="ads-profit-copy" hidden>Скопировать вопрос для чата</button>
           </section>
           <details class="mk-ads-history" id="ads-history" hidden>
             <summary>История наблюдений</summary>
@@ -656,6 +690,16 @@
             <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска"></label>
           </div>
         </div>
+      </div>
+    </div>
+    <h3 class="look-h" data-view="look">Справка</h3>
+    <div class="look-access" data-view="look">
+      <div class="row">
+        <label for="help-text-size">Размер текста справки</label>
+        <div class="opts"><select id="help-text-size">
+          <option value="normal">Обычный</option>
+          <option value="large">Крупный</option>
+        </select></div>
       </div>
     </div>
     <h3 class="look-h" data-view="look">Здоровье памяти</h3>

@@ -54,32 +54,17 @@ func (x *fileIndex) installedExtractor() pdfread.Extractor {
 
 // PDFPage resolves the current permissions on every page.
 func (x *fileIndex) PDFPage(ctx context.Context, ref domain.FileRef, page, offset int) (pdfread.Page, error) {
-	cfg, err := desktopconfig.Read(x.cfgPath)
+	scope, src, err := x.openCurrentScope()
 	if err != nil {
-		return pdfread.Page{}, filesearch.ErrNotAllowed
-	}
-	src, err := x.openConfigured(cfg)
-	if err != nil {
-		return pdfread.Page{}, filesearch.ErrNotAllowed
-	}
-	defer func() { _ = src.Close() }()
-	if err := x.pdfAccess(cfg, src, ref.Path); err != nil {
 		return pdfread.Page{}, err
 	}
-	return pdfread.Read(ctx, src, x.installedExtractor(), ref, page, offset)
-}
-
-// pdfSearchPolicy applies the current scope to each PDF derived from a cached
-// result. If configuration cannot be read, PDF hits are suppressed.
-func (x *fileIndex) pdfSearchPolicy() (mayRead func(string) bool, closeSource func()) {
-	deny := func(string) bool { return false }
-	cfg, err := desktopconfig.Read(x.cfgPath)
-	if err != nil {
-		return deny, func() {}
+	defer func() { _ = src.Close() }()
+	if err := x.pdfAccess(scope.cfg, src, ref.Path); err != nil {
+		return pdfread.Page{}, err
 	}
-	src, err := x.openConfigured(cfg)
-	if err != nil {
-		return deny, func() {}
+	pageOut, err := pdfread.Read(ctx, src, x.installedExtractor(), ref, page, offset)
+	if !x.scopeIsCurrent(scope) {
+		return pdfread.Page{}, filesearch.ErrNotAllowed
 	}
-	return func(path string) bool { return x.pdfAccess(cfg, src, path) == nil }, func() { _ = src.Close() }
+	return pageOut, err
 }

@@ -118,8 +118,10 @@ type Source struct {
 	dirs     []*os.Root // открыты один раз, а не на каждое чтение
 	close    sync.Once
 	exclude  map[string]bool
+	canWalk  func(string) bool
 	// extracted — текст PDF и картинок, распознанный окном; nil — их нет.
-	extracted Extracted
+	extracted         Extracted
+	verifiedExtracted VerifiedExtracted
 }
 
 // New returns a source over absolute roots. excludeDirs are folder names that
@@ -154,6 +156,25 @@ func New(roots, excludeDirs []string, opts ...Option) (*Source, error) {
 		s.exclude[strings.ToLower(d)] = true
 	}
 	return s, nil
+}
+
+// WithWalkAccess applies authorization before the current file enters search or version grouping.
+func WithWalkAccess(allowed func(string) bool) Option {
+	return func(s *Source) { s.canWalk = allowed }
+}
+
+// MatchesRoots verifies the identities of the already opened search roots.
+func (s *Source) MatchesRoots(want []os.FileInfo) bool {
+	if len(s.dirs) != len(want) {
+		return false
+	}
+	for i, dir := range s.dirs {
+		info, err := dir.Stat(".")
+		if err != nil || !os.SameFile(want[i], info) {
+			return false
+		}
+	}
+	return true
 }
 
 // Close releases the opened roots.
@@ -219,7 +240,11 @@ func (s *Source) walkBy(ctx context.Context, accept func(name string) bool, limi
 			if !ok {
 				return nil
 			}
-			return fn(s.roots[i]+strings.TrimPrefix(path, root), info, s.imagesIn(filepath.Dir(path), d.Name(), imgs))
+			shown := s.roots[i] + strings.TrimPrefix(path, root)
+			if s.canWalk != nil && !s.canWalk(shown) {
+				return nil
+			}
+			return fn(shown, info, s.imagesIn(filepath.Dir(path), d.Name(), imgs))
 		})
 		if err != nil {
 			return fmt.Errorf("walk %s: %w", root, err)
@@ -330,11 +355,23 @@ func (s *Source) extractReady(i int, rel string) bool {
 
 // readExtracted returns the recognized text of a PDF or image.
 func (s *Source) readExtracted(i int, rel, path string) (string, error) {
+	shown := filepath.Join(s.roots[i], rel)
+	if s.verifiedExtracted != nil {
+		digest, info, err := s.extractionDigest(shown)
+		if err != nil {
+			return "", err
+		}
+		text, ok := s.verifiedExtracted.TextForRevision(shown, info.Size(), info.ModTime(), digest)
+		if !ok {
+			return "", fmt.Errorf("%w: %q", ErrNotAllowed, path)
+		}
+		return capText(text), nil
+	}
 	info, err := s.dirs[i].Stat(rel)
 	if err != nil {
 		return "", err
 	}
-	text, ok := s.extracted.Text(filepath.Join(s.roots[i], rel), info.Size(), info.ModTime())
+	text, ok := s.extracted.Text(shown, info.Size(), info.ModTime())
 	if !ok {
 		return "", fmt.Errorf("%w: %q", ErrNotAllowed, path) // распознанный текст пропал между проверкой и чтением
 	}
