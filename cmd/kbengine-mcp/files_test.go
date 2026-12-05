@@ -312,7 +312,7 @@ func TestFileIndex_unloadsWhenIdle(t *testing.T) {
 	later := now.Add(filesIdleAfter + time.Minute)
 	x.touch(later)
 	x.refresh(ctx, later)
-	if st := x.svc.Stats(); st.Indexed != 1 || st.Reused != 1 {
+	if st := x.svc.Stats(); st.Indexed != 1 || st.Reused != 0 {
 		t.Fatalf("повторный поиск: %+v, ждали индекс из снимка", st)
 	}
 }
@@ -417,7 +417,7 @@ func TestFileSearch_readsTextRecognizedByTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := extractcache.Cache{Dir: desktopconfig.ExtractDir(cfgPath)}
-	if err := cache.Put(scan, info.Size(), info.ModTime(), "счет на оплату"); err != nil {
+	if err := cache.PutVerified(scan, info.ModTime(), []byte("png"), "счет на оплату"); err != nil {
 		t.Fatal(err)
 	}
 	var stderr bytes.Buffer

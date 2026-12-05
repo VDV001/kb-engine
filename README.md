@@ -331,20 +331,21 @@ observes `exclude` and filters secret-looking files and tool folders.
 `read_file` returns up to 20,000 runes at a time with `next_offset`. For PDF
 citations, use `describe_file` and `read_pdf_page` with a checked revision and
 page number.
+The window reprocesses older OCR entries to bind extracted text to the file's
+SHA-256 digest. The page reader can read the selected PDF revision while this
+runs.
 
-The index snapshot (`index.gob`, 0600) is shared with the window, so whichever
-starts second rebuilds only changed files (measured: 3 063 files, 3.2 s cold,
-0.19 s from the snapshot). It is built on the first `search_files` call, which
-waits for it (up to 10 s), and caught up every 10 minutes while searches go on;
-a file saved a minute ago may not be found yet. After 15 minutes without a
-search the index is dropped from memory and the next search loads it again from
-the snapshot: a session that never searches files holds no index (measured:
-18 MB footprint instead of ~100 MB). Direct file reading works without loading
-the search index. For ordinary files the active source changes after the
-configuration refresh and successful rebuild. PDF reads and the scoped
-actions also check current permissions. For immediate revocation of an
-active agent session, stop its MCP process. `~/` in the `--files-config`
-path is expanded.
+
+MCP builds a file index on the first `search_files` call and waits for it for
+up to 10 seconds. A new process or a changed folder scope builds from verified
+folders. While the scope stays current, the active index is refreshed every
+10 minutes, so recently written files may take time to appear. After 15
+minutes without searches MCP drops the index from memory. Direct file reading
+works without loading the search index. Local file search, reads and version tools verify the current
+folder scope, permissions and directory identity before returning a result.
+After a change, search can ask the client to retry while the authorized index
+is rebuilt. If the configuration cannot be read, local file results are withheld.
+`~/` in the `--files-config` path is expanded.
 
 ## Stack
 

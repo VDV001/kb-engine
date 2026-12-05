@@ -60,7 +60,11 @@ func TestFileCardSharedFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cache.Put(selected, info.Size(), info.ModTime(), "Final cover Final estimate"); err != nil {
+	original, err := os.ReadFile(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.PutVerified(selected, info.ModTime(), original, "Final cover Final estimate"); err != nil {
 		t.Fatal(err)
 	}
 	ext := extraction{cache: cache}

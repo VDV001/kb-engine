@@ -136,7 +136,7 @@ func TestIndexer_WithoutHelperReadsCache(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := extractcache.Cache{Dir: t.TempDir()}
-	if err := cache.Put(scan, info.Size(), info.ModTime(), "акт сверки"); err != nil {
+	if err := cache.PutVerified(scan, info.ModTime(), []byte("png"), "акт сверки"); err != nil {
 		t.Fatal(err)
 	}
 	_, x, err := newAPI(desktopconfig.Config{Roots: []string{root}}, "", extraction{cache: cache})
