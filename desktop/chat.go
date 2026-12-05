@@ -418,7 +418,7 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	model := d.model(c, key)
 	svc := chat.NewService(searcherFunc(scoped(d.search, r.Sources)), d.metered(model, c, usage.AnswerOrSearch, rec.ID), chat.WithReader(readerFunc(d.read)))
 	turn, err := svc.Respond(ctx, chat.Request{History: history(rec), Question: question, Mode: chatMode(c), Attached: attached, Show: show, About: about, Remember: d.rememberFor(c, rec.ID), Versions: d.versionsAccess(), ProposeVersion: d.proposeVersionFor(rec.ID),
-		Extras: append(shopExtras(d.settings, ozon.DefaultURL, nil, time.Now, r.Sources), mpstatsExtras(d.settings, nil, time.Now, r.Sources)...), Step: step})
+		Extras: slices.Concat(shopExtras(d.settings, ozon.DefaultURL, nil, time.Now, r.Sources), mpstatsExtras(d.settings, nil, time.Now, r.Sources), yandexExtras(d.settings, time.Now, r.Sources)), Step: step})
 	if err != nil {
 		return chatRecord{}, errors.New(chatError(err))
 	}

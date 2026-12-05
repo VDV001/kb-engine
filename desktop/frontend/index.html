@@ -191,7 +191,7 @@
       </div>
     </section>
     <!-- «Маркеты» (#580): экран «Ниша» по макету владельца 12.11 — выгрузка ниш из сервиса аналитики -->
-    <section class="mk-view" id="markets-view" hidden>
+    <section class="mk-view" id="markets-view" data-market="ozon" hidden>
       <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs>
         <linearGradient id="mk-grad" x1="0" x2="1" y1="0" y2="0"><stop offset="0" style="stop-color:var(--mk1)"/><stop offset=".5" style="stop-color:var(--mk2)"/><stop offset="1" style="stop-color:var(--mk3)"/></linearGradient>
         <linearGradient id="mk-grad-a" x1="0" x2="0" y1="0" y2="1"><stop offset="0" style="stop-color:var(--mk2);stop-opacity:.35"/><stop offset="1" style="stop-color:var(--mk2);stop-opacity:0"/></linearGradient>
@@ -199,7 +199,13 @@
       <div class="mk-bar">
         <span class="mk-prompt" data-tip="dvk markets" data-tip-b="модуль окна: ниши, прогноз и план продаж на Wildberries и Ozon"><b>$</b> dvk markets</span>
         <h2 class="mk-title">Маркеты</h2>
-        <nav class="mk-tabs" role="tablist" aria-label="Разделы Маркетов">
+        <nav class="mk-tabs" aria-label="Маркетплейсы">
+          <button class="mk-tab" type="button" aria-pressed="true" data-market-page="ozon">Ozon</button>
+          <button class="mk-tab" type="button" aria-pressed="false" data-market-page="yandex">Яндекс Маркет</button>
+          <button class="mk-tab" type="button" aria-pressed="false" data-market-page="wb">Wildberries</button>
+        </nav>
+      </div>
+        <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Ozon" data-market-nav="ozon">
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
@@ -207,8 +213,16 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
-        <button class="mk-tab mk-conn-link" type="button" data-mk-conn id="mk-conn" data-tip="Подключения" data-tip-b="Настройки → Подключения: кабинеты маркетплейсов, MPStats и остальные ключи окна на одной странице">Подключения</button>
-      </div>
+      <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Яндекс Маркета" data-market-nav="yandex" hidden>
+        <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="yandex">Магазин</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="yandex-orders">Заказы</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="yandex-stocks">Остатки</button>
+      </nav>
+      <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Wildberries" data-market-nav="wb" hidden>
+        <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="wb">Магазин</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-orders">Заказы</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-stocks">Остатки</button>
+      </nav>
       <div class="mk-lead" data-mk-pane="niche">
         <div class="mk-lead-txt"><p class="mk-intro" id="mk-intro" data-tip="Выбор ниши на ближайший сезон" data-tip-b="где спрос растет, а продавцов немного. Ниши — из выгрузки файлом («Открыть выгрузку…») или из MPStats по ключу («Из MPStats»)">Выбор ниши на ближайший сезон</p>
         <div class="mk-lead-src"><span class="src-tag" id="mk-src-tag" hidden></span><span class="sh-src" id="mk-file" data-tip="Откуда ниши" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
@@ -240,6 +254,43 @@
         <div class="mk-how" id="mk-how"><b>Как считается оценка.</b> 0-100: рост спроса к прошлому году (40%), выручка на одного продавца по сравнению с лучшей нишей файла (30%), доля выручки у топ-10 — чем меньше, тем легче войти (20%), пик сезона в этом месяце или двух следующих (10%). Если в файле нет продаж по месяцам, часть сезона выпадает, а веса остальных делятся заново. Это подсказка, а не решение.</div>
         <details class="mk-probs" id="mk-probs" hidden><summary id="mk-probs-sum" data-tip="Непрочитанные строки" data-tip-b="строки файла, которые окно не взяло в таблицу, с номером и причиной"></summary><ul id="mk-probs-list"></ul></details>
       </div>
+      <section class="mk-shop ym-view" data-market-content="yandex" data-ym-section="yandex" aria-label="Яндекс Маркет" hidden>
+        <form class="ym-controls" id="ym-shop" hidden>
+          <div class="mk-lead">
+            <div class="mk-lead-txt"><p class="mk-intro">Ваш магазин</p></div>
+            <div class="mk-lead-acts">
+              <select class="mk-sel" id="ym-cabinet" aria-label="Кабинет Яндекс Маркета" required></select>
+              <button class="btn mk-main ym-load" type="submit">Загрузить из Яндекс Маркета</button>
+            </div>
+          </div>
+          <div class="sh-period" role="group" aria-label="Период">
+            <span class="sh-period-l">Период</span>
+            <label class="sh-date">с <input id="ym-from" type="date" required></label>
+            <label class="sh-date">по <input id="ym-to" type="date" required></label>
+          </div>
+        </form>
+        <div class="mk-lead" id="ym-connect">
+          <div class="mk-lead-txt"><p class="mk-intro">Подключите магазин, чтобы загрузить заказы и остатки.</p></div>
+          <div class="mk-lead-acts"><button class="btn mk-main" id="ym-open-settings" type="button">Подключить Яндекс Маркет</button></div>
+        </div>
+        <p class="muted ym-note" id="ym-note" role="status" aria-atomic="true"></p>
+        <div class="ym-results" id="ym-results" hidden></div>
+      </section>
+      <section class="mk-shop" data-market-content="wb" aria-label="Wildberries" hidden>
+        <div class="mk-lead">
+          <div class="mk-lead-txt"><p class="mk-intro" id="wb-title">Ваш магазин</p></div>
+          <div class="mk-lead-acts">
+            <select class="mk-sel" aria-label="Кабинет Wildberries" aria-describedby="wb-note" disabled><option>Кабинет не подключен</option></select>
+            <button class="btn mk-main" type="button" aria-describedby="wb-note" disabled>Загрузить из Wildberries</button>
+          </div>
+        </div>
+        <div class="sh-period" role="group" aria-label="Период">
+          <span class="sh-period-l">Период</span>
+          <label class="sh-date">с <input type="date" disabled></label>
+          <label class="sh-date">по <input type="date" disabled></label>
+        </div>
+        <p class="mk-empty" id="wb-note" role="status" aria-atomic="true">Данные появятся после настройки подключения Wildberries.</p>
+      </section>
       <div class="mk-shop" id="mk-shop" data-mk-pane="shop" hidden>
         <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин: продажи, отмены, остатки и советы</p>
           <div class="mk-lead-src"><span class="src-tag" id="sh-src-tag" hidden></span><span class="sh-src" id="sh-file" data-tip="Откуда данные" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
@@ -537,11 +588,19 @@
     <ul class="conn-list storage-list" id="storage-list" data-view="storage"></ul>
 
 
-    <p class="mk-cn-intro" data-view="conn"><b>Куда и с каким доступом ходит окно.</b> Через API Ozon и Wildberries приходят только Ваши данные: продажи, заказы, остатки, деньги; продажи рынка и конкурентов дает MPStats по своему ключу или выгрузка файлом. Ключи и токены лежат в Связке ключей этого Мака, здесь не показываются и уходят только в свой сервис.</p>
+    <p class="mk-cn-intro" data-view="conn"><b>Куда и с каким доступом ходит окно.</b> Через API кабинетов маркетплейсов приходят только Ваши данные: продажи, заказы, остатки, деньги; продажи рынка и конкурентов дает MPStats по своему ключу или выгрузка файлом. Ключи и токены лежат в Связке ключей этого Мака, здесь не показываются и уходят только в свой сервис.</p>
     <div class="mk-cn-grid conn-grid" id="conn-list" data-view="conn"></div>
     <div class="conn-add" data-view="conn">
-      <div class="row"><button class="btn" type="button" id="conn-add-google" aria-expanded="false" data-tip="Google Диск" data-tip-b="окно будет читать документы по ссылкам из чата; только чтение, вход хранится в Связке ключей">+ Подключить Google</button>
+      <div class="row"><button class="btn" id="conn-add-yandex" type="button" aria-controls="conn-yandex" aria-expanded="false">+ Магазин Яндекс Маркета</button><button class="btn" type="button" id="conn-add-google" aria-expanded="false" data-tip="Google Диск" data-tip-b="окно будет читать документы по ссылкам из чата; только чтение, вход хранится в Связке ключей">+ Подключить Google</button>
       <button class="btn" type="button" id="conn-add-speech" aria-expanded="false" data-tip="Распознавание речи" data-tip-b="свой сервер для диктовки вместо Apple Speech: whisper.cpp, faster-whisper или OpenAI">+ Распознавание речи</button><button class="btn" type="button" id="conn-add-ozon" aria-expanded="false" data-tip="Кабинет Ozon" data-tip-b="ключ Seller API: «Маркеты» читают заказы, остатки и начисления; только чтение">+ Кабинет Ozon</button><button class="btn" type="button" id="conn-add-ozon-ads" aria-expanded="false" aria-controls="conn-ozon-ads">+ Ozon Реклама</button><button class="btn" type="button" id="conn-add-mpstats" aria-expanded="false" data-tip="MPStats" data-tip-b="ключ API MPStats: «Прогноз» берет продажи ниши по дням без выгрузки файлом">+ MPStats</button></div>
+      <form class="conn-google" id="conn-yandex" hidden>
+        <p class="muted">Заказы и остатки доступны в «Маркеты → Яндекс Маркет». Создайте ключ с правами на чтение в кабинете продавца.</p>
+        <label>Название магазина<input name="name" autocomplete="off" placeholder="Можно не заполнять"></label>
+        <label>ID кампании<input name="campaign" inputmode="numeric" pattern="[0-9]+" required autocomplete="off"></label>
+        <label>API-ключ<input id="conn-yandex-key" name="key" type="password" required autocomplete="off" spellcheck="false"></label>
+        <button class="btn primary" type="submit">Проверить и добавить</button>
+        <p class="muted" id="conn-yandex-note" role="status"></p>
+      </form>
       <form class="conn-google" id="conn-mpstats" hidden>
         <p class="muted">Аналитика ниш MPStats для «Маркеты → Прогноз»: продажи ниши Ozon по дням за прошлый год и сейчас — без выгрузки файлом. Ключ — на сайте MPStats: Профиль → API (тариф с доступом к API). Окно проверит ключ, сохранит его в Связке ключей и отправит только в MPStats; каждый запрос тратит лимит тарифа.</p>
         <label data-tip="Название" data-tip-b="как подключение будет называться в списке; можно оставить пустым — будет «MPStats»">Название<input id="conn-m-name" placeholder="MPStats" autocomplete="off" spellcheck="false"></label>

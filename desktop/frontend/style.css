@@ -1732,6 +1732,13 @@ body[data-mk="gold"] { --mk1: var(--z-sp1); --mk2: var(--z-sp2); --mk3: var(--z-
 body[data-mk="ice"] { --mk1: var(--z-sp4); --mk2: var(--z-sp5); --mk3: var(--z-sp6); }
 body[data-mk="dusk"] { --mk1: var(--z-sp2); --mk2: var(--z-sp3); --mk3: var(--z-src-violet); }
 body[data-mk="mono"] { --mk1: #6b6b74; --mk2: #9a9aa4; --mk3: #55555d; }
+:root { --ym-brand1: #f5b929; --ym-brand2: #5964c9; --ym-brand3: #e65049; --wb-brand1: #b64685; --wb-brand2: #82527f; --wb-brand3: #227c80; }
+body[data-mk="brand-yandex"], .gs.ink-brand-yandex { --mk1: var(--ym-brand1); --mk2: var(--ym-brand2); --mk3: var(--ym-brand3); }
+body[data-mk="brand-wb"], .gs.ink-brand-wb { --mk1: var(--wb-brand1); --mk2: var(--wb-brand2); --mk3: var(--wb-brand3); }
+body[data-mk="emerald"], .gs.ink-emerald { --mk1: #45a681; --mk2: #59b9aa; --mk3: #85bf69; }
+body[data-mk="plum"], .gs.ink-plum { --mk1: #9d76bd; --mk2: #ba79a9; --mk3: #e69482; }
+.gs:is(.ink-brand-yandex, .ink-brand-wb, .ink-emerald, .ink-plum) { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); }
+
 .app.module-open .mk-view:not([hidden]) { display: flex; }
 .mk-view { flex-direction: column; gap: 14px; min-height: 0; margin-top: 16px; padding: 0 0 16px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); overflow: auto; }
 .mk-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 18px; border-bottom: 1px solid var(--z-rule); background: var(--z-bg); }
@@ -1740,11 +1747,23 @@ body:not(.no-mk-tab) .mk-bar { border-image: linear-gradient(90deg, var(--mk1), 
 .mk-prompt b { color: var(--z-accent); font-weight: 400; }
 .mk-title { margin: 0; font-size: 16px; font-weight: 700; color: var(--z-ink); }
 body:not(.no-mk-title) .mk-title { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+body:is([data-mk="brand-yandex"], [data-mk="brand-wb"]):not(.no-mk-title) .mk-title {
+  background-image: linear-gradient(90deg, color-mix(in srgb, var(--mk1) 55%, var(--z-ink)),
+    color-mix(in srgb, var(--mk2) 55%, var(--z-ink)), color-mix(in srgb, var(--mk3) 55%, var(--z-ink)));
+}
 .mk-tabs { display: flex; gap: 4px; margin-left: auto; flex-wrap: wrap; }
+.mk-market-tabs { margin: 0; padding: 0 18px; }
+.mk-tab:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
+@media (max-width: 520px) {
+  .mk-bar { padding-inline: 12px; gap: 8px; }
+  .mk-market-tabs { padding-inline: 12px; }
+  .mk-tab { padding-inline: 8px; }
+}
 .mk-tab { font: 13px var(--z-font); color: var(--z-muted); background: none; border: 1px solid transparent; border-radius: var(--z-radius); padding: 6px 12px; cursor: pointer; }
 .mk-tab[aria-disabled="true"] { cursor: default; opacity: .75; }
-.mk-tab[aria-selected="true"] { color: var(--z-ink); border-color: var(--z-rule-2); background: var(--z-bg-2); }
-body:not(.no-mk-tab) .mk-tab[aria-selected="true"] { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
+.mk-tab:is([aria-selected="true"], [aria-pressed="true"]) { color: var(--z-ink); border-color: var(--z-rule-2); background: var(--z-bg-2); }
+body:not(.no-mk-tab) .mk-tab[aria-selected="true"],
+body:not(.no-mk-market-nav) .mk-tab[data-market-page][aria-pressed="true"] { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
 .mk-lead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 0 18px; }
 /* Шапка в две строки (отзыв 14.11): слева заголовок и под ним источник, оба в строку с многоточием; справа кнопки. */
 .mk-lead-txt { flex: 1 1 260px; min-width: 0; display: grid; gap: 4px; }
@@ -1780,8 +1799,10 @@ body:not(.no-mk-tab) .mk-tab[aria-selected="true"] { border-color: transparent; 
 .mk-intro { margin: 0; flex: 1; min-width: 240px; font-size: 13px; color: var(--z-ink-2); }
 .mk-empty, .mk-err { margin: 0 18px; font-size: 13px; color: var(--z-muted); max-width: 80ch; }
 .mk-err { color: var(--z-bad); }
-body:not(.no-mk-buttons) .mk-view .btn.mk-main:not([aria-disabled="true"]) { color: var(--z-ink); border-color: transparent; background: linear-gradient(color-mix(in srgb, var(--mk2) 14%, var(--z-bg-2)), color-mix(in srgb, var(--mk1) 14%, var(--z-bg-2))) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3), var(--mk2), var(--mk1)) border-box; background-size: 100% 100%, 200% 100%; }
-body:not(.no-mk-buttons):not([data-mka="none"]) .mk-view .btn.mk-main:not([aria-disabled="true"]):hover { animation: mh-flow-b 1.6s linear infinite alternate; }
+body:not(.no-mk-buttons) .mk-view .btn.mk-main:not(.ym-load):not([aria-disabled="true"]),
+body:not(.no-mk-buttons):not(.no-mk-ym-load):not(.no-buttons) .mk-view .btn.ym-load:not([aria-disabled="true"]) { color: var(--z-ink); border-color: transparent; background: linear-gradient(color-mix(in srgb, var(--mk2) 14%, var(--z-bg-2)), color-mix(in srgb, var(--mk1) 14%, var(--z-bg-2))) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3), var(--mk2), var(--mk1)) border-box; background-size: 100% 100%, 200% 100%; }
+body:not(.no-mk-buttons):not([data-mka="none"]) .mk-view .btn.mk-main:not(.ym-load):not([aria-disabled="true"]):hover,
+body:not(.no-mk-buttons):not(.no-mk-ym-load):not(.no-buttons):not([data-mka="none"]) .mk-view .btn.ym-load:not(:disabled):hover { animation: mh-flow-b 1.6s linear infinite alternate; }
 .mk-view .btn[aria-disabled="true"] { opacity: .6; cursor: default; }
 .mk-cols { margin: 0 18px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); }
 .mk-cols summary { cursor: pointer; padding: 8px 12px; font-size: 12px; color: var(--z-ink-2); }
@@ -2119,7 +2140,6 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .conn-qr img { width: 240px; height: 240px; padding: 12px; background: #fff; border-radius: var(--z-radius); image-rendering: pixelated; }
 .conn-grid .conn-quiet .lnk.bad:hover { color: var(--z-bad); }
 .conn-grid .conn-confirm { margin: 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 12px; color: var(--z-ink-2); }
-.mk-conn-link { margin-left: 4px; }
 
 /* Обновление окна (#651). Бегущий спектр DVK бросается в глаза в шапке и в настройках;
    без анимации при «уменьшить движение». */
@@ -2170,3 +2190,34 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .settings-nav .upd-run, .settings-nav .upd-run:hover { background: linear-gradient(100deg, var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6), var(--z-sp1)); background-size: 300% 100%; color: #10131a; }
 .settings-nav .upd-run:hover { filter: brightness(1.08); }
 .settings-nav .upd-run:disabled { opacity: .7; }
+
+/* Яндекс Маркет использует тему и карточки «Маркетов». */
+.ym-view { min-width: 0; }
+.ym-controls { display: flex; flex-direction: column; gap: 14px; }
+.ym-controls :is(select, input, button):focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+.ym-note { margin: 0 18px; overflow-wrap: anywhere; }
+.ym-note:empty { display: none; }
+.ym-results { display: grid; margin-inline: 18px; gap: 12px; }
+.ym-report-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 12px; }
+.ym-report { min-width: 0; }
+.ym-view:not([data-ym-section="yandex"]) .mk-kpis,
+.ym-view[data-ym-section="yandex-orders"] [data-ym-report="stocks"],
+.ym-view[data-ym-section="yandex-stocks"] [data-ym-report="orders"] { display: none; }
+.ym-report ul { padding: 0; margin: 0; list-style: none; }
+.ym-report li {
+  display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 0;
+  border-top: 1px solid var(--z-rule); overflow-wrap: anywhere;
+}
+.ym-report li b { flex: 1 1 8em; min-width: 0; }
+
+body:not(.no-mk-ym-cards) .ym-report {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk2), var(--mk3)) border-box;
+}
+body:not(.no-mk-ym-controls) .ym-controls :is(select, input):focus-visible {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg), var(--z-bg)) padding-box,
+    linear-gradient(110deg, var(--mk1), var(--mk3)) border-box;
+}
+body[data-mkd="dense"] .ym-report li { padding-block: 3px; }

@@ -61,6 +61,14 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   **Finances** module shows the engine's finance pages inside the window; their
   data comes from a kb server in Sources or from your own `kbengine serve` on
   this Mac — Settings → Modules → «Финансы берут данные из».
+  On a fresh profile, **«Добавить папку»** opens the system picker and guides you
+  through indexing to the first search. If a source fails, search keeps the
+  results it already found and offers **«Повторить»**. **«Искать везде»** clears
+  the current tab and filter while keeping the query.
+  In **«Маркеты»**, a read-only Yandex Market connection shows orders by date
+  and current stock by warehouse. Chat can use the store summary after you
+  enable access for that store. Wildberries has its own pages and palette.
+  Orders and stock will be available when the Wildberries integration ships.
   The **Help** module is a cheat sheet of engine commands and window keys:
   sections on the left, search by task («доход», «пароль»), Enter copies.
   **Доступы** keeps logins to your products: the card (product, environment,

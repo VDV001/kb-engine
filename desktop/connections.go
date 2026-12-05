@@ -55,6 +55,8 @@ func (f *folderSettings) Connections() []connRow {
 			rows = append(rows, f.googleConn(c))
 		case desktopconfig.ConnSpeech:
 			rows = append(rows, f.speechConn(c))
+		case desktopconfig.ConnYandexMarket:
+			rows = append(rows, f.yandexMarketConn(c))
 		case desktopconfig.ConnOzon:
 			rows = append(rows, f.ozonConn(c))
 		case desktopconfig.ConnOzonAds:

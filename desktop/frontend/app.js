@@ -1429,13 +1429,14 @@ $("#storage-list").addEventListener("click", async (e) => {
   } catch (err) { storageConfirm = null; showError(errText(err)); }
   renderStorage();
 });
-const CONN_KIND = { model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
+const CONN_KIND = { "yandex-market": "Яндекс Маркет", model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
 // CHAT_CONN — подключения, которые чат спрашивает (кабинет Ozon, MPStats): у них
 // кнопка «Чату» и плашка в ряду «ищет в».
-const CHAT_CONN = { ozon: "Ozon", mpstats: "MPStats" };
+const CHAT_CONN = { ozon: "Ozon", mpstats: "MPStats", "yandex-market": "Яндекс Маркет" };
 function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.kind}`; }
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
+  "yandex-market": "Ключ удалится из системного хранилища. Данные магазина больше не будут загружаться.",
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
   "ozon-ads": "Секрет и последний рекламный отчет удалятся.",
   mpstats: "Ключ сотрется из Связки ключей, «Прогноз → Из MPStats» перестанет работать.",
@@ -1450,9 +1451,9 @@ let connConfirm = null;
 // Подключения — одна страница на все окно (отзыв 15.11): карточки по макету
 // «Маркетов» — что дает ключ (плашки), последний обмен, проверка, разрешение чату;
 // вкладка «Подключения» в «Маркетах» ведет сюда же.
-const CONN_HEAD = { ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
+const CONN_HEAD = { "yandex-market": "Яндекс Маркет", ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
 const CONN_ABOUT = { ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
-const CONN_GIVES = { "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
+const CONN_GIVES = { "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
 async function renderConnections(fresh) {
@@ -1473,10 +1474,13 @@ async function renderConnections(fresh) {
   const pill = (t, cls) => `<span class="mk-cn-st ${cls}">${esc(t)}</span>`;
   const card = (r) => {
     const on = r.ok && (!r.own || r.enabled);
-    const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats" : "цифры магазина";
-    const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
+    const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
+      : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
+    const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : r.kind === "yandex-market" ? "сводка заказов и остатки по SKU" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
     const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${mkTip("Проверить", "живой запрос туда, куда ходит подключение: принят ли ключ или вход, отвечает ли сервер")}>Проверить</button>`;
-    const go = r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
+    const go = r.kind === "yandex-market" && shop && r.enabled
+      ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
+      : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
     const acts = r.own
       ? `${chk}${share}${go}`
@@ -1500,7 +1504,8 @@ async function renderConnections(fresh) {
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
     stub("Wildberries", "ждет токен", "wait", "Токен API с категориями «Статистика» и «Аналитика», только чтение; подключение — в работе (#600)", ["продажи", "заказы", "остатки", "цены и скидки"]) +
-    stub("Яндекс Маркет", "позже", "wait", "API-ключ кабинета; в первой версии не делаем", ["продажи", "остатки"]) +
+    (has("yandex-market") ? "" : stub("Яндекс Маркет", "не подключен", "", "ID кампании и API-ключ с правами на чтение", CONN_GIVES["yandex-market"],
+      `<button class="btn primary" type="button" data-conn-yandex-add>Подключить Яндекс Маркет</button>`)) +
     (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
   connClipTips();
   dropStaleTip();
@@ -2780,7 +2785,11 @@ const ACCENTS = [
   ["art-buttons", "Артефакты: кнопки версии", "Открыть, Просмотр, В Finder, Актуальная, Заметка, Описать — рамкой градиента; палитра в «Артефакты» ниже"],
   ["art-pick", "Артефакты: «сравнить»", "отметка и подпись цветом палитры"],
   ["mk-title", "Маркеты: заголовок", "слово «Маркеты» градиентом; палитра в «Маркеты» ниже"],
-  ["mk-tab", "Маркеты: вкладка", "открытая вкладка рамкой градиента и черта под шапкой"],
+  ["mk-tab", "Маркеты: вкладка", "рамка раздела и черта под шапкой"],
+  ["mk-market-nav", "Маркеты: выбор площадки", "рамка открытой страницы"],
+  ["mk-ym-cards", "Яндекс Маркет: карточки", "рамки заказов и остатков"],
+  ["mk-ym-controls", "Яндекс Маркет: поля", "рамка поля в фокусе"],
+  ["mk-ym-load", "Яндекс Маркет: загрузка", "рамка основной кнопки"],
   ["mk-score", "Маркеты: оценка", "значок оценки градиентом; без него — цвет по уровню: зеленый, желтый, красный"],
   ["mk-spark", "Маркеты: график сезона", "линия продаж по месяцам градиентом"],
   ["mk-row", "Маркеты: выбранная ниша", "черта градиентом у выбранной строки"],
@@ -6850,18 +6859,47 @@ $("#rv-go").addEventListener("click", async () => {
   } catch (err) { if (seq === rv.seq) { rvRender(null); if (!$("#mk-rv").hidden) mkErr("Конкуренты не прочитаны: " + errText(err)); } } // на чужую вкладку ошибка не переезжает (ревью #619)
   $("#rv-go").textContent = "Показать"; $("#rv-go").disabled = false;
 });
-// mkTab переключает «Ниша», «Прогноз», «Магазин», «План» (отдельная страница, отзыв 14.11) и «Конкуренты».
+// Each marketplace remembers its own last section while «Маркеты» is open.
+const MARKET_PANES = {
+  ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
+  yandex: ["yandex", "yandex-orders", "yandex-stocks"],
+  wb: ["wb", "wb-orders", "wb-stocks"],
+};
+const marketSection = new Map();
 function mkTab(id) {
+  const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
+  if (!market) return;
+  marketSection.set(market, id);
+  const switchedMarket = mkPlatform() !== market;
+  $("#markets-view").dataset.market = market;
+  mkApply();
+  for (const item of document.querySelectorAll("[data-market-page]")) {
+    item.setAttribute("aria-pressed", String(item.dataset.marketPage === market));
+  }
+  for (const nav of document.querySelectorAll("[data-market-nav]")) nav.hidden = nav.dataset.marketNav !== market;
+  for (const section of document.querySelectorAll("[data-market-content]")) section.hidden = section.dataset.marketContent !== market;
   mkErr(""); // сообщение одной вкладки не переезжает на другую (живая проверка 14.11)
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") {
+    $("[data-market-content=yandex]").dataset.ymSection = id;
+    if (switchedMarket || id === "yandex") openYandexMarket();
+  } else if (market === "wb") {
+    $("#wb-title").textContent = id === "wb-orders" ? "Заказы магазина" : id === "wb-stocks" ? "Остатки магазина" : "Ваш магазин";
+  } else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
+  const page = e.target.closest("[data-market-page]");
+  if (page) {
+    const market = page.dataset.marketPage;
+    hideTip();
+    mkTab(marketSection.get(market) || MARKET_PANES[market][0]);
+    return;
+  }
   const t = e.target.closest("[data-mk-tab]");
   if (t) { hideTip(); mkTab(t.dataset.mkTab); return; }
-  if (e.target.closest("[data-mk-conn]")) { hideTip(); return void openSettings("conn"); } // одна страница подключений на все окно (отзыв 15.11)
+  if (e.target.closest("[data-mk-conn]")) { hideTip(); return void openSettings("conn"); }
   const inn = e.target.closest("[data-mk-in]");
   if (inn) { hideTip(); const m = mk.mps || {}; return void mkReadMPS(inn.dataset.mkIn, m.from, m.to, m.days, true); }
   const go = e.target.closest("[data-mk-go-fc]");
@@ -8399,60 +8437,87 @@ $("#sh-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.targ
 const MK_ANIMS = [["full", "перелив при наведении"], ["none", "без анимации"]];
 const MK_CHARTS = [["line", "линия"], ["area", "линия с заливкой"]];
 const MK_DENSE = [["normal", "обычные"], ["dense", "плотные"]];
-const MK_KEYS = ["mk-grad", "mk-anim", "mk-chart", "mk-dense", "mk-c1", "mk-c2"];
-function mkLook() {
+const MK_KEYS = ["grad", "anim", "chart", "dense", "c1", "c2", "c3"];
+const MK_PLATFORMS = { ozon: "Ozon", yandex: "Яндекс Маркет", wb: "Wildberries" };
+const MK_PALETTES = { ...MH_GRADS, emerald: "Изумруд", plum: "Слива", "brand-yandex": "Яндекс Маркет", "brand-wb": "Wildberries" };
+const MK_DEFAULT_GRAD = { ozon: "spectrum", yandex: "brand-yandex", wb: "brand-wb" };
+const MK_BRAND_COLORS = { yandex: "--ym-brand", wb: "--wb-brand" };
+let mkLookPlatform = "ozon";
+
+const mkPlatform = () => $("#markets-view").dataset.market || "ozon";
+const mkLookKey = (key, market) => market === "ozon" ? "mk-" + key : "mk-" + market + "-" + key;
+function mkLook(market = mkPlatform()) {
   const l = state.accents.look || {};
-  const pick = (v, list, d) => (list.includes(v) ? v : d);
+  const val = key => l[mkLookKey(key, market)];
+  const pick = (k, list, d) => list.includes(val(k)) ? val(k) : d;
+  const brand = MK_BRAND_COLORS[market];
+  const css = brand && getComputedStyle(document.documentElement);
+  const brandColor = (i, fallback) => css?.getPropertyValue(brand + i).trim() || fallback;
+  const savedStart = MH_HEX.test(val("c1") || ""), savedEnd = MH_HEX.test(val("c2") || "");
+  const end = savedEnd ? val("c2") : brandColor(3, "#5fb0d8");
   return {
-    grad: pick(l["mk-grad"], Object.keys(MH_GRADS), "spectrum"), anim: pick(l["mk-anim"], MK_ANIMS.map((x) => x[0]), "full"),
-    chart: pick(l["mk-chart"], MK_CHARTS.map((x) => x[0]), "line"), dense: pick(l["mk-dense"], MK_DENSE.map((x) => x[0]), "normal"),
-    c1: MH_HEX.test(l["mk-c1"] || "") ? l["mk-c1"] : "#e8b84a", c2: MH_HEX.test(l["mk-c2"] || "") ? l["mk-c2"] : "#5fb0d8",
+    grad: pick("grad", Object.keys(MK_PALETTES), MK_DEFAULT_GRAD[market] || "spectrum"),
+    anim: pick("anim", MK_ANIMS.map(([key]) => key), "full"),
+    chart: pick("chart", MK_CHARTS.map(([key]) => key), "line"),
+    dense: pick("dense", MK_DENSE.map(([key]) => key), "normal"),
+    c1: savedStart ? val("c1") : brandColor(1, "#e8b84a"),
+    c2: end,
+    // У ранее сохраненного двухцветного градиента сохраняется прежняя середина.
+    c3: MH_HEX.test(val("c3") || "") ? val("c3") : savedStart || savedEnd ? end : brandColor(2, end),
   };
 }
 function mkApply(L = mkLook()) {
   const st = document.body.style, b = document.body.dataset;
   b.mk = L.grad; b.mka = L.anim; b.mkc = L.chart; b.mkd = L.dense;
-  for (const [i, v] of [[1, L.c1], [2, L.c2], [3, L.c2]]) {
+  for (const [i, v] of [[1, L.c1], [2, L.c3], [3, L.c2]]) {
     if (L.grad === "custom") st.setProperty("--mk" + i, v); else st.removeProperty("--mk" + i);
   }
 }
 function renderLookMarkets() {
   const host = $("#look-markets"); if (!host) return;
-  const L = mkLook(), dis = native() ? "" : " disabled";
-  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-ml="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
-  const grads = Object.entries(MH_GRADS).map(([g, n]) => chip("mk-grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
-  const colors = L.grad === "custom" ? `<label class="muted">от <input type="color" data-mc="mk-c1" value="${L.c1}"${dis}></label> <label class="muted">до <input type="color" data-mc="mk-c2" value="${L.c2}"${dis}></label>` : "";
+  const L = mkLook(mkLookPlatform), dis = native() ? "" : " disabled";
+  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" type="button" data-ml="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
+  const platforms = Object.entries(MK_PLATFORMS).map(([id, name]) => chip("platform", id, name, id === mkLookPlatform)).join("");
+  const grads = Object.entries(MK_PALETTES).map(([g, n]) => chip("grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c3},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
+  const colors = L.grad === "custom" ? `<label class="muted">Первый акцент <input type="color" data-mc="c1" value="${L.c1}"${dis}></label> <label class="muted">Дополнительный цвет <input type="color" data-mc="c3" value="${L.c3}"${dis}></label> <label class="muted">Второй акцент <input type="color" data-mc="c2" value="${L.c2}"${dis}></label>` : "";
+  const chart = mkLookPlatform === "ozon" ? `<div class="row"><span>График сезона</span><div class="opts">${MK_CHARTS.map(([v,n]) => chip("chart",v,n,L.chart === v)).join("")}</div></div>` : "";
   host.innerHTML = `
-    <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}
-      <span class="muted">заголовок, вкладка, оценка, график сезона, выбранная строка и главные кнопки</span></div></div>
-    <div class="row"><span>Анимация</span><div class="opts">${MK_ANIMS.map(([v, n]) => chip("mk-anim", v, n, L.anim === v)).join("")}</div></div>
-    <div class="row"><span>График сезона</span><div class="opts">${MK_CHARTS.map(([v, n]) => chip("mk-chart", v, n, L.chart === v)).join("")}
-      <span class="muted">заливка под линией — легче увидеть, где провал</span></div></div>
-    <div class="row"><span>Строки таблицы</span><div class="opts">${MK_DENSE.map(([v, n]) => chip("mk-dense", v, n, L.dense === v)).join("")}
-      <span class="muted">плотные — больше ниш на экране</span></div></div>
-    <div class="row"><span></span><div class="opts"><button class="look-chip" data-ml-reset${dis}>Сбросить вид Маркетов</button>
-      <span class="muted">отдельные элементы выключаются выше, в списке «Маркеты: …»</span></div></div>`;
+    <div class="row"><span>Площадка</span><div class="opts" role="group" aria-label="Оформление площадки">${platforms}</div></div>
+    <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}</div></div>
+    <div class="row"><span>Анимация</span><div class="opts">${MK_ANIMS.map(([v, n]) => chip("anim", v, n, L.anim === v)).join("")}</div></div>
+    ${chart}
+    <div class="row"><span>Строки таблицы</span><div class="opts">${MK_DENSE.map(([v, n]) => chip("dense", v, n, L.dense === v)).join("")}</div></div>
+    <div class="row"><span></span><div class="opts"><button class="look-chip" type="button" data-ml-reset${dis}>Сбросить вид площадки</button>
+      <span class="muted">Акценты отдельных элементов можно выключить в списке выше.</span></div></div>`;
 }
 $("#look-markets").addEventListener("click", (e) => {
   if (!native()) return;
   if (e.target.closest("[data-ml-reset]")) {
     const look = { ...(state.accents.look || {}) };
-    for (const k of MK_KEYS) delete look[k];
+    for (const k of MK_KEYS) delete look[mkLookKey(k, mkLookPlatform)];
     saveAccents({ ...state.accents, look });
-    toast("Сброшено", " · вид Маркетов по умолчанию");
+    $("#look-markets [data-ml-reset]").focus();
     return;
   }
   const b = e.target.closest("[data-ml]"); if (!b) return;
-  mhSave({ [b.dataset.ml]: b.dataset.v }); // mhSave пишет любой ключ accents.look
+  const { ml, v } = b.dataset;
+  if (ml === "platform") {
+    mkLookPlatform = v;
+    renderLookMarkets();
+  } else mhSave({ [mkLookKey(ml, mkLookPlatform)]: v });
+  document.querySelector(`#look-markets [data-ml="${ml}"][data-v="${v}"]`)?.focus();
 });
 // Цвет меняется вживую, сохраняется при отпускании.
 $("#look-markets").addEventListener("input", (e) => {
   const c = e.target.closest("[data-mc]"); if (!c) return;
-  const L = { ...mkLook(), [c.dataset.mc.slice(3)]: c.value };
-  mkApply(L);
-  const sw = $('#look-markets [data-v="custom"] .gs'); if (sw) sw.style.background = `linear-gradient(90deg,${L.c1},${L.c2})`;
+  const L = { ...mkLook(mkLookPlatform), [c.dataset.mc]: c.value };
+  if (mkLookPlatform === mkPlatform()) mkApply(L);
+  const sw = $('#look-markets [data-v="custom"] .gs'); if (sw) sw.style.background = `linear-gradient(90deg,${L.c1},${L.c3},${L.c2})`;
 });
-$("#look-markets").addEventListener("change", (e) => { const c = e.target.closest("[data-mc]"); if (c && native()) mhSave({ [c.dataset.mc]: c.value }); });
+$("#look-markets").addEventListener("change", (e) => {
+  const c = e.target.closest("[data-mc]");
+  if (c && native()) mhSave({ [mkLookKey(c.dataset.mc, mkLookPlatform)]: c.value });
+});
 
 
 // --- Память (ADR-0008) -------------------------------------------------------------
@@ -8795,4 +8860,153 @@ $("#mm-body").addEventListener("submit", (e) => {
   const runes = state.mm.data ? state.mm.data.hot.runes : 0;
   if (n < runes) toast("Потолок ниже размера", ` · сейчас в HOT.md ${mmTokens(runes)} знаков, check покажет нарушение`, null, "off");
   mmDo(() => native().MemorySetHotLimit(n), () => ["Потолок сохранен", ` · ${mmTokens(n)} знаков`]);
+});
+
+
+function showYandexConnection() {
+  const form = $("#conn-yandex");
+  form.hidden = false;
+  $("#conn-add-yandex").setAttribute("aria-expanded", "true");
+  form.querySelector("input").focus();
+}
+$("#conn-add-yandex").addEventListener("click", () => {
+  const form = $("#conn-yandex");
+  if (form.hidden) return showYandexConnection();
+  form.hidden = true;
+  $("#conn-add-yandex").setAttribute("aria-expanded", "false");
+});
+
+$("#conn-list").addEventListener("click", (event) => {
+  if (event.target.closest("[data-conn-yandex-add]")) showYandexConnection();
+  const shop = event.target.closest("[data-conn-yandex-shop]");
+  if (shop) {
+    ymCabinet = shop.dataset.connYandexShop;
+    connMarkets("yandex");
+  }
+});
+
+$("#conn-yandex").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const button = form.querySelector("button[type=submit]");
+  const note = $("#conn-yandex-note");
+  if (button.disabled) return;
+  const app = native();
+  if (!app?.AddYandexMarketConnection) {
+    note.textContent = "Подключение доступно в приложении DVK.";
+    return;
+  }
+  button.disabled = true;
+  note.textContent = "Проверяем магазин и ключ…";
+  try {
+    const fields = new FormData(form);
+    await app.AddYandexMarketConnection(fields.get("name"), fields.get("campaign"), fields.get("key"));
+    form.reset();
+    note.textContent = "";
+    form.hidden = true;
+    $("#conn-add-yandex").setAttribute("aria-expanded", "false");
+    await renderConnections();
+    $("#conn-list [data-conn-yandex-shop]")?.focus();
+  } catch (error) {
+    note.textContent = errText(error);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+let ymCabinet = "";
+let ymOpenSeq = 0;
+function yandexDates() {
+  if ($("#ym-from").value && $("#ym-to").value) return;
+  const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
+  const from = new Date(today + "T00:00:00Z");
+  from.setUTCDate(from.getUTCDate() - 6);
+  $("#ym-from").value = from.toISOString().slice(0, 10);
+  $("#ym-to").value = today;
+}
+async function openYandexMarket() {
+  const seq = ++ymOpenSeq;
+  const app = native();
+  const form = $("#ym-shop"), connect = $("#ym-connect"), note = $("#ym-note");
+  form.hidden = true;
+  connect.hidden = true;
+  if (!app?.MarketsYandex) {
+    note.textContent = "Кабинеты Яндекс Маркета доступны в приложении DVK.";
+    return;
+  }
+  note.textContent = "Читаем подключенные магазины…";
+  try {
+    const rows = (await app.Connections()).filter(row => row.kind === "yandex-market" && row.enabled);
+    if (seq !== ymOpenSeq) return;
+    const select = $("#ym-cabinet");
+    select.replaceChildren(...rows.map(row => new Option(row.name, row.id)));
+    if (rows.some(row => row.id === ymCabinet)) select.value = ymCabinet;
+    form.hidden = rows.length === 0;
+    if (!rows.some(row => row.id === ymCabinet)) $("#ym-results").hidden = true;
+    connect.hidden = rows.length !== 0;
+    note.textContent = $("#ym-results").hidden ? "" : $("#ym-results").dataset.summary || "";
+    yandexDates();
+  } catch (error) {
+    if (seq === ymOpenSeq) note.textContent = errText(error);
+  }
+}
+$("#ym-open-settings").addEventListener("click", async () => {
+  await openSettings("conn");
+  if (!$("#ym-cabinet").options.length && native()?.AddYandexMarketConnection) showYandexConnection();
+});
+
+const YM_ORDER = {
+  DELIVERED: "Доставлен", CANCELLED: "Отменен", PROCESSING: "В обработке", DELIVERY: "В доставке",
+  PICKUP: "Ожидает получения", RETURNED: "Возвращен", UNPAID: "Не оплачен", PENDING: "Ожидает обработки",
+};
+function renderYandexMarket(view) {
+  const container = $("#ym-results");
+  const pageLimit = 100;
+  const applied = [
+    ["orders", "Заказы за период", view.orders, (order) =>
+      `<b>№ ${esc(String(order.id))}</b><span>${esc(YM_ORDER[order.status] || order.status)}</span>
+       <span class="muted">${order.created ? esc(shDay(order.created.slice(0, 10))) : ""}</span>`],
+    ["stocks", "Остатки по складам", view.stocks, (row) =>
+      `<b>${esc(row.sku)}</b><span class="muted">Склад ${esc(String(row.warehouseId))}</span>
+       <span>${row.available == null ? "Нет данных" : fmt(row.available) + " шт."}</span>`],
+  ];
+  const delivered = view.orders.filter(order => order.status === "DELIVERED");
+  const inStock = new Set(view.stocks.filter(row => row.available > 0).map(row => row.sku));
+  const kpis = [["Заказы", view.orders.length, "за выбранный период"],
+    ["Доставлено", delivered.length, "за выбранный период"], ["Товары в наличии", inStock.size, "по всем складам"]];
+  const summary = `<div class="mk-kpis">${kpis.map(([title, count, note]) =>
+    `<div class="mk-kpi"><div class="k">${title}</div><div class="v">${fmt(count)}</div><div class="s">${note}</div></div>`).join("")}</div>`;
+  container.innerHTML = summary + '<div class="ym-report-grid">' + applied.map(([kind, title, rows, render]) => `<section class="mk-cn-card ym-report" data-ym-report="${kind}">
+    <h4>${title} · ${fmt(rows.length)}</h4>
+    ${rows.length > pageLimit ? `<p class="muted">Первые ${pageLimit} из ${fmt(rows.length)}</p>` : ""}
+    ${rows.length ? `<ul>${rows.slice(0, pageLimit).map(row => `<li>${render(row)}</li>`).join("")}</ul>` : '<p class="muted">Нет данных.</p>'}
+  </section>`).join("") + "</div>";
+  container.hidden = false;
+  container.dataset.summary = "Остатки показаны на момент загрузки.";
+  $("#ym-note").textContent = container.dataset.summary;
+}
+$("#ym-shop").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector("button[type=submit]");
+  const note = $("#ym-note");
+  if (button.disabled) return;
+  button.disabled = true;
+  const controls = [...event.currentTarget.querySelectorAll("select, input")];
+  const [cabinet, from, to] = controls.map(control => control.value);
+  controls.forEach(control => { control.disabled = true; });
+  ymCabinet = cabinet;
+  note.textContent = "Загружаем заказы и остатки…";
+  $("#ym-results").hidden = true;
+  try {
+    renderYandexMarket(await native().MarketsYandex(cabinet, from, to));
+  } catch (error) {
+    note.textContent = errText(error);
+  } finally {
+    controls.forEach(control => { control.disabled = false; });
+    button.disabled = false;
+  }
+});
+$("#ym-shop").addEventListener("change", () => {
+  $("#ym-results").hidden = true;
+  $("#ym-note").textContent = "";
 });
