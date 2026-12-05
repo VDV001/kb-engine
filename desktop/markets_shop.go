@@ -73,6 +73,7 @@ type costImport struct {
 	Read     int                `json:"read"`
 	Problems []nicheProblem     `json:"problems"`
 	Costs    map[string]float64 `json:"costs"` // принятые: артикул → рубли
+	Report   *costImportReport  `json:"report,omitempty"`
 }
 
 type shopView struct {

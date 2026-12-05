@@ -2005,6 +2005,28 @@ body:not(.no-mk-buttons) #sh-divider::before { background: linear-gradient(var(-
 .sh-ph-none { display: grid; place-items: center; aspect-ratio: 3 / 4; font-size: 11px; color: var(--z-faint); border: 1px dashed var(--z-rule-2); border-radius: var(--z-radius); }
 .sh-cost { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 12px; color: var(--z-ink-2); }
 .sh-cost input { width: 90px; height: 26px; font: 12px var(--z-font); background: var(--z-bg-2); color: var(--z-ink); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 0 6px; text-align: right; }
+.sh-import-report { position: fixed; inset: 0; margin: auto; width: min(680px, 100% - 32px); height: fit-content; grid-template-rows: auto auto auto minmax(0, 1fr); color: var(--z-ink); overflow-wrap: anywhere; }
+.sh-import-report:not([open]) { display: none; }
+.sh-import-report::backdrop { background: #0008; }
+.sh-import-report .more-x { min-width: 32px; min-height: 32px; }
+.sh-import-report::before { background: var(--z-rule-2); }
+body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient(90deg, var(--mk1), var(--mk2), var(--mk3)); }
+.sh-import-lookup { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 6px 10px; }
+.sh-import-lookup label { grid-column: 1 / -1; color: var(--z-muted); font-size: 12px; }
+.sh-import-lookup input { width: 100%; min-width: 0; }
+.sh-import-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.sh-import-status, .sh-import-meta { margin: 0; color: var(--z-muted); font-size: 12px; }
+.sh-import-status:empty { display: none; }
+.sh-import-body { min-height: 0; overflow: auto; }
+.sh-import-counts { margin: 6px 0 10px; font-size: 13px; }
+.sh-import-rows { margin: 0; padding: 0; list-style: none; }
+.sh-import-rows li { display: grid; gap: 4px 12px; grid-template-columns: minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.2fr); align-items: start; padding: 9px 0; border-top: 1px solid var(--z-rule); font-size: 12px; }
+.sh-import-rows small { display: block; color: var(--z-muted); }
+.sh-import-rows li[data-status="applied"] .sh-import-state { color: var(--z-ok); }
+.sh-import-rows li[data-status="rejected"] .sh-import-state { color: var(--z-bad); }
+@media (max-width: 540px) {
+  .sh-import-lookup, .sh-import-rows li { grid-template-columns: minmax(0, 1fr); }
+}
 .sh-unit summary { cursor: pointer; }
 .sh-unit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 0 12px; }
 .sh-unit-field { min-width: 0; }
