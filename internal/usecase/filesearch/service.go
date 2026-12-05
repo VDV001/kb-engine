@@ -122,6 +122,15 @@ func (s *Service) Build(ctx context.Context) (Stats, error) {
 // с mmap вместо индекса целиком в памяти.
 func (s *Service) Replace(ctx context.Context, src Source) (Stats, error) {
 	prev, warning := s.previous()
+	return s.replace(ctx, src, prev, warning)
+}
+
+// ReplaceFresh builds without the previous snapshot when the identity of its roots is no longer trusted.
+func (s *Service) ReplaceFresh(ctx context.Context, src Source) (Stats, error) {
+	return s.replace(ctx, src, nil, "")
+}
+
+func (s *Service) replace(ctx context.Context, src Source, prev *Index, warning string) (Stats, error) {
 	b := builder{prev: prev, byPath: prev.byPath(), ix: NewIndex(), oldToNew: map[int32]int32{}, seen: map[string]bool{}}
 	b.ix.builtAt = s.now()
 	b.st.Warning = warning

@@ -8,8 +8,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -52,8 +54,56 @@ func (c Cache) Has(path string, size int64, mod time.Time) bool {
 	return err == nil
 }
 
+func revisionKey(path string, size int64, mod time.Time) string {
+	return key(path, size, mod) + ".sha256"
+}
+
+// VerifiedRevision returns the digest bound to the cached text, without reading the text.
+func (c Cache) VerifiedRevision(path string, size int64, mod time.Time) string {
+	if c.Dir == "" {
+		return ""
+	}
+	f, err := os.Open(filepath.Join(c.Dir, revisionKey(path, size, mod)))
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = f.Close() }()
+	var header [sha256.Size*2 + 1]byte
+	if _, err := io.ReadFull(f, header[:]); err != nil || header[len(header)-1] != '\n' {
+		return ""
+	}
+	return string(header[:len(header)-1])
+}
+
+// TextForRevision returns text only when the stored digest matches the current bytes.
+func (c Cache) TextForRevision(path string, size int64, mod time.Time, digest string) (string, bool) {
+	if c.Dir == "" || digest == "" {
+		return "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(c.Dir, revisionKey(path, size, mod)))
+	if err != nil {
+		return "", false
+	}
+	have, text, ok := strings.Cut(string(raw), "\n")
+	if !ok || have != digest {
+		return "", false
+	}
+	return text, true
+}
+
+// PutVerified binds the extracted text to the bytes supplied to the helper.
+func (c Cache) PutVerified(path string, mod time.Time, original []byte, text string) error {
+	sum := sha256.Sum256(original)
+	digest := hex.EncodeToString(sum[:])
+	return c.put(revisionKey(path, int64(len(original)), mod), digest+"\n"+text)
+}
+
 // Put stores the text of this version of the file.
 func (c Cache) Put(path string, size int64, mod time.Time, text string) error {
+	return c.put(key(path, size, mod), text)
+}
+
+func (c Cache) put(entry, text string) error {
 	if c.Dir == "" {
 		return nil
 	}
@@ -72,5 +122,5 @@ func (c Cache) Put(path string, size int64, mod time.Time, text string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), filepath.Join(c.Dir, key(path, size, mod)))
+	return os.Rename(tmp.Name(), filepath.Join(c.Dir, entry))
 }

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 
+	"github.com/daniil/kb-engine/internal/adapter/localfiles"
 	"github.com/daniil/kb-engine/internal/adapter/mcpserver"
 	"github.com/daniil/kb-engine/internal/adapter/pdfread"
 	"github.com/daniil/kb-engine/internal/adapter/versionbook"
@@ -24,18 +26,25 @@ func newVersionsAgent(x *fileIndex) *versionsAgent {
 
 // Families returns the families matching q.
 func (a *versionsAgent) Families(ctx context.Context, q string) ([]mcpserver.VersionFamily, error) {
-	fams, err := a.desk.Families(ctx, q, false)
+	scope, src, err := a.files.openCurrentScope()
 	if err != nil {
 		return nil, err
 	}
-	mayRead, closeSource := a.files.pdfSearchPolicy()
-	defer closeSource()
+	defer func() { _ = src.Close() }()
+	fams, listErr := a.desk.FamiliesFromSource(ctx, src, q, false)
+	if listErr != nil {
+		return nil, errors.New("не удалось прочитать список версий")
+	}
+	mayRead := func(path string) bool { return a.mayRead(scope, src, path) }
 	out := make([]mcpserver.VersionFamily, 0, len(fams))
 	for _, f := range fams {
 		mf := filterVersionFamily(f, mayRead)
 		if len(mf.Versions) > 0 {
 			out = append(out, mf)
 		}
+	}
+	if !a.files.scopeIsCurrent(scope) {
+		return nil, filesearch.ErrNotAllowed
 	}
 	return out, nil
 }
@@ -44,7 +53,7 @@ func filterVersionFamily(f versionbook.FamilyView, mayRead func(string) bool) mc
 	out := mcpserver.VersionFamily{Name: f.Name}
 	filtered := false
 	for _, v := range f.Versions {
-		if pdfread.IsPDF(v.Path) && !mayRead(v.Path) {
+		if !mayRead(v.Path) {
 			filtered = true
 			continue
 		}
@@ -63,14 +72,27 @@ func filterVersionFamily(f versionbook.FamilyView, mayRead func(string) bool) mc
 	return out
 }
 
-// Text returns the text of a version of the last list.
-func (a *versionsAgent) Text(ctx context.Context, path string) (string, error) {
+func (a *versionsAgent) mayRead(scope *fileScope, src *localfiles.Source, path string) bool {
 	if pdfread.IsPDF(path) {
-		mayRead, closeSource := a.files.pdfSearchPolicy()
-		defer closeSource()
-		if !mayRead(path) {
-			return "", filesearch.ErrNotAllowed
-		}
+		return a.files.pdfAccess(scope.cfg, src, path) == nil
 	}
-	return a.desk.Text(ctx, path)
+	_, err := src.FileRoot(path)
+	return err == nil
+}
+
+// Text returns the text of a version of the last list, through current roots.
+func (a *versionsAgent) Text(ctx context.Context, path string) (string, error) {
+	scope, src, err := a.files.openCurrentScope()
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = src.Close() }()
+	if !a.mayRead(scope, src, path) {
+		return "", filesearch.ErrNotAllowed
+	}
+	text, err := a.desk.TextFromSource(ctx, src, path)
+	if !a.files.scopeIsCurrent(scope) {
+		return "", filesearch.ErrNotAllowed
+	}
+	return text, err
 }

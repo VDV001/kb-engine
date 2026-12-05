@@ -20,21 +20,21 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/fileindexgob"
 	"github.com/daniil/kb-engine/internal/adapter/localfiles"
 	"github.com/daniil/kb-engine/internal/adapter/pdfread"
+	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/filesearch"
 )
 
 const (
-	// configPollEvery — как часто сверяется config.json окна. Папка, закрытая
-	// в окне, закрывается для агента не позже чем через столько плюс сборку:
-	// это граница чтения, и ждать ее десять минут нельзя (ревью #375).
+	// configPollEvery — как часто фоновый индекс догоняет настройки.
+	// Разрешения проверяются отдельно при каждом запросе.
 	configPollEvery = 30 * time.Second
 	// filesRebuildEvery — как часто индекс догоняет диск. Сборка
 	// инкрементальная: неизмененные файлы берутся из прошлого индекса без
 	// чтения (замер #374: 1,3 с на 40 тыс. файлов).
 	filesRebuildEvery = 10 * time.Minute
 	// filesIdleAfter — сколько индекс живет после последнего search_files.
-	// Дольше простоявшая сессия его отпускает: следующий поиск поднимет
-	// индекс из снимка меньше чем за секунду (замер #377: 0,3–0,6 с на 3 тыс. файлов).
+	// Дольше простоявшая сессия его отпускает, следующий поиск строит
+	// свежий индекс из заново проверенных папок.
 	filesIdleAfter = 15 * time.Minute
 	// searchWaitMax — сколько первый search_files ждет сборки. Дальше агент
 	// получает «еще собирается», а сборка идет своим чередом.
@@ -60,20 +60,21 @@ type fileIndex struct {
 	cfgPath  string
 	home     string
 	stderr   io.Writer
-	stamp    time.Time          // mtime конфига, по которому открыт src
+	scope    *fileScope         // область открытого источника индекса
 	src      *localfiles.Source // открытые корни текущего индекса
 	builtAt  time.Time          // нулевой — индекса в памяти нет
 	failedAt time.Time          // последняя упавшая сборка: повтор не чаще опроса
 
 	vmu    sync.Mutex         // источник версий документов (versionsSource)
-	vsrc   *localfiles.Source // открыт по конфигу с отметкой vstamp
-	vstamp time.Time
+	vsrc   *localfiles.Source // открыт для области vscope
+	vscope *fileScope
 	vlast  time.Time // последний вызов версий: по нему источник отпускается при простое
 
-	lastUse atomic.Int64       // UnixNano последнего search_files, 0 — не искали
-	loaded  atomic.Bool        // индекс в памяти: поиску не нужно будить run
-	wake    chan chan struct{} // поиск просит собрать индекс и ждет закрытия канала
-	stopped chan struct{}      // закрыт, когда run вышел: будить больше некого
+	indexed atomic.Pointer[fileScope] // область опубликованного снимка статистики
+	lastUse atomic.Int64              // UnixNano последнего search_files, 0 — не искали
+	loaded  atomic.Bool               // индекс в памяти: поиску не нужно будить run
+	wake    chan chan struct{}        // поиск просит собрать индекс и ждет закрытия канала
+	stopped chan struct{}             // закрыт, когда run вышел: будить больше некого
 }
 
 // newFileIndex opens the folders named in the window's config. Индекс здесь не
@@ -83,11 +84,15 @@ func newFileIndex(cfgPath, home string, stderr io.Writer) (*fileIndex, error) {
 		// Запрос ложится в буфер, даже если run занят сборкой: иначе поиск,
 		// не дождавшийся приема, терял бы его до следующего опроса (ревью #377).
 		wake: make(chan chan struct{}, 1), stopped: make(chan struct{})}
-	src, stamp, err := x.open()
+	scope, err := x.currentScope()
 	if err != nil {
 		return nil, err
 	}
-	x.src, x.stamp = src, stamp
+	src, err := x.openIndexScope(scope)
+	if err != nil {
+		return nil, err
+	}
+	x.src, x.scope = src, scope
 	x.svc = filesearch.NewService(src, fileindexgob.Option(desktopconfig.IndexPath(x.cfgPath)))
 	return x, nil
 }
@@ -106,7 +111,7 @@ func (x *fileIndex) dropIdleVersions(now time.Time) {
 	defer x.vmu.Unlock()
 	if x.vsrc != nil && now.Sub(x.vlast) >= filesIdleAfter {
 		x.closeLater(x.vsrc)
-		x.vsrc, x.vstamp = nil, time.Time{}
+		x.vsrc, x.vscope = nil, nil
 	}
 }
 
@@ -123,49 +128,111 @@ func (x *fileIndex) versionsSource() *localfiles.Source {
 	x.vmu.Lock()
 	defer x.vmu.Unlock()
 	x.vlast = time.Now()
-	info, err := os.Stat(x.cfgPath)
-	if err != nil || (x.vsrc != nil && info.ModTime().Equal(x.vstamp)) {
+	scope, err := x.currentScope()
+	if err != nil {
+		x.setVersionsSource(nil, nil)
+		return nil
+	}
+	if scope.sameAccess(x.vscope) {
 		return x.vsrc
 	}
-	src, stamp, err := x.open()
+	src, err := x.openScope(scope)
 	if err != nil {
-		return x.vsrc // прежний источник лучше, чем никакого: окно пишет конфиг не атомарно
+		x.setVersionsSource(nil, nil)
+		return nil
 	}
-	if x.vsrc != nil {
-		x.closeLater(x.vsrc)
-	}
-	x.vsrc, x.vstamp = src, stamp
+	x.setVersionsSource(src, scope)
 	return src
 }
 
-// open reads the config and opens its folders.
-func (x *fileIndex) open() (*localfiles.Source, time.Time, error) {
-	info, err := os.Stat(x.cfgPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, time.Time{}, fmt.Errorf("конфига %s нет: папки для поиска выбираются в окне kb-desktop, запустите его один раз", x.cfgPath)
+// setVersionsSource retires the old handle without closing it under a caller.
+func (x *fileIndex) setVersionsSource(src *localfiles.Source, scope *fileScope) {
+	if x.vsrc != nil {
+		x.closeLater(x.vsrc)
 	}
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	cfg, err := desktopconfig.Read(x.cfgPath)
-	if err != nil {
-		return nil, time.Time{}, err
-	}
-	src, err := x.openConfigured(cfg)
-	return src, info.ModTime(), err
+	x.vsrc, x.vscope = src, scope
 }
 
-func (x *fileIndex) openConfigured(cfg desktopconfig.Config) (*localfiles.Source, error) {
-	roots, skipped := desktopconfig.NormalizeRoots(cfg.FolderRoots(), x.home)
-	for _, s := range skipped {
-		fmt.Fprintf(x.stderr, "kbengine-mcp: папка пропущена: %s\n", s)
+type fileScope struct {
+	cfg        desktopconfig.Config
+	roots      []string
+	identities []os.FileInfo
+	skipped    []string
+}
+
+func (scope *fileScope) sameAccess(other *fileScope) bool {
+	if scope == nil || other == nil || !slices.Equal(scope.roots, other.roots) ||
+		!slices.Equal(scope.cfg.Exclude, other.cfg.Exclude) ||
+		!slices.Equal(scope.cfg.DeniedPDFSources, other.cfg.DeniedPDFSources) ||
+		!slices.Equal(scope.cfg.Sources, other.cfg.Sources) {
+		return false
 	}
+	return slices.EqualFunc(scope.identities, other.identities, os.SameFile)
+}
+
+func (x *fileIndex) currentScope() (*fileScope, error) {
+	cfg, err := desktopconfig.Read(x.cfgPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, fmt.Errorf("конфига %s нет: папки для поиска выбираются в окне kb-desktop, запустите его один раз", x.cfgPath)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return x.normalizedScope(cfg)
+}
+
+func (x *fileIndex) normalizedScope(cfg desktopconfig.Config) (*fileScope, error) {
+	roots, skipped := desktopconfig.NormalizeRoots(cfg.FolderRoots(), x.home)
 	if len(roots) == 0 {
 		return nil, fmt.Errorf("в %s нет ни одной доступной папки для поиска", x.cfgPath)
 	}
+	identities := make([]os.FileInfo, 0, len(roots))
+	for _, root := range roots {
+		info, err := os.Stat(root)
+		if err != nil {
+			return nil, err
+		}
+		identities = append(identities, info)
+	}
+	return &fileScope{cfg: cfg.WithSources(), roots: roots, identities: identities, skipped: skipped}, nil
+}
+
+func (x *fileIndex) openScope(scope *fileScope) (*localfiles.Source, error) {
 	// Текст PDF и картинок распознает окно; MCP только читает его кеш.
-	return localfiles.New(roots, cfg.Exclude,
-		localfiles.WithExtracted(extractcache.Cache{Dir: desktopconfig.ExtractDir(x.cfgPath)}))
+	source, err := localfiles.New(scope.roots, scope.cfg.Exclude,
+		localfiles.WithVerifiedExtracted(extractcache.Cache{Dir: desktopconfig.ExtractDir(x.cfgPath)}),
+		localfiles.WithWalkAccess(func(path string) bool {
+			return len(scope.cfg.DeniedPDFSources) == 0 || !pdfread.IsPDF(path) ||
+				scope.cfg.PDFCapabilityAccessForFile(path, x.home).Status == domain.CapabilityAvailable
+		}))
+	if err != nil {
+		return nil, err
+	}
+	if !source.MatchesRoots(scope.identities) {
+		_ = source.Close()
+		return nil, filesearch.ErrNotAllowed
+	}
+	return source, nil
+}
+
+func (x *fileIndex) openIndexScope(scope *fileScope) (*localfiles.Source, error) {
+	for _, skipped := range scope.skipped {
+		fmt.Fprintf(x.stderr, "kbengine-mcp: папка пропущена: %s\n", skipped)
+	}
+	return x.openScope(scope)
+}
+
+// openCurrentScope is the authorization snapshot for one request.
+func (x *fileIndex) openCurrentScope() (*fileScope, *localfiles.Source, error) {
+	scope, err := x.currentScope()
+	if err != nil {
+		return nil, nil, filesearch.ErrNotAllowed
+	}
+	src, err := x.openScope(scope)
+	if err != nil {
+		return nil, nil, filesearch.ErrNotAllowed
+	}
+	return scope, src, nil
 }
 
 // run polls the config, builds the index when a search asks for it, rebuilds
@@ -192,14 +259,16 @@ func (x *fileIndex) run(ctx context.Context) {
 // которая давно не искала, индекс отпускает.
 func (x *fileIndex) refresh(ctx context.Context, now time.Time) {
 	x.dropIdleVersions(now)
-	if info, err := os.Stat(x.cfgPath); err == nil && !info.ModTime().Equal(x.stamp) {
-		// Источник меняется и без поиска: это граница read_file. Сессия,
-		// которая не ищет, меняет его без сборки (ревью #377: шесть
-		// простаивающих сессий разом собирали индекс ради смены папок).
+	scope, err := x.currentScope()
+	if err != nil {
+		x.revokeIndex()
+		return
+	}
+	if !scope.sameAccess(x.scope) {
 		if x.inUse(now) {
-			x.reopen(ctx, now)
+			x.reopen(ctx, now, scope)
 		} else {
-			x.swapIdle()
+			x.swapIdle(scope)
 		}
 		return
 	}
@@ -218,13 +287,28 @@ func (x *fileIndex) refresh(ctx context.Context, now time.Time) {
 		return
 	}
 	start := time.Now()
-	st, err := x.svc.Build(ctx)
+	st, err := x.buildCurrent(ctx)
 	if !x.report(st, err, start) {
 		x.failedAt = now
 		return
 	}
 	x.builtAt, x.failedAt = now, time.Time{}
+	x.indexed.Store(scope)
 	x.loaded.Store(true)
+}
+
+func (x *fileIndex) buildCurrent(ctx context.Context) (filesearch.Stats, error) {
+	if x.indexed.Load() != nil {
+		return x.svc.Build(ctx)
+	}
+	// The desktop's shared snapshot records names and mtimes, not root IDs.
+	// A cold build must not reuse postings from an unverified directory.
+	return x.svc.ReplaceFresh(ctx, x.src)
+}
+
+func (x *fileIndex) scopeIsCurrent(scope *fileScope) bool {
+	now, err := x.currentScope()
+	return err == nil && scope.sameAccess(now)
 }
 
 // touch marks a search at now: the index stays for filesIdleAfter after it.
@@ -237,54 +321,75 @@ func (x *fileIndex) inUse(now time.Time) bool {
 
 // swapIdle switches a session that is not searching to the folders of the
 // changed config without building: read_file follows the window at once.
-func (x *fileIndex) swapIdle() {
-	src, stamp, err := x.open()
+func (x *fileIndex) swapIdle(scope *fileScope) {
+	src, err := x.openIndexScope(scope)
 	if err != nil {
 		fmt.Fprintf(x.stderr, "kbengine-mcp: конфиг окна изменился, но не применен: %v\n", err)
 		return
 	}
 	old := x.src
+	x.indexed.Store(nil)
 	x.svc.Reset(src)
-	x.src, x.stamp = src, stamp
+	x.src, x.scope = src, scope
 	if !x.builtAt.IsZero() {
 		x.dropped()
 	}
-	time.AfterFunc(time.Minute, func() { _ = old.Close() }) // как в reopen
+	if old != nil {
+		x.closeLater(old)
+	}
 }
 
 // dropped records that the index left memory and hands the memory back to the
 // system: без FreeOSMemory Go вернет ее не сразу, и процесс весил бы как с индексом.
 func (x *fileIndex) dropped() {
 	x.builtAt = time.Time{}
+	x.indexed.Store(nil)
 	x.loaded.Store(false)
 	debug.FreeOSMemory()
+}
+
+func (x *fileIndex) revokeIndex() {
+	if x.src == nil {
+		return
+	}
+	old := x.src
+	x.indexed.Store(nil)
+	x.svc.Reset(nil)
+	x.src, x.scope = nil, nil
+	x.dropped()
+	x.closeLater(old)
 }
 
 // Search answers search_files. Первый поиск сессии будит run и ждет сборки
 // не дольше searchWaitMax; дальше отвечает уже собранный индекс.
 func (x *fileIndex) Search(query string, limit int) ([]filesearch.Hit, error) {
 	x.touch(time.Now())
-	if x.loaded.Load() {
-		hits, err := x.svc.Search(query, limit)
-		if !errors.Is(err, filesearch.ErrNotBuilt) {
-			return x.filterPDFHits(hits), err
+	scope, err := x.currentScope()
+	if err != nil {
+		return nil, filesearch.ErrNotAllowed
+	}
+	indexed := x.indexed.Load()
+	if !x.loaded.Load() || indexed == nil {
+		x.awaitBuild()
+		indexed = x.indexed.Load()
+	}
+	if !scope.sameAccess(indexed) {
+		// The old corpus also determines rank and counts. Even the metadata
+		// of retained hits is unsafe until the new scope has its own index.
+		select {
+		case x.wake <- make(chan struct{}):
+		default:
 		}
-		// Индекс выгрузили между проверкой флага и поиском: собрать заново.
+		return nil, filesearch.ErrNotBuilt
 	}
-	x.awaitBuild()
 	hits, err := x.svc.Search(query, limit)
-	return x.filterPDFHits(hits), err
-}
-
-func (x *fileIndex) filterPDFHits(hits []filesearch.Hit) []filesearch.Hit {
-	if !slices.ContainsFunc(hits, func(hit filesearch.Hit) bool { return pdfread.IsPDF(hit.Doc.Path()) }) {
-		return hits
+	if !x.scopeIsCurrent(scope) {
+		return nil, filesearch.ErrNotAllowed
 	}
-	mayRead, closeSource := x.pdfSearchPolicy()
-	defer closeSource()
-	return slices.DeleteFunc(hits, func(hit filesearch.Hit) bool {
-		return pdfread.IsPDF(hit.Doc.Path()) && !mayRead(hit.Doc.Path())
-	})
+	if indexed != x.indexed.Load() {
+		return nil, filesearch.ErrNotBuilt
+	}
+	return hits, err
 }
 
 // awaitBuild asks run for a build and waits for it, at most searchWaitMax and
@@ -316,53 +421,59 @@ func (x *fileIndex) awaitBuild() {
 
 // Read answers read_file through the current source; индекс для этого не нужен.
 func (x *fileIndex) Read(path string) (string, error) {
-	if !pdfread.IsPDF(path) {
-		return x.svc.Read(path)
-	}
-	cfg, err := desktopconfig.Read(x.cfgPath)
+	scope, src, err := x.openCurrentScope()
 	if err != nil {
-		return "", filesearch.ErrNotAllowed
-	}
-	src, err := x.openConfigured(cfg)
-	if err != nil {
-		return "", filesearch.ErrNotAllowed
-	}
-	defer func() { _ = src.Close() }()
-	if err := x.pdfAccess(cfg, src, path); err != nil {
 		return "", err
 	}
-	return src.ReadText(path)
+	defer func() { _ = src.Close() }()
+	if pdfread.IsPDF(path) {
+		if err := x.pdfAccess(scope.cfg, src, path); err != nil {
+			return "", err
+		}
+	}
+	text, err := src.ReadText(path)
+	if !x.scopeIsCurrent(scope) {
+		return "", filesearch.ErrNotAllowed
+	}
+	return text, err
 }
 
-// Stats reports the index size that search_files returns with its hits.
-func (x *fileIndex) Stats() filesearch.Stats { return x.svc.Stats() }
+// Stats returns counts only while the index describes the authorized folders.
+func (x *fileIndex) Stats() filesearch.Stats {
+	indexed := x.indexed.Load()
+	scope, err := x.currentScope()
+	if err != nil || !scope.sameAccess(indexed) {
+		return filesearch.Stats{}
+	}
+	stats := x.svc.Stats()
+	if indexed != x.indexed.Load() || !x.scopeIsCurrent(scope) {
+		return filesearch.Stats{}
+	}
+	return stats
+}
 
-// reopen rebuilds over the folders of the changed config. Пока сборка идет,
-// отвечает прежний индекс; при ошибке он и остается, а stamp не двигается —
-// следующий опрос попробует снова (окно пишет конфиг не атомарно, и его можно
-// застать наполовину записанным).
-//
-// ponytail: при упавшей сборке закрытая в окне папка остается доступной до
-// удачной. Потолок: обход, падающий раз за разом. Путь: при ошибке переходить
-// на пустой источник, а не держать прежний.
-func (x *fileIndex) reopen(ctx context.Context, now time.Time) {
-	src, stamp, err := x.open()
+// reopen replaces the index after a verified folder or permission change.
+func (x *fileIndex) reopen(ctx context.Context, now time.Time, scope *fileScope) {
+	src, err := x.openIndexScope(scope)
 	if err != nil {
 		fmt.Fprintf(x.stderr, "kbengine-mcp: конфиг окна изменился, но не применен: %v\n", err)
 		return
 	}
+	indexed := x.indexed.Swap(nil)
 	start := time.Now()
-	st, err := x.svc.Replace(ctx, src)
+	st, err := x.svc.ReplaceFresh(ctx, src)
 	if !x.report(st, err, start) {
+		x.indexed.Store(indexed)
 		_ = src.Close()
 		return
 	}
 	old := x.src
-	x.src, x.stamp, x.builtAt = src, stamp, now
+	x.src, x.scope, x.builtAt = src, scope, now
+	x.indexed.Store(scope)
 	x.loaded.Store(true)
-	// Не сразу: поиск и чтение, взявшие старый источник до подмены, должны
-	// успеть дочитать — тот же прием, что у окна (desktop/indexer.go).
-	time.AfterFunc(time.Minute, func() { _ = old.Close() })
+	if old != nil {
+		x.closeLater(old)
+	}
 }
 
 // report prints what a build did and tells whether the index was swapped in.

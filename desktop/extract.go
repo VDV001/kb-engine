@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -38,7 +39,7 @@ func (e extraction) option() localfiles.Option {
 	if e.cache.Dir == "" {
 		return func(*localfiles.Source) {}
 	}
-	return localfiles.WithExtracted(e.cache)
+	return localfiles.WithVerifiedExtracted(e.cache)
 }
 
 var errSuperseded = errors.New("folders changed")
@@ -125,13 +126,12 @@ func (x *indexer) extractPass(ctx context.Context, src *localfiles.Source) (int,
 // extractOne recognizes one file and stores its text, empty when it failed.
 // done is false when nothing was stored: таймаут повторится на следующем проходе.
 func (x *indexer) extractOne(ctx context.Context, src *localfiles.Source, d domain.FileDoc) (bool, error) {
-	f, info, err := src.OpenExtract(d.Path())
+	data, info, err := src.SnapshotForExtraction(d.Path())
 	if err != nil {
 		return false, nil // файл пропал или стал симлинком после обхода
 	}
-	defer func() { _ = f.Close() }() // только чтение
 	ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(d.Path())), ".")
-	text, err := x.ext.helper.Extract(ctx, f, ext)
+	text, err := x.ext.helper.Extract(ctx, bytes.NewReader(data), ext)
 	switch {
 	case ctx.Err() != nil:
 		return false, ctx.Err()
@@ -145,8 +145,8 @@ func (x *indexer) extractOne(ctx context.Context, src *localfiles.Source, d doma
 		text = ""
 	}
 	x.noteRecognized(d.Path(), err)
-	// Ключ — от открытого файла: это та версия, которую прочел помощник.
-	return true, x.ext.cache.Put(d.Path(), info.Size(), info.ModTime(), text)
+	// Хеш вычисляется от тех же байтов, которые получал помощник.
+	return true, x.ext.cache.PutVerified(d.Path(), info.ModTime(), data, text)
 }
 
 // timeoutKey names one version of a file: измененный файл пробуется сразу.
