@@ -21,9 +21,9 @@ async function open(browser, width, desktopMode) {
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
   const state = { fileCode: 500, fileBody: 'index failure', searches: [], archive: false, catalogCode: 200 };
-  if (desktopMode) await page.addInitScript(() => {
+  if (desktopMode) await page.addInitScript(configuredFolder => {
     window.go = { main: { App: {
-      Sources: async () => ({ sources: [], exclude: [] }),
+      Sources: async () => ({ sources: [configuredFolder], exclude: [] }),
       Tabs: async () => [{ name: 'Документы', kind: 'type', value: 'doc' }],
       Modules: async () => [],
       Accents: async () => ({ off: [] }),
@@ -31,7 +31,7 @@ async function open(browser, width, desktopMode) {
       IndexStatus: async () => ({ indexed: 1, skipped: 1, building: false }),
       ServerStates: async () => [],
     } } };
-  });
+  }, folder);
 
   await page.route(site + '**', async route => {
     const url = new URL(route.request().url());
@@ -67,7 +67,7 @@ async function desktop(browser, width) {
   try {
     const input = page.getByRole('searchbox');
     const panel = page.locator('.body > .panel').first();
-    const status = panel.getByRole('status');
+    const status = panel.locator('#search-status-text');
     const results = panel.locator('#results');
     const retry = panel.getByRole('button', { name: 'Повторить' });
     const everywhere = panel.getByRole('button', { name: 'Искать везде' });
