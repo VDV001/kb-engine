@@ -22,6 +22,7 @@ var (
 	capDenied             = domain.CapabilityAccess{Status: domain.CapabilityDenied, NextAction: "Разрешите чтение агенту в «Подключениях»"}
 )
 
+// Capabilities reports the current scopes of built-in operations.
 func (c Config) Capabilities() []domain.CapabilityEntry {
 	c = c.WithSources()
 	operations := domain.BuiltinCapabilities()
@@ -76,6 +77,7 @@ func (c Config) withUnconfiguredDriveConnections(scopes []domain.CapabilityInsta
 	return scopes
 }
 
+// PDFCapabilityAccess reports whether an agent may read PDFs from a source.
 func (c Config) PDFCapabilityAccess(sourceID string) domain.CapabilityAccess {
 	for _, source := range c.WithSources().Sources {
 		if source.Kind != KindFolder || source.ID != sourceID {
@@ -128,6 +130,7 @@ func pdfRootDepth(source Source, path, home string) int {
 	return len(root)
 }
 
+// DriveCapabilitySource resolves a configured Drive source and its current agent access.
 func (c Config) DriveCapabilitySource(id string) (Source, domain.CapabilityAccess) {
 	for _, source := range c.WithSources().Sources {
 		if source.ID == id && source.Kind == KindGDrive {

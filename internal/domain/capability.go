@@ -15,19 +15,23 @@ type Capability struct {
 	Prerequisites []string         `json:"prerequisites"`
 }
 
+// CapabilitySchema describes the fields accepted or returned by an operation.
 type CapabilitySchema struct {
 	Type       string                     `json:"type"`
 	Properties map[string]CapabilityField `json:"properties"`
 	Required   []string                   `json:"required,omitempty"`
 }
 
+// CapabilityField describes one field of an operation.
 type CapabilityField struct {
 	Type        string `json:"type"`
 	Description string `json:"description"`
 }
 
+// CapabilityStatus describes the current accessibility of an operation.
 type CapabilityStatus string
 
+// CapabilityAvailable and the other statuses record the result of scope evaluation.
 const (
 	CapabilityAvailable   CapabilityStatus = "available"
 	CapabilityDisabled    CapabilityStatus = "disabled"
@@ -54,11 +58,13 @@ type CapabilityInstance struct {
 	Chat         *CapabilityAccess `json:"chat,omitempty"`
 }
 
+// CapabilityEntry associates an operation with its scopes.
 type CapabilityEntry struct {
 	Operation Capability           `json:"operation"`
 	Scopes    []CapabilityInstance `json:"scopes"`
 }
 
+// ReadLocalPDFID and the other operation IDs are shared by DVK and MCP.
 const (
 	ReadLocalPDFID      = "read_pdf_page"
 	SearchGoogleDriveID = "search_google_drive"

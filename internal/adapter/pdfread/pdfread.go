@@ -48,14 +48,14 @@ func IsPDF(path string) bool { return strings.EqualFold(filepath.Ext(path), ".pd
 // Read verifies the source bytes and sends only those bytes to the OS helper.
 func Read(ctx context.Context, src Reader, helper Extractor, ref domain.FileRef, page, offset int) (Page, error) {
 	if !IsPDF(ref.Path) || page < 1 || offset < 0 {
-		return Page{}, errors.New("Укажите выбранный PDF, номер страницы от 1 и смещение от 0.")
+		return Page{}, errors.New("укажите выбранный PDF, номер страницы от 1 и смещение от 0")
 	}
 	raw, err := src.ReadFileRef(ref)
 	if err != nil {
 		return Page{}, err
 	}
 	if helper == nil {
-		return Page{}, errors.New("Постраничное чтение доступно с комплектным помощником DVK.")
+		return Page{}, errors.New("постраничное чтение доступно с комплектным помощником DVK")
 	}
 	extracted, err := helper.PDFPage(ctx, bytes.NewReader(raw), page)
 	if err != nil {
@@ -63,7 +63,7 @@ func Read(ctx context.Context, src Reader, helper Extractor, ref domain.FileRef,
 	}
 	runes := []rune(extracted.Text)
 	if offset > len(runes) {
-		return Page{}, errors.New("Смещение выходит за страницу. Используйте next_offset предыдущего ответа.")
+		return Page{}, errors.New("смещение выходит за страницу. Используйте next_offset предыдущего ответа")
 	}
 	end := min(offset+chunkRunes, len(runes))
 	result := Page{Reference: Reference{FileRef: ref, Page: page}, Page: page, Pages: extracted.Total, Status: extracted.Status, Text: string(runes[offset:end])}
@@ -78,11 +78,11 @@ func extractionError(err error) error {
 	case errors.Is(err, extractcache.ErrUnreadable):
 		return fmt.Errorf("PDF поврежден, зашифрован или не открывается: %w", err)
 	case errors.Is(err, extractcache.ErrPDFPageRange):
-		return fmt.Errorf("В PDF нет этой страницы: %w", err)
+		return fmt.Errorf("в PDF нет этой страницы: %w", err)
 	case errors.Is(err, extractcache.ErrTimeout):
-		return fmt.Errorf("Чтение страницы заняло слишком много времени. Повторите попытку: %w", err)
+		return fmt.Errorf("чтение страницы заняло слишком много времени. Повторите попытку: %w", err)
 	case errors.Is(err, extractcache.ErrPDFPageProtocol):
-		return fmt.Errorf("Обновите DVK, чтобы открыть постраничный текст: %w", err)
+		return fmt.Errorf("обновите DVK, чтобы открыть постраничный текст: %w", err)
 	default:
 		return errors.New("Не удалось извлечь текст страницы. Откройте PDF в системной программе.")
 	}

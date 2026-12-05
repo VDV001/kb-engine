@@ -104,7 +104,8 @@ func readCard(f *os.File, path string) ([]byte, os.FileInfo, error) {
 
 func (s *Source) openCard(path string) (*os.File, string, string, error) {
 	i, rel, ok := s.locate(path)
-	if !ok || s.throughSkipped(rel) || !(s.indexable(filepath.Base(rel)) || versionable(filepath.Base(rel))) {
+	name := filepath.Base(rel)
+	if !ok || s.throughSkipped(rel) || (!s.indexable(name) && !versionable(name)) {
 		return nil, "", "", ErrNotAllowed
 	}
 	f, err := openCardPath(s.dirs[i], rel)

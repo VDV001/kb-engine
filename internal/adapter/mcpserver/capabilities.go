@@ -10,16 +10,19 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// CapabilityProvider reports current capabilities and searches an allowed Drive scope.
 type CapabilityProvider interface {
 	Capabilities(context.Context) ([]domain.CapabilityEntry, error)
 	SearchDrive(ctx context.Context, sourceID, query string) DriveCapabilityResult
 }
 
+// DriveCapabilityResult contains the access decision and any visible Drive matches.
 type DriveCapabilityResult struct {
 	Access domain.CapabilityAccess `json:"access"`
 	Files  []DriveCapabilityFile   `json:"files,omitempty"`
 }
 
+// DriveCapabilityFile contains fields safe to expose in a scoped search result.
 type DriveCapabilityFile struct {
 	Name     string    `json:"name"`
 	MIMEType string    `json:"mime_type"`

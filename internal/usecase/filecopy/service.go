@@ -9,6 +9,7 @@ import (
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
+// Operation is a copy plan with its current decision and outcome.
 type Operation struct {
 	ID          string         `json:"id"`
 	Source      domain.FileRef `json:"source"`
@@ -22,6 +23,7 @@ type Operation struct {
 	Reason      string         `json:"reason,omitempty"`
 }
 
+// Store is the persistence port for plans and outcomes.
 type Store interface {
 	Create(Operation) error
 	Get(id string) (op Operation, claim string, err error)
@@ -29,15 +31,18 @@ type Store interface {
 	Finish(Operation) error
 }
 
+// Service coordinates confirmation and recording of one copy operation.
 type Service struct {
 	store Store
 	now   func() time.Time
 }
 
+// New constructs a service with the given store and clock.
 func New(store Store, now func() time.Time) *Service {
 	return &Service{store: store, now: now}
 }
 
+// Plan records a time-limited proposal without changing the destination.
 func (s *Service) Plan(source domain.FileRef, folder, dest, initiator string) (Operation, error) {
 	if source.Path == "" || source.Revision == "" || folder == "" || dest == "" {
 		return Operation{}, errors.New("incomplete copy plan")
@@ -50,6 +55,7 @@ func (s *Service) Plan(source domain.FileRef, folder, dest, initiator string) (O
 	return op, s.store.Create(op)
 }
 
+// Get returns the observed operation state, including expiry and interrupted decisions.
 func (s *Service) Get(id string) (Operation, error) {
 	op, claim, err := s.store.Get(id)
 	if err != nil || op.State != "pending" {

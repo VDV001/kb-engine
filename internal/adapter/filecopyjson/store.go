@@ -16,13 +16,14 @@ import (
 	"github.com/daniil/kb-engine/internal/usecase/filecopy"
 )
 
+// Store persists plans, decisions and outcomes in one local directory.
 type Store struct {
 	Directory string
 }
 
 func storeName(id, suffix string) (string, error) {
 	if len(id) != 26 || strings.ContainsFunc(id, func(r rune) bool {
-		return !(r >= 'A' && r <= 'Z') && !(r >= '2' && r <= '7')
+		return (r < 'A' || r > 'Z') && (r < '2' || r > '7')
 	}) {
 		return "", fs.ErrInvalid
 	}
@@ -56,9 +57,13 @@ func (s Store) save(op filecopy.Operation, suffix string) error {
 	return s.publish(op.ID, suffix, data)
 }
 
+// Create writes an immutable plan.
 func (s Store) Create(op filecopy.Operation) error { return s.save(op, ".plan") }
+
+// Finish records the final outcome of a claimed plan.
 func (s Store) Finish(op filecopy.Operation) error { return s.save(op, ".result") }
 
+// Get returns the stored plan or result and any recorded decision.
 func (s Store) Get(id string) (filecopy.Operation, string, error) {
 	var op filecopy.Operation
 	name, err := storeName(id, "")
@@ -105,6 +110,7 @@ func readOperation(data []byte, err error) (filecopy.Operation, string, error) {
 	return op, "", err
 }
 
+// Claim records a decision exactly once across processes.
 func (s Store) Claim(id, action string) (bool, error) {
 	err := s.publish(id, ".claim", []byte(action))
 	if errors.Is(err, fs.ErrExist) {

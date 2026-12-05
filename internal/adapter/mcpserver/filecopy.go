@@ -8,11 +8,13 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// CopyPlanProvider prepares copy proposals and reads decisions for the current scope.
 type CopyPlanProvider interface {
 	PlanCopy(domain.FileRef, string) CopyCapabilityResult
 	GetCopy(string) CopyCapabilityResult
 }
 
+// CopyCapabilityResult contains the operation fields visible to the agent.
 type CopyCapabilityResult struct {
 	Access          domain.CapabilityAccess `json:"access"`
 	ID              string                  `json:"id,omitempty"`

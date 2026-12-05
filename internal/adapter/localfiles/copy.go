@@ -12,6 +12,7 @@ import (
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
+// ErrCopySourceUnavailable identifies a failure to read the selected source bytes.
 var ErrCopySourceUnavailable = errors.New("copy source is unavailable")
 
 // CopyDestination validates a planned file name under a currently open root.
