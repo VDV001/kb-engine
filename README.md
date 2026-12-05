@@ -130,9 +130,10 @@ Built with TDD + DDD + Clean Architecture. Design notes:
 ## DVK user workflows
 
 Use the built-in **«Справка»** to find instructions by task. See the
-[DVK workflow guide](docs/dvk-user-workflows.md) for local search, chat notes,
-confirmed file copies, finance, Ozon reports and the paths on desktop, web
-and phone.
+[DVK workflow guide](docs/dvk-user-workflows.md) for step-by-step help with
+documents, chat, file copies, finance and Ozon reports. The
+[KB reference by surface](docs/kb-surface-guide.md) lists desktop modules, web
+tabs, phone screens, CLI commands and MCP tools with their settings and recovery steps.
 
 ## Status
 
@@ -286,10 +287,11 @@ out loud with `--allow-open`; the Kubernetes and Helm manifests carry it.
 
 ### MCP server (`kbengine-mcp`)
 
-A separate binary that serves the catalog to coding agents over MCP (stdio).
-Three tools — `search_catalog`, `get_entry`, `stats` — call the *same* usecase
-the dashboard and the TUI call, so an agent and a human cannot get different
-answers to one question.
+A separate binary for coding agents over MCP (stdio). The catalog tools
+`search_catalog`, `get_entry`, and `stats` use the same catalog as the dashboard
+and TUI. Access-card and machine metadata and the memory tools are also
+registered by default. See the [MCP reference](docs/kb-surface-guide.md#mcp-для-агента)
+for file tools, permissions, and recovery steps.
 
 ```jsonc
 // ~/.claude.json or another MCP client config
@@ -310,10 +312,9 @@ question with no answer.
 Two deliberate limits, both measured rather than assumed. The MCP SDK adds
 ~4 MB, so this is a separate binary — `kbengine` itself is byte-for-byte
 unchanged by it, and a stdio server is pointless inside the dashboard image.
-Without `--files-config`, what goes out is exactly what the catalog publishes:
-the same allow-list as the `/kb/` route, so personal notes and the finance
-workbook — which live in the same tree but are not named by any entry — cannot
-appear in a response.
+File search requires `--files-config`. Catalog tools publish the catalog
+projection. The separate tools for access cards and machines return metadata,
+and the memory tools work with the configured memory store.
 
 #### Files on this machine (`--files-config`)
 
@@ -322,18 +323,14 @@ appear in a response.
          "--files-config", "/Users/you/Library/Application Support/kb-desktop/config.json"]
 ```
 
-The flag adds `search_files` and `read_file` over the folders chosen in the
-kb-desktop window — the same `config.json`, so a folder picked in the window is
-a folder the agent can search. **This widens what an agent can read**: every
-text file the index takes from those folders, not only catalog entries —
-including the text of DOCX files and of PDFs and images once the kb-desktop
-window has recognized them (`kb-extract`, PDFKit and Vision; the server reads
-that cache and recognizes nothing itself). Folders
-in `exclude` (the window's default is `finances`), secret-looking files (`.env`,
-`*credential*`, …) and tool folders (`.git`, `node_modules`, …) are refused by
-the same rule that keeps them out of the index; a path outside the folders is
-refused without saying whether it exists. `read_file` returns 20 000 runes per
-call with `next_offset`, under the client's MCP output limit.
+The flag adds file search, file and version cards, and document reading over
+the folders in the window's `config.json`. It also enables discovery of scoped
+actions for Google Drive and copy planning. Check the selected sources and
+permissions before passing a window profile to an agent. The file adapter
+observes `exclude` and filters secret-looking files and tool folders.
+`read_file` returns up to 20,000 runes at a time with `next_offset`. For PDF
+citations, use `describe_file` and `read_pdf_page` with a checked revision and
+page number.
 
 The index snapshot (`index.gob`, 0600) is shared with the window, so whichever
 starts second rebuilds only changed files (measured: 3 063 files, 3.2 s cold,
@@ -342,10 +339,12 @@ waits for it (up to 10 s), and caught up every 10 minutes while searches go on;
 a file saved a minute ago may not be found yet. After 15 minutes without a
 search the index is dropped from memory and the next search loads it again from
 the snapshot: a session that never searches files holds no index (measured:
-18 MB footprint instead of ~100 MB). `read_file` does not need the index. The config is
-checked every 30 seconds: a folder removed or excluded in the window stops being
-readable once the rebuild over the new folders finishes, without restarting the
-server. `~/` in the `--files-config` path is expanded.
+18 MB footprint instead of ~100 MB). Direct file reading works without loading
+the search index. For ordinary files the active source changes after the
+configuration refresh and successful rebuild. PDF reads and the scoped
+actions also check current permissions. For immediate revocation of an
+active agent session, stop its MCP process. `~/` in the `--files-config`
+path is expanded.
 
 ## Stack
 
