@@ -1022,11 +1022,14 @@ const pdfStatus = {
 function attachPDFReader(box, card, hlq) {
   const text = box.querySelector(".doc-text");
   text.hidden = true;
+  text.classList.add("pdf-page-text");
   const nav = document.createElement("section");
   nav.className = "pdf-reader";
   nav.setAttribute("aria-label", "Текст PDF по страницам");
-  nav.innerHTML = `<button type="button" class="btn" data-pdf="start">Читать по страницам</button>
-    <form hidden>
+  nav.innerHTML = `<div class="pdf-actions">
+    <button type="button" class="btn" data-pdf="start">Читать по страницам</button>
+    <button type="button" class="btn" data-pdf="appearance">Оформление текста</button>
+    </div><form hidden>
       <button type="button" class="btn" data-pdf="prev" aria-label="Предыдущая страница">Назад</button>
       <label>Страница <input type="number" min="1" max="1" value="1" required></label><span data-pdf="total"></span>
       <button type="submit" class="btn">Перейти</button>
@@ -1054,7 +1057,9 @@ function attachPDFReader(box, card, hlq) {
       number.value = String(result.page);
       number.max = String(result.pages);
       find("total").textContent = `из ${result.pages}`;
-      status.textContent = pdfStatus[result.status] || "Страница обработана.";
+      status.textContent = result.status === "partial" && !result.text
+        ? "Не удалось извлечь текст страницы. Используйте «Открыть версию», чтобы увидеть страницу."
+        : pdfStatus[result.status] || "Страница обработана.";
       text.hidden = false;
       if (!offset) text.innerHTML = "";
       text.insertAdjacentHTML("beforeend", hlq(result.text));
@@ -1070,6 +1075,10 @@ function attachPDFReader(box, card, hlq) {
     }
   }
   find("start").onclick = () => loadPage(1);
+  find("appearance").onclick = async () => {
+    await openSettings("look", find("appearance"));
+    $("#look-artifacts [data-al='pdf-text-size'][aria-pressed='true']")?.focus();
+  };
   find("prev").onclick = () => loadPage(current.page - 1);
   find("next").onclick = () => loadPage(current.page + 1);
   more.onclick = () => loadPage(current.page, current.next_offset);
@@ -1314,8 +1323,10 @@ const VIEWS = {
   conn: { title: "Подключения", cmd: "config connections" },
   memory: { title: "Что DVK помнит обо мне", cmd: "memory" },
 };
-async function openSettings(view = "sources") {
+let settingsReturnFocus;
+async function openSettings(view = "sources", returnFocus) {
   if (["saving", "indexing"].includes(firstFolder.phase)) return;
+  if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
   panel.dataset.view = view;
   $("#settings-title").textContent = VIEWS[view].title;
@@ -2166,7 +2177,10 @@ function closeSettings() {
   // Про черновик источников — только при закрытии «Источников»: настройки окна
   // сохраняются сразу, им напоминание о сохранении не к месту.
   if (panel.dataset.view === "sources" && dirty()) toast("Не сохранено", " · черновик ждет в панели, ⌘,", null, "off");
-  $("#q").focus();
+  const target = settingsReturnFocus;
+  settingsReturnFocus = undefined;
+  if (target?.isConnected) target.focus();
+  else $("#q").focus();
   chatNoteDialog.resume();
 }
 const settingsOpen = () => panel.classList.contains("open");
@@ -3190,7 +3204,7 @@ function renderLookHealth() {
       <span class="muted">отдельные элементы включаются выше, в списке «Здоровье: …»</span></div></div>`;
 }
 const MH_KEYS = ["health-grad", "health-anim", "health-signal", "health-speed", "health-edge", "health-tint", "health-c1", "health-c2"];
-const mhSave = (patch) => saveAccents({ ...state.accents, look: { ...(state.accents.look || {}), ...patch } });
+const mhSave = (patch, repaint) => saveAccents({ ...state.accents, look: { ...(state.accents.look || {}), ...patch } }, repaint);
 $("#look-health").addEventListener("click", (e) => {
   if (!native()) return;
   if (e.target.closest("[data-hl-reset]")) {
@@ -3226,18 +3240,21 @@ $("#look-health").addEventListener("change", (e) => {
 // гибкость под человека — палитры как у здоровья памяти, свои цвета, тихий режим.
 const AG_MODES = [["fill", "рамка и заливка"], ["always", "только рамка"], ["hover", "рамка при наведении"]];
 const AG_ANIMS = [["full", "перелив при наведении"], ["none", "без анимации"]];
-const AG_KEYS = ["art-grad", "art-mode", "art-anim", "art-c1", "art-c2"];
+const AG_PDF_TEXT = [["normal", "Обычный"], ["large", "Крупный"]];
+const AG_KEYS = ["art-grad", "art-mode", "art-anim", "art-c1", "art-c2", "pdf-text-size"];
 function agLook() {
   const l = state.accents.look || {};
   const pick = (v, list, d) => (list.includes(v) ? v : d);
   return {
     grad: pick(l["art-grad"], Object.keys(MH_GRADS), "ice"), mode: pick(l["art-mode"], AG_MODES.map((x) => x[0]), "fill"), anim: pick(l["art-anim"], AG_ANIMS.map((x) => x[0]), "full"),
+    pdfText: pick(l["pdf-text-size"], AG_PDF_TEXT.map(([value]) => value), "normal"),
     c1: MH_HEX.test(l["art-c1"] || "") ? l["art-c1"] : "#5e8fd0", c2: MH_HEX.test(l["art-c2"] || "") ? l["art-c2"] : "#8fc79a",
   };
 }
 function agApply(L = agLook()) {
   const st = document.body.style, b = document.body.dataset;
   b.ag = L.grad; b.agm = L.mode; b.aga = L.anim;
+  b.pdfText = L.pdfText;
   for (const [i, v] of [[1, L.c1], [2, L.c2], [3, L.c2]]) {
     if (L.grad === "custom") st.setProperty("--ag" + i, v); else st.removeProperty("--ag" + i);
   }
@@ -3245,6 +3262,11 @@ function agApply(L = agLook()) {
 function renderLookArtifacts() {
   const host = $("#look-artifacts"); if (!host) return;
   const L = agLook(), dis = native() ? "" : " disabled";
+  const active = document.activeElement;
+  const focus = !host.contains(active) ? "" :
+    active.dataset.al ? `[data-al="${active.dataset.al}"][data-v="${active.dataset.v}"]` :
+    active.dataset.ac ? `[data-ac="${active.dataset.ac}"]` :
+    active.hasAttribute("data-al-reset") ? "[data-al-reset]" : "";
   const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-al="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
   const grads = Object.entries(MH_GRADS).map(([g, n]) => chip("art-grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
   const colors = L.grad === "custom" ? `<label class="muted">от <input type="color" data-ac="art-c1" value="${L.c1}"${dis}></label> <label class="muted">до <input type="color" data-ac="art-c2" value="${L.c2}"${dis}></label>` : "";
@@ -3254,9 +3276,13 @@ function renderLookArtifacts() {
     <div class="row"><span>Рамка</span><div class="opts">${AG_MODES.map(([v, n]) => chip("art-mode", v, n, L.mode === v)).join("")}
       <span class="muted">при наведении — спокойнее, когда версий много</span></div></div>
     <div class="row"><span>Анимация</span><div class="opts">${AG_ANIMS.map(([v, n]) => chip("art-anim", v, n, L.anim === v)).join("")}</div></div>
+    <div class="row"><span>Текст PDF</span><div class="opts" role="group" aria-label="Размер текста PDF">${AG_PDF_TEXT.map(([value, label]) => chip("pdf-text-size", value, label, L.pdfText === value)).join("")}
+      <span class="muted">размер распознанного и встроенного текста в карточке</span></div></div>
     <div class="row"><span></span><div class="opts"><button class="look-chip" data-al-reset${dis}>Сбросить вид Артефактов</button>
       <span class="muted">кнопки и «сравнить» выключаются выше, в списке «Артефакты: …»</span></div></div>`;
+  if (focus) host.querySelector(focus)?.focus();
 }
+
 $("#look-artifacts").addEventListener("click", (e) => {
   if (!native()) return;
   if (e.target.closest("[data-al-reset]")) {
@@ -3267,7 +3293,7 @@ $("#look-artifacts").addEventListener("click", (e) => {
     return;
   }
   const b = e.target.closest("[data-al]"); if (!b) return;
-  mhSave({ [b.dataset.al]: b.dataset.v }); // mhSave пишет любой ключ accents.look
+  mhSave({ [b.dataset.al]: b.dataset.v }, b.dataset.al === "pdf-text-size" ? agApply : undefined);
 });
 // Цвет меняется вживую, сохраняется при отпускании.
 $("#look-artifacts").addEventListener("input", (e) => {
@@ -3295,10 +3321,10 @@ $("#look-header").addEventListener("click", (e) => {
 });
 // Сохранения по очереди, как у вкладок; при отказе — перечитать из окна.
 let accentSaves = Promise.resolve(), latestAccentSave = 0;
-function saveAccents(next) {
+function saveAccents(next, repaint = applyAccents) {
   const request = ++latestAccentSave;
   state.accents = next;
-  applyAccents();
+  repaint();
   renderAccents();
   accentSaves = accentSaves.then(() => native().SetAccents(next)).then(() => {
     if (request === latestAccentSave) showError("");
@@ -3309,7 +3335,7 @@ function saveAccents(next) {
       const saved = await native().Accents();
       if (request !== latestAccentSave) return;
       state.accents = saved;
-      applyAccents();
+      repaint();
       renderAccents();
     } catch { /* остается то, что на экране */ }
   });
@@ -6685,10 +6711,21 @@ taskGuide.addEventListener("close", () => {
   taskGuideTrigger = undefined;
 });
 
-const hp = { terms: helpTerms(""), sec: "", cur: 0, sel: -1, first: true, mark: helpMarker([]) };
+const helpViewKey = "dvk.help.view";
+function helpViewPreference() {
+  try {
+    const view = localStorage.getItem(helpViewKey);
+    return ["app", "commands"].includes(view) ? view : "all";
+  } catch {
+    return "all";
+  }
+}
+const hp = { terms: helpTerms(""), sec: "", cur: 0, sel: -1, first: true, view: helpViewPreference(), mark: helpMarker([]) };
+const helpViewItems = (items) => items.filter((it) => hp.view === "all" || Boolean(it.cmd) === (hp.view === "commands"));
 const hpKeys = (k) => k.map((x) => (x === "→" || x === "…" ? `<span class="hp-sep">${x}</span>` : `<span class="kbd">${hp.mark(x)}</span>`)).join(" ");
 const hpHead = (it) => (it.cmd ? `<div class="hp-cmd"><span class="p">$ </span>${hp.mark(it.cmd)}</div>` : hpKeys(it.k));
 const helpDestinations = new Map([
+  ["start", ["Открыть справочник KB", () => openURL("https://github.com/VDV001/kb-engine/blob/main/docs/kb-surface-guide.md")]],
   ["local-finance", ["Перейти к настройкам финансов", () => openSettings("prefs")]],
   ["storage", ["Открыть хранилище", () => openSettings("storage")]],
   ["capabilities", ["Открыть подключения", () => openSettings("conn")]],
@@ -6706,22 +6743,33 @@ function helpDestinationButton(section) {
 }
 function hpRender(animate) {
   const q = hp.terms.words.length > 0;
-  const hits = new Map(HELP.map((s) => [s.id, helpHits(s, hp.terms)])); // один раз на отрисовку: счета и список не разойдутся
-  const shown = q ? HELP.filter((s) => (!hp.sec || s.id === hp.sec) && hits.get(s.id).length) : [HELP[hp.cur]];
-  const total = HELP.reduce((n, s) => n + s.items.length, 0);
+  const eligible = HELP.map((section, index) => ({ section, index, total: helpViewItems(section.items).length }))
+    .filter(({ total }) => total);
+  const hits = new Map(eligible.map(({ section }) => [section.id, helpViewItems(helpHits(section, hp.terms))]));
+  if (!hits.has(HELP[hp.cur].id)) hp.cur = eligible[0]?.index ?? 0;
+  const shown = q
+    ? eligible.map(({ section }) => section).filter((s) => (!hp.sec || s.id === hp.sec) && hits.get(s.id).length)
+    : eligible.length ? [HELP[hp.cur]] : [];
+  const total = eligible.reduce((n, entry) => n + entry.total, 0);
+  for (const button of $("#hp-views").querySelectorAll("[data-help-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.helpView === hp.view));
+  }
   const found = q ? shown.reduce((n, s) => n + hits.get(s.id).length, 0) : total;
   $("#hp-count").textContent = q ? `найдено ${found} из ${total}` : `${total} ${plural(total, "подсказка", "подсказки", "подсказок")}`;
-  $("#hp-nav").innerHTML = HELP.map((s, i) => {
+  $("#hp-nav").innerHTML = eligible.map(({ section: s, index }) => {
     const n = hits.get(s.id).length;
-    return `<button data-hs="${i}" aria-current="${q ? hp.sec === s.id : i === hp.cur}" class="${q && !n ? "none" : ""}"><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}<span class="n">${n}</span></button>`;
+    return `<button data-hs="${index}" aria-current="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? ' class="none" disabled' : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}<span class="n">${n}</span></button>`;
   }).join("");
-  $("#hp-chips").innerHTML = HELP.map((s) => `<button data-hc="${s.id}" aria-pressed="${hp.sec === s.id}"><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}${q ? ` <span class="n">${hits.get(s.id).length}</span>` : ""}</button>`).join("");
+  $("#hp-chips").innerHTML = eligible.filter(({ section }) => !q || hits.get(section.id).length).map(({ section: s, index }) => {
+    const n = hits.get(s.id).length;
+    return `<button data-hc="${s.id}" aria-pressed="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? " disabled" : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}${q ? ` <span class="n">${n}</span>` : ""}</button>`;
+  }).join("");
   let idx = 0;
   const main = $("#hp-main");
   main.classList.toggle("anim", !!animate);
-  main.innerHTML = shown.length ? shown.map((s) => `<section class="hp-sec"><h3><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}</h3><p class="hp-lead">${esc(s.lead)}</p>${helpDestinationButton(s)}` +
+  main.innerHTML = shown.length ? shown.map((s) => `<section class="hp-sec"><h3><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}</h3><p class="hp-lead">${esc(s.lead)}</p>${hp.view === "commands" ? "" : helpDestinationButton(s)}` +
     hits.get(s.id).map((it) => `<div class="hp-item" data-hi="${idx}" style="--i:${idx++}"><div class="hp-body">${hpHead(it)}<div class="d">${hp.mark(it.d)}</div></div>${it.cmd ? `<button class="hp-copy" data-copy="${esc(it.cmd)}">копировать</button>` : ""}</div>`).join("") + `</section>`).join("")
-    : `<div class="hp-empty">Ничего не нашлось по «<b>${esc($("#hp-q").value)}</b>». Попробуйте задачу другими словами: «трата», «пароль», «ссылки», «открыть окно».</div>`;
+    : `<div class="hp-empty">Ничего не нашлось по «<b>${esc($("#hp-q").value)}</b>». Попробуйте другие слова или выберите «Все подсказки».</div>`;
   hp.sel = q && idx ? 0 : -1;
   hpPaintSel();
 }
@@ -6766,18 +6814,28 @@ $("#hp-q").addEventListener("keydown", (e) => {
   // пустой Esc уходит дальше: в модуле он прячет окно, как второй Esc поиска
 });
 $("#hp-clear").addEventListener("click", () => { hpSetQuery(""); $("#hp-q").focus(); });
+$("#hp-views").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-help-view]");
+  if (!button) return;
+  hp.view = button.dataset.helpView;
+  hp.sec = "";
+  try { localStorage.setItem(helpViewKey, hp.view); } catch { /* режим остается до выхода */ }
+  hpRender(false);
+});
 $("#hp-nav").addEventListener("click", (e) => {
   const b = e.target.closest("[data-hs]"); if (!b) return;
   const i = +b.dataset.hs;
   if (hp.terms.words.length) hp.sec = hp.sec === HELP[i].id ? "" : HELP[i].id;
   else { hp.cur = i; hp.sec = ""; } // нажатый чип не фильтрует следующий поиск молча (ревью #509)
   hpRender(true);
+  $(`#hp-nav [data-hs="${i}"]`)?.focus();
 });
 $("#hp-chips").addEventListener("click", (e) => {
   const b = e.target.closest("[data-hc]"); if (!b) return;
   hp.sec = hp.sec === b.dataset.hc ? "" : b.dataset.hc;
   if (!hp.terms.words.length && hp.sec) hp.cur = HELP.findIndex((s) => s.id === hp.sec);
   hpRender(true);
+  $(`#hp-chips [data-hc="${b.dataset.hc}"]`)?.focus();
 });
 $("#hp-main").addEventListener("click", (event) => {
   const destination = event.target.closest("[data-help-destination]");
@@ -8092,7 +8150,7 @@ function fcChart(v) {
 // --- Маркеты → Магазин (#580) ----------------------------------------------------
 // Отчет Ozon «По товарам» читает Go (MarketsShop): доли, проблемы и счет по ним
 // считает домен; окно показывает и объясняет. Помнит только путь — в localStorage.
-const sh = { v: null, q: "", issue: "", sort: "ordered", dir: -1, sel: 0, first: true, only: null, adv: "" };
+const sh = { v: null, q: "", issue: "", sort: "ordered", dir: -1, sel: 0, first: true, only: null, adv: "", periodState: "" };
 const SH_KEY = "dvk.markets.shop";
 const SH_ISSUE = {
   cancels: ["отменяют больше половины", "отменили больше половины заказов: чаще всего товара нет на складе к сроку или долгая доставка"],
@@ -8143,6 +8201,8 @@ function shSave() { try { localStorage.setItem(SH_KEY, (shOzon() ? "ozon:" : "")
 async function shRead(src) {
   if (sh.loading) return; // вторая загрузка поверх первой перетерла бы выбор (ревью #590)
   sh.loading = true;
+  shInvalidatePeriod();
+  shSetPeriodState("");
   mkErr("");
   const oz = src.startsWith("ozon:"), b = $("#sh-ozon");
   $("#sh-open").disabled = b.disabled = true;
@@ -8158,7 +8218,7 @@ async function shRead(src) {
     done = `${oz ? "Загружено из Ozon" : "Отчет прочитан"}: товаров ${fmt(sh.v.products.length)}`;
   } catch (e) { mkErr((oz ? "Не загрузил кабинет: " : "Не прочитал отчет: ") + errText(e)); }
   finally { sh.loading = false; $("#sh-open").disabled = b.disabled = false; stop(done); }
-  shRender();
+  shRender(true);
 }
 // Этапы «Загрузить из Ozon» в порядке полосы; события «markets:stage» шлет
 // загрузчик кабинета (markets_ozon.go). Начисления и возвраты читаются
@@ -8283,7 +8343,7 @@ function shPresetRange(p, v) {
   const [y, m, d] = v.windowTo.split("-").map(Number), from = new Date(y, m - 1, d - (p - 1));
   return [isoDay(from) < v.windowFrom ? v.windowFrom : isoDay(from), v.windowTo];
 }
-function shPeriodRender() {
+function shPeriodRender(syncDates = false) {
   const v = sh.v, on = !!(v && shOzon() && v.windowFrom);
   $("#sh-period").hidden = !on;
   if (!on) return;
@@ -8292,8 +8352,13 @@ function shPeriodRender() {
     const label = p === "all" ? `вся история с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
     return `<button type="button" data-sh-preset="${p}" aria-pressed="${cur}"${mkTip(label, p === "all" ? "вся история кабинета на этом Маке: каждая загрузка из Ozon дописывается к ней" : p === 1 ? "последний загруженный день; загрузите кабинет снова, чтобы увидеть свежие" : `последние ${p} дней истории`)}>${label}</button>`;
   }).join("");
-  // Поле, в которое сейчас вводят, не перезаписываем: набор даты с клавиатуры не сбивается (ревью #604).
-  for (const [id, val] of [["#sh-d1", v.from], ["#sh-d2", v.to]]) { const i = $(id); i.min = v.windowFrom; i.max = v.windowTo; if (document.activeElement !== i) i.value = val; }
+  // Черновик периода не перезаписываем при промежуточной перерисовке.
+  for (const [id, val] of [["#sh-d1", v.from], ["#sh-d2", v.to]]) {
+    const input = $(id);
+    input.min = v.windowFrom;
+    input.max = v.windowTo;
+    if (syncDates || (!sh.periodState && document.activeElement !== input)) input.value = val;
+  }
 }
 
 // Ширина карточки — настройка окна. Выбор товара и фильтры живут отдельно.
@@ -8367,19 +8432,42 @@ new ResizeObserver(shDividerAria).observe(shGrid);
 
 // shPeriod: ответ устаревшего запроса (щелкнули второй период, сменили кабинет)
 // отбрасывается по номеру; выбранный товар держится по SKU, а не по строке (ревью #604).
-let shPeriodSeq = 0;
+let shPeriodSeq = 0, shDateTimer = 0;
+function shInvalidatePeriod() {
+  clearTimeout(shDateTimer);
+  return ++shPeriodSeq;
+}
+
+function shSetPeriodState(state) {
+  sh.periodState = state;
+  $("#sh-period-status").textContent = {
+    waiting: "Применяю выбранные даты…",
+    invalid: "Укажите даты по порядку и в пределах истории кабинета.",
+  }[state] || "";
+  const form = $("#sh-card form[data-sh-unit]");
+  const product = sh.v?.products[sh.sel];
+  if (form && product) shUnitPaintAnswer(form, product, shUnitScenarios.get(form.dataset.shUnit));
+}
+
 async function shPeriod(from, to) {
-  if (sh.loading || !sh.v || !native().MarketsOzonPeriod) return;
-  const seq = ++shPeriodSeq, path = sh.v.path, sku = (sh.v.products[sh.sel] || {}).sku;
+  const app = native();
+  if (sh.loading || !sh.v || !app?.MarketsOzonPeriod) return;
+  const seq = shInvalidatePeriod(), path = sh.v.path;
+  shSetPeriodState("waiting");
   mkErr("");
   try {
-    const v = await native().MarketsOzonPeriod(path, from, to);
-    if (seq !== shPeriodSeq || !sh.v || sh.v.path !== path) return;
+    const v = await app.MarketsOzonPeriod(path, from, to);
+    if (seq !== shPeriodSeq || sh.v?.path !== path) return;
+    const sku = sh.v.products[sh.sel]?.sku;
     sh.v = v;
     sh.only = null; sh.adv = "";
     sh.sel = Math.max(0, v.products.findIndex((p) => p.sku === sku));
-  } catch (e) { if (seq === shPeriodSeq) mkErr("Период не применен: " + errText(e)); }
-  shRender();
+  } catch (err) {
+    if (seq !== shPeriodSeq || sh.v?.path !== path) return;
+    mkErr("Период не применен: " + errText(err));
+  }
+  shSetPeriodState("");
+  shRender(true);
 }
 $("#sh-presets").addEventListener("click", (e) => {
   const b = e.target.closest("[data-sh-preset]");
@@ -8390,15 +8478,22 @@ $("#sh-presets").addEventListener("click", (e) => {
 });
 // Дата применяется, когда она целиком внутри загруженных дней: «0002-11-10» на
 // полпути набора года — не повод для запроса и ошибки (ревью #604).
-let shDateTimer = 0;
-for (const id of ["#sh-d1", "#sh-d2"]) $(id).addEventListener("change", () => {
-  clearTimeout(shDateTimer);
+function shEditPeriodDates() {
+  if (sh.loading || !native()?.MarketsOzonPeriod) return;
+  shInvalidatePeriod();
+  shSetPeriodState("waiting");
+  mkErr("");
   shDateTimer = setTimeout(() => {
     const a = $("#sh-d1"), b = $("#sh-d2"), ok = (i) => i.value && i.value >= i.min && i.value <= i.max;
-    if (ok(a) && ok(b)) shPeriod(a.value, b.value);
+    if (ok(a) && ok(b) && a.value <= b.value) shPeriod(a.value, b.value);
+    else shSetPeriodState("invalid");
   }, 500);
-});
-function shRender() {
+}
+for (const id of ["#sh-d1", "#sh-d2"]) {
+  $(id).addEventListener("input", shEditPeriodDates);
+  $(id).addEventListener("change", shEditPeriodDates);
+}
+function shRender(syncPeriodDates = false) {
   const v = sh.v;
   $("#sh-empty").hidden = !!v;
   for (const id of ["#sh-kpis", "#sh-chips", "#sh-filters", "#sh-grid"]) $(id).hidden = !v;
@@ -8406,7 +8501,7 @@ function shRender() {
   srcTag("#sh-src-tag", !v ? "" : shOzon() ? "ozon" : "file");
   $("#sh-file").textContent = v ? shSourceLine(v) : "";
   if (v) $("#sh-file").dataset.tipB = shSourceLine(v) + " · " + $("#sh-file").dataset.tipB; // строка обрезана — полностью здесь
-  shPeriodRender();
+  shPeriodRender(syncPeriodDates);
   $("#sh-costs").hidden = !shOzon();
   shImportReportButton();
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
@@ -9131,10 +9226,58 @@ function shRememberUnitOpen() {
   if (form) shUnitScenarios.get(form.dataset.shUnit).open = form.parentElement.open;
 }
 
-function shUnitAnswer(state, fields) {
+function shUnitProduct(p) {
+  return { sku: String(p.sku ?? ""), name: p.name || "", article: p.article || "",
+    period: sh.v.period || "", from: sh.v.from || "", to: sh.v.to || "" };
+}
+
+function shUnitPeriodBlocked() {
+  return sh.loading || !!sh.periodState;
+}
+
+function shUnitCurrentAnswer(state, fields, product, sources) {
+  if (shUnitPeriodBlocked()) return null;
   const answer = state.answer;
-  return answer && shUnitFields.every(([name]) => answer.fields[name] === (fields[name] ?? ""))
-    ? answer.text : "";
+  if (!answer) return null;
+  return Object.keys(product).every((name) => product[name] === answer.product[name]) &&
+    shUnitFields.every(([name]) => answer.fields[name] === (fields[name] ?? "") && answer.sources[name] === sources[name])
+    ? answer : null;
+}
+
+function shUnitCanExport(state, answer) {
+  return !!(native()?.MarketsUnitEconomicsExcel && answer?.calculated && answer.product.sku.trim() && !state.exporting);
+}
+
+function shUnitFormAnswer(form, p, state) {
+  const { sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
+  return shUnitCurrentAnswer(state, Object.fromEntries(new FormData(form)), shUnitProduct(p), sources);
+}
+
+function shUnitPaintAnswer(form, p, state) {
+  const answer = shUnitFormAnswer(form, p, state);
+  form.setAttribute("aria-busy", String(sh.loading || sh.periodState === "waiting" || !!state.pending));
+  form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending;
+  form.querySelector("[data-sh-unit-output]").textContent = answer?.text || "";
+  form.querySelector("[data-sh-unit-excel]").disabled = !shUnitCanExport(state, answer);
+}
+
+async function shUnitExport(form, p, state) {
+  const answer = shUnitFormAnswer(form, p, state);
+  if (!shUnitCanExport(state, answer)) return;
+  state.exporting = true;
+  form.querySelector("[data-sh-unit-excel]").disabled = true;
+  try {
+    const path = await native().MarketsUnitEconomicsExcel({
+      product: answer.product, fields: answer.fields, sources: answer.sources,
+    });
+    if (path) toast("Сохранено", " · " + path);
+  } catch (err) {
+    toast("Excel не сохранен", " · " + errText(err), null, "bad");
+  } finally {
+    state.exporting = false;
+    const current = $("#sh-card form[data-sh-unit]");
+    if (current?.dataset.shUnit === form.dataset.shUnit) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
+  }
 }
 
 // Half of an entered amount, rounded up at half a kopeck. Decimal arithmetic
@@ -9182,20 +9325,22 @@ function shUnitEconomicsCard(p) {
   const cpc = shUnitCPC(p, adsReport);
   const account = cpc ? $("#ads-cab")?.selectedOptions[0]?.textContent : "";
   const { fields, sources, actualReturns } = shUnitValues(p, state, cpc);
+  const answer = shUnitCurrentAnswer(state, fields, shUnitProduct(p), sources);
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
     `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`).join("");
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
-    <form data-sh-unit="${esc(key)}">
+    <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
       <div class="sh-unit-fields">${inputs}</div>
       <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
-        <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
+        <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
+        <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
       </div>
-      <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
+      <output class="note" data-sh-unit-output aria-live="polite">${esc(answer?.text || "")}</output>
       <details class="sh-unit-metrics">
         <summary>Как считаются ROI и цена безубыточности</summary>
         <p class="note">Расчет на одну выкупленную штуку. Прибыль равна цене за вычетом себестоимости, фиксированных расходов и процентных удержаний. ROI = прибыль ÷ себестоимость × 100%. При нулевой себестоимости он не определен.</p>
@@ -9209,6 +9354,7 @@ function shUnitClearAnswer(form, state) {
   state.answer = null;
   if (state.pending) state.pending.edited = true;
   form.querySelector("[data-sh-unit-output]").textContent = "";
+  form.querySelector("[data-sh-unit-excel]").disabled = true;
 }
 
 function shUnitRefreshFields(form, p, state, skip = "") {
@@ -9221,10 +9367,14 @@ function shUnitRefreshFields(form, p, state, skip = "") {
 }
 
 $("#mk-shop").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset]");
+  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel]");
   const form = button?.form, p = sh.v?.products[sh.sel];
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (button.hasAttribute("data-sh-unit-excel")) {
+    void shUnitExport(form, p, state);
+    return;
+  }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
     state.ads = null;
@@ -9255,27 +9405,27 @@ $("#mk-shop").addEventListener("submit", async (e) => {
     return;
   }
   const key = form.dataset.shUnit;
+  const p = sh.v?.products[sh.sel];
   const state = shUnitScenarios.get(key);
-  if (state.pending) return;
+  if (!p || state.pending || shUnitPeriodBlocked()) return;
   const fields = Object.fromEntries(new FormData(form));
+  const product = shUnitProduct(p);
+  const { sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
   const pending = { edited: false };
+  shUnitClearAnswer(form, state);
   state.pending = pending;
-  state.answer = null;
-  form.querySelector('button[type="submit"]').disabled = true;
-  output.textContent = "";
-  let text;
+  shUnitPaintAnswer(form, p, state);
+  let text, calculated = false;
   try {
     text = shUnitResult(await app.MarketsUnitEconomics(fields));
+    calculated = true;
   } catch (err) {
     text = errText(err);
   }
   state.pending = null;
-  if (!pending.edited) state.answer = { fields, text };
+  if (!pending.edited) state.answer = { fields, product, sources, text, calculated };
   const current = $("#sh-card form[data-sh-unit]");
-  if (current?.dataset.shUnit === key) {
-    current.querySelector('button[type="submit"]').disabled = false;
-    current.querySelector("[data-sh-unit-output]").textContent = shUnitAnswer(state, Object.fromEntries(new FormData(current)));
-  }
+  if (current?.dataset.shUnit === key) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
 });
 // Себестоимость из карточки: сохраняется по Enter или уходу из поля, прибыль пересчитывается на месте.
 $("#mk-shop").addEventListener("change", async (e) => {
