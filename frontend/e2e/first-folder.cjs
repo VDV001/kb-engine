@@ -137,6 +137,13 @@ async function scenario(browser, width, height, os, theme, full) {
     await expect(page.locator('html')).toHaveAttribute('data-os', os);
     await expect(add).toBeVisible();
     await boundsWithinViewport(add, width, height);
+    const topic = card.getByRole('button', { name: 'Как найти первый документ' });
+    await topic.click();
+    const guide = page.getByRole('dialog', { name: 'Первый документ' });
+    await expect(guide.getByRole('heading', { name: 'Если документа нет в выдаче' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(guide).toBeHidden();
+    await expect(topic).toBeFocused();
     if (full || width === 320) await checkLook(page, width, height, tag);
     await search.focus();
     await page.keyboard.press('Tab');

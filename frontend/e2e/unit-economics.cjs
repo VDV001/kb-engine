@@ -18,20 +18,25 @@ async function open(browser, width, colorScheme) {
     window.unitRequests = [];
     window.unitExcelRequests = [];
     window.unitPendingPeriods = [];
+    window.unitPendingCosts = [];
+    const savedCosts = new Map([['test-store', 350], ['other-store', 500]]);
+    const seller = { id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' };
+    const otherSeller = { ...seller, id: 'other-store', name: 'Другой кабинет' };
+    const advertiser = { ...seller, id: 'test-ads', name: 'Рекламный кабинет', kind: 'ozon-ads' };
     window.imageRequests = [];
     window.imageSettingsReads = 0;
     let imageSettings = { url: '', model: '', hasKey: false };
     const values = { ordered: 3, orderedSum: 3000, buyout: 1, boughtOut: 3, boughtSum: 3000, cancel: 0,
       cancelled: 0, refuse: 0, refused: 0, stock: 9, delivered: 3, returned: 0, onAccount: 1850 };
-    const cabinet = () => ({
-      source: 'ozon', path: 'test-store', file: 'Тестовый кабинет', period: '01.11–07.11', periodDays: 7,
+    const cabinet = (id = seller.id) => ({
+      source: 'ozon', path: id, file: id === seller.id ? seller.name : otherSeller.name, period: '01.11–07.11', periodDays: 7,
       from: window.unitReloadFrom || (window.unitOtherYear ? '2027-11-01' : '2026-11-01'),
       to: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
       windowFrom: window.unitOtherYear ? '2027-10-01' : '2026-10-01',
       windowTo: window.unitOtherYear ? '2027-11-07' : '2026-11-07',
       counts: {}, hints: {}, problems: [], total: values,
       products: [{ ...values, name: 'Тестовый товар', sku: '11', article: 'test-11', scheme: 'FBO', avgPrice: 1000, reviews: 0, issues: [],
-        money: { hasCost: true, unitCost: 350, sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
+        money: { hasCost: true, unitCost: savedCosts.get(id), sales: 3000, units: 3, commission: -450, delivery: -400, partners: 0, other: 0, total: 2150 },
         unitExpenses: { logistics: ++runs === 1 ? 101.15 : 140, commission: 15, acquiring: 0, returns: 30 } },
       { ...values, ordered: 2, name: 'Тестовый комплект', sku: '22', article: 'test-22', scheme: 'FBO', avgPrice: 900, reviews: 0, issues: [] }],
     });
@@ -40,8 +45,25 @@ async function open(browser, width, colorScheme) {
       Modules: async () => [{ id: 'markets', enabled: true }], Accents: async () => accents,
       SetAccents: async next => { accents = next; }, UpdateState: async () => ({}), ServerStates: async () => [],
       IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }), MarketsRead: async () => ({}),
-      Connections: async () => [{ id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' }],
-      MarketsOzon: async () => cabinet(),
+      Connections: async () => [
+        seller, ...(window.unitExtraCabinet ? [otherSeller] : []), ...(window.unitAdSpend ? [advertiser] : []),
+      ],
+      MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }],
+      MarketsOzonAdsLast: async () => ({
+        campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
+        rows: [{ sku: '11', spend: String(window.unitAdSpend) }],
+      }),
+      MarketsOzon: async id => cabinet(id),
+      MarketsOzonLast: async id => {
+        if (!window.unitDelayRestore) return cabinet(id);
+        return new Promise(resolve => { window.unitFinishCachedCabinet = () => resolve(cabinet(id)); });
+      },
+      MarketsSetCost: (id, article, value) => new Promise(resolve => {
+        window.unitPendingCosts.push({ id, article, value, finish: () => {
+          savedCosts.set(id, Number(value));
+          resolve(Number(value));
+        } });
+      }),
       MarketsOzonPeriod: (path, from, to) => new Promise((resolve, reject) => {
         const snapshot = { ...cabinet(), path, from, to, period: 'Устаревший ответ периода' };
         window.unitPendingPeriods.push({ resolve: () => resolve(snapshot), reject });
@@ -254,6 +276,105 @@ async function verifyPeriodBoundaries(page) {
   assert.equal(current.product.from, revised);
 }
 
+async function verifyCostSaveOrder(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.evaluate(() => { window.unitExtraCabinet = true; });
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const load = page.getByRole('button', { name: 'Загрузить из Ozon', exact: true });
+    const sellers = page.locator('#sh-cab');
+    const cost = page.locator('[data-sh-cost="test-11"]');
+    const changeCost = value => cost.evaluate((input, value) => {
+      input.value = value;
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+    const calls = () => page.evaluate(() => window.unitPendingCosts.map(({ id, article, value }) => [id, article, value]));
+    const finish = index => page.evaluate(index => window.unitPendingCosts[index].finish(), index);
+
+    await load.click();
+    await expect(cost).toHaveValue('350');
+    await changeCost('420');
+    await expect.poll(calls).toEqual([['test-store', 'test-11', '420']]);
+    await sellers.selectOption('other-store');
+    await load.click();
+    await expect(cost).toHaveValue('500');
+    await finish(0);
+    await expect(cost).toHaveValue('500');
+
+    await sellers.selectOption('test-store');
+    await load.click();
+    await expect(cost).toHaveValue('420');
+    await changeCost('430');
+    await changeCost('440');
+    await expect.poll(calls).toEqual([
+      ['test-store', 'test-11', '420'], ['test-store', 'test-11', '430'],
+    ]);
+    await finish(1);
+    await expect.poll(calls).toEqual([
+      ['test-store', 'test-11', '420'], ['test-store', 'test-11', '430'], ['test-store', 'test-11', '440'],
+    ]);
+    await expect(cost).toHaveValue('440');
+    await finish(2);
+    await expect(cost).toHaveValue('440');
+    await load.click();
+    await expect(cost).toHaveValue('440');
+    console.log(`${width}px/${scheme}: позднее сохранение привязано к кабинету, записи по артикулу идут по порядку — OK`);
+    await verifyCPCReportRevision(page, width, scheme);
+    await verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme);
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyCPCReportRevision(page, width, scheme) {
+  const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
+  const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
+  const advertising = page.locator('form[data-sh-unit] [name="advertising"]');
+  const transfer = page.getByRole('button', { name: /Взять ДРР кампании/ });
+  const advertisingSource = page.locator('[data-sh-unit-source="advertising"]');
+
+  await page.evaluate(() => { window.unitAdSpend = 300; });
+  await ads.click();
+  await expect(page.locator('#ads-rows')).toContainText('300');
+  await shop.click();
+  await page.locator('.sh-unit > summary').click();
+  await transfer.click();
+  await expect(advertising).toHaveValue('10');
+  await expect(advertisingSource).toHaveText('Выбранная кампания CPC');
+
+  await page.evaluate(() => { window.unitAdSpend = 450; });
+  await ads.click();
+  await expect(page.locator('#ads-rows')).toContainText('450');
+  await shop.click();
+  await expect(advertising).toHaveValue('');
+  await expect(advertisingSource).toHaveText('Нет данных');
+  await transfer.click();
+  await expect(advertising).toHaveValue('15');
+  console.log(`${width}px/${scheme}: старый ДРР сбрасывается после замены отчета, новый требует явного выбора — OK`);
+}
+
+async function verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme) {
+  await page.addInitScript(() => {
+    window.unitExtraCabinet = true;
+    window.unitDelayRestore = true;
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+  await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+  await page.waitForFunction(() => typeof window.unitFinishCachedCabinet === 'function');
+  const sellers = page.locator('#sh-cab');
+  const cost = page.locator('[data-sh-cost="test-11"]');
+  await sellers.selectOption('other-store');
+  await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+  await expect(cost).toHaveValue('500');
+  await page.evaluate(() => window.unitFinishCachedCabinet());
+  await expect(sellers).toHaveValue('other-store');
+  await expect(cost).toHaveValue('500');
+  console.log(`${width}px/${scheme}: позднее открытие кэша не заменяет выбранный кабинет — OK`);
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -366,12 +487,14 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
-      args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
-    try {
-      await run(browser, width, scheme);
-    } finally {
-      await browser.close();
+    for (const scenario of [verifyCostSaveOrder, run]) {
+      const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
+        args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
+      try {
+        await scenario(browser, width, scheme);
+      } finally {
+        await browser.close();
+      }
     }
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });

@@ -173,6 +173,28 @@ func TestStorageDesk_clearTouchesOnlyItsItem(t *testing.T) {
 	}
 }
 
+func TestStorageClearRejectsSymbolicLinkToDirectory(t *testing.T) {
+	d, cfg, profile := newStorage(t)
+	for _, target := range []struct{ id, path string }{
+		{"chats", filepath.Join(cfg, "chats")},
+		{"profile", profile},
+	} {
+		t.Run(target.id, func(t *testing.T) {
+			outside := t.TempDir()
+			keep := put(t, outside, "keep.txt", 5)
+			if err := os.Symlink(outside, target.path); err != nil {
+				t.Skipf("symbolic links unavailable: %v", err)
+			}
+			if err := d.Clear(target.id); err == nil {
+				t.Error("cleared a symbolic link instead of refusing the directory")
+			}
+			if info, err := os.Stat(keep); err != nil || info.Size() != 5 {
+				t.Fatalf("file outside storage changed: %v", err)
+			}
+		})
+	}
+}
+
 func TestStorageDesk_clearUnknownRefused(t *testing.T) {
 	d, cfg, _ := newStorage(t)
 	put(t, cfg, "config.json", 9)

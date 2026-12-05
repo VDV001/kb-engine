@@ -135,3 +135,34 @@ func TestFileCardSharedFixture(t *testing.T) {
 		t.Fatalf("stale card = %+v, err = %v", stale, err)
 	}
 }
+
+func TestFilePreviewStoreDoesNotReopenAfterShutdown(t *testing.T) {
+	var previews filePreviewStore
+	t.Cleanup(previews.close)
+	path, err := previews.save("report.pdf", []byte("checked"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	previews.close()
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("temporary preview still exists after shutdown: %v", err)
+	}
+	if _, err := previews.save("report.pdf", []byte("checked")); err == nil {
+		t.Fatal("a late request allocated a new preview after shutdown")
+	}
+}
+
+func TestFilePreviewStoreRemovesIncompleteCopy(t *testing.T) {
+	var previews filePreviewStore
+	t.Cleanup(previews.close)
+	if _, err := previews.save(".", []byte("checked")); err == nil {
+		t.Fatal("unexpected write to a directory")
+	}
+	dirs, err := os.ReadDir(previews.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(dirs) != 0 {
+		t.Fatalf("failed save left a partial preview: %v", dirs)
+	}
+}
