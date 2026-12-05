@@ -58,3 +58,18 @@ func TestMarketsUnitEconomicsUsesMarketsAppearance(t *testing.T) {
 		}
 	}
 }
+
+func TestMarketsUnitEconomicsOutcomeMetrics(t *testing.T) {
+	t.Parallel()
+	app := &App{}
+	got, err := app.MarketsUnitEconomics(unitEconomicsInput{
+		Price: "0,05", Cost: "0,01", Commission: "40", Acquiring: "40",
+	})
+	if err != nil || got.ROI != "0.00" || got.BreakEven != "0.05" {
+		t.Fatalf("zero ROI with a real cost and a rounded threshold: %+v %v", got, err)
+	}
+	got, err = app.MarketsUnitEconomics(unitEconomicsInput{Price: "100", Cost: "0", Commission: "100"})
+	if err != nil || got.ROI != "" || got.ROIUnavailable == "" || got.BreakEven != "" || got.BreakEvenReason == "" {
+		t.Fatalf("unavailable metrics should include explanations: %+v %v", got, err)
+	}
+}

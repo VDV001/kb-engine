@@ -4,7 +4,7 @@
     "владелец записывает трату",
     "страница сама говорит, что отстала"
   ],
-  "commit": "e700e0d8",
+  "commit": "3f2a4a23",
   "layers": [
     {
       "id": "actors",
@@ -1113,7 +1113,7 @@
       "layer": "usecase",
       "kind": "service",
       "sources": [
-        "internal/usecase/filecopy/service.go:46"
+        "internal/usecase/filecopy/service.go:35"
       ]
     },
     {
@@ -1133,7 +1133,7 @@
       "layer": "adapters",
       "kind": "service",
       "sources": [
-        "internal/adapter/localfiles/copy.go:57"
+        "internal/adapter/localfiles/copy.go:54"
       ]
     },
     {
@@ -4101,8 +4101,8 @@
           "from": "uc-file-copy",
           "to": "adp-file-actions",
           "call": "Store.Claim",
-          "detail": "Перед началом записи фиксируется единственное решение по ID. (internal/usecase/filecopy/service.go:85)",
-          "source": "internal/usecase/filecopy/service.go:85",
+          "detail": "Перед началом записи фиксируется единственное решение по ID. (internal/usecase/filecopy/service.go:79)",
+          "source": "internal/usecase/filecopy/service.go:79",
           "unverified": false,
           "symbol": "Claim"
         },
@@ -4121,8 +4121,8 @@
           "from": "uc-file-copy",
           "to": "adp-file-actions",
           "call": "Store.Finish",
-          "detail": "По ID читается итог. Если сохранилось только решение, итог считается неизвестным. (internal/usecase/filecopy/service.go:100)",
-          "source": "internal/usecase/filecopy/service.go:100",
+          "detail": "По ID читается итог. Если сохранилось только решение, итог считается неизвестным. (internal/usecase/filecopy/service.go:94)",
+          "source": "internal/usecase/filecopy/service.go:94",
           "unverified": false,
           "symbol": "Finish"
         }

@@ -31,13 +31,23 @@ async function scenario(browser, width) {
       const readAccents = () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}');
       window.adsCalls = [];
       window.historyCalls = [];
+      window.adsProfitabilityCalls = [];
+      Object.defineProperty(navigator, "clipboard", { value: {
+        writeText: async (text) => { window.profitabilityPrompt = text; },
+      } });
       let delayed = false;
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }),
         Tabs: async () => [],
         Modules: async () => [{ id: 'markets', enabled: true }],
         Accents: async () => readAccents(),
-        SetAccents: async value => sessionStorage.setItem('accents', JSON.stringify(value)),
+        SetAccents: async value => {
+          if (window.failNextAccentSave) {
+            window.failNextAccentSave = false;
+            await new Promise((_, reject) => { window.rejectAccentSave = () => reject(new Error('устаревший отказ')); });
+          }
+          sessionStorage.setItem('accents', JSON.stringify(value));
+        },
         UpdateState: async () => ({}),
         IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
         ServerStates: async () => [],
@@ -46,6 +56,10 @@ async function scenario(browser, width) {
         MarketsOzonAdsLast: async () => null,
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
+          if (window.useLargerBidSample) return { ...savedReport, rows: [
+            { ...savedReport.rows[0], clicks: 101, soldUnits: 20, sales: '6000.11', spend: '1500', currentBid: '20' },
+            savedReport.rows[1],
+          ] };
           return savedReport;
         },
         MarketsOzonAdsHistory: async (cabinet, campaign, sku) => {
@@ -69,6 +83,27 @@ async function scenario(browser, width) {
           window.adsCalls.push([bid, clicks, sales]);
           const expense = Number(bid.replace(',', '.')) * clicks;
           return { expenseCap: expense.toFixed(2), drr: Number(sales) ? expense / Number(sales) * 100 : null };
+        },
+        MarketsOzonAdsProfitability: async (rows, sku) => {
+          window.adsProfitabilityCalls.push([rows, sku]);
+          const selected = rows.find((row) => row.sku === sku);
+          const product = { outcome: 'insufficient', spend: selected.spend, sales: selected.sales };
+          if (selected.soldUnits == null) product.missing = 'attribution';
+          else if (!selected.costPerUnit) product.missing = 'cost';
+          else {
+            const contribution = Number(selected.sales) - Number(selected.costPerUnit.replace(',', '.')) * selected.soldUnits;
+            const net = contribution - Number(selected.spend);
+            Object.assign(product, {
+              outcome: net >= 0 ? 'recoups' : 'loss', contributionBeforeAds: contribution.toFixed(2),
+              profitAfterAds: net.toFixed(2), drr: 12, limited: true,
+            });
+          }
+          const bid = { action: 'missing_economics', current: selected.currentBid || '', minClicks: 100, minUnits: 10, lowerPct: 70, upperPct: 85 };
+          if (product.contributionBeforeAds !== undefined) {
+            if (selected.clicks < 100) bid.action = 'low_sample';
+            else Object.assign(bid, { action: 'lower', breakEven: '19.80', lower: '13.86', upper: '16.83' });
+          }
+          return { product, campaign: { outcome: 'insufficient', missing: 'attribution', spend: '60.00' }, bid };
         },
         MarketsOzonAdsTarget: async (target, clicks, sales) => {
           window.adsCalls.push([target, clicks, sales]);
@@ -113,6 +148,41 @@ async function scenario(browser, width) {
     ]);
     await expect(page.locator('#ads-bid-note')).toContainText('Конкурентные ставки не удалось загрузить полностью.');
     await expect(page.locator('#ads-bid-note')).toContainText('Последнее наблюдение не удалось сохранить.');
+
+    const profitability = page.getByRole('region', { name: 'Окупаемость рекламы' });
+    const cost = profitability.getByLabel('Затраты без рекламы, ₽ за шт.');
+    const calculateProfit = profitability.getByRole('button', { name: 'Рассчитать окупаемость' });
+    await calculateProfit.click();
+    await expect(profitability).toContainText('Задайте затраты на одну проданную единицу');
+    await page.locator('#ads-q').fill('101');
+    await cost.fill('100,00');
+    await calculateProfit.click();
+    const productProfit = profitability.locator('[data-profit-product]');
+    const campaignProfit = profitability.locator('[data-profit-campaign]');
+    await expect(productProfit).toContainText('Окупается');
+    await expect(productProfit).toContainText('140,00 ₽');
+    await expect(productProfit).toContainText('Менее 10 проданных единиц');
+    const bidAdvice = profitability.getByRole('region', { name: 'Ориентир по ставке' });
+    await expect(bidAdvice).toContainText('Нужно больше наблюдений');
+    await expect(bidAdvice).toContainText('100 кликов');
+    await expect(bidAdvice).not.toContainText('Диапазон для теста');
+    await expect(campaignProfit).toContainText('Недостаточно данных');
+    const submitted = await page.evaluate(() => window.adsProfitabilityCalls.at(-1));
+    assert.deepEqual(submitted[0].map((row) => row.sku), ['101', '102']);
+    assert.equal(submitted[0][0].costPerUnit, '100,00');
+    assert.equal(submitted[0][0].clicks, 20);
+    assert.equal(submitted[0][0].currentBid, '10');
+    const copyProfit = profitability.getByRole('button', { name: 'Скопировать вопрос для чата' });
+    await copyProfit.click();
+    assert.match(await page.evaluate(() => window.profitabilityPrompt), /2026-11-02.*2026-11-03/);
+    assert.match(await page.evaluate(() => window.profitabilityPrompt), /140,00 ₽/);
+    if (output) await profitability.screenshot({ path: join(output, `ozon-ads-profitability-${width}.png`) });
+    await cost.fill('200');
+    await expect(productProfit).toBeEmpty();
+    await calculateProfit.click();
+    await expect(productProfit).toContainText('Не окупается');
+    await expect(productProfit).toContainText('−160,00 ₽');
+    await page.locator('#ads-q').fill('');
 
     const card = page.locator('#ads-scenario');
     const choice = card.getByLabel('SKU');
@@ -197,6 +267,9 @@ async function scenario(browser, width) {
 
     await page.locator('#open-prefs').click();
     await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    const columns = page.getByRole('group', { name: 'Колонки рекламы Ozon' });
+    await columns.getByRole('button', { name: 'Основные' }).click();
+    await expect(columns.getByRole('button', { name: 'Основные' })).toHaveAttribute('aria-pressed', 'true');
     const accent = page.locator('[data-accent="mk-ads"]');
     await accent.click();
     await expect(accent).toHaveAttribute('aria-checked', 'false');
@@ -217,11 +290,37 @@ async function scenario(browser, width) {
     await page.locator('#ads-load').click();
     await expect(card).toHaveCSS('background-image', 'none');
     await expect(history).toHaveCSS('background-image', 'none');
+    await expect(page.locator('#ads-result').getByRole('columnheader', { name: 'Показы' })).toHaveCount(0);
+    await expect(page.locator('#ads-result').getByRole('columnheader', { name: 'Клики' })).toBeVisible();
     await page.locator('#open-prefs').click();
     await page.getByRole('button', { name: 'Оформление', exact: true }).click();
     await expect(page.locator('[data-accent="mk-ads"]')).toHaveAttribute('aria-checked', 'false');
+    await expect(columns.getByRole('button', { name: 'Основные' })).toHaveAttribute('aria-pressed', 'true');
+    await page.evaluate(() => { window.failNextAccentSave = true; });
+    await columns.getByRole('button', { name: 'Все показатели' }).click();
+    await expect.poll(() => page.evaluate(() => typeof window.rejectAccentSave)).toBe('function');
+    await accent.click();
+    await page.evaluate(() => window.rejectAccentSave());
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('accents')).off.includes('mk-ads'))).toBe(false);
+    await expect(accent).toHaveAttribute('aria-checked', 'true');
+    await expect(columns.getByRole('button', { name: 'Все показатели' })).toHaveAttribute('aria-pressed', 'true');
+    await page.locator('#close-settings').click();
+    await expect(page.locator('#ads-result').getByRole('columnheader', { name: 'Показы' })).toBeVisible();
+    await page.evaluate(() => { window.useLargerBidSample = true; });
+    await page.locator('#ads-load').click();
+    await expect(profitability.locator('#ads-profit-basis')).toContainText('Продано 20 шт.');
+    await cost.fill('200');
+    await calculateProfit.click();
+    await expect(bidAdvice).toContainText('Проверьте более низкую ставку');
+    await expect(bidAdvice).toContainText('13,86 ₽ — 16,83 ₽');
+    await expect(bidAdvice).toContainText('19,80 ₽');
+    await bidAdvice.getByText('Как рассчитан ориентир', { exact: true }).click();
+    await expect(bidAdvice.locator('#ads-bid-advice-method')).toContainText('70–85%');
+    if (output) await bidAdvice.screenshot({ path: join(output, `ozon-ads-bid-advice-${width}.png`) });
+    await cost.fill('201');
+    await expect(bidAdvice).toBeHidden();
     assert.deepEqual(errors, []);
-    console.log(`Chromium desktop ${width}px: CPC statistics, three bids, target DRR, history and appearance toggle — OK`);
+    console.log(`Chromium desktop ${width}px: CPC statistics, profitability, bids, target DRR, history and appearance — OK`);
   } finally {
     await page.close();
   }

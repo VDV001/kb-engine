@@ -2067,7 +2067,8 @@ body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient
 .sh-unit-source { display: block; margin: -1px 0 9px; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
 .sh-unit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sh-unit-fields input:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 1px; }
-.sh-unit output { display: block; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); font-variant-numeric: tabular-nums; color: var(--z-ink); overflow-wrap: anywhere; }
+.sh-unit-metrics { margin-block-start: 10px; overflow-wrap: anywhere; }
+.sh-unit output { display: block; white-space: pre-line; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); font-variant-numeric: tabular-nums; color: var(--z-ink); overflow-wrap: anywhere; }
 .sh-unit output:empty { display: none; }
 body:not(.no-mk-unit) .sh-unit output:not(:empty) { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
 /* «Возможные пропажи» (#580): что сверить в кабинете Ozon. */
@@ -2141,6 +2142,13 @@ body:not(.no-mk-ads) .mk-ads-summary { border-color: transparent; background: li
 .mk-ads-scenario, .mk-ads-history { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); }
 body:not(.no-mk-ads) :is(.mk-ads-scenario, .mk-ads-history) { border-color: transparent; background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--mk1), var(--mk2), var(--mk3)) border-box; }
 :is(.mk-ads-scenario, .mk-ads-history) h3 { margin: 0; font-size: 14px; }
+.ads-profit-results { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19rem, 100%), 1fr)); gap: 12px; min-width: 0; }
+.ads-profit-results > div:not(:empty) { border-top: 1px solid var(--z-rule); padding-top: 8px; min-width: 0; }
+.ads-profit-results h4, .ads-profit-results p { margin: 0 0 6px; }
+.ads-profit-results dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; margin: 0 0 8px; }
+.ads-profit-results dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+#ads-profit-note { color: var(--z-muted); }
+#ads-profit-copy { justify-self: start; }
 .mk-ads-history > summary { cursor: pointer; color: var(--z-ink); font-size: 14px; }
 .mk-ads-history:not([open]) > .mk-ads-history-body { display: none; }
 .mk-ads-history-body, .mk-ads-history-results, .mk-ads-history-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; }
@@ -2426,3 +2434,20 @@ body.no-buttons .chat-note-dialog::before { background: var(--z-rule-2); }
 .pdf-reader [data-pdf="more"] { margin-top: 8px; }
 .body.file-preview-expanded { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 .body.file-preview-expanded > .panel:first-child { display: none; }
+
+
+/* ponytail: the compact preset targets the fixed CPC column order. A freely configurable order needs a shared column schema. */
+body[data-ads-columns="core"] #ads-result :is(th, td):is(
+  :nth-child(3), :nth-child(4), :nth-child(5), :nth-child(7),
+  :nth-child(8), :nth-child(10), :nth-child(14)
+) { display: none; }
+body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
+
+#mk-ads .mk-ads-retry { align-self: start; margin-block: .3rem .65rem; }
+.ads-bid-advice { border-block-start: 1px solid var(--z-rule-2); padding-block-start: 10px; }
+.ads-bid-advice h4, .ads-bid-advice p { margin: 0 0 6px; }
+.ads-bid-advice dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; margin: 8px 0; max-width: 34rem; }
+.ads-bid-advice dt { color: var(--z-muted); }
+.ads-bid-advice dd { margin: 0; overflow-wrap: anywhere; }
+.ads-bid-advice details > summary { cursor: pointer; }
+.ads-bid-advice details > p { margin-block-start: 5px; max-width: 75ch; }

@@ -3283,16 +3283,24 @@ $("#look-header").addEventListener("click", (e) => {
   saveAccents({ ...state.accents, look: { ...(state.accents.look || {}), [b.dataset.hlook]: b.dataset.v } });
 });
 // Сохранения по очереди, как у вкладок; при отказе — перечитать из окна.
-let accentSaves = Promise.resolve();
+let accentSaves = Promise.resolve(), latestAccentSave = 0;
 function saveAccents(next) {
+  const request = ++latestAccentSave;
   state.accents = next;
   applyAccents();
   renderAccents();
-  accentSaves = accentSaves.then(() => native().SetAccents(next)).then(() => showError("")).catch(async (e) => {
+  accentSaves = accentSaves.then(() => native().SetAccents(next)).then(() => {
+    if (request === latestAccentSave) showError("");
+  }).catch(async (e) => {
+    if (request !== latestAccentSave) return;
     showError("Оформление не сохранено: " + errText(e));
-    try { state.accents = await native().Accents(); } catch { /* остается то, что на экране */ }
-    applyAccents();
-    renderAccents();
+    try {
+      const saved = await native().Accents();
+      if (request !== latestAccentSave) return;
+      state.accents = saved;
+      applyAccents();
+      renderAccents();
+    } catch { /* остается то, что на экране */ }
   });
 }
 $("#accent-presets").addEventListener("click", (e) => {
@@ -5152,6 +5160,7 @@ $("#chat-model").addEventListener("submit", async (e) => {
       await native().SetImageSettings(imageURL, imageModel, imageKey);
       $("#img-note").textContent = "";
       await loadImageSettings();
+      refreshOwnImageCard();
     }
     toast("Сохранено", " · настройки моделей");
   } catch (err) {
@@ -5169,6 +5178,7 @@ $("#chat-model").addEventListener("submit", async (e) => {
 const shImg = { on: false, model: "", asked: false }; // подключена ли своя модель изображений; asked — форма уже читалась для карточки
 let savedImageSettings = { url: "", hasKey: false };
 let imageGateway = "";
+let imageSettingsRequest = 0;
 function imageGatewayHost(address) {
   try { return new URL(address).host; } catch { return ""; }
 }
@@ -5199,17 +5209,32 @@ $("#img-preset").addEventListener("change", ({ target }) => {
 });
 $("#img-url").addEventListener("input", syncImagePreset);
 $("#img-name").addEventListener("input", syncImagePreset);
-async function loadImageSettings() {
-  if (!native() || !native().ImageSettings) { $("#img-model").hidden = true; return; }
-  let v = { url: "", model: "", hasKey: false };
-  try { v = await native().ImageSettings(); } catch { /* форма остается пустой */ }
+async function loadImageSettings({ form = true } = {}) {
+  if (!native()?.ImageSettings) { if (form) $("#img-model").hidden = true; return; }
+  const request = ++imageSettingsRequest;
+  shImg.asked = true;
+  let v;
+  try {
+    v = await native().ImageSettings();
+  } catch (err) {
+    if (form && request === imageSettingsRequest) $("#img-note").textContent = "Настройки модели не прочитаны: " + errText(err);
+    return;
+  }
+  if (request !== imageSettingsRequest) return;
+  shImg.on = !!(v.url && v.model && v.hasKey);
+  shImg.model = v.model || "";
+  if (!form) return;
   $("#img-url").value = v.url || ""; $("#img-name").value = v.model || ""; $("#img-key").value = "";
+  $("#img-note").textContent = "";
   maskKey("img-key");
   savedImageSettings = v;
   syncImagePreset();
   $("#img-actions").hidden = !(v.url && v.model);
-  shImg.on = !!(v.url && v.model && v.hasKey); shImg.model = v.model || "";
   $("#acc-v-image").textContent = shImg.on ? shImg.model.replace(/^[^/]+\//, "") : "Не подключена";
+}
+
+function refreshOwnImageCard() {
+  if (sh.v && !$("#mk-shop").hidden && !$("#markets-view").hidden) shCard();
 }
 $("#img-off").addEventListener("click", async () => {
   try {
@@ -5217,6 +5242,7 @@ $("#img-off").addEventListener("click", async () => {
     $("#img-note").textContent = "";
     toast("Отключено", " · модель изображений; ключ стерт из Связки");
     await loadImageSettings();
+    refreshOwnImageCard();
   } catch (err) { $("#img-note").textContent = errText(err); }
 });
 
@@ -7354,6 +7380,8 @@ let adsHistorySeq = 0;
 
 function adsRenderReport(report) {
   adsReport = report;
+  adsProfitCosts.clear();
+  adsProfitOptions([]);
   const summary = $("#ads-summary");
   summary.hidden = !report;
   $("#ads-details").hidden = $("#ads-result").hidden = !report?.rows?.length;
@@ -7389,6 +7417,7 @@ function adsRenderRows(resetBids = false) {
   if (rows.some((r) => r.sku === previous)) select.value = previous;
   $("#ads-scenario").hidden = !rows.length;
   adsHistoryOptions(rows, resetBids);
+  adsProfitOptions(rows);
   if (resetBids || select.value !== previous) adsPrefillScenario();
   else adsResetScenario();
 }
@@ -7497,7 +7526,150 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
   answer.append(item);
 });
 
+// ponytail: затраты действуют для открытого отчета. Для сохранения нужна явная
+// связь кабинетов и версионирование периода затрат.
+const adsProfitCosts = new Map();
+let adsProfitSeq = 0, adsProfitPrompt = "";
+
+function adsProfitOptions(rows) {
+  const section = $("#ads-profitability"), select = $("#ads-profit-sku"), previous = select.value;
+  section.hidden = !rows.length || !native()?.MarketsOzonAdsProfitability;
+  select.replaceChildren(...rows.map((row) => new Option(row.sku, row.sku)));
+  if (rows.some((row) => row.sku === previous)) select.value = previous;
+  adsProfitSelect();
+}
+
+function adsProfitClear() {
+  ++adsProfitSeq;
+  adsProfitPrompt = "";
+  $("#ads-profit-copy").hidden = true;
+  $("#ads-bid-advice").hidden = true;
+  $("[data-profit-product]").replaceChildren();
+  $("[data-profit-campaign]").replaceChildren();
+  $("#ads-profit-note").hidden = true;
+}
+
+function adsProfitSelect() {
+  adsProfitClear();
+  const sku = $("#ads-profit-sku").value;
+  $("#ads-profit-cost").value = adsProfitCosts.get(sku) || "";
+  const row = adsReport?.rows?.find((item) => item.sku === sku);
+  $("#ads-profit-basis").textContent = row
+    ? `SKU ${sku} · ${adsReport.from} — ${adsReport.to} · Продано ${adsCount(row.soldUnits)} шт.`
+    : "";
+}
+
+const adsProfitMoney = (value) => adsMoney(value).replace(/^-/, "−");
+function adsProfitReason(view) {
+  if (view.missing === "cost") return "Задайте затраты на одну проданную единицу для каждого SKU с продажами.";
+  if (view.missing === "attribution") return "В исходных данных нет сопоставимых продаж и количества единиц.";
+  if (view.missing === "no_activity") return "За этот период в отчете нет рекламных расходов и продаж.";
+  return view.limited ? "Менее 10 проданных единиц. Для решения о ставке нужны дополнительные наблюдения." : "";
+}
+
+function adsProfitFacts(view) {
+  return [
+    ["Расход на рекламу", adsProfitMoney(view.spend)],
+    ["Продажи в продвижении", adsProfitMoney(view.sales)],
+    ["ДРР в продвижении", adsPercent(view.drr)],
+    ["Вклад до рекламы", adsProfitMoney(view.contributionBeforeAds)],
+    ["Вклад после рекламы", adsProfitMoney(view.profitAfterAds)],
+  ];
+}
+
+function adsProfitDescription(label, view) {
+  const outcome = { recoups: "Окупается", loss: "Не окупается", insufficient: "Недостаточно данных" };
+  return [label, outcome[view.outcome], ...adsProfitFacts(view).map(([name, value]) => `${name}: ${value}`), adsProfitReason(view)].filter(Boolean);
+}
+
+function adsProfitRender(target, label, view) {
+  const [title, status] = adsProfitDescription(label, view);
+  const facts = adsProfitFacts(view).map(([name, value]) => `<dt>${esc(name)}</dt><dd>${esc(value)}</dd>`).join("");
+  const reason = adsProfitReason(view);
+  target.innerHTML = `<h4>${esc(title)}</h4><p><strong>${esc(status)}</strong></p>
+    <dl>${facts}</dl>${reason ? `<p class="mk-fc-note">${esc(reason)}</p>` : ""}`;
+}
+
+function adsBidAdviceRender(view) {
+  const section = $("#ads-bid-advice");
+  if (!view) return "";
+  const messages = {
+    keep: "Ставка укладывается в расчетный запас",
+    lower: "Проверьте более низкую ставку",
+    missing_bid: "Снимок текущей ставки недоступен",
+    missing_economics: "Нужны затраты и сопоставимые продажи за период отчета",
+    low_sample: `Нужно больше наблюдений. Ориентир появится от ${view.minClicks} кликов и ${view.minUnits} проданных единиц.`,
+    no_margin: "При заданных затратах и объеме нет положительной ставки с запасом.",
+  };
+  const status = messages[view.action];
+  if (!status) return "";
+  const rate = value => value ? adsProfitMoney(value) + " за клик" : "—";
+  const facts = [["Текущая ставка", rate(view.current)]];
+  if (view.breakEven) {
+    facts.push(["Порог безубыточности", rate(view.breakEven)],
+      ["Диапазон для теста", `${adsProfitMoney(view.lower)} — ${rate(view.upper)}`]);
+  }
+  $("#ads-bid-advice-status").textContent = status;
+  $("#ads-bid-advice-values").innerHTML = facts.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value)}</dd>`).join("");
+  const method = `Порог равен вкладу до рекламы, разделенному на наблюдавшиеся клики. Диапазон — ${view.lowerPct}–${view.upperPct}% от порога. Округляем каждую границу вниз до копейки. Продажи, затраты и объем считаем неизменными. Условия аукциона и допустимые ставки проверяйте в кабинете. Для оценки будущей конверсии нужны сопоставимые наблюдения. Изменить ставку можно вручную в Ozon.`;
+  $("#ads-bid-advice-method").textContent = method;
+  section.hidden = false;
+  return ["Ориентир по ставке", status, ...facts.map(([label, value]) => `${label} ${value}`), method].join("\n");
+}
+
+$("#ads-profit-sku").addEventListener("change", adsProfitSelect);
+$("#ads-profit-cost").addEventListener("input", (e) => {
+  adsProfitCosts.set($("#ads-profit-sku").value, e.target.value.trim());
+  adsProfitClear();
+});
+$("#ads-profit-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const report = adsReport, sku = $("#ads-profit-sku").value, app = native(), note = $("#ads-profit-note");
+  if (!report || !sku || !app?.MarketsOzonAdsProfitability) return;
+  adsProfitClear();
+  const seq = adsProfitSeq;
+  const inputs = report.rows.map(({ sku, spend, sales, soldUnits, clicks, currentBid }) => ({
+    sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0, currentBid: currentBid ?? "", soldUnits: Number.isSafeInteger(soldUnits) ? soldUnits : null, costPerUnit: adsProfitCosts.get(sku) || "",
+  }));
+  try {
+    const result = await app.MarketsOzonAdsProfitability(inputs, sku);
+    if (seq !== adsProfitSeq) return;
+    const product = `SKU ${sku}`, campaign = "Вся кампания";
+    adsProfitRender($("[data-profit-product]"), product, result.product);
+    adsProfitRender($("[data-profit-campaign]"), campaign, result.campaign);
+    adsProfitPrompt = ["Объясни этот расчет. Используй только приведенные цифры и укажи ограничения.",
+      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Затраты указаны вручную, расход кампании вычтен один раз.`,
+      ...adsProfitDescription(product, result.product), ...adsProfitDescription(campaign, result.campaign), adsBidAdviceRender(result.bid)].filter(Boolean).join("\n");
+    $("#ads-profit-copy").hidden = false;
+  } catch (err) {
+    if (seq !== adsProfitSeq) return;
+    note.textContent = errText(err);
+    note.hidden = false;
+  }
+});
+
+$("#ads-profit-copy").addEventListener("click", async () => {
+  if (!adsProfitPrompt) return;
+  try {
+    if (window.runtime?.ClipboardSetText) {
+      if (!await window.runtime.ClipboardSetText(adsProfitPrompt)) throw new Error("буфер");
+    } else {
+      await navigator.clipboard.writeText(adsProfitPrompt);
+    }
+    toast("Вопрос скопирован", " · вставьте его в выбранный чат");
+  } catch {
+    toast("Буфер обмена недоступен", " · выделите нужные показатели в расчете", null, "off");
+  }
+});
+
+function adsRetryState(action) {
+  const retry = $("#ads-retry");
+  retry.hidden = !action;
+  retry.onclick = action ? () => void action() : null;
+}
+
 async function openAds() {
+  adsRetryState(null);
   const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
   select.disabled = true;
   $("#ads-load").disabled = true;
@@ -7514,11 +7686,14 @@ async function openAds() {
     select.disabled = !rows.length;
     await adsSelectCabinet();
   } catch (err) {
-    if (seq === adsSeq) note.textContent = errText(err);
+    if (seq !== adsSeq) return;
+    note.textContent = errText(err);
+    adsRetryState(openAds);
   }
 }
 
 async function adsSelectCabinet() {
+  adsRetryState(null);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
   $("#ads-load").disabled = true;
@@ -7542,8 +7717,10 @@ async function adsSelectCabinet() {
     $("#ads-to").value = yesterday.toISOString().slice(0, 10);
     $("#ads-from").value = new Date(yesterday.getTime() - 6 * 86400000).toISOString().slice(0, 10);
   }
-  if (list.status === "rejected") note.textContent = errText(list.reason);
-  else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
+  if (list.status === "rejected") {
+    note.textContent = errText(list.reason);
+    adsRetryState(adsSelectCabinet);
+  } else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
   else if (loading.status === "rejected") note.textContent = errText(loading.reason);
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
@@ -8474,22 +8651,43 @@ function shInfoCard(p) {
 // Платно по его ключу; цена шлюза у каждой модели своя, окно ее заранее не знает,
 // поэтому кнопка говорит об этом прямо, а итог вызова виден в «Статистике».
 function shOwnCard(t, sku) {
-  if (!shImg.asked && native() && native().ImageSettings) { shImg.asked = true; loadImageSettings().then(() => { if (sh.v) shCard(); }); }
-  if (!shImg.on) return `<div class="note">Своя модель изображений: подключите в «Чат и модель» — адрес, имя и ключ.</div>`;
+  if (!shImg.asked && native()?.ImageSettings) loadImageSettings({ form: false }).then(refreshOwnImageCard);
+  if (!shImg.on) return native()?.ImageSettings
+    ? `<p class="note">Подключите шлюз и свой API-ключ для генерации.</p><button class="btn" type="button" data-sh-own="settings" data-sku="${sku}">Настроить свою модель</button>`
+    : `<p class="note">Своя модель изображений настраивается в окне DVK.</p>`;
   const empty = !(t.ownPrompt ?? t.prompt ?? "").trim();
   return `<div class="sh-title-h">Своя модель · ${esc(shImg.model)}</div>` +
-    `<textarea class="sh-info-prompt" data-sh-own-prompt rows="4" placeholder="Что нарисовать: фон, 3–4 преимущества товара крупным текстом">${esc(t.ownPrompt ?? t.prompt ?? "")}</textarea>` +
+    `<textarea class="sh-info-prompt" data-sh-own-prompt aria-label="Задание для своей модели" rows="4" placeholder="Что нарисовать: фон, 3–4 преимущества товара крупным текстом">${esc(t.ownPrompt ?? t.prompt ?? "")}</textarea>` +
     `<button class="btn mk-main" type="button" data-sh-own="gen" data-sku="${sku}"${t.ownBusy || empty ? " disabled" : ""}${mkTip("Нарисовать своей моделью", "платно: спишется по Вашему ключу, цену кадра назначает шлюз и окно ее заранее не знает; итог виден в «Статистике»; главное фото карточки уйдет модели как образец")}>${t.ownBusy ? "Рисую…" : "Нарисовать своей моделью"}</button>` +
     (t.ownErr ? `<div class="note">${esc(t.ownErr)}</div>` : "") +
-    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью"><button class="btn" type="button" data-sh-own="save" data-sku="${sku}">Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
+    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><button class="btn" type="button" data-sh-own="save" data-sku="${sku}">Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
 }
+function shOwnImageStatus(event) {
+  const img = event.target;
+  if (!(img instanceof HTMLImageElement) || !img.hasAttribute("data-sh-own-image")) return;
+  const note = img.nextElementSibling;
+  const { naturalWidth: w, naturalHeight: h } = img;
+  if (!w || !h) {
+    note.textContent = "Размер файла не определен.";
+    return;
+  }
+  const size = `${w} × ${h} px`;
+  note.textContent = w * 4 === h * 3
+    ? size + " · Пропорция 3:4."
+    : size + " · Перед загрузкой в Ozon приведите изображение к пропорции 3:4.";
+}
+$("#sh-card").addEventListener("load", shOwnImageStatus, true);
+$("#sh-card").addEventListener("error", shOwnImageStatus, true);
 document.addEventListener("input", (e) => {
   if (!e.target.matches("[data-sh-own-prompt]")) return;
-  const p = sh.v && sh.v.products[sh.sel], t = p && shInfo.get(shInfoKey(p));
-  if (!t) return;
-  const was = !(t.ownPrompt ?? t.prompt ?? "").trim();
+  const p = sh.v && sh.v.products[sh.sel];
+  if (!p) return;
+  const key = shInfoKey(p);
+  const t = shInfo.get(key) || {};
+  shInfo.set(key, t);
   t.ownPrompt = e.target.value;
-  if (was !== !t.ownPrompt.trim()) { const pos = e.target.selectionStart; shCard(); const ta = document.querySelector("[data-sh-own-prompt]"); if (ta) { ta.focus(); ta.setSelectionRange(pos, pos); } }
+  const generate = $("#sh-card [data-sh-own=gen]");
+  generate.disabled = !!t.ownBusy || !t.ownPrompt.trim();
 });
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("[data-sh-own]");
@@ -8497,6 +8695,14 @@ document.addEventListener("click", async (e) => {
   hideTip();
   const p = sh.v && sh.v.products[sh.sel], sku = b.dataset.sku;
   if (!p || p.sku !== sku) return;
+  if (b.dataset.shOwn === "settings") {
+    await openSettings("chat");
+    if (panel.dataset.view === "chat" && settingsOpen()) {
+      $("#img-model").open = true;
+      $("#img-preset").focus();
+    }
+    return;
+  }
   const t = shInfo.get(shInfoKey(p)) || {};
   shInfo.set(shInfoKey(p), t);
   if (b.dataset.shOwn === "save") {
@@ -8881,7 +9087,7 @@ const shUnitScenarios = new Map();
 const shUnitFields = [
   ["price", "Цена продажи", "₽", true], ["cost", "Себестоимость", "₽", true],
   ["commission", "Комиссия", "%"], ["acquiring", "Эквайринг", "%"],
-  ["logistics", "Логистика", "₽"],
+  ["logistics", "Логистика", "₽"], ["lastMile", "Последняя миля отдельно", "₽"],
   ["storage", "Хранение", "₽"], ["returns", "Резерв на возвраты", "₽"],
   ["advertising", "Реклама (ДРР)", "%"], ["tax", "Налог", "%"],
 ];
@@ -8897,9 +9103,17 @@ function shUnitCPC(p, report) {
   const ratio = Number(row.spend) / p.money.sales * 100;
   return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
 }
-const shUnitResult = (result) => result
-  ? `Прибыль на штуку: ${shUnitDecimal(result.profit)} ₽ · Маржа: ${shUnitDecimal(result.margin)} %`
-  : "";
+function shUnitResult(result) {
+  if (!result) return "";
+  const roi = result.roi ? `${shUnitDecimal(result.roi)} %` : `— (${result.roiUnavailable || "нет данных"})`;
+  const breakEven = result.breakEven ? `${shUnitDecimal(result.breakEven)} ₽` : `— (${result.breakEvenReason || "нет данных"})`;
+  return [
+    `Прибыль на штуку: ${shUnitDecimal(result.profit)} ₽`,
+    `Маржа: ${shUnitDecimal(result.margin)} %`,
+    `ROI: ${roi}`,
+    `Цена безубыточности: ${breakEven}`,
+  ].join("\n");
+}
 
 function shRememberUnitOpen() {
   const form = $("#sh-card form[data-sh-unit]");
@@ -8963,14 +9177,20 @@ function shUnitEconomicsCard(p) {
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
       <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
-      <p class="note">При смене прямой логистики резерв пересчитывается до ручной правки.</p>
+      <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
-      ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
+      ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
         <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
       </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(shUnitAnswer(state, fields))}</output>
+      <details class="sh-unit-metrics">
+        <summary>Как считаются ROI и цена безубыточности</summary>
+        <p class="note">Расчет на одну выкупленную штуку. Прибыль равна цене за вычетом себестоимости, фиксированных расходов и процентных удержаний. ROI = прибыль ÷ себестоимость × 100%. При нулевой себестоимости он не определен.</p>
+        <p class="note">Цена безубыточности — порог, начиная с которого при тех же расходах прибыль нулевая или положительная. Если цена задана в копейках, удержание = округление(цена × ставка в базисных пунктах ÷ 10 000) до ближайшей копейки, половины вверх. Сумма ставок от 100% не оставляет положительной доли от роста цены, поэтому такой порог не рассчитывается.</p>
+        <p class="note">Калькулятор использует резерв на возвраты из формы. Он не прогнозирует будущий выкуп или спрос после изменения цены.</p>
+      </details>
     </form></details>`;
 }
 
@@ -9190,7 +9410,8 @@ $("#sh-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.targ
 const MK_ANIMS = [["full", "перелив при наведении"], ["none", "без анимации"]];
 const MK_CHARTS = [["line", "линия"], ["area", "линия с заливкой"]];
 const MK_DENSE = [["normal", "обычные"], ["dense", "плотные"]];
-const MK_KEYS = ["grad", "anim", "chart", "dense", "c1", "c2", "c3"];
+const MK_ADS_COLUMNS = [["all", "Все показатели"], ["core", "Основные"]];
+const MK_KEYS = ["grad", "anim", "chart", "dense", "ads-columns", "c1", "c2", "c3"];
 const MK_PLATFORMS = { ozon: "Ozon", yandex: "Яндекс Маркет", wb: "Wildberries" };
 const MK_PALETTES = { ...MH_GRADS, emerald: "Изумруд", plum: "Слива", "brand-yandex": "Яндекс Маркет", "brand-wb": "Wildberries" };
 const MK_DEFAULT_GRAD = { ozon: "spectrum", yandex: "brand-yandex", wb: "brand-wb" };
@@ -9213,6 +9434,7 @@ function mkLook(market = mkPlatform()) {
     anim: pick("anim", MK_ANIMS.map(([key]) => key), "full"),
     chart: pick("chart", MK_CHARTS.map(([key]) => key), "line"),
     dense: pick("dense", MK_DENSE.map(([key]) => key), "normal"),
+    adsColumns: pick("ads-columns", MK_ADS_COLUMNS.map(([key]) => key), "all"),
     c1: savedStart ? val("c1") : brandColor(1, "#e8b84a"),
     c2: end,
     // У ранее сохраненного двухцветного градиента сохраняется прежняя середина.
@@ -9222,6 +9444,7 @@ function mkLook(market = mkPlatform()) {
 function mkApply(L = mkLook()) {
   const st = document.body.style, b = document.body.dataset;
   b.mk = L.grad; b.mka = L.anim; b.mkc = L.chart; b.mkd = L.dense;
+  b.adsColumns = L.adsColumns;
   for (const [i, v] of [[1, L.c1], [2, L.c3], [3, L.c2]]) {
     if (L.grad === "custom") st.setProperty("--mk" + i, v); else st.removeProperty("--mk" + i);
   }
@@ -9234,11 +9457,13 @@ function renderLookMarkets() {
   const grads = Object.entries(MK_PALETTES).map(([g, n]) => chip("grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c3},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
   const colors = L.grad === "custom" ? `<label class="muted">Первый акцент <input type="color" data-mc="c1" value="${L.c1}"${dis}></label> <label class="muted">Дополнительный цвет <input type="color" data-mc="c3" value="${L.c3}"${dis}></label> <label class="muted">Второй акцент <input type="color" data-mc="c2" value="${L.c2}"${dis}></label>` : "";
   const chart = mkLookPlatform === "ozon" ? `<div class="row"><span>График сезона</span><div class="opts">${MK_CHARTS.map(([v,n]) => chip("chart",v,n,L.chart === v)).join("")}</div></div>` : "";
+  const adsColumns = mkLookPlatform === "ozon" ? `<div class="row"><span>Колонки рекламы</span><div class="opts" role="group" aria-label="Колонки рекламы Ozon">${MK_ADS_COLUMNS.map(([value, label]) => chip("ads-columns", value, label, L.adsColumns === value)).join("")}</div></div>` : "";
   host.innerHTML = `
     <div class="row"><span>Площадка</span><div class="opts" role="group" aria-label="Оформление площадки">${platforms}</div></div>
     <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}</div></div>
     <div class="row"><span>Анимация</span><div class="opts">${MK_ANIMS.map(([v, n]) => chip("anim", v, n, L.anim === v)).join("")}</div></div>
     ${chart}
+    ${adsColumns}
     <div class="row"><span>Строки таблицы</span><div class="opts">${MK_DENSE.map(([v, n]) => chip("dense", v, n, L.dense === v)).join("")}</div></div>
     <div class="row"><span></span><div class="opts"><button class="look-chip" type="button" data-ml-reset${dis}>Сбросить вид площадки</button>
       <span class="muted">Акценты отдельных элементов можно выключить в списке выше.</span></div></div>`;

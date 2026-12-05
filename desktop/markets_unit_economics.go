@@ -23,8 +23,12 @@ type unitEconomicsInput struct {
 }
 
 type unitEconomicsView struct {
-	Profit string `json:"profit"`
-	Margin string `json:"margin"`
+	Profit          string `json:"profit"`
+	Margin          string `json:"margin"`
+	ROI             string `json:"roi,omitempty"`
+	ROIUnavailable  string `json:"roiUnavailable,omitempty"`
+	BreakEven       string `json:"breakEven,omitempty"`
+	BreakEvenReason string `json:"breakEvenReason,omitempty"`
 }
 
 var unitPercent = regexp.MustCompile(`^[0-9]+([.,][0-9]{1,2})?$`)
@@ -80,5 +84,20 @@ func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, e
 	if err != nil {
 		return unitEconomicsView{}, err
 	}
-	return unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}, nil
+	return viewUnitEconomics(result), nil
+}
+
+func viewUnitEconomics(result *domain.UnitEconomics) unitEconomicsView {
+	view := unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}
+	if roi, ok := result.ROI(); ok {
+		view.ROI = strconv.FormatFloat(roi, 'f', 2, 64)
+	} else {
+		view.ROIUnavailable = "себестоимость равна нулю"
+	}
+	if price, err := result.BreakEvenPrice(); err == nil {
+		view.BreakEven = price.String()
+	} else {
+		view.BreakEvenReason = err.Error()
+	}
+	return view
 }
