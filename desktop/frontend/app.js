@@ -7637,6 +7637,7 @@ async function shCabinets() {
   sel.innerHTML = rows.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("");
   if (rows.some((c) => c.id === cur)) sel.value = cur;
   sel.hidden = rows.length < 2;
+  shImportReportButton();
   return rows;
 }
 async function openShop() {
@@ -7839,6 +7840,7 @@ function shRender() {
   if (v) $("#sh-file").dataset.tipB = shSourceLine(v) + " · " + $("#sh-file").dataset.tipB; // строка обрезана — полностью здесь
   shPeriodRender();
   $("#sh-costs").hidden = !shOzon();
+  shImportReportButton();
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
   if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = true);
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();
@@ -8678,25 +8680,102 @@ $("#mk-shop").addEventListener("change", async (e) => {
 // shApplyCosts пересчитывает прибыль на месте: артикул → рубли, null — убрать.
 function shApplyCosts(costs) {
   for (const p of sh.v.products) {
-    if (!(p.article in costs)) continue;
+    if (!Object.hasOwn(costs, p.article)) continue;
     const unit = costs[p.article], m = (p.money ||= { units: 0, sales: 0, commission: 0, delivery: 0, partners: 0, other: 0, total: 0, unitCost: 0, hasCost: false, cost: 0 });
     Object.assign(m, { unitCost: unit ?? 0, hasCost: unit !== null, cost: unit !== null ? unit * Math.max(m.units, 0) : 0 });
     p.profit = unit !== null && (m.units || m.total) ? m.total - m.cost : null;
   }
   shTable();
 }
-$("#sh-costs").addEventListener("click", async () => {
+
+// Просмотр работает с сохраненным результатом, отдельно от загрузки CSV/XLSX.
+const shImportDialog = $("#sh-import-report"), shImportStatus = $("#sh-import-status"), shImportBody = $("#sh-import-body");
+const shImportID = $("#sh-import-id"), shImportOpen = $("#sh-import-report-open");
+const shImportStates = new Map([["applied", "Применено"], ["rejected", "Отклонено"], ["superseded", "Заменено поздней строкой"]]);
+const shImportView = { seq: 0, cabinet: "", opener: null };
+const shImportCabinet = () => shOzon() ? sh.v.path : $("#sh-cab").value;
+function shImportReportButton() {
+  shImportOpen.hidden = !shImportCabinet() || !native()?.MarketsCostImportReport;
+}
+function shImportRender(report) {
+  const date = new Date(report.createdAt);
+  const created = Number.isNaN(date.getTime()) ? "" : ` · ${date.toLocaleString("ru", { dateStyle: "short", timeStyle: "short" })}`;
+  const rows = report.rows || [];
+  const superseded = rows.filter((row) => row.status === "superseded").length;
+  const rowView = (row) => {
+    const value = row.value == null || row.value === "" ? "" : ` ${esc(String(row.value))} ₽`;
+    const retained = row.status === "rejected" && value ? `<small>Осталось${value}</small>` : "";
+    const status = shImportStates.get(row.status) || "Неизвестный результат";
+    return `<li data-status="${esc(String(row.status))}"><div><small>Строка ${fmt(row.line)}</small><b>${esc(row.article || "Без артикула")}</b></div>
+      <div><small>Из файла</small>${esc(row.raw || "—")}</div>
+      <div><b class="sh-import-state">${status}${row.status === "applied" ? value : ""}</b>${row.reason ? `<small>${esc(row.reason)}</small>` : ""}${retained}</div></li>`;
+  };
+  shImportBody.innerHTML = `<p class="sh-import-meta">Отчет <code>${esc(report.id)}</code>${esc(created)}</p>
+    <p class="sh-import-counts">Применено ${fmt(report.applied)} из ${fmt(rows.length)} строк · Отклонено ${fmt(report.rejected)}${superseded ? ` · Заменено ${fmt(superseded)}` : ""}</p>
+    <ul class="sh-import-rows">${rows.map(rowView).join("")}</ul>`;
+  shImportBody.hidden = false;
+  shImportBody.scrollTop = 0;
+}
+async function shImportRead(id) {
+  const seq = ++shImportView.seq;
+  const current = () => shImportDialog.open && seq === shImportView.seq;
+  shImportBody.hidden = true;
+  shImportStatus.textContent = "Открываю сохраненный отчет…";
+  try {
+    const report = await native().MarketsCostImportReport(shImportView.cabinet, id);
+    if (!current()) return;
+    shImportStatus.textContent = report ? "" : id ? "Отчет с таким номером не найден в этом кабинете." : "Отчетов об импорте пока нет.";
+    if (report) shImportRender(report);
+  } catch (err) {
+    if (current()) shImportStatus.textContent = `Не удалось открыть отчет: ${errText(err)}`;
+  }
+}
+function shImportShow(cabinet, opener, report) {
+  if (!cabinet || shImportDialog.open) return;
+  shImportView.cabinet = cabinet;
+  shImportView.opener = opener;
+  shImportID.value = report?.id || "";
+  shImportStatus.textContent = "";
+  shImportBody.hidden = true;
+  shImportDialog.showModal();
+  if (report) shImportRender(report);
+  else shImportRead("");
+}
+shImportOpen.addEventListener("click", () => { hideTip(); shImportShow(shImportCabinet(), shImportOpen); });
+shImportDialog.addEventListener("keydown", (e) => { if (e.key === "Escape") e.stopPropagation(); });
+shImportDialog.addEventListener("close", () => { shImportView.seq++; shImportView.opener?.focus(); });
+$("#sh-import-latest").addEventListener("click", () => { shImportID.value = ""; shImportRead(""); });
+$("#sh-import-lookup").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const id = shImportID.value.trim();
+  if (id) shImportRead(id);
+  else { shImportStatus.textContent = "Укажите номер отчета."; shImportID.focus(); }
+});
+
+$("#sh-costs").addEventListener("click", async (e) => {
   hideTip();
   if (!shOzon() || !native() || !native().MarketsImportCosts) return;
-  let p = "";
-  try { p = await native().MarketsPickFileTitled("Себестоимость: колонки «Артикул» и «Себестоимость»"); } catch (err) { return mkErr("Файл не выбран: " + errText(err)); }
-  if (!p) return;
+  const cabinet = sh.v.path, button = e.currentTarget;
+  const sameCabinet = () => shOzon() && sh.v.path === cabinet;
+  button.disabled = true;
   try {
-    const r = await native().MarketsImportCosts(sh.v.path, p);
-    const bad = r.problems.length ? ` · не принято ${r.problems.length}: строка ${r.problems[0].row} — ${r.problems[0].reason}` : "";
-    toast("Себестоимость", ` · принято ${fmt(r.read)} артикулов${bad}`, null, r.problems.length ? "bad" : "");
-    shApplyCosts(r.costs || {}); // на месте, без новой загрузки кабинета (ревью #598)
-  } catch (err) { mkErr("Себестоимость не прочитана: " + errText(err)); }
+    let path;
+    try { path = await native().MarketsPickFileTitled("Себестоимость: колонки «Артикул» и «Себестоимость»"); }
+    catch (err) { return mkErr("Файл не выбран: " + errText(err)); }
+    if (!path || !sameCabinet()) return;
+    const result = await native().MarketsImportCosts(cabinet, path);
+    if (!sameCabinet()) return;
+    const problems = result.problems || [];
+    const rejected = result.report?.rejected ?? problems.length;
+    const summary = ` · применено ${fmt(result.read)}${rejected ? ` · пропущено ${fmt(rejected)}` : ""}`;
+    toast("Себестоимость", summary, null, rejected ? "bad" : "");
+    shApplyCosts(result.costs || {}); // на месте, без новой загрузки кабинета (ревью #598)
+    if (result.report && !$("#mk-shop").hidden && !$("#markets-view").hidden) {
+      button.disabled = false;
+      shImportShow(cabinet, button, result.report);
+    }
+  } catch (err) { if (sameCabinet()) mkErr("Себестоимость не прочитана: " + errText(err)); }
+  finally { button.disabled = false; }
 });
 $("#mk-shop").addEventListener("click", (e) => {
   const c = e.target.closest("[data-sh-issue]");

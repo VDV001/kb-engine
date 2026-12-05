@@ -30,21 +30,33 @@ var (
 
 // Read returns the rows of the first sheet (xlsx) or of the file (csv).
 func Read(path string) ([][]string, error) {
+	rows, _, err := read(path, false)
+	return rows, err
+}
+
+// ReadWithLines supplies physical starting lines for CSV records. For xlsx,
+// lines is nil: its rows already track the original worksheet positions.
+func ReadWithLines(path string) (rows [][]string, lines []int, err error) {
+	return read(path, true)
+}
+
+func read(path string, withLines bool) ([][]string, []int, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".xlsx" && ext != ".csv" {
-		return nil, fmt.Errorf("%w: %s", ErrUnsupported, filepath.Base(path))
+		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupported, filepath.Base(path))
 	}
 	st, err := os.Stat(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if st.Size() > MaxBytes {
-		return nil, ErrTooBig
+		return nil, nil, ErrTooBig
 	}
 	if ext == ".csv" {
-		return readCSV(path)
+		return readCSV(path, withLines)
 	}
-	return readXLSX(path)
+	rows, err := readXLSX(path)
+	return rows, nil, err
 }
 
 // readXLSX reads the first sheet; числа — как записаны в ячейке, без формата
@@ -64,22 +76,39 @@ func readXLSX(path string) ([][]string, error) {
 
 // readCSV reads a csv in UTF-8 (BOM is dropped) or Windows-1251, as Russian
 // services and Excel save it.
-func readCSV(path string) ([][]string, error) {
+func readCSV(path string, withLines bool) ([][]string, []int, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(b) {
 		if b, err = charmap.Windows1251.NewDecoder().Bytes(b); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	r := csv.NewReader(bytes.NewReader(b))
 	r.Comma = delimiter(b)
 	r.FieldsPerRecord = -1 // у строк итога и заголовка отчета колонок меньше
 	r.LazyQuotes = true
-	return r.ReadAll()
+	if !withLines {
+		rows, err := r.ReadAll()
+		return rows, nil, err
+	}
+	var rows [][]string
+	var lines []int
+	for {
+		row, err := r.Read()
+		if errors.Is(err, io.EOF) {
+			return rows, lines, nil
+		}
+		if err != nil {
+			return nil, nil, err
+		}
+		line, _ := r.FieldPos(0)
+		rows = append(rows, row)
+		lines = append(lines, line)
+	}
 }
 
 // sniffLines — сколько строк сверху смотреть, решая разделитель: над таблицей

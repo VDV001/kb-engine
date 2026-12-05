@@ -126,33 +126,78 @@ func OzonSKUEconomy(acc []OzonAccrual, costOf func(sku string) (domain.Money, bo
 // ErrNoCostColumns — в таблице нет колонок «артикул» и «себестоимость».
 var ErrNoCostColumns = errors.New("в таблице нет колонок «артикул» и «себестоимость»")
 
+// CostRowStatus is the disposition of a row in a cost import.
+type CostRowStatus string
+
+const (
+	CostApplied    CostRowStatus = "applied"
+	CostRejected   CostRowStatus = "rejected"
+	CostSuperseded CostRowStatus = "superseded"
+)
+
+// CostRow describes the source row and its effect on the final import.
+type CostRow struct {
+	Line, SupersededBy int
+	Article, Raw       string
+	Status             CostRowStatus
+	Value              domain.Money
+	Reason             string
+}
+
+// CostSheet includes the accepted values, the original warnings and the
+// disposition of every nonblank row below the header.
+type CostSheet struct {
+	Costs    map[string]domain.Money
+	Problems []Problem
+	Rows     []CostRow
+}
+
 // ReadCosts reads a cost table: строка заголовка с колонками «артикул» и
 // «себестоимость», дальше по строке на артикул. Сумма — как ее пишет человек
 // («1 250,50 ₽») или число из Excel (до копейки). Номера строк — с 1, как в Excel.
 func ReadCosts(rows [][]string) (map[string]domain.Money, []Problem, error) {
+	sheet, err := ReadCostSheet(rows)
+	return sheet.Costs, sheet.Problems, err
+}
+
+// ReadCostSheet parses the costs and records rejected and superseded rows.
+func ReadCostSheet(rows [][]string) (CostSheet, error) {
 	h, ac, cc := costHeader(rows)
 	if h < 0 {
-		return nil, nil, ErrNoCostColumns
+		return CostSheet{}, ErrNoCostColumns
 	}
-	out, seen := map[string]domain.Money{}, map[string]int{}
-	var probs []Problem
+	out := CostSheet{Costs: map[string]domain.Money{}}
+	accepted := map[string]int{}
 	for i := h + 1; i < len(rows); i++ {
-		art, raw := strings.TrimSpace(cell(rows[i], ac)), strings.TrimSpace(cell(rows[i], cc))
-		if art == "" && raw == "" {
+		raw := cell(rows[i], cc)
+		art, value := strings.TrimSpace(cell(rows[i], ac)), strings.TrimSpace(raw)
+		if art == "" && value == "" {
 			continue
 		}
-		m, why := costOf(art, raw, true)
+		line := i + 1
+		m, why := costOf(art, value, true)
+		record := CostRow{Line: line, Article: art, Raw: raw, Value: m}
 		if why != "" {
-			probs = append(probs, Problem{Row: i + 1, Reason: why})
-			continue
+			out.Problems = append(out.Problems, Problem{Row: line, Reason: why})
+			record.Status, record.Reason = CostRejected, why
+		} else {
+			if prev, dup := accepted[art]; dup {
+				previous := &out.Rows[prev]
+				out.Problems = append(out.Problems, Problem{Row: line, Reason: fmt.Sprintf("артикул «%s» уже был в строке %d — взята эта строка", art, previous.Line)})
+				previous.Status = CostSuperseded
+			}
+			accepted[art] = len(out.Rows)
+			out.Costs[art] = m
+			record.Status = CostApplied
 		}
-		if prev, dup := seen[art]; dup {
-			probs = append(probs, Problem{Row: i + 1, Reason: fmt.Sprintf("артикул «%s» уже был в строке %d — взята эта строка", art, prev)})
-		}
-		seen[art] = i + 1
-		out[art] = m
+		out.Rows = append(out.Rows, record)
 	}
-	return out, probs, nil
+	for i, row := range out.Rows {
+		if row.Status == CostSuperseded {
+			out.Rows[i].SupersededBy = out.Rows[accepted[row.Article]].Line
+		}
+	}
+	return out, nil
 }
 
 // costHeader finds the header row and its two columns; -1 — нет. Из колонок

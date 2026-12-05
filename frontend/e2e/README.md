@@ -34,6 +34,7 @@ npm --prefix frontend run build
 NODE_PATH="$runner/node_modules" node frontend/e2e/local-finances.cjs
 NODE_PATH="$runner/node_modules" node frontend/e2e/ozon-ads.cjs
 NODE_PATH="$runner/node_modules" node frontend/e2e/unit-economics.cjs
+NODE_PATH="$runner/node_modules" node frontend/e2e/cost-import-report.cjs
 NODE_PATH="$runner/node_modules" node frontend/e2e/storage-locations.cjs
 ```
 
@@ -42,3 +43,6 @@ NODE_PATH="$runner/node_modules" node frontend/e2e/storage-locations.cjs
 ширины и сворачивание карточки в магазине Ozon. Запись журнала на диск отдельно проверяет тест
 `TestLocalFinancesWritesAndReopensJournal` в `cmd/kbengine`. Системные окна Finder
 и Проводника и реальный рекламный кабинет требуют отдельного живого прогона.
+
+`cost-import-report.cjs` проверяет открытие отчета после импорта, вид строк с
+разными результатами и повторное открытие по номеру после перезапуска без CSV.
