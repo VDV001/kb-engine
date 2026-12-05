@@ -211,7 +211,7 @@ async function waitForIndex() {
   const screen = $("#indexing");
   let shown = false;
   for (;;) {
-    const r = await api("/api/files/search?q=kb&limit=1").catch(() => ({ status: 0 }));
+    const r = await fileSearchResponse("/api/files/search?q=kb&limit=1");
     if (r.status === 200) {
       if (shown) await countUp($("#indexing-count"), r.body.indexed);
       if (shown) { screen.classList.add("leave"); setTimeout(() => (screen.hidden = true), 500); }
@@ -219,18 +219,11 @@ async function waitForIndex() {
       return;
     }
     if (r.status === 500) {
-      // Сборка упала: «еще собирается» тут было бы враньем, показываем причину.
-      const why = await fetch("/api/files/search?q=kb&limit=1").then((x) => x.text()).catch(() => "");
-      screen.hidden = false;
-      $(".indexing-main .eyebrow").textContent = "Индекс не собрался";
-      $("#indexing-count").textContent = "—";
-      $(".indexing-bar").hidden = true;
-      $("#indexing-note").textContent = why.trim() || "Причина неизвестна";
-      // Экран закрывает кнопку настроек — даем выход прямо с него.
-      $("#indexing-settings").hidden = false;
-      return;
+      // Сбой файлового индекса не закрывает поиск по каталогу и серверам.
+      setIndexed(0, 0, null, r.message || "причина неизвестна");
     }
-    if (!shown && r.status === 503) { screen.hidden = false; shown = true; }
+    if (!r.building) { screen.hidden = true; return; }
+    if (!shown) { screen.hidden = false; shown = true; }
     await sleep(350);
   }
 }
@@ -307,67 +300,110 @@ if (native()) native().Tabs().then((t) => { state.tabs = t || []; refreshTabs();
 
 // --- Поиск ---------------------------------------------------------------------
 let timer;
+let inflight; // запросы прошлой буквы: отменяются, и Go перестает ждать серверы
 $("#q").addEventListener("input", (e) => {
   clearTimeout(timer);
-  timer = setTimeout(() => search(e.target.value.trim()), 110);
+  const q = e.target.value.trim();
+  // Ответ прежнего запроса может прийти до истечения задержки ввода.
+  if (q !== state.q) {
+    inflight?.abort();
+    state.seq++;
+  }
+  timer = setTimeout(() => search(q), 110);
 });
+$("#search-retry").addEventListener("click", () => search($("#q").value.trim()));
+$("#search-everywhere").addEventListener("click", () => { state.filter = null; pickTab("all"); });
 
-let inflight; // запросы прошлой буквы: отменяются, и Go перестает ждать серверы
 async function search(q) {
-  // Новый запрос снимает фильтр источника: иначе выбранный источник, не
-  // нашедший ничего по новому слову, прятал бы и файлы, и остальные источники.
-  if (q !== state.q) { state.filter = null; hlCache.clear(); }
+  clearTimeout(timer);
+  const changed = q !== state.q;
+  if (changed) {
+    state.filter = null;
+    state.kb = [];
+    state.files = [];
+    state.sources = [];
+    state.dupes = 0;
+    state.searchOutcome = null;
+    state.sel = 0;
+    hlCache.clear();
+    previewSeq++;
+    showEmpty();
+  }
   state.q = q;
-  if (inflight) inflight.abort();
+  inflight?.abort();
   inflight = new AbortController();
   const signal = inflight.signal;
   const seq = ++state.seq;
-  // HEAD на ветке — текущий запрос, как текущий шаг на сайте.
   $("#branch-label").textContent = q ? `find «${q.length > 40 ? q.slice(0, 40) + "…" : q}»` : "поиск";
-  if (!q) { $("#app").classList.remove("busy"); state.kb = []; state.files = []; state.sources = []; render(); showEmpty(); return; }
+  $("#app").classList.toggle("busy", Boolean(q));
+  render();
+  if (!q) return;
+
   const enc = encodeURIComponent(q);
-  $("#app").classList.add("busy");
-  const [kb, files] = await Promise.all([
-    searchSources(enc, signal),
-    api(`/api/files/search?q=${enc}&limit=60`, signal).catch(() => ({ body: null })),
-  ]);
+  const [kb, files] = await Promise.all([searchSources(enc, signal), searchFiles(enc, signal)]);
   if (seq !== state.seq) return; // пришел ответ на устаревший запрос
   $("#app").classList.remove("busy");
+  state.searchOutcome = { catalog: kb.status, files: files.status };
   // Записей от источника не больше 40: Go склеивает дубли по всему найденному
-  // и только потом режет, поэтому фильтр по нижнему источнику показывает его
-  // записи, а не пустоту.
+  // и только потом режет, поэтому фильтр по нижнему источнику показывает его записи.
   state.kb = kb.hits.map((h) => ({ ...h.entry, _src: h.source }));
   state.sources = kb.sources;
-  state.dupes = kb.dupes || 0;
+  state.dupes = kb.dupes;
   if (state.filter && !kb.sources.some((s) => s.id === state.filter && !s.error)) state.filter = null;
-  // Файл выдачи помечен своей папкой-источником — по ней строка источников
-  // считает «показано» и фильтрует. Вложенных папок нет (checkNested), поэтому
-  // папка у файла одна.
+  // Вложенных папок нет (checkNested), поэтому папка у файла одна.
   const roots = kb.sources.filter((x) => x.kind === "folder" && x.root);
-  state.files = ((files.body && files.body.hits) || []).map((f) => ({ ...f, _src: folderOf(f.path, roots) }));
+  state.files = files.hits.map((f) => ({ ...f, _src: folderOf(f.path, roots) }));
   state.sel = 0;
   render();
 }
 
+async function fileSearchResponse(path, signal) {
+  try {
+    const r = await fetch(path, { signal });
+    if (r.ok) return { status: r.status, body: await r.json() };
+    const message = (r.status === 500 || r.status === 503) ? (await r.text()).trim() : "";
+    // ponytail: HTTP-маршрут отдаёт текст ErrNotBuilt. Если формат ответа
+    // изменится, состояние надо передавать стабильным кодом в API.
+    return { status: r.status, message, building: r.status === 503 && message === "file index is still building" };
+  } catch {
+    return { status: 0 };
+  }
+}
+
+async function searchFiles(enc, signal) {
+  const r = await fileSearchResponse(`/api/files/search?q=${enc}&limit=60`, signal);
+  if (Array.isArray(r.body?.hits)) return { status: "ok", hits: r.body.hits };
+  if (r.building) return { status: "building", hits: [] };
+  return { status: r.status === 404 && !native() ? "unsupported" : "unavailable", hits: [] };
+}
+
 // folderOf returns the id of the folder source that holds path, "" if none.
-// ponytail: граница папки повторяет countUnder из Go (с «/» вместо
-// filepath.Separator). Потолок: правка одной стороны разведет «показано» и
-// «найдено». Путь: id источника у каждого файла в ответе окна.
+// ponytail: граница папки повторяет countUnder из Go. Потолок: правка одной
+// стороны разведет «показано» и «найдено». Путь: id источника в ответе окна.
 function folderOf(path, roots) {
-  const r = roots.find((x) => path === x.root || path.startsWith(x.root.replace(/\/$/, "") + "/"));
+  const normalize = IS_WIN ? (value) => value.replaceAll("\\", "/") : (value) => value;
+  const file = normalize(path);
+  const r = roots.find((x) => {
+    const root = normalize(x.root);
+    return file === root || file.startsWith(root.replace(/\/$/, "") + "/");
+  });
   return r ? r.id : "";
 }
 
 // Общая выдача источников живет в окне (/api/sources/search). Простой kbengine
 // serve в браузере ее не знает — тогда поиск по его каталогу, без строки источников.
 async function searchSources(enc, signal) {
-  const r = await api(`/api/sources/search?q=${enc}`, signal).catch(() => ({ status: 0, body: null }));
-  if (r.body) return r.body;
-  if (r.status === 404) {
-    const old = await api(`/api/search?q=${enc}`, signal).catch(() => ({ body: null }));
-    return { hits: (old.body || []).map((entry) => ({ source: "", entry })), sources: [] };
+  const r = await api(`/api/sources/search?q=${enc}`, signal).catch(() => ({ status: 0 }));
+  if (Array.isArray(r.body?.hits) && Array.isArray(r.body.sources)) {
+    return { status: "ok", hits: r.body.hits, sources: r.body.sources, dupes: r.body.dupes || 0 };
   }
-  return { hits: [], sources: [] };
+  if (r.status === 404 && !native()) {
+    const old = await api(`/api/search?q=${enc}`, signal).catch(() => ({ body: null }));
+    if (Array.isArray(old.body)) {
+      return { status: "ok", hits: old.body.map((entry) => ({ source: "", entry })), sources: [], dupes: 0 };
+    }
+  }
+  return { status: "unavailable", hits: [], sources: [], dupes: 0 };
 }
 
 // --- Вкладки -------------------------------------------------------------------
@@ -704,6 +740,8 @@ function render() {
   const hue = stripHues(); // один раз на отрисовку, а не на каждую строку
   renderStrip(shown, hue);
   $("#count").textContent = state.q ? `${state.items.length}` : "";
+  const hiddenMatches = state.items.length < state.kb.length + state.files.length;
+  const statusShown = renderSearchStatus(hiddenMatches);
   const hl = highlighter(state.q);
   const list = $("#results");
   // Вкладка источника, убранного из списка, пуста всегда: «Ничего не нашлось»
@@ -715,12 +753,62 @@ function render() {
     return;
   }
   if (state.q && !state.items.length) {
-    list.innerHTML = `<li class="nothing">Ничего не нашлось</li>`;
+    list.innerHTML = statusShown ? "" : `<li class="nothing">Ничего не нашлось</li>`;
+    previewSeq++;
     showEmpty();
     return;
   }
   list.innerHTML = state.items.map((it, i) => (it.type === "kb" ? kbRow(it.e, i, hl, hue) : fileRow(it.f, i, hl))).join("");
   if (state.items.length) select(state.sel);
+}
+
+// Строка статуса остаётся рядом с выдачей при смене вкладки или фильтра.
+function renderSearchStatus(hiddenMatches) {
+  const outcome = state.searchOutcome;
+  const busy = $("#app").classList.contains("busy");
+  const failures = [];
+  let building = false;
+  let title = "";
+  let tone = "";
+  if (outcome) {
+    building = outcome.files === "building";
+    for (const source of state.sources) {
+      if (!source.error) continue;
+      // ponytail: Sources[].Error пока содержит только текст. Для новых
+      // состояний папок нужен код причины в ответе поиска.
+      if (source.kind === "folder" && /^индекс файлов (пере)?собирается$/.test(source.error)) building = true;
+      else failures.push(label(source));
+    }
+    if (outcome.catalog === "unavailable") failures.push("поиск по базе знаний");
+    if (outcome.files === "unavailable") failures.push("поиск по файлам");
+    if (failures.length) {
+      const found = state.kb.length || state.files.length;
+      const catalogChecked = outcome.catalog === "ok" && (
+        state.sources.length === 0 || state.sources.some((s) => !s.error && (s.kind !== "folder" || outcome.files === "ok"))
+      );
+      const filesChecked = outcome.files === "ok" && outcome.catalog === "unavailable";
+      const partial = found || catalogChecked || filesChecked;
+      title = partial ? "Проверены не все источники" : "Не удалось выполнить поиск";
+      tone = partial ? "warn" : "bad";
+    }
+  }
+  const retry = Boolean(failures.length || building);
+  const message = [
+    busy ? "Идет поиск…" : title && title + ".",
+    !busy && failures.length ? `Недоступно — ${[...new Set(failures)].join(", ")}.` : "",
+    !busy && building ? "Индекс файлов собирается." : "",
+    hiddenMatches ? "Совпадения есть за пределами текущей вкладки или фильтра." : "",
+  ].filter(Boolean).join(" ");
+  const status = $("#search-status");
+  status.dataset.tone = busy ? "progress" : tone || (building ? "progress" : "");
+  const focused = document.activeElement;
+  const text = $("#search-status-text");
+  // Повторная отрисовка того же результата не повторяет объявление скринридера.
+  if (text.textContent !== message) text.textContent = message;
+  $("#search-retry").hidden = busy || !retry;
+  $("#search-everywhere").hidden = !hiddenMatches;
+  if (status.contains(focused) && focused.hidden) $("#q").focus();
+  return Boolean(message);
 }
 
 // Строка журнала, как таблица на сайте: тип своим цветом (как роли «Я» и
@@ -747,8 +835,12 @@ function kbRow(e, i, hl, hue) {
 function fileRow(f, i, hl) {
   const t = TYPE_LABEL[f.kind] ? f.kind : "other";
   return `<li class="hit" data-i="${i}" style="--i:${Math.min(i, 14)}">
-    <div class="hit-head"><span class="type ${t}">${TYPE_LABEL[t]}</span><span class="hit-name">${hl(f.name)}</span><span class="hit-meta">${ago(f.modified)}</span></div>
+    <div class="hit-head"><span class="type ${t}">${TYPE_LABEL[t]}</span><span class="hit-name">${hl(f.name)}</span></div>
     <div class="hit-path">${esc(shortPath(f.path))}</div>
+    <div class="hit-dates">
+      <span class="gs feedback-accent ink-${searchFeedbackLook().grad}" aria-hidden="true"></span>
+      ${fileDate("Создан", f.created)}${fileDate("Изменен", f.modified)}
+    </div>
     ${f.snippet ? `<div class="hit-snip">${hl(f.snippet)}</div>` : ""}
   </li>`;
 }
@@ -758,12 +850,33 @@ const shortPath = (p) => {
   const parts = p.replace(/^\/Users\/[^/]+/, "~").split("/");
   return parts.length > 4 ? "…/" + parts.slice(-4, -1).join("/") : parts.slice(0, -1).join("/");
 };
-function ago(iso) {
-  const d = (Date.now() - new Date(iso)) / 864e5;
-  if (d < 1) return "сегодня";
-  if (d < 7) return `${Math.floor(d)} дн`;
-  if (d < 60) return `${Math.floor(d / 7)} нед`;
-  return `${Math.floor(d / 30)} мес`;
+const exactFileDate = new Intl.DateTimeFormat("ru-RU", { dateStyle: "long" });
+const calendarStamp = (year, month, day) => {
+  const stamp = new Date(0);
+  return stamp.setUTCFullYear(year, month, day);
+};
+function fileAge(date, now) {
+  const year = date.getFullYear(), month = date.getMonth(), day = date.getDate();
+  const today = calendarStamp(now.getFullYear(), now.getMonth(), now.getDate());
+  if (calendarStamp(year, month, day) > today) return exactFileDate.format(date);
+  let years = now.getFullYear() - year;
+  const anniversary = (y) => {
+    const lastDay = new Date(calendarStamp(y, month + 1, 0)).getUTCDate();
+    return calendarStamp(y, month, Math.min(day, lastDay));
+  };
+  if (anniversary(year + years) > today) years--;
+  const days = (today - anniversary(year + years)) / 86400000;
+  if (!years && !days) return "сегодня";
+  const parts = [];
+  if (years) parts.push(`${years} ${plural(years, "год", "года", "лет")}`);
+  if (days) parts.push(`${days} ${plural(days, "день", "дня", "дней")}`);
+  return parts.join(" и ") + " назад";
+}
+function fileDate(label, iso) {
+  if (!iso) return "";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime()) || date.getFullYear() <= 1) return "";
+  return `<time datetime="${esc(iso)}" title="${esc(exactFileDate.format(date))}">${label} ${esc(fileAge(date, new Date(Date.now())))}</time>`;
 }
 
 $("#results").addEventListener("click", (e) => {
@@ -854,6 +967,17 @@ document.addEventListener("keydown", (e) => {
   if ($("#app").classList.contains("module-open") && e.key !== "Tab") {
     if (e.key === "Escape" && !e.defaultPrevented) hideWindow();
     return;
+  }
+  const active = document.activeElement;
+  const statusAction = active.closest("#search-status button");
+  if (statusAction && (e.key === "Enter" || e.key === " ")) return;
+  if (e.key === "Tab" && (active === $("#q") || statusAction) && !moduleOf(state.tab) && state.tab !== "artifacts") {
+    const actions = [...document.querySelectorAll("#search-status button:not([hidden])")];
+    const target = statusAction
+      ? (actions[actions.indexOf(active) + (e.shiftKey ? -1 : 1)] || (e.shiftKey ? $("#q") : null))
+      : (!e.shiftKey && actions[0]);
+    if (target) { e.preventDefault(); target.focus(); return; }
+    if (statusAction) $("#q").focus();
   }
   if (e.key === "ArrowDown") { e.preventDefault(); select(state.sel + 1); }
   else if (e.key === "ArrowUp") { e.preventDefault(); select(state.sel - 1); }
@@ -1305,7 +1429,7 @@ function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
-  "ozon-ads": "Секрет и последний рекламный отчёт удалятся.",
+  "ozon-ads": "Секрет и последний рекламный отчет удалятся.",
   mpstats: "Ключ сотрется из Связки ключей, «Прогноз → Из MPStats» перестанет работать.",
   speech: "Ключ сотрется из Связки ключей, диктовка вернется к Apple Speech.",
   google: "Вход сотрется из Связки ключей, закрытые ссылки перестанут читаться.",
@@ -2428,7 +2552,6 @@ function hideIndexingScreen() {
   screen.classList.add("leave");
   setTimeout(() => { screen.hidden = true; screen.classList.remove("leave"); }, 500);
 }
-$("#indexing-settings").onclick = () => openSettings("sources");
 
 // --- Оформление: акценты спектра ----------------------------------------------
 // Порядок и id — те же, что в прототипе (outputs/2026-11-06_dvk-gradients.html)
@@ -2441,6 +2564,8 @@ const ACCENTS = [
   ["vault-glow", "Сейф: свет", "свет внутри, когда дверь открывается"],
   ["tab-ink", "Черта вкладки", "линия под активной кнопкой шапки и рамка активной вкладки поиска"],
   ["search", "Поле поиска в фокусе", "рамка строки dvk find и курсор"],
+  ["search-feedback", "Статусы поиска", "линия у подсказок, ошибок и подключения папки"],
+  ["file-dates", "Даты файлов", "линия у возраста создания и изменения, использует палитру поиска"],
   ["row", "Выбранная строка", "рамка по контуру вместо полосы слева"],
   ["head", "Слово HEAD", "метка над поиском"],
   ["buttons", "Главные кнопки", "Открыть источник, Подключить, Сохранить"],
@@ -2493,9 +2618,9 @@ const ACCENTS = [
   ["mk-row", "Маркеты: выбранная ниша", "черта градиентом у выбранной строки"],
   ["mk-buttons", "Маркеты: главные кнопки", "«Открыть выгрузку» и «Сравнить» рамкой градиента"],
   ["mk-advice", "Маркеты: советы", "плашка совета цветом его вида: рамка градиентом, заливка и заголовок; без нее — тонкая рамка, цвет остается у значка"],
-  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчёта градиентом"],
+  ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчета градиентом"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
-  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчёта по товару градиентом"],
+  ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчета по товару градиентом"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -2507,6 +2632,7 @@ function applyAccents() {
   acLoginApply(); // цвет плашки логина в «Доступах»
   mhApply(); // палитра, скорость, ползунки и громкость сигнала здоровья памяти
   agApply(); // палитра и поведение кнопок «Артефактов»
+  searchFeedbackApply();
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
@@ -2525,6 +2651,7 @@ function renderAccents() {
   }).join("");
   renderLookAccess();
   renderLookHeader();
+  renderLookSearch();
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
@@ -2541,6 +2668,49 @@ const MH_RANGES = [
   ["health-tint", 0, 20, 1, " %", "Тонировка карточки", 7, "насколько карточка сигнала подкрашена цветом состояния"],
 ];
 const MH_HEX = /^#[0-9a-fA-F]{6}$/;
+const SEARCH_FEEDBACK_COLORS = ["search-c1", "search-c2"];
+function searchFeedbackLook() {
+  const look = state.accents.look || {};
+  const grad = Object.hasOwn(MH_GRADS, look["search-grad"]) ? look["search-grad"] : "ice";
+  const colors = SEARCH_FEEDBACK_COLORS.map((key, i) =>
+    MH_HEX.test(look[key] || "") ? look[key] : ["#5e8fd0", "#8fc79a"][i]);
+  return { grad, colors };
+}
+
+function searchFeedbackApply({ grad, colors } = searchFeedbackLook()) {
+  const { style } = document.body;
+  if (grad === "custom") style.setProperty("--search-feedback-gradient", `linear-gradient(180deg, ${colors[0]}, ${colors[1]})`);
+  else style.removeProperty("--search-feedback-gradient");
+  for (const el of document.querySelectorAll(".feedback-accent, .search-feedback-swatch")) {
+    el.className = `gs ${el.matches(".feedback-accent") ? "feedback-accent" : "search-feedback-swatch"} ink-${grad}`;
+  }
+}
+
+function renderLookSearch() {
+  const { grad, colors } = searchFeedbackLook();
+  const palette = $("#search-feedback-palette");
+  if (!palette.options.length) {
+    for (const [id, name] of Object.entries(MH_GRADS)) palette.add(new Option(name, id));
+  }
+  palette.value = grad;
+  palette.disabled = !native();
+  $("#search-feedback-colors").hidden = grad !== "custom";
+  document.querySelectorAll("[data-search-color]").forEach((input, i) => {
+    input.value = colors[i];
+    input.disabled = !native();
+  });
+}
+
+$("#look-search").addEventListener("input", (event) => {
+  if (!event.target.matches("[data-search-color]")) return;
+  const colors = [...document.querySelectorAll("[data-search-color]")].map((input) => input.value);
+  searchFeedbackApply({ grad: "custom", colors });
+});
+$("#look-search").addEventListener("change", (event) => {
+  if (!native()) return;
+  const key = event.target.id === "search-feedback-palette" ? "search-grad" : event.target.dataset.searchColor;
+  if (key) saveAccents({ ...state.accents, look: { ...state.accents.look, [key]: event.target.value } });
+});
 function mhLook() {
   const l = state.accents.look || {};
   const pick = (v, list, d) => (list.includes(v) ? v : d);
@@ -6596,7 +6766,7 @@ async function adsSelectCabinet() {
   adsRenderReport(null);
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
   const app = native(), pending = adsPending.get(id);
-  note.textContent = pending ? "Ozon готовит отчёт…" : "Читаю список кампаний…";
+  note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
@@ -6628,7 +6798,7 @@ $("#ads-form").addEventListener("submit", async (e) => {
   if (button.disabled || adsPending.has(id)) return;
   const seq = ++adsSeq, app = native();
   button.disabled = true;
-  note.textContent = "Ozon готовит отчёт…";
+  note.textContent = "Ozon готовит отчет…";
   try {
     const pending = app.MarketsOzonAdsReport(id, $("#ads-campaign").value, $("#ads-from").value, $("#ads-to").value);
     adsPending.set(id, pending);
@@ -7153,7 +7323,7 @@ function shSourceLine(v) {
 // Период «Магазина» (#580): Ozon отдает 90 дней, каждая загрузка дописывается
 // к истории кабинета (#614), дни режутся из нее без запроса к Ozon. Быстрые
 // кнопки — от последнего дня назад; «90 дн.» — когда история длиннее.
-const SH_PRESETS = [["all", "всё"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
+const SH_PRESETS = [["all", "все"], [90, "90 дн."], [30, "30 дн."], [7, "7 дн."], [1, "вчера"]];
 const shDay = (iso) => iso.split("-").reverse().slice(0, 2).join(".");
 const shDate = (iso) => (iso ? iso.split("-").reverse().join(".") : "—"); // с годом: отзывы бывают за несколько лет
 // shYesterday: «вчера» — только если загружено сегодня; иначе последний день — датой (ревью #604).
@@ -7170,7 +7340,7 @@ function shPeriodRender() {
   if (!on) return;
   $("#sh-presets").innerHTML = SH_PRESETS.filter(([p]) => p !== 90 || shPresetRange(90, v)[0] !== v.windowFrom).map(([p, l]) => {
     const [a, b] = shPresetRange(p, v), cur = a === v.from && b === v.to;
-    const label = p === "all" ? `всё с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
+    const label = p === "all" ? `вся история с ${shDay(v.windowFrom)}` : p === 1 && !shYesterday(v) ? shDay(v.windowTo) : l;
     return `<button type="button" data-sh-preset="${p}" aria-pressed="${cur}"${mkTip(label, p === "all" ? "вся история кабинета на этом Маке: каждая загрузка из Ozon дописывается к ней" : p === 1 ? "последний загруженный день; загрузите кабинет снова, чтобы увидеть свежие" : `последние ${p} дней истории`)}>${label}</button>`;
   }).join("");
   // Поле, в которое сейчас вводят, не перезаписываем: набор даты с клавиатуры не сбивается (ревью #604).
@@ -7929,7 +8099,7 @@ function shUnitEconomicsCard(p) {
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}">
       <div class="sh-unit-fields">${inputs}</div>
-      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отменённые. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулём. Для налога укажите эффективную долю от цены.</p>
+      <p class="note">Калькулятор подставляет среднюю цену по заказам за период, включая отмененные. Указывайте проценты от цены и расходы в рублях на одну продажу. Пустые поля расходов считаются нулем. Для налога укажите эффективную долю от цены.</p>
       ${p.unitExpenses ? '<p class="note">Расходы по товару взяты из начислений Ozon за выбранный период. Значения можно изменить.</p>' : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button>` : ""}
       <button class="btn mk-main" type="submit"${state.pending ? " disabled" : ""}>Рассчитать</button>
@@ -7968,7 +8138,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const output = form.querySelector("[data-sh-unit-output]");
   const app = native();
   if (!app?.MarketsUnitEconomics) {
-    output.textContent = "Расчёт доступен в окне приложения.";
+    output.textContent = "Расчет доступен в окне приложения.";
     return;
   }
   const key = form.dataset.shUnit;

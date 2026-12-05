@@ -35,7 +35,7 @@ it('ожидает текущую выгрузку при возвращении
   await Promise.resolve()
   await Promise.resolve()
   expect(select('#ads-load').disabled).toBe(true)
-  expect(select('#ads-note').textContent).toContain('готовит отчёт')
+  expect(select('#ads-note').textContent).toContain('готовит отчет')
   submit()
   expect(calculate).toHaveBeenCalledTimes(1)
   finish(report)

@@ -30,8 +30,7 @@
       <div class="eyebrow">Индексирую файлы</div>
       <div class="big" id="indexing-count">0</div>
       <div class="indexing-bar"><span></span></div>
-      <div class="muted" id="indexing-note">Только при запуске. Потом поиск мгновенный.</div>
-      <button class="btn primary" id="indexing-settings" hidden>Источники</button>
+      <div class="muted">Только при запуске. Потом поиск мгновенный.</div>
     </div>
   </section>
 
@@ -108,6 +107,12 @@
       <section class="panel">
         <div class="panel-head"><span>Выдача</span><span class="muted" id="results-hint">тип · имя · когда</span></div>
         <nav class="strip" id="strip" aria-label="Источники в выдаче" hidden></nav>
+        <div class="search-status" id="search-status">
+          <span class="gs ink-ice feedback-accent" aria-hidden="true"></span>
+          <p id="search-status-text" role="status" aria-atomic="true"></p>
+          <button class="btn" id="search-retry" type="button" hidden>Повторить</button>
+          <button class="btn" id="search-everywhere" type="button" hidden>Искать везде</button>
+        </div>
         <ol class="results" id="results"></ol>
       </section>
       <article class="panel preview" id="preview"></article>
@@ -188,7 +193,7 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
-          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчёт Ozon по товарам в кампании с оплатой за клик">Реклама</button>
+          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
         </nav>
@@ -493,6 +498,20 @@
     <ul class="accent-list" id="accent-list" data-view="look"></ul>
     <h3 class="look-h" data-view="look">Шапка</h3>
     <div class="look-access" id="look-header" data-view="look"></div>
+    <h3 class="look-h" data-view="look">Поиск</h3>
+    <div class="look-access" id="look-search" data-view="look">
+      <div class="row">
+        <label for="search-feedback-palette">Акцент статусов</label>
+        <div class="opts">
+          <span class="gs ink-ice search-feedback-swatch" aria-hidden="true"></span>
+          <select id="search-feedback-palette"></select>
+          <div class="opts" id="search-feedback-colors" hidden>
+            <label>От <input type="color" data-search-color="search-c1" aria-label="Первый цвет акцента поиска"></label>
+            <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска"></label>
+          </div>
+        </div>
+      </div>
+    </div>
     <h3 class="look-h" data-view="look">Здоровье памяти</h3>
     <div class="look-access" id="look-health" data-view="look"></div>
     <h3 class="look-h" data-view="look">Артефакты</h3>
@@ -540,7 +559,7 @@
         <p class="muted" id="conn-o-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-ozon-ads" hidden>
-        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчёты. Секрет хранится в Связке ключей.</p>
+        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
         <label>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
         <label>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
         <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>

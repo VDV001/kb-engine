@@ -148,13 +148,14 @@ func TestSnapshot_RoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ix.Add(d, "договор поставки")
+	created := t0.AddDate(-3, 0, -17)
+	ix.Add(d.WithCreationTime(created), "договор поставки")
 	back, err := filesearch.IndexFromSnapshot(ix.Snapshot())
 	if err != nil {
 		t.Fatal(err)
 	}
 	hits := back.Search("договора", 5)
-	if len(hits) != 1 || hits[0].Doc.Path() != "/w/a.md" || !hits[0].Doc.ModTime().Equal(t0) || hits[0].Doc.Size() != 10 {
+	if len(hits) != 1 || hits[0].Doc.Path() != "/w/a.md" || !hits[0].Doc.ModTime().Equal(t0) || !hits[0].Doc.CreationTime().Equal(created) || hits[0].Doc.Size() != 10 {
 		t.Fatalf("hits = %+v", hits)
 	}
 }
