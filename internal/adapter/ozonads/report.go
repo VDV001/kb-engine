@@ -113,23 +113,43 @@ func parseRow(sku string, cells []string, cols map[string]int) (Row, error) {
 		return Row{}, errors.New("неверный SKU")
 	}
 	row := Row{SKU: sku}
+	if err := parseReportCounts(&row, cells, cols); err != nil {
+		return Row{}, err
+	}
+	if err := parseReportMoney(&row, cells, cols); err != nil {
+		return Row{}, err
+	}
+	for _, field := range []struct {
+		name   string
+		target **float64
+	}{{"дрр в продвижении", &row.ReportedDRR}, {"общий дрр", &row.OverallDRR}} {
+		value, err := reportOptionalPercent(cells, cols, field.name)
+		if err != nil {
+			return Row{}, err
+		}
+		*field.target = value
+	}
+	return row, nil
+}
+
+func parseReportCounts(row *Row, cells []string, cols map[string]int) error {
 	for _, field := range []struct {
 		name   string
 		target *uint64
 	}{{"показы", &row.Impressions}, {"клики", &row.Clicks}} {
 		i := cols[field.name]
 		if i >= len(cells) {
-			return Row{}, fmt.Errorf("нет значения «%s»", field.name)
+			return fmt.Errorf("нет значения «%s»", field.name)
 		}
 		value, err := strconv.ParseUint(grouping.Replace(strings.TrimSpace(cells[i])), 10, 64)
 		if err != nil {
-			return Row{}, fmt.Errorf("неверное значение «%s»", field.name)
+			return fmt.Errorf("неверное значение «%s»", field.name)
 		}
 		*field.target = value
 	}
 	orders, err := reportOptionalCount(cells, cols, "заказы")
 	if err != nil {
-		return Row{}, err
+		return err
 	}
 	row.OrdersUnavailable = orders == nil
 	if orders != nil {
@@ -141,38 +161,33 @@ func parseRow(sku string, cells []string, cols map[string]int) (Row, error) {
 	}{{"в корзину", &row.Carts}, {"продано товаров", &row.SoldUnits}} {
 		*field.target, err = reportOptionalCount(cells, cols, field.name)
 		if err != nil {
-			return Row{}, err
+			return err
 		}
 	}
+	return nil
+}
+
+func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 	spend, err := reportOptionalMoney(cells, cols, "расход")
 	if err != nil {
-		return Row{}, err
+		return err
 	}
 	if spend == nil {
-		return Row{}, errors.New("нет значения «расход»")
+		return errors.New("нет значения «расход»")
 	}
 	row.Spend = *spend
 	sales, err := reportOptionalMoney(cells, cols, "выручка")
 	if err != nil {
-		return Row{}, err
+		return err
 	}
 	row.SalesUnavailable = sales == nil
 	if sales != nil {
 		row.Sales = *sales
 	}
 	if row.OverallSales, err = reportOptionalMoney(cells, cols, "заказано на сумму"); err != nil {
-		return Row{}, err
+		return err
 	}
-	for _, field := range []struct {
-		name   string
-		target **float64
-	}{{"дрр в продвижении", &row.ReportedDRR}, {"общий дрр", &row.OverallDRR}} {
-		*field.target, err = reportOptionalPercent(cells, cols, field.name)
-		if err != nil {
-			return Row{}, err
-		}
-	}
-	return row, nil
+	return nil
 }
 
 // reportColumn keeps count and money variants of the same label separate,

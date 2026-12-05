@@ -5,6 +5,7 @@ package blobfs
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -47,10 +48,19 @@ func New(root string) (*Store, error) {
 
 // Get reads the object at key.
 func (s *Store) Get(_ context.Context, key string) (blob.Object, error) {
-	if err := validKey(key); err != nil {
+	path, err := localPath(key)
+	if err != nil {
 		return blob.Object{}, err
 	}
-	data, err := readLimited(s.path(key))
+	root, err := os.OpenRoot(s.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return blob.Object{}, fmt.Errorf("%w: %s", blob.ErrNotFound, key)
+	}
+	if err != nil {
+		return blob.Object{}, err
+	}
+	defer func() { _ = root.Close() }()
+	data, err := readLimited(root, path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return blob.Object{}, fmt.Errorf("%w: %s", blob.ErrNotFound, key)
 	}
@@ -75,21 +85,26 @@ func (s *Store) Get(_ context.Context, key string) (blob.Object, error) {
 // файлов той же APFS и уже уникальны в ней. Путь апгрейда — приводить ключ к
 // NFC (golang.org/x/text) и отказывать в ключах, равных без учета регистра.
 func (s *Store) Put(ctx context.Context, key string, data []byte, ifMatch string) (string, error) {
-	if err := validKey(key); err != nil {
+	path, err := localPath(key)
+	if err != nil {
 		return "", err
 	}
 	if len(data) > blob.MaxObjectSize {
 		return "", fmt.Errorf("%w: %d bytes", blob.ErrTooLarge, len(data))
 	}
-	path := s.path(key)
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = root.Close() }()
 	etag := etagOf(data)
 	// Замок внутри корня: хранилищу нужен только свой каталог (смонтированный
 	// том, родитель только для чтения). Его имя отказано как ключ.
-	err := filelock.WithContext(ctx, filepath.Join(s.root, strings.TrimSuffix(LockName, filelock.Suffix)), func() error {
-		if err := s.collides(path); err != nil {
+	err = filelock.WithRootContext(ctx, root, strings.TrimSuffix(LockName, filelock.Suffix), func() error {
+		if err := collides(root, path); err != nil {
 			return fmt.Errorf("%w: %s: %w", blob.ErrInvalidKey, key, err)
 		}
-		cur, err := readLimited(path)
+		cur, err := readLimited(root, path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			if ifMatch != "" {
@@ -102,7 +117,7 @@ func (s *Store) Put(ctx context.Context, key string, data []byte, ifMatch string
 		case etagOf(cur) != ifMatch:
 			return fmt.Errorf("%w: %s", blob.ErrConflict, key)
 		}
-		return writeAtomic(path, data)
+		return writeAtomic(root, path, data)
 	})
 	if err != nil {
 		return "", err
@@ -110,15 +125,19 @@ func (s *Store) Put(ctx context.Context, key string, data []byte, ifMatch string
 	return etag, nil
 }
 
-// validKey is blob.ValidKey plus the store's own lock name.
-func validKey(key string) error {
+// localPath validates a store key and converts it to an OS-relative path.
+func localPath(key string) (string, error) {
 	if err := blob.ValidKey(key); err != nil {
-		return err
+		return "", err
 	}
 	if key == LockName {
-		return fmt.Errorf("%w: %q is the store's lock", blob.ErrInvalidKey, key)
+		return "", fmt.Errorf("%w: %q is the store's lock", blob.ErrInvalidKey, key)
 	}
-	return nil
+	path, err := filepath.Localize(key)
+	if err != nil {
+		return "", fmt.Errorf("%w: %q: %w", blob.ErrInvalidKey, key, err)
+	}
+	return path, nil
 }
 
 // errCollides: в бакете «a» и «a/b» — независимые ключи, а на диске один из
@@ -126,12 +145,12 @@ func validKey(key string) error {
 var errCollides = errors.New("на диске ключ пересекается с каталогом или файлом другого ключа")
 
 // collides reports whether path is a directory or sits under a regular file.
-func (s *Store) collides(path string) error {
-	if info, err := os.Lstat(path); err == nil && info.IsDir() {
+func collides(root *os.Root, path string) error {
+	if info, err := root.Lstat(path); err == nil && info.IsDir() {
 		return errCollides
 	}
-	for dir := filepath.Dir(path); dir != s.root && len(dir) > len(s.root); dir = filepath.Dir(dir) {
-		info, err := os.Lstat(dir)
+	for dir := filepath.Dir(path); dir != "."; dir = filepath.Dir(dir) {
+		info, err := root.Lstat(dir)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -145,12 +164,6 @@ func (s *Store) collides(path string) error {
 	return nil
 }
 
-// path maps a valid key under the root. ValidKey уже отказал `..`, абсолютным
-// путям и обратной косой черте, поэтому Join не выходит из корня.
-func (s *Store) path(key string) string {
-	return filepath.Join(s.root, filepath.FromSlash(key))
-}
-
 func etagOf(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
@@ -158,8 +171,8 @@ func etagOf(data []byte) string {
 
 // readLimited reads a file of at most blob.MaxObjectSize bytes. Каталог на
 // месте ключа и путь под обычным файлом — «объекта нет», как в бакете.
-func readLimited(path string) ([]byte, error) {
-	f, err := os.Open(path)
+func readLimited(root *os.Root, path string) ([]byte, error) {
+	f, err := root.Open(path)
 	if errors.Is(err, syscall.ENOTDIR) {
 		return nil, fmt.Errorf("%w: %w", fs.ErrNotExist, err)
 	}
@@ -184,17 +197,22 @@ func readLimited(path string) ([]byte, error) {
 
 // writeAtomic replaces path with data through a temp file in the same
 // directory: читатель видит либо старую версию, либо новую, но не половину.
-func writeAtomic(path string, data []byte) error {
+func writeAtomic(root *os.Root, path string, data []byte) error {
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := root.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, ".blob-*.tmp") // CreateTemp создает с 0600
+	dirRoot, err := root.OpenRoot(dir)
 	if err != nil {
 		return err
 	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
+	defer func() { _ = dirRoot.Close() }()
+	tmpName := ".blob-" + rand.Text() + ".tmp"
+	tmp, err := dirRoot.OpenFile(tmpName, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = dirRoot.Remove(tmpName) }()
 	if _, err := tmp.Write(data); err != nil {
 		_ = tmp.Close()
 		return err
@@ -208,12 +226,12 @@ func writeAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := dirRoot.Rename(tmpName, filepath.Base(path)); err != nil {
 		return err
 	}
 	// Sync каталога: без него после сбоя питания rename мог не дойти до
 	// диска, и подтвержденная запись вернулась бы к старой версии.
-	d, err := os.Open(dir)
+	d, err := dirRoot.Open(".")
 	if err != nil {
 		return err
 	}
@@ -236,10 +254,19 @@ func (s *Store) GetIfChanged(ctx context.Context, key, etag string) (blob.Object
 
 // Delete removes key; ключа нет — не ошибка.
 func (s *Store) Delete(_ context.Context, key string) error {
-	if err := validKey(key); err != nil {
+	path, err := localPath(key)
+	if err != nil {
 		return err
 	}
-	if err := os.Remove(s.path(key)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+	root, err := os.OpenRoot(s.root)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
 	return nil
@@ -252,22 +279,34 @@ func (s *Store) Purge(ctx context.Context, prefix string) (int, error) {
 	if err := blob.ValidPurgePrefix(prefix); err != nil {
 		return 0, err
 	}
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = root.Close() }()
 	body, tree := strings.CutSuffix(prefix, "/")
-	target := s.path(body)
+	target := filepath.FromSlash(body)
 	removed := 0
-	err := filelock.WithContext(ctx, filepath.Join(s.root, strings.TrimSuffix(LockName, filelock.Suffix)), func() error {
+	err = filelock.WithRootContext(ctx, root, strings.TrimSuffix(LockName, filelock.Suffix), func() error {
 		if tree {
 			// Файл с таким именем не под префиксом «users/a/»: только каталог.
-			if fi, err := os.Lstat(target); err != nil || !fi.IsDir() {
+			fi, err := root.Lstat(target)
+			if errors.Is(err, fs.ErrNotExist) {
 				return nil
 			}
-			n, err := removeCounting(target)
+			if err != nil {
+				return err
+			}
+			if !fi.IsDir() {
+				return nil
+			}
+			n, err := removeCounting(root, target)
 			removed = n
-			s.pruneEmpty(filepath.Dir(target))
+			pruneEmpty(root, filepath.Dir(target))
 			return err
 		}
 		dir, base := filepath.Split(target)
-		entries, err := os.ReadDir(dir)
+		entries, err := fs.ReadDir(root.FS(), filepath.ToSlash(filepath.Clean(dir)))
 		if errors.Is(err, fs.ErrNotExist) {
 			return nil
 		}
@@ -278,13 +317,13 @@ func (s *Store) Purge(ctx context.Context, prefix string) (int, error) {
 			if !strings.HasPrefix(e.Name(), base) {
 				continue
 			}
-			n, err := removeCounting(filepath.Join(dir, e.Name()))
+			n, err := removeCounting(root, filepath.Join(dir, e.Name()))
 			removed += n
 			if err != nil {
 				return err
 			}
 		}
-		s.pruneEmpty(filepath.Clean(dir))
+		pruneEmpty(root, filepath.Clean(dir))
 		return nil
 	})
 	return removed, err
@@ -292,21 +331,34 @@ func (s *Store) Purge(ctx context.Context, prefix string) (int, error) {
 
 // removeCounting removes a file or a directory with its content and returns
 // how many files went.
-func removeCounting(path string) (int, error) {
+func removeCounting(root *os.Root, path string) (int, error) {
+	info, err := root.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if !info.IsDir() {
+		if err := root.Remove(path); err != nil {
+			return 0, err
+		}
+		return 1, nil
+	}
 	n := 0
-	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+	_ = fs.WalkDir(root.FS(), filepath.ToSlash(path), func(_ string, d fs.DirEntry, err error) error {
 		if err == nil && !d.IsDir() {
 			n++
 		}
 		return nil
 	})
-	return n, os.RemoveAll(path)
+	return n, root.RemoveAll(path)
 }
 
 // pruneEmpty removes dir and its parents while they are empty, never the root.
-func (s *Store) pruneEmpty(dir string) {
-	for dir != s.root && strings.HasPrefix(dir, s.root+string(filepath.Separator)) {
-		if os.Remove(dir) != nil { // не пуст — стоп
+func pruneEmpty(root *os.Root, dir string) {
+	for dir != "." {
+		if root.Remove(dir) != nil { // не пуст — стоп
 			return
 		}
 		dir = filepath.Dir(dir)
