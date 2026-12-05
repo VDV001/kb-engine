@@ -1656,11 +1656,22 @@ function capabilityProperties(schema) {
   return Object.entries(schema?.properties || {}).map(([name, p]) =>
     `<li><code>${esc(name)}</code> (${esc(p.type)}) — ${esc(p.description)}</li>`).join("");
 }
+function unsupportedCapabilityCard(operation) {
+  const version = Number.isSafeInteger(operation?.version) ? fmt(operation.version) : "не указана";
+  return `<section class="mk-cn-card capability-card">
+    <h4>${esc(operation?.name || "Возможность")}</h4>
+    <p class="d" role="status"><strong>Требуется обновление DVK</strong>. Описание и управление доступом станут доступны в совместимой версии.</p>
+    <details class="capability-details">
+      <summary>Технические сведения</summary>
+      <p class="d">Операция <code>${esc(operation?.id || "—")}</code> · версия ${version}</p>
+    </details>
+  </section>`;
+}
 function capabilityCards(state, open) {
   if (state.error) return `<section class="mk-cn-card capability-panel"><h4>Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry>Повторить</button></section>`;
   if (!state.rows?.length) return "";
   return `<section class="capability-panel" aria-labelledby="capability-head"><div class="storage-actions"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div><div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
-    if (op.version !== 1) return `<section class="mk-cn-card"><h4>${esc(op.name)}</h4><p class="d">Описание этой версии откроется после обновления DVK.</p></section>`;
+    if (op?.version !== 1) return unsupportedCapabilityCard(op);
     const network = op.action === "plan" ? "Агент может подготовить план для этой папки. Копирование запускаете вы в DVK." : op.network ? "В Google передается запрос. Разрешение действует для всех подключенных папок этого аккаунта." : "DVK читает файл на устройстве. Разрешение действует на эту папку.";
     const prerequisites = (op.prerequisites || []).map((step) => `<li>${esc(step)}</li>`).join("");
     const sourceButton = scopes.some((row) => row.human.status === "missing" && (row.connection_id || op.local_file)) ?
