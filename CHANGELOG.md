@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.49.0] — 2026-12-05
+
 ### Added
 - **История рекламы Ozon по SKU.** DVK сохраняет снимки ставок и дневные показатели
   при загрузке отчета. В истории видны время снимка и дата статистики. Результаты
