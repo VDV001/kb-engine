@@ -6760,7 +6760,7 @@ function hpRender(animate) {
     const n = hits.get(s.id).length;
     return `<button data-hs="${index}" aria-current="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? ' class="none" disabled' : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}<span class="n">${n}</span></button>`;
   }).join("");
-  $("#hp-chips").innerHTML = eligible.map(({ section: s, index }) => {
+  $("#hp-chips").innerHTML = eligible.filter(({ section }) => !q || hits.get(section.id).length).map(({ section: s, index }) => {
     const n = hits.get(s.id).length;
     return `<button data-hc="${s.id}" aria-pressed="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? " disabled" : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}${q ? ` <span class="n">${n}</span>` : ""}</button>`;
   }).join("");

@@ -1378,7 +1378,7 @@ body:not(.no-help-search) .hp-box:focus-within { border-color: transparent; back
 .hp-clear:hover { color: var(--z-ink); }
 .hp-views { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .hp-views [aria-pressed="true"] { background: var(--z-accent-wash); border-color: var(--z-accent); color: var(--z-ink); }
-.hp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.hp-chips { display: none; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .hp-chips button { display: inline-flex; align-items: center; gap: 7px; font: 11px var(--z-font); color: var(--z-muted); background: none; border: 1px solid var(--z-rule); border-radius: 999px; padding: 3px 10px; cursor: pointer; transition: border-color var(--z-dur), color var(--z-dur); }
 .hp-chips button:hover:not(:disabled) { color: var(--z-ink); }
 .hp-chips button:disabled, .hp-nav button:disabled { opacity: .4; cursor: default; }
@@ -1413,7 +1413,7 @@ body:not(.no-help-nav) .hp-nav button[aria-current="true"]::before { background:
 .hp-cmd .p { color: var(--z-accent); user-select: none; }
 .hp-sep { color: var(--z-faint); }
 .hp-main mark { background: var(--z-head-wash); color: inherit; border-radius: 2px; padding: 0 1px; }
-.hp-copy { flex: none; font: 11px var(--z-font); color: var(--z-faint); background: none; border: 1px solid var(--z-rule); border-radius: var(--z-radius); padding: 3px 8px; cursor: pointer; transition: color var(--z-dur), border-color var(--z-dur), transform var(--z-dur) var(--z-ease); }
+.hp-copy { flex: none; font: 11px var(--z-font); color: var(--z-ink-2); background: none; border: 1px solid var(--z-rule); border-radius: var(--z-radius); padding: 3px 8px; cursor: pointer; transition: color var(--z-dur), border-color var(--z-dur), transform var(--z-dur) var(--z-ease); }
 .hp-copy:hover { color: var(--z-ink); border-color: var(--z-rule-2); }
 .hp-copy.ok { color: var(--z-ok); border-color: var(--z-ok); transform: scale(1.06); }
 .hp-empty { padding: 28px 0; color: var(--z-muted); }
@@ -1422,10 +1422,9 @@ body:not(.no-help-anim) .hp-main.anim .hp-sec { animation: hp-rise .32s var(--z-
 body:not(.no-help-anim) .hp-main.anim .hp-item { animation: hp-rise .32s var(--z-ease) both; animation-delay: calc(var(--i, 0) * 28ms); }
 @keyframes hp-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 720px) {
-  .hp-cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .hp-nav { border-right: 0; border-bottom: 1px solid var(--z-rule); overflow: visible; padding-bottom: 8px; }
-  #hp-nav { display: flex; flex-wrap: wrap; gap: 2px; }
-  .hp-nav button { width: auto; }
+  .hp-cols { grid-template-columns: minmax(0, 1fr); }
+  .hp-nav { display: none; }
+  .hp-chips:not(:empty) { display: flex; }
   .hp-count { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .hp-main .hp-sec, .hp-main .hp-item, .hp-nav button::before { animation: none !important; } }
