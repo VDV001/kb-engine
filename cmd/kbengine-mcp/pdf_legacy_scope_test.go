@@ -32,7 +32,7 @@ func TestPDFReadAndOpenVersionKeepIndependentScopeChecks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := cache.Put(file, info.Size(), info.ModTime(), text); err != nil {
+		if err := cache.PutVerified(file, info.ModTime(), []byte("%PDF-1.4\n"), text); err != nil {
 			t.Fatal(err)
 		}
 		return file

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
@@ -36,7 +37,11 @@ func TestMCPFileCardSharedFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	cache := extractcache.Cache{Dir: desktopconfig.ExtractDir(cfgPath)}
-	if err := cache.Put(selected, info.Size(), info.ModTime(), "Final cover Final estimate"); err != nil {
+	original, err := os.ReadFile(selected)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.PutVerified(selected, info.ModTime(), original, "Final cover Final estimate"); err != nil {
 		t.Fatal(err)
 	}
 	x, err := newFileIndex(cfgPath, profile, io.Discard)
@@ -45,9 +50,9 @@ func TestMCPFileCardSharedFixture(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = x.src.Close() })
 	ctx := t.Context()
-	if _, err := x.svc.Build(ctx); err != nil {
-		t.Fatal(err)
-	}
+	now := time.Now()
+	x.touch(now)
+	x.refresh(ctx, now)
 	versions := newVersionsAgent(x)
 	if _, err := versions.Families(ctx, "Overview"); err != nil {
 		t.Fatal(err)
