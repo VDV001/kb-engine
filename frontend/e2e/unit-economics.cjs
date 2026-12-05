@@ -328,6 +328,81 @@ async function verifyCostSaveOrder(browser, width, scheme) {
   }
 }
 
+async function verifyShopInputRaces(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.evaluate(() => { window.unitExtraCabinet = true; });
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    const sellers = page.locator('#sh-cab');
+    const load = page.locator('#sh-ozon');
+    await expect(sellers).toBeVisible();
+    await page.evaluate(() => {
+      const app = window.go.main.App;
+      const connections = app.Connections;
+      const marketsOzon = app.MarketsOzon;
+      window.unitPendingConnections = [];
+      window.unitShopLoads = [];
+      app.Connections = () => new Promise(resolve => {
+        window.unitPendingConnections.push(async () => resolve(await connections()));
+      });
+      app.MarketsOzon = (...args) => {
+        window.unitShopLoads.push(args[0]);
+        return marketsOzon(...args);
+      };
+    });
+    const lookups = () => page.evaluate(() => window.unitPendingConnections.length);
+    const loads = () => page.evaluate(() => window.unitShopLoads);
+    const lookupDone = index => page.evaluate(index => window.unitPendingConnections[index](), index);
+    const firstCost = page.locator('[data-sh-cost="test-11"]');
+
+    await sellers.selectOption('test-store');
+    await load.click();
+    await expect.poll(lookups).toBe(1);
+    await sellers.selectOption('other-store');
+    await load.click();
+    await expect.poll(lookups).toBe(2);
+    await lookupDone(1);
+    await expect(firstCost).toHaveValue('500');
+    await expect(load).toBeEnabled();
+    await lookupDone(0);
+    assert.deepEqual(await loads(), ['other-store']);
+    await expect(sellers).toHaveValue('other-store');
+
+    await firstCost.fill('420');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(1);
+    await page.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
+    const secondCost = page.locator('[data-sh-cost="test-22"]');
+    await secondCost.fill('999');
+    await page.evaluate(() => window.unitPendingCosts[0].finish());
+    await expect(secondCost).toBeFocused();
+    await expect(secondCost).toHaveValue('999');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.map(({ id, article, value }) => [id, article, value]))).toEqual([
+      ['other-store', 'test-11', '420'], ['other-store', 'test-22', '999'],
+    ]);
+    await page.evaluate(() => window.unitPendingCosts[1].finish());
+    await expect(secondCost).toHaveValue('999');
+
+    await secondCost.fill('1000');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.length)).toBe(3);
+    await secondCost.fill('1010');
+    await page.evaluate(() => window.unitPendingCosts[2].finish());
+    await expect(secondCost).toBeFocused();
+    await expect(secondCost).toHaveValue('1010');
+    await page.locator('#sh-q').focus();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.at(-1)?.value)).toBe('1010');
+    await page.evaluate(() => window.unitPendingCosts[3].finish());
+    await expect(secondCost).toHaveValue('1010');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px/${scheme}: поздний список кабинетов и сохранение другого артикула — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyCPCReportRevision(page, width, scheme) {
   const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
   const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
@@ -487,7 +562,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyCostSaveOrder, run]) {
+    for (const scenario of [verifyShopInputRaces, verifyCostSaveOrder, run]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {

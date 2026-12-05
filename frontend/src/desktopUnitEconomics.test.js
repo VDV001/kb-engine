@@ -3,15 +3,15 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
-const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('// Себестоимость из карточки'))
+const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('const shCostSaves'))
 
 function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null) {
   document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
-  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport)
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', calculator + '\nreturn shUnitEconomicsCard')
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport, 1)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -158,13 +158,13 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(select('details').open).toBe(true)
     submit()
     render()
-    expect(select('button').disabled).toBe(true)
+    expect(select('button[type=submit]').disabled).toBe(true)
     submit()
     expect(calculate).toHaveBeenCalledTimes(1)
     edit('commission', '5')
     finish({ profit: '650.00', margin: '65.00' })
     await Promise.resolve()
-    expect(select('button').disabled).toBe(false)
+    expect(select('button[type=submit]').disabled).toBe(false)
     expect(select('output').textContent).toBe('')
     select('details').open = false
     render()

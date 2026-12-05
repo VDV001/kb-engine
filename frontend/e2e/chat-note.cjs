@@ -33,6 +33,47 @@ async function checkPaneDrag(page) {
   assert.equal(await page.evaluate(() => window.noteFixture.paneSaves), 3, 'each finished or interrupted drag saves once');
 }
 
+async function checkConstrainedPaneResize(page) {
+  const left = page.locator('#chat-side');
+  const right = page.locator('#chat-docs-pane');
+  const center = page.locator('.chat-main');
+  const leftGrip = page.locator('#chat-grip-l');
+  const rightGrip = page.locator('#chat-grip-r');
+  const width = pane => pane.evaluate(el => Math.round(el.getBoundingClientRect().width));
+  const desired = () => page.evaluate(() => JSON.parse(localStorage.getItem('chat-panes')));
+  const initialLeft = await width(left), initialRight = await width(right);
+
+  const grip = await leftGrip.boundingBox();
+  assert.ok(grip);
+  const x = grip.x + grip.width / 2, y = grip.y + 40;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 60, y, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(() => width(left)).toBeGreaterThan(initialLeft + 30);
+  await expect.poll(() => width(right)).toBeLessThan(initialRight);
+  await expect.poll(() => center.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(320);
+  assert.equal((await desired()).r.w, 520, 'the original width of the neighboring pane is preserved');
+
+  const narrowRight = await width(right);
+  await rightGrip.focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => width(right)).toBeGreaterThan(narrowRight);
+  await expect.poll(() => center.evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(320);
+  const saved = await desired();
+
+  await page.setViewportSize({ width: 1440, height: 780 });
+  await expect.poll(() => width(left)).toBe(saved.l.w);
+  await expect.poll(() => width(right)).toBe(saved.r.w);
+  await page.setViewportSize({ width: 760, height: 780 });
+  await expect(leftGrip).toBeHidden();
+  await expect(rightGrip).toBeHidden();
+  await expect.poll(() => width(center)).toBe(await width(left));
+  await page.setViewportSize({ width: 960, height: 780 });
+  assert.deepEqual(await desired(), saved);
+  console.log('960px: mouse and keyboard resize the visible panes, wide widths survive compact layout — OK');
+}
+
 async function exercise(browser, width, theme) {
   const page = await browser.newPage({
     viewport: { width, height: 780 }, colorScheme: theme, reducedMotion: 'reduce',
@@ -86,6 +127,7 @@ async function exercise(browser, width, theme) {
     });
     await page.goto(site);
     await page.locator('button[data-tab="module:chat"]:visible').first().click();
+    if (width === 960) await checkConstrainedPaneResize(page);
     if (width === 1280) await checkPaneDrag(page);
     await expect.poll(() => page.locator('.chat-main').evaluate(el => el.clientWidth)).toBeGreaterThanOrEqual(300);
     await page.locator('[data-chat="test-chat"]').click();
@@ -167,7 +209,7 @@ async function exercise(browser, width, theme) {
 
 (async () => {
   if (output) mkdirSync(output, { recursive: true });
-  for (const [width, theme] of [[390, 'light'], [760, 'light'], [1280, 'dark']]) {
+  for (const [width, theme] of [[390, 'light'], [760, 'light'], [960, 'light'], [1280, 'dark']]) {
     const browser = await chromium.launch({
       executablePath: process.env.DVK_CHROMIUM_BIN,
       args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
