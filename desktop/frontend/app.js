@@ -8200,6 +8200,7 @@ function fcChart(v) {
 // считает домен; окно показывает и объясняет. Помнит только путь — в localStorage.
 const sh = { v: null, q: "", issue: "", sort: "ordered", dir: -1, sel: 0, first: true, only: null, adv: "", periodState: "" };
 const SH_KEY = "dvk.markets.shop";
+let shCostSnapshot = null;
 const SH_ISSUE = {
   cancels: ["отменяют больше половины", "отменили больше половины заказов: чаще всего товара нет на складе к сроку или долгая доставка"],
   stock: ["кончается остаток", "Ozon советует срочно поставить, товара не было на складе неделю и больше из последних четырех или запаса меньше чем на две недели продаж"],
@@ -8257,15 +8258,22 @@ async function shRead(src) {
   const cab = oz && [...$("#sh-cab").options].find((o) => o.value === src.slice(5));
   const load = ++shLoad.seq;
   const stop = shProgress(oz ? `Загружаю кабинет${cab ? " «" + cab.textContent + "»" : ""} из Ozon` : "Читаю отчет", oz, load);
-  let done = "";
+  const costSnapshot = oz ? shTrackCosts(src.slice(5)) : null;
+  let done = "", loaded = false;
   try {
     sh.v = oz ? await native().MarketsOzon(src.slice(5), load) : await native().MarketsShop(src);
+    loaded = true;
     Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
     shSave();
     if (oz && [...$("#sh-cab").options].some((o) => o.value === sh.v.path)) $("#sh-cab").value = sh.v.path;
     done = `${oz ? "Загружено из Ozon" : "Отчет прочитан"}: товаров ${fmt(sh.v.products.length)}`;
   } catch (e) { mkErr((oz ? "Не загрузил кабинет: " : "Не прочитал отчет: ") + errText(e)); }
-  finally { sh.loading = false; $("#sh-open").disabled = b.disabled = false; stop(done); }
+  finally {
+    shFinishTrackedCosts(costSnapshot, loaded);
+    sh.loading = false;
+    $("#sh-open").disabled = b.disabled = false;
+    stop(done);
+  }
   shRender(true);
 }
 // Этапы «Загрузить из Ozon» в порядке полосы; события «markets:stage» шлет
@@ -8506,6 +8514,7 @@ new ResizeObserver(shDividerAria).observe(shGrid);
 let shPeriodSeq = 0, shDateTimer = 0;
 function shInvalidatePeriod() {
   clearTimeout(shDateTimer);
+  shCostSnapshot = null;
   return ++shPeriodSeq;
 }
 
@@ -8524,18 +8533,23 @@ async function shPeriod(from, to) {
   const app = native();
   if (sh.loading || !sh.v || !app?.MarketsOzonPeriod) return;
   const seq = shInvalidatePeriod(), path = sh.v.path;
+  const costSnapshot = shTrackCosts(path);
   shSetPeriodState("waiting");
   mkErr("");
+  let loaded = false;
   try {
     const v = await app.MarketsOzonPeriod(path, from, to);
     if (seq !== shPeriodSeq || sh.v?.path !== path) return;
     const sku = sh.v.products[sh.sel]?.sku;
     sh.v = v;
+    loaded = true;
     sh.only = null; sh.adv = "";
     sh.sel = Math.max(0, v.products.findIndex((p) => p.sku === sku));
   } catch (err) {
     if (seq !== shPeriodSeq || sh.v?.path !== path) return;
     mkErr("Период не применен: " + errText(err));
+  } finally {
+    shFinishTrackedCosts(costSnapshot, loaded);
   }
   shSetPeriodState("");
   shRender(true);
@@ -9500,6 +9514,25 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const current = $("#sh-card form[data-sh-unit]");
   if (current?.dataset.shUnit === key) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
 });
+// Ответ кабинета может содержать снимок до сохранения затрат. Храним
+// только подтвержденные правки того же кабинета на время текущего запроса.
+function shTrackCosts(cabinet) {
+  const token = Symbol();
+  shCostSnapshot = { cabinet, token, costs: null };
+  return token;
+}
+function shRememberTrackedCosts(cabinet, costs) {
+  if (shCostSnapshot?.cabinet !== cabinet) return;
+  Object.assign(shCostSnapshot.costs ??= Object.create(null), costs);
+}
+function shFinishTrackedCosts(token, loaded) {
+  const snapshot = shCostSnapshot;
+  if (!snapshot || snapshot.token !== token) return;
+  shCostSnapshot = null;
+  if (loaded && snapshot.costs && shOzon() && snapshot.cabinet === sh.v.path) {
+    shApplyCosts(snapshot.costs, false);
+  }
+}
 // Сохраняем правки одного артикула в порядке ввода. Очереди других кабинетов и артикулов независимы.
 const shCostSaves = new Map();
 $("#mk-shop").addEventListener("change", async (e) => {
@@ -9515,8 +9548,10 @@ $("#mk-shop").addEventListener("change", async (e) => {
   const isLatest = () => shCostSaves.get(key) === pending;
   try {
     const unit = await pending;
+    const costs = { [article]: raw ? unit : null };
+    shRememberTrackedCosts(cabinet, costs);
     if (!inCabinet()) return;
-    shApplyCosts({ [article]: raw ? unit : null }, isLatest());
+    shApplyCosts(costs, isLatest());
     if (isLatest()) {
       mkErr("");
       toast("Себестоимость", raw ? ` · ${article}: ${shRub(unit)}` : ` · ${article}: убрана`);
@@ -9625,12 +9660,14 @@ $("#sh-costs").addEventListener("click", async (e) => {
     catch (err) { return mkErr("Файл не выбран: " + errText(err)); }
     if (!path || !sameCabinet()) return;
     const result = await native().MarketsImportCosts(cabinet, path);
+    const costs = result.costs ?? {};
+    shRememberTrackedCosts(cabinet, costs);
     if (!sameCabinet()) return;
     const problems = result.problems || [];
     const rejected = result.report?.rejected ?? problems.length;
     const summary = ` · применено ${fmt(result.read)}${rejected ? ` · пропущено ${fmt(rejected)}` : ""}`;
     toast("Себестоимость", summary, null, rejected ? "bad" : "");
-    shApplyCosts(result.costs || {}); // на месте, без новой загрузки кабинета (ревью #598)
+    shApplyCosts(costs); // на месте, без новой загрузки кабинета (ревью #598)
     if (result.report && !$("#mk-shop").hidden && !$("#markets-view").hidden) {
       button.disabled = false;
       shImportShow(cabinet, button, result.report);
