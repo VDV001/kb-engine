@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.47.0] — 2026-12-05
+
 ### Added
 - **Локальные финансы DVK.** Журнал расходов и доходов открывается из окна без ручного
   запуска команд. Данные хранятся на компьютере, а настройки kb-сервера остаются
