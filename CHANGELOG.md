@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+- Юнит-экономика подключённого магазина берёт цену продавца напрямую из «Цены на товары» Ozon Seller и сохраняет последнюю полученную цену при ошибке.
+- В новой карточке есть отдельный выпадающий список ниш MPStats.
+
 ## [0.51.1] — 2026-12-07
 
 ### Fixed

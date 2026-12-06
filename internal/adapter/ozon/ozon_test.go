@@ -204,6 +204,46 @@ func TestClientCardByArticle(t *testing.T) {
 	}
 }
 
+func TestClientProductPrice(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, payload string
+		want          string
+	}{
+		{"configured price with discount alternatives", `{"items":[{"offer_id":"ITEM-1","price":{"price":1840.25,"marketing_seller_price":1190,"old_price":2700,"currency_code":"RUB"}}]}`, "1840.25"},
+		{"string price", `{"items":[{"offer_id":"ITEM-1","price":{"price":"2500.10","currency_code":"RUB"}}]}`, "2500.10"},
+		{"wrong article", `{"items":[{"offer_id":"OTHER","price":{"price":2500,"currency_code":"RUB"}}]}`, ""},
+		{"missing price", `{"items":[{"offer_id":"ITEM-1","price":{"price":null,"currency_code":"RUB"}}]}`, ""},
+		{"different currency", `{"items":[{"offer_id":"ITEM-1","price":{"price":2500,"currency_code":"EUR"}}]}`, ""},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			transport := transitTransport(func(r *http.Request) (*http.Response, error) {
+				var body struct {
+					Filter struct {
+						Offers []string `json:"offer_id"`
+					} `json:"filter"`
+					Limit int `json:"limit"`
+				}
+				if r.Method != http.MethodPost || r.URL.Path != "/v5/product/info/prices" ||
+					json.NewDecoder(r.Body).Decode(&body) != nil || body.Limit != 1 ||
+					len(body.Filter.Offers) != 1 || body.Filter.Offers[0] != "ITEM-1" {
+					t.Fatal("expected one offer ID in the read-only request")
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(test.payload))}, nil
+			})
+			client := ozon.Client{BaseURL: "https://ozon.test", HTTP: &http.Client{Transport: transport}}
+			price, err := client.ProductPrice(t.Context(), "ITEM-1")
+			if test.want == "" {
+				if err == nil {
+					t.Fatalf("accepted unavailable price %s", price.String())
+				}
+			} else if err != nil || price.String() != test.want {
+				t.Fatalf("price = %s, err = %v", price.String(), err)
+			}
+		})
+	}
+}
+
 // Фото и видео карточки (#608): главное фото и images без повторов, видео —
 // сложный атрибут 21841 «Озон.Видео: ссылка» (видеообложка 21845 — не видео).
 func TestClient_cardPhotos(t *testing.T) {

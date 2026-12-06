@@ -181,7 +181,26 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
     }
   }
 
-  research.addEventListener("input", () => {
+  const nichePicker = research.elements.nicheChoice;
+  const nicheInput = research.elements.niche;
+  let nichePaths = [];
+  function renderNiches() {
+    const query = nicheInput.value.trim().toLocaleLowerCase("ru");
+    const words = query.split(/\s+/).filter(Boolean);
+    const matches = nichePaths.filter(path => words.every(word => path.toLocaleLowerCase("ru").includes(word)));
+    nichePicker.replaceChildren(new Option(matches.length ? "Выберите нишу MPStats" : "Нет подходящих ниш", ""),
+      ...matches.slice(0, 200).map(path => new Option(path, path)));
+    nichePicker.disabled = !matches.length;
+    if (matches.includes(nicheInput.value)) nichePicker.value = nicheInput.value;
+  }
+  nichePicker.addEventListener("change", () => {
+    if (!nichePicker.value) return;
+    nicheInput.value = nichePicker.value;
+    nicheInput.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  research.addEventListener("input", (event) => {
+    if (event.target === nichePicker) return;
+    if (event.target === nicheInput) renderNiches();
     researchSeq++;
     researchBusy = false;
     research.querySelector('[type="submit"]').disabled = false;
@@ -238,7 +257,10 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
       const app = native();
       const nicheNote = find("#mk-draft-niches-note");
       void loadNiches(true).then(() => {
-        if (seq === openSeq) nicheNote.hidden = true;
+        if (seq !== openSeq) return;
+        nichePaths = [...document.querySelector("#mk-mps-cats").options].map(option => option.value);
+        renderNiches();
+        nicheNote.hidden = true;
       }, () => {
         if (seq !== openSeq) return;
         nicheNote.textContent = "Список ниш сейчас недоступен. Можно указать путь вручную или искать по SKU аналога.";
