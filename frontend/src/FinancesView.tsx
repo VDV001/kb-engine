@@ -106,12 +106,14 @@ export function FinancesView({
   financesError,
   masked,
   localJournal = false,
+  onJournalRead,
 }: {
   finances: Finances | null
   /** Причина отказа словами (окно DVK); без нее — отсылка к терминалу serve. */
   financesError?: string
   masked: boolean
   localJournal?: boolean
+  onJournalRead?: (journal: Finances) => void
 }) {
   const eng = useResource(api.engine)
   // После записи операции журнал перечитывается (#435): данные пришли пропом
@@ -133,6 +135,7 @@ export function FinancesView({
       const journal = await api.finances()
       if (seq !== refreshSequence.current) return
       setFresh(journal)
+      onJournalRead?.(journal)
       setRev((r) => r + 1)
       setPendingWrite(journal.transactions.some((tx) => tx.id === id) ? null : {
         id, message: 'Сервер принял операцию, но журнал пока её не показывает. Попробуйте перечитать журнал.',

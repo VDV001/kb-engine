@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useState } from 'react'
+import type { Finances } from './api'
 import { FinancesView } from './FinancesView'
 
 const calls = vi.hoisted(() => ({ add: vi.fn(), read: vi.fn() }))
@@ -113,4 +115,32 @@ it('сообщает об отсутствии подтверждённой за
   expect(screen.queryByText(/сервер принял операцию, но журнал пока её не показывает/i)).toBeNull()
   expect(calls.add).toHaveBeenCalledTimes(1)
   expect(calls.read).toHaveBeenCalledTimes(2)
+})
+
+
+it('передаёт подтверждённое чтение окну, чтобы журнал сохранился при смене вкладки', async () => {
+  engine.value = { sources: [{ flag: 'ledger', connected: true }] }
+  const saved = { id: 'persisted', date: '2026-12-06', amount: '2.50' }
+  calls.add.mockReset().mockResolvedValueOnce(saved)
+  calls.read.mockReset().mockResolvedValueOnce({
+    accounts: [], transactions: [{ ...saved, kind: 'expense', category: 'Еда' }],
+  })
+  function Window() {
+    const [open, setOpen] = useState(true)
+    const [journal, setJournal] = useState<Finances>({ accounts: [], transactions: [] })
+    return <>
+      <button type="button" onClick={() => setOpen(!open)}>Сменить вкладку</button>
+      {open && <FinancesView finances={journal} masked={false} onJournalRead={setJournal} />}
+    </>
+  }
+  render(<Window />)
+  fireEvent.click(screen.getByRole('button', { name: 'Операция' }))
+  fireEvent.change(screen.getByLabelText('Сумма'), { target: { value: '2.50' } })
+  fireEvent.change(screen.getByLabelText('Категория'), { target: { value: 'Еда' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Записать' }))
+  expect(await screen.findByText('Записано: первая операция в журнале')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить вкладку' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Сменить вкладку' }))
+  expect(screen.queryByText(/журнал подключен и пока пуст/i)).toBeNull()
+  expect(screen.getByRole('heading', { name: 'Журнал записей' })).toBeTruthy()
 })
