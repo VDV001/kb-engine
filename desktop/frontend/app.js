@@ -7507,7 +7507,7 @@ $("#rv-go").addEventListener("click", async () => {
 });
 // Each marketplace remembers its own last section while «Маркеты» is open.
 const MARKET_PANES = {
-  ozon: ["niche", "forecast", "shop", "ads", "plan", "rivals"],
+  ozon: ["niche", "forecast", "shop", "draft", "ads", "plan", "rivals"],
   yandex: ["yandex", "yandex-orders", "yandex-stocks"],
   wb: ["wb", "wb-orders", "wb-stocks"],
 };
@@ -7528,7 +7528,7 @@ function mkTab(id) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (market === "yandex") {
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "draft") marketDraft.open(); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
@@ -10369,3 +10369,5 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-results").hidden = true;
   $("#ym-note").textContent = "";
 });
+
+const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets);

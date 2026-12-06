@@ -1,0 +1,141 @@
+const assert = require('node:assert/strict');
+const { mkdirSync } = require('node:fs');
+const { join, resolve } = require('node:path');
+const { chromium } = require('playwright');
+const { expect } = require('playwright/test');
+
+const site = 'https://dvk.test/';
+const root = resolve(__dirname, '../../desktop/frontend');
+const output = process.env.DVK_E2E_OUTPUT;
+if (output) mkdirSync(output, { recursive: true });
+
+async function exercise(browser, width, colorScheme) {
+  const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, reducedMotion: 'reduce' });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  try {
+    await page.addInitScript(() => {
+      window.draftRequests = [];
+      Object.defineProperty(navigator, "clipboard", {value: {writeText: async text => { window.copiedDraft = text; }}});
+      window.go = { main: { App: {
+        Sources: async () => ({ sources: [], exclude: [] }),
+        Tabs: async () => [],
+        Modules: async () => [{ id: 'markets', enabled: true }],
+        Accents: async () => ({ off: [] }),
+        UpdateState: async () => ({}),
+        IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
+        ServerStates: async () => [],
+        Connections: async () => [{ id: 'seller', kind: 'ozon', name: 'Тестовый магазин', enabled: true }],
+        MarketsDraftOwn: async (...args) => {
+          window.draftRequests.push(args);
+          if (window.failOwn) throw new Error('Ozon временно недоступен');
+          if (window.partialOwn) return {title: 'Обновлённое название'};
+          return { title: 'Термос из моего магазина', article: 'OLD-12', description: 'Описание своего товара', color: 'Синий', weight: '250 g' };
+        },
+        MarketsDraftResearch: async (...args) => {
+          window.draftRequests.push(args);
+          if (args[0] === '99') await new Promise(resolve => { window.releaseObsoleteSearch = resolve; });
+          if (window.failResearch) throw new Error('MPStats временно недоступен');
+          if (window.partialResearch) return {niche: 'Термосы', note: 'Часть данных недоступна.', items: [{sku: '102', title: 'Свежий аналог'}]};
+          return { niche: 'Термосы', items: [{ sku: args[0] || '101', title: 'Тестовый аналог', seller: 'Тестовый продавец', price: 500, photos: 3 }] };
+        },
+      } } };
+    });
+    await page.route('**/*', async route => {
+      const url = new URL(route.request().url());
+      if (!url.href.startsWith(site)) return route.abort();
+      if (url.pathname === '/api/files/search') return route.fulfill({ json: { indexed: 0, skipped: 0, hits: [] } });
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+      return route.fulfill({ path: join(root, url.pathname === '/' ? 'index.html' : url.pathname) });
+    });
+    const open = async () => {
+      await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+      await page.getByRole('tab', { name: 'Новая карточка' }).click();
+      await expect(page.getByRole('heading', { name: 'Новая карточка Ozon' })).toBeVisible();
+    };
+    await page.goto(site);
+    await open();
+    const editor = page.locator('#mk-draft-editor'), own = page.locator('#mk-draft-own'), research = page.locator('#mk-draft-research');
+    await editor.getByLabel('Название', { exact: true }).fill('Название нового товара');
+    await own.getByLabel('Искать по').selectOption('article');
+    await own.getByLabel('SKU или артикул').fill('OLD-12');
+    await own.getByRole('button', { name: 'Загрузить товар' }).click();
+    await expect(own.getByRole('status')).toContainText('Тестовый магазин');
+    await own.getByRole('checkbox', { name: /Цвет/ }).uncheck();
+    await own.getByRole('button', { name: 'Заполнить выбранные пустые поля' }).click();
+    await expect(editor.getByLabel('Название', { exact: true })).toHaveValue('Название нового товара');
+    await expect(editor.getByLabel('Артикул нового товара')).toHaveValue('');
+    await expect(editor.getByLabel('Цвет')).toHaveValue('');
+    await expect(editor.getByLabel('Вес с упаковкой')).toHaveValue('250 g');
+    await expect(editor.getByLabel('Описание')).toHaveValue('Описание своего товара');
+    await own.getByLabel('Искать по').selectOption('sku');
+    await own.getByLabel('SKU или артикул').fill('1234');
+    await own.getByRole('button', { name: 'Загрузить товар' }).click();
+    await expect(own.getByRole('status')).toContainText('Ozon Seller');
+
+    const reference = research.getByLabel('SKU или ссылка на товар Ozon');
+    const find = research.getByRole('button', { name: 'Найти аналоги' });
+    await reference.fill('https://www.ozon.ru/product/termos-99/');
+    await find.click();
+    await expect.poll(() => page.evaluate(() => typeof window.releaseObsoleteSearch)).toBe('function');
+    await reference.fill('');
+    await research.getByLabel('Путь ниши MPStats').fill('Термосы');
+    await research.getByLabel('Слова в названии аналога').fill('термос');
+    await find.click();
+    const analogLink = research.getByRole('link', { name: 'Тестовый аналог' });
+    await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
+    await page.evaluate(() => window.releaseObsoleteSearch());
+    await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
+    await research.getByRole('button', { name: 'Добавить ссылку в черновик' }).click();
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
+    await editor.getByLabel('Артикул нового товара').fill('NEW-27');
+    await editor.getByRole('button', { name: 'Скопировать черновик' }).click();
+    await expect(editor.getByRole('status')).toContainText('скопирован');
+    const state = await page.evaluate(() => ({ calls: window.draftRequests, clipboard: window.copiedDraft }));
+    assert.deepEqual(state.calls, [['seller', 'article', 'OLD-12'], ['seller', 'sku', '1234'], ['99', '', ''], ['', 'Термосы', 'термос']]);
+    assert.match(state.clipboard, /Артикул: NEW-27/);
+    assert.match(state.clipboard, /ozon\.ru\/product\/101/);
+    await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
+    await own.getByRole('button', { name: 'Загрузить товар' }).click();
+    await expect(own.getByRole('status')).toContainText('Показаны ранее загруженные поля');
+    await expect(own.getByRole('checkbox', { name: /Вес с упаковкой.*250/ })).toBeVisible();
+    await find.click();
+    await expect(research.getByRole('link', { name: 'Свежий аналог' })).toBeVisible();
+    await expect(analogLink).toBeVisible();
+    await expect(research.getByRole('status')).toContainText('Часть прежних результатов сохранена');
+    await page.evaluate(() => { window.failOwn = false; window.partialOwn = true; window.failResearch = true; });
+    await own.getByRole('button', { name: 'Загрузить товар' }).click();
+    await expect(own.getByRole('checkbox', { name: /Обновлённое название/ })).toBeVisible();
+    await expect(own.getByRole('checkbox', { name: /Вес с упаковкой.*250/ })).toBeVisible();
+    await find.click();
+    await expect(research.getByRole('status')).toContainText('Показаны ранее найденные аналоги');
+    await expect(research.getByRole('link', { name: 'Свежий аналог' })).toBeVisible();
+    await research.getByLabel('Слова в названии аналога').fill('другой запрос');
+    await find.click();
+    await expect(research.getByRole('status')).toHaveText('MPStats временно недоступен');
+    await expect(analogLink).toHaveCount(0);
+
+    assert.ok(await page.locator('#mk-draft').evaluate(node => node.scrollWidth <= node.clientWidth));
+    if (output) await page.screenshot({ path: join(output, `ozon-card-draft-${width}-${colorScheme}.png`) });
+    await page.reload();
+    await open();
+    await expect(editor.getByLabel('Артикул нового товара')).toHaveValue('NEW-27');
+    await expect(editor.getByLabel('Название', { exact: true })).toHaveValue('Название нового товара');
+    await page.getByRole('button', { name: 'Как собрать карточку' }).click();
+    await expect(page.getByRole('dialog', { name: 'Новая карточка Ozon' })).toContainText('Поля своего товара');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px: own SKU and article, MPStats, stale response, draft, copy, reload, help — OK`);
+  } catch (error) { console.error(errors); throw error; }
+  finally { await page.close(); }
+}
+
+(async () => {
+  for (const [width, theme] of [[390, 'light'], [1280, 'dark']]) {
+    const browser = await chromium.launch({
+      executablePath: process.env.DVK_CHROMIUM_BIN,
+      args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
+    });
+    try { await exercise(browser, width, theme); } finally { await browser.close(); }
+  }
+})().catch(error => { console.error(error); process.exitCode = 1; });

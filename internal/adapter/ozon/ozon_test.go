@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -179,6 +180,27 @@ func TestClient_cardRequestAndValues(t *testing.T) {
 	c, err := ozon.Client{BaseURL: srv.URL, ClientID: "42", Key: "secret", HTTP: srv.Client()}.Card(context.Background(), "1234567")
 	if err != nil || c.Hashtags != "#а_б #в" {
 		t.Fatalf("card %+v, %v", c, err)
+	}
+}
+
+func TestClientCardByArticle(t *testing.T) {
+	transport := transitTransport(func(r *http.Request) (*http.Response, error) {
+		var body struct {
+			Filter map[string]json.RawMessage `json:"filter"`
+			Limit  int                        `json:"limit"`
+		}
+		if r.URL.Path != "/v4/product/info/attributes" || r.Method != http.MethodPost ||
+			json.NewDecoder(r.Body).Decode(&body) != nil || body.Limit != 1 ||
+			string(body.Filter["offer_id"]) != `["ARTICLE-42"]` || body.Filter["sku"] != nil {
+			t.Fatal("unexpected product attributes request")
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(
+			`{"result":[{"offer_id":"ARTICLE-42","name":"Тестовая карточка","width":200,"height":150,"depth":100,"dimension_unit":"mm","weight":250,"weight_unit":"g"}]}`))}, nil
+	})
+	card, err := (ozon.Client{BaseURL: "https://ozon.test", ClientID: "42", Key: "fixture", HTTP: &http.Client{Transport: transport}}).CardByArticle(t.Context(), "ARTICLE-42")
+	if err != nil || card.Article != "ARTICLE-42" || card.Width != 200 || card.Weight != 250 ||
+		card.DimensionUnit != "mm" || card.WeightUnit != "g" {
+		t.Fatalf("card = %+v, error = %v", card, err)
 	}
 }
 

@@ -193,19 +193,37 @@ const (
 // пол и цвет (через запятую, если их несколько).
 type Card struct {
 	Name, Hashtags, Annotation, Rich string
-	Gender, Color                    string
+	Gender, Color, Article           string
+	Width, Height, Depth, Weight     float64
+	DimensionUnit, WeightUnit        string
 	Photos                           []string // главное фото первым, без повторов
 	Video                            bool
 }
 
 // Card reads the content of card sku (#610, #611): только чтение.
 func (c Client) Card(ctx context.Context, sku string) (Card, error) {
+	return c.readCard(ctx, "sku", sku)
+}
+
+// CardByArticle reads the catalog entry identified by the seller's article.
+func (c Client) CardByArticle(ctx context.Context, article string) (Card, error) {
+	return c.readCard(ctx, "offer_id", article)
+}
+
+func (c Client) readCard(ctx context.Context, field, value string) (Card, error) {
 	var res struct {
 		Result []struct {
-			Name    string   `json:"name"`
-			Primary string   `json:"primary_image"`
-			Images  []string `json:"images"`
-			Complex []struct {
+			Name          string   `json:"name"`
+			Article       string   `json:"offer_id"`
+			Width         float64  `json:"width"`
+			Height        float64  `json:"height"`
+			Depth         float64  `json:"depth"`
+			Weight        float64  `json:"weight"`
+			DimensionUnit string   `json:"dimension_unit"`
+			WeightUnit    string   `json:"weight_unit"`
+			Primary       string   `json:"primary_image"`
+			Images        []string `json:"images"`
+			Complex       []struct {
 				ID     int `json:"id"`
 				Values []struct {
 					Value string `json:"value"`
@@ -219,7 +237,7 @@ func (c Client) Card(ctx context.Context, sku string) (Card, error) {
 			} `json:"attributes"`
 		} `json:"result"`
 	}
-	body := map[string]any{"filter": map[string]any{"sku": []string{sku}, "visibility": "ALL"}, "limit": 1}
+	body := map[string]any{"filter": map[string]any{field: []string{value}, "visibility": "ALL"}, "limit": 1}
 	if err := c.call(ctx, "/v4/product/info/attributes", body, &res); err != nil {
 		return Card{}, err
 	}
@@ -227,7 +245,8 @@ func (c Client) Card(ctx context.Context, sku string) (Card, error) {
 		return Card{}, ErrNoCard
 	}
 	r := res.Result[0]
-	out := Card{Name: r.Name}
+	out := Card{Name: r.Name, Article: r.Article, Width: r.Width, Height: r.Height, Depth: r.Depth, Weight: r.Weight,
+		DimensionUnit: r.DimensionUnit, WeightUnit: r.WeightUnit}
 	for _, u := range append([]string{r.Primary}, r.Images...) {
 		if u != "" && !slices.Contains(out.Photos, u) {
 			out.Photos = append(out.Photos, u)
