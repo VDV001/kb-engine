@@ -129,7 +129,11 @@ func TestUseManagedFinanceChoiceKeepsAdvancedSources(t *testing.T) {
 
 func TestLocalFinancesFolderOpensOnlyTheJournalDirectory(t *testing.T) {
 	home := t.TempDir()
-	want := filepath.Join(home, "DVK-Финансы", "data")
+	dataRoot := filepath.Join(home, "DVK-Финансы", "data")
+	if err := os.MkdirAll(dataRoot, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dataRoot, "users", "personal", "fin")
 	var called []string
 	app := &App{
 		settings: &folderSettings{localFinances: &localFinanceHost{home: home}},
