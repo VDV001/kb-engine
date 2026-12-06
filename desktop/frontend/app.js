@@ -9507,6 +9507,7 @@ function shUnitEconomicsCard(p) {
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
         <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
+        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost>Сохранить себестоимость в DVK</button>` : ""}
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
       </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(answer?.text || "")}</output>
@@ -9536,10 +9537,19 @@ function shUnitRefreshFields(form, p, state, skip = "") {
 }
 
 $("#mk-shop").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel]");
+  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel], [data-sh-unit-save-cost]");
   const form = button?.form, p = sh.v?.products[sh.sel];
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (button.hasAttribute("data-sh-unit-save-cost")) {
+    const raw = form.elements.cost.value.trim();
+    if (!raw) return void mkErr("Укажите себестоимость, которую хотите сохранить.");
+    button.disabled = true;
+    void shSaveCost(sh.v.path, p.article, raw, () => {
+      if (state.overrides.cost?.trim() === raw) delete state.overrides.cost;
+    }).finally(() => { button.disabled = false; });
+    return;
+  }
   if (button.hasAttribute("data-sh-unit-excel")) {
     void shUnitExport(form, p, state);
     return;
@@ -9618,10 +9628,13 @@ function shFinishTrackedCosts(token, loaded) {
 }
 // Сохраняем правки одного артикула в порядке ввода. Очереди других кабинетов и артикулов независимы.
 const shCostSaves = new Map();
-$("#mk-shop").addEventListener("change", async (e) => {
-  const input = e.target.closest("[data-sh-cost]"), app = native();
-  if (!input || !shOzon() || !app?.MarketsSetCost) return;
-  const cabinet = sh.v.path, article = input.dataset.shCost, raw = input.value.trim();
+$("#mk-shop").addEventListener("change", (e) => {
+  const input = e.target.closest("[data-sh-cost]");
+  if (input && shOzon()) void shSaveCost(sh.v.path, input.dataset.shCost, input.value.trim());
+});
+async function shSaveCost(cabinet, article, raw, onSaved) {
+  const app = native();
+  if (!app?.MarketsSetCost) return;
   const key = JSON.stringify([cabinet, article]);
   const previous = shCostSaves.get(key);
   const pending = (previous?.catch(() => {}) ?? Promise.resolve())
@@ -9632,6 +9645,7 @@ $("#mk-shop").addEventListener("change", async (e) => {
   try {
     const unit = await pending;
     const costs = { [article]: raw ? unit : null };
+    if (isLatest()) onSaved?.();
     shRememberTrackedCosts(cabinet, costs);
     if (!inCabinet()) return;
     shApplyCosts(costs, isLatest());
@@ -9648,7 +9662,7 @@ $("#mk-shop").addEventListener("change", async (e) => {
   } finally {
     if (isLatest()) shCostSaves.delete(key);
   }
-});
+}
 function shRepaintCosts(articles) {
   const product = sh.v.products[sh.sel];
   const input = $("#sh-card input[data-sh-cost]:focus");
@@ -10370,4 +10384,4 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
-const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets);
+const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkLoadCats);

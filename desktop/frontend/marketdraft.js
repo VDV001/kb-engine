@@ -1,5 +1,5 @@
 /* global window, localStorage */
-function initMarketDraft(root, native, cabinets) {
+function initMarketDraft(root, native, cabinets, loadNiches) {
   const find = (selector) => root.querySelector(selector);
   const own = find("#mk-draft-own");
   const research = find("#mk-draft-research");
@@ -36,10 +36,14 @@ function initMarketDraft(root, native, cabinets) {
     } catch { editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием."; }
   }
 
-  function appendReference(text) {
+  function appendReference(text, replaceURL = "") {
     const input = editor.elements.namedItem("references");
-    if (input.value.split("\n").includes(text)) return true;
-    const next = [input.value.trim(), text].filter(Boolean).join("\n");
+    const lines = input.value.trimEnd().split("\n");
+    if (lines.includes(text)) return true;
+    const existing = replaceURL ? lines.findIndex(line => line.startsWith("Аналог MPStats — ") && line.endsWith(replaceURL)) : -1;
+    if (existing >= 0) lines[existing] = text;
+    else lines.push(text);
+    const next = lines.filter(Boolean).join("\n");
     if (next.length > input.maxLength) {
       editorStatus.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
       return false;
@@ -151,20 +155,26 @@ function initMarketDraft(root, native, cabinets) {
     save();
   });
 
-  function showResearch(rows) {
+  function showResearch(rows, niche = "") {
     analogs.replaceChildren();
     for (const item of rows) {
       if (!/^\d{1,18}$/.test(item.sku)) continue;
       const li = document.createElement("li"), link = document.createElement("a"), facts = document.createElement("small"), keep = document.createElement("button");
       link.href = `https://www.ozon.ru/product/${item.sku}/`;
       link.textContent = item.title || `Ozon SKU ${item.sku}`;
-      facts.textContent = [item.brand, item.seller, item.price > 0 ? `${item.price.toLocaleString("ru-RU")} ₽` : "",
-        item.photos > 0 ? `Фото: ${item.photos}` : ""].filter(Boolean).join(" · ");
+      const info = [
+        ["Бренд", item.brand], ["Продавец", item.seller], ["Ниша MPStats", niche],
+        ["Цена", item.price > 0 ? `${item.price.toLocaleString("ru-RU")} ₽` : ""],
+        ["Фото", Number.isInteger(item.photos) ? String(item.photos) : ""],
+      ].filter(([, detail]) => detail);
+      facts.textContent = info.map(([label, detail]) => `${label}: ${detail}`).join(" · ");
       keep.type = "button";
       keep.className = "btn";
-      keep.textContent = "Добавить ссылку в черновик";
+      keep.textContent = "Добавить данные аналога в черновик";
       keep.addEventListener("click", () => {
-        if (appendReference(`Аналог MPStats — ${link.href}`)) save();
+        const details = [link.textContent, `SKU: ${item.sku}`, facts.textContent].filter(Boolean)
+          .join(" · ").replace(/[\r\n]+/g, " ");
+        if (appendReference(`Аналог MPStats — ${details} · ${link.href}`, link.href)) save();
       });
       li.append(link, facts, keep);
       analogs.append(li);
@@ -190,7 +200,7 @@ function initMarketDraft(root, native, cabinets) {
     researchBusy = button.disabled = true;
     const request = JSON.stringify([sku, niche, query]);
     const previous = researchAccepted?.request === request ? researchAccepted : null;
-    showResearch(previous?.rows || []);
+    showResearch(previous?.rows || [], previous?.niche);
     researchStatus.textContent = "Читаю данные MPStats…";
     try {
       const result = await app.MarketsDraftResearch(sku, niche, query);
@@ -203,8 +213,8 @@ function initMarketDraft(root, native, cabinets) {
         }
       }
       const rows = [...combined.values()].slice(0, 12);
-      researchAccepted = { request, rows };
-      showResearch(rows);
+      researchAccepted = { request, rows, niche: result.niche || previous?.niche || "" };
+      showResearch(rows, researchAccepted.niche);
       researchStatus.textContent = rows.length
         ? `Ниша: ${result.niche || "не указана"}. Показано ${rows.length}.${result.note ? " " + result.note : ""}${rows.length > fresh.length ? " Часть прежних результатов сохранена." : ""}`
         : "В выборке товаров ниши совпадений нет. Попробуйте убрать часть слов.";
@@ -226,6 +236,14 @@ function initMarketDraft(root, native, cabinets) {
     async open() {
       const seq = ++openSeq;
       const app = native();
+      const nicheNote = find("#mk-draft-niches-note");
+      void loadNiches(true).then(() => {
+        if (seq === openSeq) nicheNote.hidden = true;
+      }, () => {
+        if (seq !== openSeq) return;
+        nicheNote.textContent = "Список ниш сейчас недоступен. Можно указать путь вручную или искать по SKU аналога.";
+        nicheNote.hidden = false;
+      });
       const rows = app?.Connections ? await cabinets() : [];
       if (seq !== openSeq) return;
       const select = own.elements.cabinet, selected = select.value;
