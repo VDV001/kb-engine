@@ -8,6 +8,9 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+- Настройки локальных финансов указывают на папку с файлом журнала и открывают её.
+
 ## [0.50.1] — 2026-12-06
 
 ### Changed

@@ -31,8 +31,30 @@ type localFinanceProcess struct {
 	upstream appUpstream
 }
 
-func (h *localFinanceHost) folder() string {
+func (h *localFinanceHost) dataFolder() string {
 	return filepath.Join(h.home, "DVK-Финансы", "data")
+}
+
+func localFinanceJournalRelativePath() string {
+	dir, _ := userauth.FinanceDir(userauth.LocalFinanceCatalogKey())
+	return filepath.FromSlash(dir)
+}
+
+func (h *localFinanceHost) journalFolder() string {
+	return filepath.Join(h.dataFolder(), localFinanceJournalRelativePath())
+}
+
+func (h *localFinanceHost) ensureJournalFolder() error {
+	data := h.dataFolder()
+	if err := os.MkdirAll(data, 0o700); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(data)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	return root.MkdirAll(localFinanceJournalRelativePath(), 0o700)
 }
 
 func (h *localFinanceHost) start(ctx context.Context) error {
@@ -52,11 +74,10 @@ func (h *localFinanceHost) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	folder := h.folder()
-	if err := os.MkdirAll(folder, 0700); err != nil {
+	if err := h.ensureJournalFolder(); err != nil {
 		return err
 	}
-	child, err := startLocalFinanceProcess(ctx, bin, folder)
+	child, err := startLocalFinanceProcess(ctx, bin, h.dataFolder())
 	if err != nil {
 		return err
 	}
@@ -183,7 +204,7 @@ func (a *App) LocalFinancesFolder() string {
 	if a.settings == nil || a.settings.localFinances == nil {
 		return ""
 	}
-	return a.settings.localFinances.folder()
+	return a.settings.localFinances.journalFolder()
 }
 
 // OpenLocalFinancesFolder opens the managed journal directory in the system file manager.

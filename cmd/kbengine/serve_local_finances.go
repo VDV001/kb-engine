@@ -14,7 +14,6 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/adapter/blob/blobfs"
 	"github.com/daniil/kb-engine/internal/adapter/userauth"
-	"github.com/daniil/kb-engine/internal/domain"
 )
 
 // runServeLocalFinances is the private window-to-engine protocol. The window
@@ -75,12 +74,7 @@ func localFinanceHandler(ctx context.Context, dir string, stderr io.Writer) (htt
 	if err != nil {
 		return nil, err
 	}
-	// Match the directory and identity used by the earlier manual setup.
-	id, err := domain.NewUserID("personal")
-	if err != nil {
-		return nil, err
-	}
-	key := userauth.CatalogKey(id)
+	key := userauth.LocalFinanceCatalogKey()
 	if _, err := store.Put(ctx, key, []byte("{\"entries\":[]}\n"), ""); err != nil && !errors.Is(err, blob.ErrConflict) {
 		return nil, err
 	}

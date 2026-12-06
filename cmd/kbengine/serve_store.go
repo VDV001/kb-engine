@@ -19,6 +19,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/financevocab"
 	"github.com/daniil/kb-engine/internal/adapter/httpapi"
 	"github.com/daniil/kb-engine/internal/adapter/searchsyn"
+	"github.com/daniil/kb-engine/internal/adapter/userauth"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/search"
 )
@@ -156,15 +157,14 @@ func storeCatalogSource(ctx context.Context, store blob.Store, key string, stder
 	// заводит. Журнал здесь не читается: его сбой — отказ финансового вида, а
 	// не всей базы человека. При другой раскладке места финансов нет: угадывая
 	// его по глубине ключа, базы a/_data и b/_data делили бы один журнал.
-	kbRoot := path.Dir(dataDir)
-	if path.Base(dataDir) != "_data" || path.Base(kbRoot) != "kb" {
+	finDir, ok := userauth.FinanceDir(key)
+	if !ok {
 		return src, nil
 	}
-	finDir := path.Join(path.Dir(kbRoot), "fin")
 	sf := storeFinances{ctx: ctx, store: store, journalKey: path.Join(finDir, "journal.jsonl"),
 		accountsKey: path.Join(finDir, financeaccounts.FileName), vocabKey: path.Join(finDir, financevocab.FileName), now: time.Now}
 	src.fin, src.finWriter = sf, sf
-	src.portrait = storePortrait{store: store, key: path.Join(path.Dir(kbRoot), "portrait.json")}
+	src.portrait = storePortrait{store: store, key: path.Join(path.Dir(finDir), "portrait.json")}
 	return src, nil
 }
 

@@ -148,7 +148,7 @@ func TestLocalFinancesFolderOpensOnlyTheJournalDirectory(t *testing.T) {
 	if err := app.OpenLocalFinancesFolder(); err == nil || len(called) != 0 {
 		t.Fatalf("opened missing directory: %v, %v", err, called)
 	}
-	if err := os.MkdirAll(want, 0o700); err != nil {
+	if err := app.settings.localFinances.ensureJournalFolder(); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.OpenLocalFinancesFolder(); err != nil || !slices.Equal(called, openCmd(want)) {

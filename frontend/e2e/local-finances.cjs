@@ -40,7 +40,7 @@ async function exercise(browser, width) {
         save({ enabled: true, server: '@local-finances' });
       },
       EnsureLocalFinances: async () => { window.finCalls.ensure++; },
-      LocalFinancesFolder: async () => '/Users/example/DVK-Финансы/data',
+      LocalFinancesFolder: async () => '/Users/example/DVK-Финансы/data/users/personal/fin',
       OpenLocalFinancesFolder: async () => { window.finCalls.folder++; },
       SetModuleServer: async (id, server) => { if (id === 'finances') save({ server }); },
     } } };
@@ -148,7 +148,7 @@ async function exercise(browser, width) {
   await page.locator('#fin-src-change').click();
   await expect(page.locator('#fin-advanced')).toHaveJSProperty('open', true);
   const folder = page.locator('#fin-server-folder');
-  await expect(folder).toContainText('/Users/example/DVK-Финансы/data');
+  await expect(folder).toContainText('/Users/example/DVK-Финансы/data/users/personal/fin');
   assert.ok(await folder.evaluate(el => el.scrollWidth <= el.clientWidth));
   if (output) await page.screenshot({ path: join(output, `local-finances-folder-${width}.png`) });
   await folder.getByRole('button', { name: 'Открыть папку' }).click();
