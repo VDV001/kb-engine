@@ -288,20 +288,33 @@ function setIndexed(n, skipped, rec, err) {
 // 30 с в покое; спрятанное окно не опрашивается (ревью #381: 28 тыс. вызовов
 // в сутки у приложения, которое весь день в меню-баре). Ошибка пересборки
 // показывается, а не замораживает строку.
+let indexPollTimer = null;
+let pendingSourceSearch = null;
+function scheduleIndexPoll(delay) {
+  clearTimeout(indexPollTimer);
+  indexPollTimer = setTimeout(pollIndex, delay);
+}
 async function pollIndex() {
+  indexPollTimer = null;
   let next = 30000;
-  if (native() && !document.hidden && !settingsOpen()) {
+  const pending = pendingSourceSearch;
+  if (native() && !document.hidden && (!settingsOpen() || pending)) {
     const st = await native().IndexStatus().catch(() => null);
     if (st && (st.error || !st.building)) {
       await refreshProblems();
       setIndexed(st.indexed, st.skipped, st.recognizing, st.error);
       if (firstFolder.phase === "recognizing") await updateFirstFolderAfterExtraction(st);
+      if (pending && pending === pendingSourceSearch && (st.error || !st.extracting)) {
+        pendingSourceSearch = null;
+        if (!st.error && state.q && $("#q").value.trim() === state.q) search(state.q);
+      }
     }
-    if (firstFolder.phase === "recognizing" || st && (st.building || st.extracting || st.recognizing)) next = 3000;
+    if (pendingSourceSearch || firstFolder.phase === "recognizing" ||
+        st && (st.building || st.extracting || st.recognizing)) next = 3000;
   }
-  setTimeout(pollIndex, next);
+  scheduleIndexPoll(next);
 }
-if (native()) setTimeout(pollIndex, 3000);
+if (native()) scheduleIndexPoll(3000);
 if (native()) native().Tabs().then((t) => { state.tabs = t || []; refreshTabs(); }).catch(() => {});
 
 // --- Поиск ---------------------------------------------------------------------
@@ -2832,8 +2845,11 @@ $("#save-settings").onclick = async () => {
     if (st.error) showError("Индекс не собрался: " + st.error);
     else hideIndexingScreen(); // экран первой сборки больше не нужен
     await refreshProblems(true);
-    setIndexed(st.indexed, st.skipped);
+    setIndexed(st.indexed, st.skipped, st.recognizing, st.error);
     load(await native().Sources()); // id новых источников и свежий счет
+    // PDF появляются после фонового распознавания и повторной сборки.
+    pendingSourceSearch = !st.error && st.extracting ? st : null;
+    if (pendingSourceSearch && indexPollTimer !== null) scheduleIndexPoll(0);
     // Поиск — после обновления списка: у нового источника уже есть цвет.
     if (state.q) search(state.q);
     renderSources();
