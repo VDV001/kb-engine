@@ -26,7 +26,7 @@ async function exercise(browser, width) {
     const initial = [{ id: 'help', enabled: true }, { id: 'finances', enabled: false, server: '' }];
     const read = () => JSON.parse(sessionStorage.getItem('modules') || JSON.stringify(initial));
     const save = patch => sessionStorage.setItem('modules', JSON.stringify(read().map(item => item.id === 'finances' ? { ...item, ...patch } : item)));
-    window.finCalls = { start: 0, ensure: 0 };
+    window.finCalls = { start: 0, ensure: 0, folder: 0 };
     window.go = { main: { App: {
       Sources: async () => ({ sources: [source], exclude: [] }),
       Tabs: async () => [], Modules: async () => read(),
@@ -50,10 +50,21 @@ async function exercise(browser, width) {
     if (path === '/api/files/search') return route.fulfill({ json: { indexed: 0, skipped: 0, hits: [] } });
     if (path === '/app/api/finances/transactions') {
       const row = route.request().postDataJSON();
-      assert.equal(row.amount, '350');
-      assert.equal(row.kind, 'expense');
-      assert.equal(row.category, 'Еда');
-      const transaction = { ...row, id: 'synthetic', amount: '350.00' };
+      if (row.kind === 'expense') {
+        assert.equal(row.amount, '350,75');
+        assert.equal(row.currency, 'RUB');
+        assert.equal(row.category, 'Еда');
+        assert.equal(row.subcategory, 'Супермаркет');
+        assert.equal(row.place, 'Магазин');
+      } else {
+        assert.equal(row.kind, 'income');
+        assert.equal(row.amount, '19.99');
+        assert.equal(row.currency, 'EUR');
+        assert.equal(row.source, 'Работа → Премия');
+        assert.equal(row.category, undefined);
+        assert.equal(row.account, undefined);
+      }
+      const transaction = { ...row, id: `synthetic-${transactions.length}`, amount: row.amount.replace(',', '.') };
       transactions.push(transaction);
       return route.fulfill({ status: 201, json: transaction });
     }
@@ -102,22 +113,48 @@ async function exercise(browser, width) {
   await expect(page.locator('#fin-src-name')).toHaveText('Локальный журнал');
   await expect(frame.getByText(/в журнале пока нет записей/i)).toBeVisible();
   await frame.getByRole('button', { name: 'Операция' }).click();
-  await frame.getByLabel('Сумма', { exact: true }).fill('350');
-  await frame.getByLabel('Категория', { exact: true }).fill('Еда');
-  await frame.getByRole('button', { name: 'Записать', exact: true }).click();
+  const amount = frame.getByLabel('Сумма', { exact: true });
+  const category = frame.getByRole('combobox', { name: 'Категория', exact: true });
+  const subcategory = frame.getByRole('combobox', { name: 'Подкатегория', exact: true });
+  const currency = frame.getByRole('combobox', { name: 'Валюта', exact: true });
+  const submit = frame.getByRole('button', { name: 'Записать', exact: true });
+  await expect(currency.locator('option')).toHaveText(['Рубль', 'Доллар США', 'Евро']);
+  await expect(subcategory).toBeDisabled();
+  await category.selectOption('Еда');
+  await subcategory.selectOption('Супермаркет');
+  await frame.getByLabel('Место', { exact: true }).fill('Магазин');
+  await amount.fill('350,755');
+  await submit.click();
+  await expect(frame.getByRole('alert')).toContainText('до двух знаков');
+  assert.equal(transactions.length, 0);
+  await amount.fill('350,75');
+  await submit.click();
   await expect(frame.getByText('Записано:', { exact: false })).toBeVisible();
   assert.equal(transactions.length, 1);
+
+  await frame.getByRole('radio', { name: 'Доход' }).click();
+  await category.selectOption('Работа');
+  await subcategory.selectOption('Премия');
+  await currency.selectOption('EUR');
+  await amount.fill('19.99');
+  await submit.click();
+  await expect.poll(() => transactions.length).toBe(2);
   await expect(frame.getByText(/serve с флагом/)).toHaveCount(0);
   await expect(frame.getByRole('heading', { name: 'Финансы', exact: true })).toBeVisible();
   if (output) await page.screenshot({ path: join(output, `local-finances-entry-${width}.png`) });
 
   await page.locator('#fin-src-change').click();
   await expect(page.locator('#fin-advanced')).toHaveJSProperty('open', true);
+  const folder = page.locator('#fin-server-folder');
+  await expect(folder).toContainText('/Users/example/DVK-Финансы/data');
+  await folder.getByRole('button', { name: 'Открыть папку' }).click();
+  await expect.poll(() => page.evaluate(() => window.finCalls.folder)).toBe(1);
   await page.locator('#fin-server-pick').selectOption('remote');
   await expect(page.locator('#fin-server-pick')).toHaveValue('remote');
+  await expect(folder).toBeHidden();
   await start.click();
   await expect(page.locator('#fin-src-name')).toHaveText('Локальный журнал');
-  assert.equal(transactions.length, 1);
+  assert.equal(transactions.length, 2);
 
   await settings.click();
   await page.getByRole('button', { name: 'Оформление', exact: true }).click();
@@ -131,7 +168,7 @@ async function exercise(browser, width) {
   await openModule('Финансы');
   await expect(page.locator('#fin-src-name')).toHaveText('Локальный журнал');
   assert.equal(await page.evaluate(() => window.finCalls.ensure), 1);
-  assert.equal(transactions.length, 1);
+  assert.equal(transactions.length, 2);
 
   await openModule('Справка');
   await page.locator('#hp-q').fill('записать доход');

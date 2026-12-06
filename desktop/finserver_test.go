@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -122,5 +124,30 @@ func TestUseManagedFinanceChoiceKeepsAdvancedSources(t *testing.T) {
 	}
 	if up, ok := s.appUpstream(); !ok || up.URL != "https://a.example.org" || up.Token != "tok-a" {
 		t.Fatal("previous advanced source or token changed")
+	}
+}
+
+func TestLocalFinancesFolderOpensOnlyTheJournalDirectory(t *testing.T) {
+	home := t.TempDir()
+	want := filepath.Join(home, "DVK-Финансы", "data")
+	var called []string
+	app := &App{
+		settings: &folderSettings{localFinances: &localFinanceHost{home: home}},
+		run: func(name string, args ...string) error {
+			called = append([]string{name}, args...)
+			return nil
+		},
+	}
+	if got := app.LocalFinancesFolder(); got != want {
+		t.Fatalf("folder = %q, want %q", got, want)
+	}
+	if err := app.OpenLocalFinancesFolder(); err == nil || len(called) != 0 {
+		t.Fatalf("opened missing directory: %v, %v", err, called)
+	}
+	if err := os.MkdirAll(want, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.OpenLocalFinancesFolder(); err != nil || !slices.Equal(called, openCmd(want)) {
+		t.Fatalf("folder opener = %v, %v", called, err)
 	}
 }
