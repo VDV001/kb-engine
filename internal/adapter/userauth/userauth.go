@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	mrand "math/rand/v2"
+	"path"
 	"slices"
 	"sync"
 	"time"
@@ -49,7 +50,26 @@ const writeAttempts = 5
 // CatalogKey is where a person's catalog lives: база каждого — под своим
 // users/<id>/, с той же раскладкой, что knowledge-base на диске.
 func CatalogKey(id domain.UserID) string {
-	return "users/" + id.String() + "/kb/_data/catalog.json"
+	return catalogKey(id.String())
+}
+
+// LocalFinanceCatalogKey identifies the catalog used by the managed local journal.
+func LocalFinanceCatalogKey() string {
+	return catalogKey("personal")
+}
+
+func catalogKey(id string) string {
+	return "users/" + id + "/kb/_data/catalog.json"
+}
+
+// FinanceDir returns the finance directory alongside a catalog with the standard layout.
+func FinanceDir(catalog string) (string, bool) {
+	dataDir := path.Dir(catalog)
+	kbRoot := path.Dir(dataDir)
+	if path.Base(dataDir) != "_data" || path.Base(kbRoot) != "kb" {
+		return "", false
+	}
+	return path.Join(path.Dir(kbRoot), "fin"), true
 }
 
 type registryDTO struct {
