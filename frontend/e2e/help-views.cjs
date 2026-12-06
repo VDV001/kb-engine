@@ -48,8 +48,16 @@ if (out) mkdirSync(out, { recursive: true });
       const results = page.locator('#hp-main');
 
       await expect(results).toContainText('С чего начать');
-      if (width < 720) {
-        await expect.poll(() => page.locator('#hp-chips').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+      const compact = width <= 720;
+      const topic = page.getByRole('combobox', { name: 'Разделы справки' });
+      const sidebar = page.locator('.hp-nav');
+      if (compact) {
+        await expect(topic).toBeVisible();
+        await expect(topic).toHaveValue('start');
+        await expect(sidebar).toBeHidden();
+      } else {
+        await expect(topic).toBeHidden();
+        await expect(sidebar).toBeVisible();
       }
       await results.getByRole('button', { name: 'Открыть справочник KB' }).click();
       await expect.poll(() => page.evaluate(() => window.helpOpenedURL)).toBe(
@@ -69,7 +77,17 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(results.getByRole('heading', { name: 'Первый документ' })).toBeVisible();
       await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       if (out) await page.screenshot({ path: join(out, `help-first-document-${width}.png`) });
+      await query.fill('');
+      if (compact) {
+        await topic.focus();
+        await topic.selectOption('first-document');
+        await expect(topic).toBeFocused();
+      } else {
+        await sidebar.getByRole('button', { name: /Первый документ/ }).click();
+      }
+      await expect(results.getByRole('heading', { name: 'Первый документ' })).toBeVisible();
       await query.fill('записать доход');
+      if (compact) await expect(topic).toHaveValue('');
       await steps.focus();
       await page.keyboard.press('Enter');
       await expect(steps).toHaveAttribute('aria-pressed', 'true');
@@ -81,23 +99,54 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(results).toContainText('kbengine fin add');
       await expect(results.locator('.hp-destination')).toHaveCount(0);
       await expect(results.getByRole('button', { name: 'копировать' }).first()).toBeVisible();
-      const chips = page.locator('#hp-chips');
-      const sidebar = page.locator('.hp-nav');
-      const compact = width < 720;
-      await expect(compact ? sidebar : chips).toBeHidden();
-      const sections = compact ? chips : sidebar;
-      await expect(sections).toBeVisible();
-      await expect(sections.getByRole('button', { name: /С чего начать/ })).toHaveCount(0);
-      const finances = sections.getByRole('button', { name: /^Финансы/ });
-      await finances.focus();
-      await page.keyboard.press('Enter');
-      await expect(finances).toBeFocused();
-      await expect(finances).toHaveAttribute(compact ? 'aria-pressed' : 'aria-current', 'true');
+      if (compact) {
+        await expect(topic).toHaveValue('');
+        await expect(topic.getByRole('option', { name: 'Все разделы' })).toHaveCount(1);
+        await expect(topic.getByRole('option', { name: /С чего начать/ })).toHaveCount(0);
+        await topic.focus();
+        await topic.selectOption('fin');
+        await expect(topic).toBeFocused();
+        await expect(topic).toHaveValue('fin');
+        await expect(results).toContainText('kbengine fin add');
+        await topic.selectOption('');
+        await expect(topic).toHaveValue('');
+        await expect(topic).toBeFocused();
+        await topic.selectOption('fin');
+      } else {
+        await expect(sidebar.getByRole('button', { name: /С чего начать/ })).toHaveCount(0);
+        const finances = sidebar.getByRole('button', { name: /^Финансы/ });
+        await finances.focus();
+        await page.keyboard.press('Enter');
+        await expect(finances).toBeFocused();
+        await expect(finances).toHaveAttribute('aria-current', 'true');
+      }
 
+      await query.fill('поиск');
+      if (compact) await expect(topic).toHaveValue('');
+      await expect(results).toContainText('kbengine search');
+
+      await query.fill('неизвестныйраздел987');
+      await expect(results).toContainText('Ничего не нашлось');
+      if (compact) await expect(topic).toBeDisabled();
+
+      await query.fill('');
+      await steps.click();
+      await query.fill('крупный текст справки');
+      await results.getByRole('button', { name: 'Настроить текст справки' }).click();
+      const navigation = page.getByLabel('Навигация справки');
+      await expect(navigation).toHaveValue('auto');
+      await navigation.selectOption('compact');
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fixture.accents'))?.look?.['help-navigation'])).toBe('compact');
+      await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await expect(topic).toBeVisible();
+      await expect(sidebar).toBeHidden();
+      await commands.click();
       await page.reload();
       await openHelp();
       await expect(commands).toHaveAttribute('aria-pressed', 'true');
       await expect(page.locator('body')).toHaveAttribute('data-help-text', 'large');
+      await expect(page.locator('body')).toHaveAttribute('data-help-nav', 'compact');
+      await expect(topic).toBeVisible();
       await query.fill('записать доход');
       await expect(results).toContainText('kbengine fin add');
       if (out) await page.screenshot({ path: join(out, `help-views-${width}.png`) });

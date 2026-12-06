@@ -198,7 +198,10 @@
           <button class="btn" type="button" data-help-view="app">В приложении</button>
           <button class="btn" type="button" data-help-view="commands">Команды и пути</button>
         </div>
-        <div class="hp-chips" id="hp-chips" role="group" aria-label="Разделы справки"></div>
+        <label class="hp-topic">
+          <span>Разделы справки</span>
+          <select id="hp-topic" aria-controls="hp-main"></select>
+        </label>
         <div class="hp-hint"><span class="kbd">/</span> или <span class="kbd">⌘K</span> — поиск · <span class="kbd">↑</span><span class="kbd">↓</span> — строка · <span class="kbd">Enter</span> — скопировать · <span class="kbd">Esc</span> — очистить, еще раз — спрятать окно</div>
       </div>
       <div class="hp-cols">
@@ -699,6 +702,13 @@
         <div class="opts"><select id="help-text-size">
           <option value="normal">Обычный</option>
           <option value="large">Крупный</option>
+        </select></div>
+      </div>
+      <div class="row">
+        <label for="help-navigation">Навигация справки</label>
+        <div class="opts"><select id="help-navigation">
+          <option value="auto">По ширине окна</option>
+          <option value="compact">Компактный список</option>
         </select></div>
       </div>
     </div>
