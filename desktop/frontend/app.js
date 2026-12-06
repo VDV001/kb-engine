@@ -7589,6 +7589,10 @@ function adsRenderReport(report) {
     report.bidsAt ? `Снимок ставок Ozon на ${adsStamp(report.bidsAt)}.` : "Снимок ставок отсутствует.",
     ...(report.bidsWarnings || []),
     ...(report.historyWarning ? [report.historyWarning] : []),
+    ...(report.rows?.some((row) => row.modelAttributed) ?
+      ["Продажи в продвижении включают продажи моделей товара. Для оценки окупаемости этих строк нужна себестоимость проданных моделей."] : []),
+    ...(report.rows?.some((row) => row.salesConflict) ?
+      ["В отдельных строках нулевые продажи в продвижении расходятся с ДРР Ozon. Эти суммы исключены из расчётов. Сверьте рекламный отчёт по тому же SKU и периоду."] : []),
   ].join(" ");
   adsRenderRows(true);
 }
@@ -7824,8 +7828,8 @@ $("#ads-profit-form").addEventListener("submit", async (e) => {
   if (!report || !sku || !app?.MarketsOzonAdsProfitability) return;
   adsProfitClear();
   const seq = adsProfitSeq;
-  const inputs = report.rows.map(({ sku, spend, sales, soldUnits, clicks, currentBid }) => ({
-    sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0, currentBid: currentBid ?? "", soldUnits: Number.isSafeInteger(soldUnits) ? soldUnits : null, costPerUnit: adsProfitCosts.get(sku) || "",
+  const inputs = report.rows.map(({ sku, spend, sales, soldUnits, clicks, currentBid, modelAttributed }) => ({
+    sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0, currentBid: currentBid ?? "", soldUnits: !modelAttributed && Number.isSafeInteger(soldUnits) ? soldUnits : null, costPerUnit: adsProfitCosts.get(sku) || "",
   }));
   try {
     const result = await app.MarketsOzonAdsProfitability(inputs, sku);
@@ -9473,8 +9477,8 @@ function shUnitValues(p, state, cpc) {
     else if (name === "returns") sources[name] = fields.returns ? "50% от логистики" : "Укажите логистику";
     else if (name === "tax") sources[name] = "Вручную";
     else if (!fields[name]) sources[name] = "Нет данных";
-    else if (name === "price") sources[name] = "Заказы за период";
-    else if (name === "cost") sources[name] = "Себестоимость из карточки";
+    else if (name === "price") sources[name] = "Средняя цена заказов за период";
+    else if (name === "cost") sources[name] = "Локальная себестоимость DVK";
     else if (name === "advertising" && cpc && state.adsRevision === adsReportRevision) sources[name] = "Выбранная кампания CPC";
     else sources[name] = "Начисления Ozon за период";
   }

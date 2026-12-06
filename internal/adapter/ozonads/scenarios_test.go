@@ -76,6 +76,45 @@ func TestReportRetailAndPromotedDRRAreSeparate(t *testing.T) {
 	}
 }
 
+func TestReportAddsDirectAndModelAttribution(t *testing.T) {
+	t.Parallel()
+	report := "SKU;Показы;Клики;Расход;Продано товаров;Продажи в продвижении, ₽;Продано товаров модели;Продажи в продвижении с заказов модели, ₽;ДРР в продвижении, %;ДРР, %\n" +
+		"101;300;120;40;0;0;1;64;62,5;20\n" +
+		"102;300;120;40;2;250;3;150;10;3\n" +
+		"103;300;120;40;0;0;0;0;—;0\n" +
+		"104;300;120;40;0;0;—;—;62,5;20\n"
+	rows, err := parseCSV([]byte(report))
+	if err != nil || len(rows) != 4 {
+		t.Fatalf("rows = %+v, err = %v", rows, err)
+	}
+	for i, want := range []struct {
+		units uint64
+		sales int64
+	}{{1, 6400}, {5, 40000}, {0, 0}} {
+		row := rows[i]
+		if row.SalesUnavailable || row.Sales.Kopecks() != want.sales || row.SoldUnits == nil || *row.SoldUnits != want.units {
+			t.Errorf("row %d = %+v, want %d units and %d kopecks", i, row, want.units, want.sales)
+		}
+	}
+	if row := rows[0]; !row.OrdersUnavailable || row.ModelSales == nil || row.ModelSales.Kopecks() != 6400 ||
+		row.ReportedDRR == nil || *row.ReportedDRR != 62.5 || row.OverallDRR == nil || *row.OverallDRR != 20 {
+		t.Errorf("attribution and ratios = %+v", row)
+	}
+	if row := rows[3]; !row.SalesUnavailable || row.SoldUnits != nil {
+		t.Errorf("missing model columns silently counted as zero: %+v", row)
+	}
+
+	rows, err = parseCSV([]byte("SKU;Показы;Клики;Расход;Заказы;Выручка, Р;Заказы модели;Выручка с заказов модели, Р;ДРР, %\n101;300;120;40;0;0;1;64;62,5\n"))
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("legacy rows = %+v, err = %v", rows, err)
+	}
+	row := rows[0]
+	if row.SalesUnavailable || row.Sales.Kopecks() != 6400 || row.OrdersUnavailable || row.Orders != 0 ||
+		row.ModelOrders == nil || *row.ModelOrders != 1 || row.SoldUnits != nil {
+		t.Errorf("legacy model orders and units = %+v", row)
+	}
+}
+
 func TestBidsReadPagedProductsAndBatchedCompetitive(t *testing.T) {
 	t.Parallel()
 	skus := make([]string, 201)

@@ -53,8 +53,8 @@ describe('Юнит-экономика в карточке DVK', () => {
     product.unitExpenses = { commission: 15.1, acquiring: 0, advertising: 4.25 }
     render()
     const source = (name) => select(`[data-sh-unit-source="${name}"]`).textContent
-    expect(source('price')).toBe('Заказы за период')
-    expect(source('cost')).toBe('Себестоимость из карточки')
+    expect(source('price')).toBe('Средняя цена заказов за период')
+    expect(source('cost')).toBe('Локальная себестоимость DVK')
     expect(source('acquiring')).toBe('Начисления Ozon за период')
     expect(source('advertising')).toBe('Начисления Ozon за период')
     expect(source('storage')).toBe('Нет данных')

@@ -15,6 +15,38 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 )
 
+func TestOzonAdsSnapshotDoesNotUseConflictingAttributedSales(t *testing.T) {
+	t.Parallel()
+	settings, _, _ := newSourcesSettings(t)
+	const id = "ozads-fixture"
+	report := adsReportView{Rows: []adsProduct{
+		{SKU: "101", Spend: "40.00", Sales: "0.00", ActualDRR: new(62.5)},
+		{SKU: "102", Spend: "40.00", Sales: "64.00", ActualDRR: new(62.5)},
+		{SKU: "103", Spend: "40.00", Sales: "0.00"},
+	}}
+	// Read an existing snapshot, then verify normalization also survives
+	// saving and reading the corrected representation.
+	for range 2 {
+		if err := settings.saveAdsReport(id, report); err != nil {
+			t.Fatal(err)
+		}
+		got, err := settings.lastAdsReport(id)
+		if err != nil || got == nil {
+			t.Fatalf("read saved report: %v", err)
+		}
+		if row := got.Rows[0]; !row.SalesConflict || row.Sales != "" || row.ActualDRR == nil || *row.ActualDRR != 62.5 {
+			t.Errorf("conflicting sales: %+v", row)
+		}
+		if row := got.Rows[1]; row.SalesConflict || row.Sales != "64.00" {
+			t.Errorf("valid sales: %+v", row)
+		}
+		if row := got.Rows[2]; row.SalesConflict || row.Sales != "0.00" {
+			t.Errorf("actual zero: %+v", row)
+		}
+		report = *got
+	}
+}
+
 func TestOzonAdsSnapshotReplacesSamePeriod(t *testing.T) {
 	t.Parallel()
 	settings, _, _ := newSourcesSettings(t)

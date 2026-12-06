@@ -55,8 +55,9 @@ type Row struct {
 	Impressions, Clicks, Orders         uint64
 	OrdersUnavailable, SalesUnavailable bool
 	Carts, SoldUnits                    *uint64
+	ModelOrders, ModelSoldUnits         *uint64
 	Spend, Sales                        domain.Money
-	OverallSales                        *domain.Money
+	ModelSales, OverallSales            *domain.Money
 	ReportedDRR, OverallDRR             *float64
 }
 
