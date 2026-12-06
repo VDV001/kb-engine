@@ -20,6 +20,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 - Очистка ограничена каталогом хранилища. История копирования читает записи
   порциями, а сбой подготовки PDF убирает недописанную копию.
 
+### Security
+- Обновили транзитивный Echo v4 сервера разработки Wails до 4.16.6.
+  Пакеты Echo не входят в production-сборки DVK для macOS и Windows.
+
 ## [0.50.0] — 2026-12-06
 
 ### Added
