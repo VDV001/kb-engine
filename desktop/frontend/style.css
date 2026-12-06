@@ -1571,7 +1571,9 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 /* --- Длинные сообщения: строка с «…» и «Подробнее» (решение владельца 09.11) ----- */
 .clamped { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
 .clamp-line { flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.clamp-more { flex: none; background: none; border: 0; padding: 0; color: var(--z-accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.clamp-more { flex: none; background: none; border: 0; padding: 0; color: var(--z-accent); cursor: pointer; font: inherit; }
+.clamp-more:hover { color: var(--z-accent-hi); }
+.clamp-more:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 2px; }
 .toast-text.clamp-line { max-width: 46ch; display: inline-block; vertical-align: bottom; }
 #toast-more { flex: none; }
 .more-ov { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: #0008; padding: 20px; }

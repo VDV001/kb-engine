@@ -24,11 +24,17 @@ const native = () => window.go && window.go.main && window.go.main.App &&
 // и кнопка «Подробнее», полный текст — окошком поверх, его можно скопировать.
 const CLAMP_AT = 90;
 function moreDialog(title, text) {
+  const previousFocus = document.activeElement;
   const ov = document.createElement("div");
   ov.className = "more-ov";
+  ov.setAttribute("data-esc-own", "");
   ov.innerHTML = `<div class="more-card" role="dialog" aria-modal="true" aria-label="${esc(title)}"><div class="more-head"><b>${esc(title)}</b><button class="more-x" type="button" aria-label="Закрыть">✕</button></div><pre class="more-text"></pre><div class="more-acts"><button class="btn" type="button" data-more="copy">Копировать</button><button class="btn primary" type="button" data-more="close">Закрыть</button></div></div>`;
   ov.querySelector(".more-text").textContent = text;
-  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey, true); };
+  const close = () => {
+    ov.remove();
+    document.removeEventListener("keydown", onKey, true);
+    if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+  };
   const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); close(); } };
   ov.addEventListener("click", (e) => {
     if (e.target === ov || e.target.closest(".more-x, [data-more=close]")) close();
