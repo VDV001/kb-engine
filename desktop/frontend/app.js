@@ -3114,6 +3114,8 @@ function renderAccents() {
   $("#help-text-size").disabled = !editable;
   $("#help-navigation").value = helpNavigation();
   $("#help-navigation").disabled = !editable;
+  $("#file-action-details").value = fileActionDetailsMode();
+  $("#file-action-details").disabled = !editable;
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
@@ -6746,7 +6748,10 @@ function helpTextSize() {
 function helpNavigation() {
   return state.accents.look?.["help-navigation"] === "compact" ? "compact" : "auto";
 }
-for (const key of ["help-text-size", "help-navigation"]) {
+function fileActionDetailsMode() {
+  return state.accents.look?.["file-action-details"] === "expanded" ? "expanded" : "collapsed";
+}
+for (const key of ["help-text-size", "help-navigation", "file-action-details"]) {
   $(`#${key}`).addEventListener("change", (event) => {
     if (!native()) return;
     const look = { ...state.accents.look, [key]: event.currentTarget.value };

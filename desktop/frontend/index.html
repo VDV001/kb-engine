@@ -716,6 +716,19 @@
     <div class="look-access" id="look-health" data-view="look"></div>
     <h3 class="look-h" data-view="look">Артефакты</h3>
     <div class="look-access" id="look-artifacts" data-view="look"></div>
+    <h3 class="look-h" data-view="look">Действия с файлами</h3>
+    <div class="look-access" data-view="look">
+      <div class="row">
+        <label for="file-action-details">Подробности операции</label>
+        <div class="opts">
+          <select id="file-action-details" aria-describedby="file-action-details-hint">
+            <option value="collapsed">По нажатию</option>
+            <option value="expanded">Сразу</option>
+          </select>
+          <span class="muted" id="file-action-details-hint">ID, ревизия файла и подтверждение в плане копирования и истории</span>
+        </div>
+      </div>
+    </div>
     <h3 class="look-h" data-view="look">Маркеты</h3>
     <div class="look-access" id="look-markets" data-view="look"></div>
     <h3 class="look-h" data-view="look">Доступы</h3>

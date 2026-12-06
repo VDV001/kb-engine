@@ -80,7 +80,9 @@ async function exercise(browser, width, windows) {
     });
     await page.addInitScript(({ origin, target, card }) => {
       window.go = { main: { App: {
-        Tabs: async () => [], Modules: async () => [], Accents: async () => ({ off: [] }),
+        Tabs: async () => [], Modules: async () => [],
+        Accents: async () => JSON.parse(localStorage.getItem('fixture.accents') || '{"off":[]}'),
+        SetAccents: async (value) => localStorage.setItem('fixture.accents', JSON.stringify(value)),
         Sources: async () => ({ sources: [origin, target], exclude: [] }), ServerStates: async () => [], StorageItems: async () => [],
         IndexStatus: async () => ({ indexed: 1, skipped: 0, building: false }), UpdateState: async () => ({}),
         FileCard: async path => {
@@ -145,7 +147,7 @@ async function exercise(browser, width, windows) {
 
     await page.reload();
     await page.locator('#open-prefs').click();
-    await page.getByRole('button', { name: 'Хранилище', exact: true }).click();
+    await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Хранилище', exact: true }).click();
     await page.getByRole('button', { name: 'История действий с файлами' }).click();
     const history = page.getByRole('dialog', { name: 'История действий с файлами' });
     const retryHistory = history.getByRole('button', { name: 'Повторить загрузку истории' });
@@ -181,6 +183,29 @@ async function exercise(browser, width, windows) {
     await expect(retryHistory).toHaveCount(0);
     await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toBeVisible();
     assert.deepEqual(historyRequests.slice(-2), ['operation-1', '']);
+    const firstDetails = () => history.locator('details').first();
+    await expect(firstDetails()).toHaveJSProperty('open', false);
+    await page.keyboard.press('Escape');
+    await expect(history).toBeHidden();
+    await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    const appearance = page.getByLabel('Подробности операции', { exact: true });
+    await expect(appearance).toHaveValue('collapsed');
+    await appearance.selectOption('expanded');
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fixture.accents'))?.look?.['file-action-details'])).toBe('expanded');
+
+    await page.reload();
+    await page.locator('#open-prefs').click();
+    await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    await expect(appearance).toHaveValue('expanded');
+    await page.getByRole('navigation', { name: 'Разделы настроек' }).getByRole('button', { name: 'Хранилище', exact: true }).click();
+    await page.getByRole('button', { name: 'История действий с файлами' }).click();
+    await expect(firstDetails()).toHaveJSProperty('open', true);
+    await expect(firstDetails().getByText('operation-2', { exact: true })).toBeVisible();
+    assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth));
+    if (output) await page.screenshot({ path: join(output, `file-copy-appearance-${width}.png`) });
+    await firstDetails().locator('summary').click();
+    await expect(firstDetails()).toHaveJSProperty('open', false);
+
     assert.deepEqual(errors, []);
     console.log(`${width}px ${windows ? 'Windows' : 'macOS'}: plan, Escape, confirmed copy, history after reload — OK`);
   } finally {

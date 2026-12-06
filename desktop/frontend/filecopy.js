@@ -41,7 +41,7 @@ function fileActionDescription(op) {
   return `<dl class="file-action-paths">
     <dt>Исходный файл</dt><dd>${esc(op.source.path)}</dd>
     <dt>Новый файл</dt><dd>${esc(op.destination)}</dd>
-  </dl><details class="file-card-details"><summary>Подробнее об операции</summary>
+  </dl><details class="file-card-details"${fileActionDetailsMode() === "expanded" ? " open" : ""}><summary>Подробнее об операции</summary>
     <dl class="file-action-paths">
       <dt>ID</dt><dd>${esc(op.id)}</dd>
       <dt>Версия исходного файла</dt><dd>${esc(op.source.revision)}</dd>
