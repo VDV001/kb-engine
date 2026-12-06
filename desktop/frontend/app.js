@@ -3090,6 +3090,7 @@ function applyAccents() {
   agApply(); // палитра и поведение кнопок «Артефактов»
   searchFeedbackApply();
   document.body.dataset.helpText = helpTextSize();
+  document.body.dataset.helpNav = helpNavigation();
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
@@ -3111,6 +3112,8 @@ function renderAccents() {
   renderLookSearch();
   $("#help-text-size").value = helpTextSize();
   $("#help-text-size").disabled = !editable;
+  $("#help-navigation").value = helpNavigation();
+  $("#help-navigation").disabled = !editable;
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
@@ -6740,11 +6743,17 @@ taskGuide.addEventListener("close", () => {
 function helpTextSize() {
   return state.accents.look?.["help-text-size"] === "large" ? "large" : "normal";
 }
-$("#help-text-size").addEventListener("change", (event) => {
-  if (!native()) return;
-  const look = { ...state.accents.look, "help-text-size": event.target.value };
-  saveAccents({ ...state.accents, look });
-});
+function helpNavigation() {
+  return state.accents.look?.["help-navigation"] === "compact" ? "compact" : "auto";
+}
+for (const key of ["help-text-size", "help-navigation"]) {
+  $(`#${key}`).addEventListener("change", (event) => {
+    if (!native()) return;
+    const look = { ...state.accents.look, [key]: event.currentTarget.value };
+    saveAccents({ ...state.accents, look });
+  });
+}
+
 
 const helpViewKey = "dvk.help.view";
 function helpViewPreference() {
@@ -6793,6 +6802,7 @@ function hpRender(animate) {
     .filter(({ total }) => total);
   const hits = new Map(eligible.map(({ section }) => [section.id, helpViewItems(helpHits(section, hp.terms))]));
   if (!hits.has(HELP[hp.cur].id)) hp.cur = eligible[0]?.index ?? 0;
+  if (q && hp.sec && !hits.get(hp.sec)?.length) hp.sec = "";
   const shown = q
     ? eligible.map(({ section }) => section).filter((s) => (!hp.sec || s.id === hp.sec) && hits.get(s.id).length)
     : eligible.length ? [HELP[hp.cur]] : [];
@@ -6806,10 +6816,14 @@ function hpRender(animate) {
     const n = hits.get(s.id).length;
     return `<button data-hs="${index}" aria-current="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? ' class="none" disabled' : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}<span class="n">${n}</span></button>`;
   }).join("");
-  $("#hp-chips").innerHTML = eligible.filter(({ section }) => !q || hits.get(section.id).length).map(({ section: s, index }) => {
-    const n = hits.get(s.id).length;
-    return `<button data-hc="${s.id}" aria-pressed="${q ? hp.sec === s.id : index === hp.cur}"${q && !n ? " disabled" : ""}><span class="hp-dot" style="background:${s.c}"></span>${esc(s.t)}${q ? ` <span class="n">${n}</span>` : ""}</button>`;
-  }).join("");
+  const topics = eligible.filter(({ section }) => !q || hits.get(section.id).length);
+  const topic = $("#hp-topic");
+  const allTopics = q ? `<option value="">${topics.length ? "Все разделы" : "Нет совпадений"}</option>` : "";
+  topic.innerHTML = allTopics + topics.map(({ section }) =>
+    `<option value="${esc(section.id)}">${esc(section.t)}</option>`,
+  ).join("");
+  topic.disabled = topics.length === 0;
+  topic.value = q ? hp.sec : HELP[hp.cur].id;
   let idx = 0;
   const main = $("#hp-main");
   main.classList.toggle("anim", !!animate);
@@ -6842,7 +6856,7 @@ function hpSetQuery(v) {
   $("#hp-q").value = v;
   hp.terms = helpTerms(v);
   hp.mark = helpMarker(hp.terms.words);
-  if (!v) hp.sec = "";
+  hp.sec = "";
   $("#hp-clear").hidden = !v;
   hpRender(false);
 }
@@ -6877,12 +6891,15 @@ $("#hp-nav").addEventListener("click", (e) => {
   hpRender(true);
   $(`#hp-nav [data-hs="${i}"]`)?.focus();
 });
-$("#hp-chips").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-hc]"); if (!b) return;
-  hp.sec = hp.sec === b.dataset.hc ? "" : b.dataset.hc;
-  if (!hp.terms.words.length && hp.sec) hp.cur = HELP.findIndex((s) => s.id === hp.sec);
+$("#hp-topic").addEventListener("change", (event) => {
+  const topic = event.currentTarget.value;
+  if (hp.terms.words.length) {
+    hp.sec = topic;
+  } else {
+    hp.cur = HELP.findIndex((section) => section.id === topic);
+    hp.sec = "";
+  }
   hpRender(true);
-  $(`#hp-chips [data-hc="${b.dataset.hc}"]`)?.focus();
 });
 $("#hp-main").addEventListener("click", (event) => {
   const destination = event.target.closest("[data-help-destination]");
