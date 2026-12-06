@@ -1370,7 +1370,6 @@ body:not(.no-vault-glow) .vault.open .inside::before { opacity: .55; }
 .app.module-open .help-view:not([hidden]) { display: flex; }
 .help-view { flex-direction: column; min-height: 0; margin-top: 16px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); overflow: hidden; }
 .hp-destination { margin-block: .25rem .75rem; }
-.task-help { text-decoration: underline; text-underline-offset: .22em; }
 .task-guide {
   width: min(38rem, calc(100% - 2rem));
   max-height: calc(100% - 2rem);
