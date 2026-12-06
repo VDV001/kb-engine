@@ -33,7 +33,8 @@ async function exercise(browser, width, windows) {
   const records = new Map();
   const decisions = [];
   const opened = [];
-  let historyRequests = 0;
+  const historyRequests = [];
+  let staleHistoryCursor = false;
 
   try {
     // The fixture lives outside the page so a reload creates fresh bindings and reads saved operations.
@@ -64,7 +65,10 @@ async function exercise(browser, width, windows) {
           opened.push(args[0]);
           break;
         case 'history':
-          historyRequests++;
+          historyRequests.push(args[0]);
+          if (historyRequests.length === 1 || historyRequests.length === 3 || (args[0] && staleHistoryCursor)) {
+            throw new Error('История временно недоступна');
+          }
           if (args[0] === 'operation-1') return {
             items: [{ ...records.get('operation-1'), id: 'older-operation', state: 'expired' }],
           };
@@ -144,23 +148,39 @@ async function exercise(browser, width, windows) {
     await page.getByRole('button', { name: 'Хранилище', exact: true }).click();
     await page.getByRole('button', { name: 'История действий с файлами' }).click();
     const history = page.getByRole('dialog', { name: 'История действий с файлами' });
+    const retryHistory = history.getByRole('button', { name: 'Повторить загрузку истории' });
+    await expect(history.getByRole('status')).toContainText('История временно недоступна');
+    await expect(retryHistory).toBeFocused();
+    await page.keyboard.press('Enter');
     await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toBeVisible();
     await expect(history.getByRole('heading', { name: 'Отменено' })).toBeVisible();
     await expect(history.getByText(destination, { exact: true })).toHaveCount(2);
     await expect(history.getByText(path, { exact: true })).toHaveCount(2);
     const openFromHistory = history.getByRole('button', { name: 'Открыть копию' });
     await expect(openFromHistory).toHaveCount(1);
-    assert.equal(historyRequests, 1);
+    assert.deepEqual(historyRequests, ['', '']);
     await openFromHistory.click();
     await expect.poll(() => opened.slice()).toEqual([destination, destination]);
     assert.ok(await history.evaluate(el => el.scrollWidth <= el.clientWidth));
     if (output) await page.screenshot({ path: join(output, `file-copy-history-${width}.png`) });
     await history.getByRole('button', { name: 'Следующие действия' }).click();
+    await expect(history.getByRole('status')).toContainText('История временно недоступна');
+    await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toBeVisible();
+    await expect(retryHistory).toBeFocused();
+    await retryHistory.click();
+    await expect(retryHistory).toHaveCount(0);
     await expect(history.getByRole('heading', { name: 'Срок плана истек' })).toBeVisible();
     await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toHaveCount(0);
     await history.getByRole('button', { name: 'В начало истории' }).click();
     await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toBeVisible();
-    assert.equal(historyRequests, 3);
+    assert.deepEqual(historyRequests, ['', '', 'operation-1', 'operation-1', '']);
+    staleHistoryCursor = true;
+    await history.getByRole('button', { name: 'Следующие действия' }).click();
+    await expect(retryHistory).toBeFocused();
+    await history.getByRole('button', { name: 'В начало истории' }).click();
+    await expect(retryHistory).toHaveCount(0);
+    await expect(history.getByRole('heading', { name: 'Файл скопирован' })).toBeVisible();
+    assert.deepEqual(historyRequests.slice(-2), ['operation-1', '']);
     assert.deepEqual(errors, []);
     console.log(`${width}px ${windows ? 'Windows' : 'macOS'}: plan, Escape, confirmed copy, history after reload — OK`);
   } finally {
