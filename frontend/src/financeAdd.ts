@@ -1,4 +1,5 @@
 import type { Transaction, TransactionAddRequest } from './api'
+import { incomeSource } from './financeCategories'
 
 // Форма операции (#435) без React: что уходит на сервер, как назвать отказ и
 // что подсказать в полях. Правила записи — у сервера (fin add), здесь их нет.
@@ -13,13 +14,15 @@ export interface AddForm {
   place: string
   description: string
   source: string
+  incomeCategory: string
+  incomeSubcategory: string
   account: string
 }
 
 export function emptyAddForm(today: string): AddForm {
   return {
-    kind: 'expense', date: today, amount: '', currency: '', category: '', subcategory: '',
-    place: '', description: '', source: '', account: '',
+    kind: 'expense', date: today, amount: '', currency: 'RUB', category: '', subcategory: '',
+    place: '', description: '', source: '', incomeCategory: '', incomeSubcategory: '', account: '',
   }
 }
 
@@ -32,12 +35,13 @@ export function toAddRequest(f: AddForm, tz: string, force = false): Transaction
   const own: (keyof AddForm)[] =
     f.kind === 'expense'
       ? ['date', 'amount', 'currency', 'category', 'subcategory', 'place', 'description', 'account']
-      : ['date', 'amount', 'currency', 'source', 'description', 'account']
+      : ['date', 'amount', 'currency', 'source', 'description']
   const req: TransactionAddRequest = { kind: f.kind, amount: '' }
   for (const k of own) {
     const v = f[k].trim()
     if (v) (req as unknown as Record<string, string>)[k] = v
   }
+  if (f.kind === 'income' && f.incomeCategory) req.source = incomeSource(f.incomeCategory, f.incomeSubcategory)
   if (tz) req.tz = tz
   if (force) req.force = true
   return req

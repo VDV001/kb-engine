@@ -31,6 +31,10 @@ type localFinanceProcess struct {
 	upstream appUpstream
 }
 
+func (h *localFinanceHost) folder() string {
+	return filepath.Join(h.home, "DVK-Финансы", "data")
+}
+
 func (h *localFinanceHost) start(ctx context.Context) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -48,7 +52,7 @@ func (h *localFinanceHost) start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	folder := filepath.Join(h.home, "DVK-Финансы", "data")
+	folder := h.folder()
 	if err := os.MkdirAll(folder, 0700); err != nil {
 		return err
 	}
@@ -172,4 +176,22 @@ func (a *App) EnsureLocalFinances() error {
 		return errors.New("локальный журнал не выбран")
 	}
 	return a.settings.localFinances.start(a.ctx)
+}
+
+// LocalFinancesFolder returns the directory used by the managed journal.
+func (a *App) LocalFinancesFolder() string {
+	if a.settings == nil || a.settings.localFinances == nil {
+		return ""
+	}
+	return a.settings.localFinances.folder()
+}
+
+// OpenLocalFinancesFolder opens the managed journal directory in the system file manager.
+func (a *App) OpenLocalFinancesFolder() error {
+	folder := a.LocalFinancesFolder()
+	info, err := os.Stat(folder)
+	if err != nil || !info.IsDir() {
+		return errors.New("папка локального журнала пока недоступна. Откройте локальные финансы и попробуйте снова")
+	}
+	return a.runArgv(openCmd(folder))
 }
