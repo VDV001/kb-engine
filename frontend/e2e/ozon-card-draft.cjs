@@ -27,6 +27,7 @@ async function exercise(browser, width, colorScheme) {
         IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
         ServerStates: async () => [],
         Connections: async () => [{ id: 'seller', kind: 'ozon', name: 'Тестовый магазин', enabled: true }],
+        MarketsMPStatsCategories: async () => ['Термосы', 'Одежда/Костюмы'],
         MarketsDraftOwn: async (...args) => {
           window.draftRequests.push(args);
           if (window.failOwn) throw new Error('Ozon временно недоступен');
@@ -38,7 +39,7 @@ async function exercise(browser, width, colorScheme) {
           if (args[0] === '99') await new Promise(resolve => { window.releaseObsoleteSearch = resolve; });
           if (window.failResearch) throw new Error('MPStats временно недоступен');
           if (window.partialResearch) return {niche: 'Термосы', note: 'Часть данных недоступна.', items: [{sku: '102', title: 'Свежий аналог'}]};
-          return { niche: 'Термосы', items: [{ sku: args[0] || '101', title: 'Тестовый аналог', seller: 'Тестовый продавец', price: 500, photos: 3 }] };
+          return { niche: 'Термосы', items: [{ sku: args[0] || '101', title: 'Тестовый аналог', brand: 'Учебный бренд', seller: 'Тестовый продавец', price: 500, photos: 3 }] };
         },
       } } };
     });
@@ -80,14 +81,16 @@ async function exercise(browser, width, colorScheme) {
     await find.click();
     await expect.poll(() => page.evaluate(() => typeof window.releaseObsoleteSearch)).toBe('function');
     await reference.fill('');
-    await research.getByLabel('Путь ниши MPStats').fill('Термосы');
+    await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-mps-cats');
+    await expect(page.locator('#mk-mps-cats option')).toHaveCount(2);
+    await research.getByLabel('Ниша MPStats').fill('Термосы');
     await research.getByLabel('Слова в названии аналога').fill('термос');
     await find.click();
     const analogLink = research.getByRole('link', { name: 'Тестовый аналог' });
     await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
     await page.evaluate(() => window.releaseObsoleteSearch());
     await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
-    await research.getByRole('button', { name: 'Добавить ссылку в черновик' }).click();
+    await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
     await editor.getByLabel('Артикул нового товара').fill('NEW-27');
     await editor.getByRole('button', { name: 'Скопировать черновик' }).click();
@@ -96,6 +99,10 @@ async function exercise(browser, width, colorScheme) {
     assert.deepEqual(state.calls, [['seller', 'article', 'OLD-12'], ['seller', 'sku', '1234'], ['99', '', ''], ['', 'Термосы', 'термос']]);
     assert.match(state.clipboard, /Артикул: NEW-27/);
     assert.match(state.clipboard, /ozon\.ru\/product\/101/);
+    assert.match(state.clipboard, /Тестовый аналог.*SKU: 101.*Бренд: Учебный бренд.*Продавец: Тестовый продавец.*Ниша MPStats: Термосы.*Цена: 500 ₽.*Фото: 3/);
+    await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
+    assert.equal((await editor.getByLabel('Ссылки и примечания к источникам').inputValue()).match(/product\/101/g)?.length, 1);
+
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();
     await expect(own.getByRole('status')).toContainText('Показаны ранее загруженные поля');

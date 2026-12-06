@@ -607,6 +607,19 @@ async function run(browser, width, scheme) {
       await form.locator(".sh-unit-fields").scrollIntoViewIfNeeded();
       await page.screenshot({ path: join(output, `unit-economics-${width}-${scheme}.png`) });
     }
+    await field('cost').fill('450');
+    await expect(source('cost')).toHaveText('Вручную');
+    await form.getByRole('button', { name: 'Сохранить себестоимость в DVK' }).click();
+    await expect.poll(() => page.evaluate(() => window.unitPendingCosts.at(-1)?.value)).toBe('450');
+    assert.deepEqual(await page.evaluate(() => {
+      const { id, article, value } = window.unitPendingCosts.at(-1);
+      return { id, article, value };
+    }), { id: 'test-store', article: 'test-11', value: '450' });
+    await page.evaluate(() => window.unitPendingCosts.at(-1).finish());
+    await expect(source('cost')).toHaveText('Локальная себестоимость DVK');
+    await expect(field('cost')).toHaveValue('450');
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await expect(field('cost')).toHaveValue('450');
     await verifyOwnImage(page, width, scheme);
     await verifyPeriodBoundaries(page);
     console.log(`${width}px/${scheme}: период pending, откат, поздний ответ и выбранный SKU — OK`);

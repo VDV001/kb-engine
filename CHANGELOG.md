@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+- В черновике Ozon можно выбрать нишу MPStats из списка и добавить сведения об аналоге вместе со ссылкой.
+- Себестоимость для будущих расчётов можно сохранить прямо в юнит-экономике.
+
 ## [0.51.0] — 2026-12-06
 
 ### Added

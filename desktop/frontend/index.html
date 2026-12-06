@@ -370,7 +370,7 @@
           <form class="mk-draft-panel" id="mk-draft-research">
             <h4>Аналоги в MPStats</h4>
             <label>SKU или ссылка на товар Ozon <input name="reference" maxlength="512"></label>
-            <label>Путь ниши MPStats <input name="niche" maxlength="256"></label>
+            <label>Ниша MPStats <input name="niche" maxlength="256" list="mk-mps-cats" aria-describedby="mk-draft-niches-note" placeholder="Выберите из списка или введите путь" autocomplete="off"><small id="mk-draft-niches-note" hidden></small></label>
             <label>Слова в названии аналога <input name="query" maxlength="128"></label>
             <button class="btn" type="submit">Найти аналоги</button>
             <p role="status" id="mk-draft-research-status"></p>
