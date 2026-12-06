@@ -25,20 +25,22 @@ type adsCampaign struct {
 }
 
 type adsProduct struct {
-	SKU            string   `json:"sku"`
-	Impressions    uint64   `json:"impressions"`
-	Clicks         uint64   `json:"clicks"`
-	CTR            *float64 `json:"ctr,omitzero"`
-	Carts          *uint64  `json:"carts,omitzero"`
-	SoldUnits      *uint64  `json:"soldUnits,omitzero"`
-	Orders         *uint64  `json:"orders,omitzero"`
-	Spend          string   `json:"spend"`
-	Sales          string   `json:"sales,omitempty"`
-	ActualDRR      *float64 `json:"actualDrr,omitzero"`
-	OverallDRR     *float64 `json:"overallDrr,omitzero"`
-	AverageCPC     *float64 `json:"averageCpc,omitzero"`
-	CurrentBid     string   `json:"currentBid,omitempty"`
-	CompetitiveBid string   `json:"competitiveBid,omitempty"`
+	SKU             string   `json:"sku"`
+	Impressions     uint64   `json:"impressions"`
+	Clicks          uint64   `json:"clicks"`
+	CTR             *float64 `json:"ctr,omitzero"`
+	Carts           *uint64  `json:"carts,omitzero"`
+	SoldUnits       *uint64  `json:"soldUnits,omitzero"`
+	Orders          *uint64  `json:"orders,omitzero"`
+	Spend           string   `json:"spend"`
+	Sales           string   `json:"sales,omitempty"`
+	SalesConflict   bool     `json:"salesConflict,omitzero"`
+	ModelAttributed bool     `json:"modelAttributed,omitzero"`
+	ActualDRR       *float64 `json:"actualDrr,omitzero"`
+	OverallDRR      *float64 `json:"overallDrr,omitzero"`
+	AverageCPC      *float64 `json:"averageCpc,omitzero"`
+	CurrentBid      string   `json:"currentBid,omitempty"`
+	CompetitiveBid  string   `json:"competitiveBid,omitempty"`
 }
 
 type adsReportView struct {
@@ -105,6 +107,13 @@ func (p *adsProduct) setActuals() {
 		p.AverageCPC = new(float64(spend.Kopecks()) / 100 / float64(p.Clicks))
 	}
 	sales, salesErr := domain.ParseMoney(p.Sales)
+	// A positive attributed DRR with positive spend cannot use zero
+	// attributed sales as its denominator. Keep Ozon's reported DRR for
+	// reconciliation and exclude the conflicting amount from calculations.
+	if salesErr == nil && sales.Kopecks() == 0 && spend.Kopecks() > 0 &&
+		p.ActualDRR != nil && *p.ActualDRR > 0 {
+		p.Sales, p.SalesConflict = "", true
+	}
 	if p.ActualDRR == nil && salesErr == nil {
 		p.ActualDRR = domain.CPCShare(float64(spend.Kopecks()), float64(sales.Kopecks()))
 	}
@@ -290,6 +299,9 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 				Spend:     row.Spend.String(),
 				ActualDRR: row.ReportedDRR, OverallDRR: row.OverallDRR,
 				CurrentBid: bids.Current[row.SKU], CompetitiveBid: bids.Competitive[row.SKU]}
+			product.ModelAttributed = row.ModelSales != nil && !row.ModelSales.IsZero() ||
+				row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 ||
+				row.ModelOrders != nil && *row.ModelOrders > 0
 			if !row.OrdersUnavailable {
 				product.Orders = new(row.Orders)
 			}

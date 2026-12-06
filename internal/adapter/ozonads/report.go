@@ -158,13 +158,34 @@ func parseReportCounts(row *Row, cells []string, cols map[string]int) error {
 	for _, field := range []struct {
 		name   string
 		target **uint64
-	}{{"в корзину", &row.Carts}, {"продано товаров", &row.SoldUnits}} {
+	}{{"в корзину", &row.Carts}, {"продано товаров", &row.SoldUnits},
+		{"заказы модели", &row.ModelOrders}, {"продано товаров модели", &row.ModelSoldUnits}} {
 		*field.target, err = reportOptionalCount(cells, cols, field.name)
 		if err != nil {
 			return err
 		}
 	}
-	return nil
+	_, split := cols["продано товаров модели"]
+	row.SoldUnits, err = attributedSoldUnits(row.SoldUnits, row.ModelSoldUnits, row.ModelOrders, split)
+	return err
+}
+
+// Orders and units are different measures. Legacy reports sometimes provide
+// model orders but no model unit count.
+func attributedSoldUnits(direct, model, modelOrders *uint64, split bool) (*uint64, error) {
+	if !split {
+		if modelOrders != nil && *modelOrders > 0 {
+			return nil, nil
+		}
+		return direct, nil
+	}
+	if direct == nil || model == nil {
+		return nil, nil
+	}
+	if *direct > math.MaxUint64-*model {
+		return nil, errors.New("итог «продано товаров» вне диапазона")
+	}
+	return new(*direct + *model), nil
 }
 
 func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
@@ -180,6 +201,16 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 	if err != nil {
 		return err
 	}
+	row.ModelSales, err = reportOptionalMoney(cells, cols, "выручка с заказов модели")
+	if err != nil {
+		return err
+	}
+	if _, split := cols["выручка с заказов модели"]; split {
+		sales, err = attributedSales(sales, row.ModelSales)
+		if err != nil {
+			return err
+		}
+	}
 	row.SalesUnavailable = sales == nil
 	if sales != nil {
 		row.Sales = *sales
@@ -190,8 +221,19 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 	return nil
 }
 
-// reportColumn keeps count and money variants of the same label separate,
-// while leaving model orders and model sales outside the SKU totals.
+func attributedSales(direct, model *domain.Money) (*domain.Money, error) {
+	if direct == nil || model == nil {
+		return nil, nil
+	}
+	a, b := direct.Kopecks(), model.Kopecks()
+	if b > 0 && a > math.MaxInt64-b || b < 0 && a < math.MinInt64-b {
+		return nil, errors.New("итог «продажи в продвижении» вне диапазона")
+	}
+	return new(direct.Add(*model)), nil
+}
+
+// reportColumn keeps direct and model columns separate so only amounts
+// of the same kind are added when building the campaign view.
 func reportColumn(cell string) string {
 	label := strings.Join(strings.Fields(strings.ToLower(cell)), " ")
 	key, unit, _ := strings.Cut(label, ",")
@@ -215,6 +257,8 @@ func reportColumn(cell string) string {
 		return "заказы"
 	case "заказано товаров", "продажи (шт.)", "продажи в штуках", "продано товаров (шт.)":
 		return "продано товаров"
+	case "продажи в продвижении с заказов модели", "продажи с заказов модели":
+		return "выручка с заказов модели"
 	case "сумма заказов", "заказы в рублях":
 		return "выручка"
 	case "корзины", "добавление в корзину", "добавления в корзину", "добавлено в корзину", "добавления товара в корзину":

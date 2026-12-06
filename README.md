@@ -129,6 +129,7 @@ Built with TDD + DDD + Clean Architecture. Design notes:
 
 ## DVK user workflows
 
+See the [v0.51.0 changelog](CHANGELOG.md#0510--2026-12-06) for the Ozon product draft workflow and CPC report reconciliation.
 See the [v0.50.3 changelog](CHANGELOG.md#0503--2026-12-06) for PDF search refresh and connection card improvements.
 See the [v0.50.2 changelog](CHANGELOG.md#0502--2026-12-06) for journal refresh, the local journal folder and price-cache feedback.
 See the [v0.50.1 changelog](CHANGELOG.md#0501--2026-12-06) for finance entry and file history updates.

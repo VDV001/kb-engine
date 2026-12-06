@@ -56,6 +56,12 @@ async function scenario(browser, width) {
         MarketsOzonAdsLast: async () => null,
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
+          if (window.useModelAttribution) return { ...savedReport, rows: [
+            { ...savedReport.rows[0], soldUnits: 1, sales: '64.00', actualDrr: 62.5, modelAttributed: true },
+          ] };
+          if (window.useConflictingSales) return { ...savedReport, rows: [
+            { ...savedReport.rows[0], sales: undefined, salesConflict: true, actualDrr: 62.5 },
+          ] };
           if (window.useLargerBidSample) return { ...savedReport, rows: [
             { ...savedReport.rows[0], clicks: 101, soldUnits: 20, sales: '6000.11', spend: '1500', currentBid: '20' },
             savedReport.rows[1],
@@ -319,6 +325,22 @@ async function scenario(browser, width) {
     if (output) await bidAdvice.screenshot({ path: join(output, `ozon-ads-bid-advice-${width}.png`) });
     await cost.fill('201');
     await expect(bidAdvice).toBeHidden();
+    await page.evaluate(() => { window.useModelAttribution = true; });
+    await page.locator('#ads-load').click();
+    await expect(page.locator('#ads-bid-note')).toContainText('включают продажи моделей товара');
+    await expect(page.locator('#ads-rows tr')).toHaveCount(1);
+    await expect(page.locator('#ads-rows tr td').nth(8)).toHaveText('1');
+    await expect(page.locator('#ads-rows tr td').nth(10)).toHaveText('64,00');
+    await cost.fill('10');
+    await calculateProfit.click();
+    await expect.poll(() => page.evaluate(() => window.adsProfitabilityCalls.at(-1)?.[0]?.[0]?.soldUnits)).toBeNull();
+    await page.evaluate(() => { window.useModelAttribution = false; });
+    await page.evaluate(() => { window.useConflictingSales = true; });
+    await page.locator('#ads-load').click();
+    await expect(page.locator('#ads-bid-note')).toContainText('нулевые продажи в продвижении расходятся с ДРР Ozon');
+    await expect(page.locator('#ads-rows tr')).toHaveCount(1);
+    await expect(page.locator('#ads-rows tr td').nth(10)).toHaveText('—');
+    await expect(page.locator('#ads-rows tr td').nth(11)).toHaveText('62,5 %');
     assert.deepEqual(errors, []);
     console.log(`Chromium desktop ${width}px: CPC statistics, profitability, bids, target DRR, history and appearance — OK`);
   } finally {

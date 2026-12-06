@@ -228,6 +228,7 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="niche" data-tip="Ниша" data-tip-b="выбор ниши на ближайший сезон по выгрузке сервиса аналитики">Ниша</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
+          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="draft">Новая карточка</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
@@ -348,6 +349,54 @@
         </div>
         <details class="mk-probs" id="sh-probs" hidden><summary id="sh-probs-sum"></summary><ul id="sh-probs-list"></ul></details>
       </div>
+      <section class="mk-draft" id="mk-draft" data-mk-pane="draft" aria-labelledby="mk-draft-title" hidden>
+        <header class="mk-draft-heading">
+          <h3 id="mk-draft-title">Новая карточка Ozon</h3>
+          <button class="btn" type="button" data-task-help="ozon-card-draft">Как собрать карточку</button>
+        </header>
+        <div class="mk-draft-sources">
+          <form class="mk-draft-panel" id="mk-draft-own">
+            <h4>Свой товар</h4>
+            <label>Кабинет <select name="cabinet" required></select></label>
+            <label>Искать по <select name="kind"><option value="sku">SKU Ozon</option><option value="article">Артикулу продавца</option></select></label>
+            <label>SKU или артикул <input name="identifier" maxlength="256" required></label>
+            <div class="mk-draft-actions"><button class="btn" type="submit">Загрузить товар</button><button class="btn" type="button" data-mk-conn>Подключения</button></div>
+            <p role="status" id="mk-draft-own-status"></p>
+            <div id="mk-draft-own-result" hidden>
+              <ul id="mk-draft-own-fields"></ul>
+              <button class="btn" type="button" id="mk-draft-apply">Заполнить выбранные пустые поля</button>
+            </div>
+          </form>
+          <form class="mk-draft-panel" id="mk-draft-research">
+            <h4>Аналоги в MPStats</h4>
+            <label>SKU или ссылка на товар Ozon <input name="reference" maxlength="512"></label>
+            <label>Путь ниши MPStats <input name="niche" maxlength="256"></label>
+            <label>Слова в названии аналога <input name="query" maxlength="128"></label>
+            <button class="btn" type="submit">Найти аналоги</button>
+            <p role="status" id="mk-draft-research-status"></p>
+            <ul id="mk-draft-analogs"></ul>
+          </form>
+        </div>
+        <form class="mk-draft-panel" id="mk-draft-editor">
+          <h4>Черновик</h4>
+          <div class="mk-draft-sources">
+            <label>Название <input name="title" maxlength="500"></label>
+            <label>Артикул нового товара <input name="article" maxlength="256"></label>
+            <label>Категория <input name="category" maxlength="512"></label>
+            <label>Цвет <input name="color" maxlength="256"></label>
+            <label>Пол <input name="gender" maxlength="256"></label>
+            <label>Хештеги <input name="hashtags" maxlength="1000"></label>
+            <label>Габариты упаковки, Ш × В × Г <input name="dimensions" maxlength="128"></label>
+            <label>Вес с упаковкой <input name="weight" maxlength="128"></label>
+          </div>
+          <label>Описание <textarea name="description" maxlength="10000" rows="4"></textarea></label>
+          <label>Характеристики и материалы <textarea name="attributes" maxlength="5000" rows="3"></textarea></label>
+          <label>Ссылки и примечания к источникам <textarea name="references" maxlength="5000" rows="3"></textarea></label>
+          <p role="status" id="mk-draft-editor-status"></p>
+          <div class="mk-draft-actions"><button class="btn primary" type="submit">Скопировать черновик</button></div>
+        </form>
+      </section>
+
       <div class="mk-fc" id="mk-fc" data-mk-pane="forecast" hidden>
         <p class="mk-intro" id="mk-fc-intro">Прогноз Ваших продаж по дням: как продавала ниша в прошлом году, как продает сейчас и какая у Вас в ней доля.</p>
         <div class="mk-files" id="mk-files"></div>
@@ -998,6 +1047,7 @@
   <script src="finsource.js"></script>
   <script src="help.js"></script>
   <script src="chatnote.js"></script>
+  <script src="marketdraft.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
 </body>
