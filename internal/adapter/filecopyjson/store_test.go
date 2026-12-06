@@ -110,3 +110,53 @@ func TestHistoryWithNoDirectory(t *testing.T) {
 		t.Fatalf("missing history with cursor: got %v, want missing cursor", err)
 	}
 }
+
+func TestConcurrentConfirmationHasOneWriter(t *testing.T) {
+	store := filecopyjson.Store{Directory: t.TempDir()}
+	first := filecopy.New(store, time.Now)
+	second := filecopy.New(store, time.Now)
+	plan, err := first.Plan(domain.FileRef{Path: "/source/report.md", Revision: "checked"}, "folder", "/target/report.md", "human")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	type outcome struct {
+		op  filecopy.Operation
+		err error
+	}
+	started, release := make(chan struct{}), make(chan struct{})
+	finished := make(chan outcome, 1)
+	go func() {
+		op, err := first.Resolve(plan.ID, "confirm", func(filecopy.Operation) string {
+			close(started)
+			select {
+			case <-release:
+				return ""
+			case <-t.Context().Done():
+				return "test cancelled"
+			}
+		})
+		finished <- outcome{op, err}
+	}()
+
+	select {
+	case <-started:
+	case got := <-finished:
+		t.Fatalf("first request finished without starting the copy: %+v", got)
+	}
+	retry, err := second.Resolve(plan.ID, "confirm", func(filecopy.Operation) string {
+		t.Error("second request repeated a write")
+		return "unexpected repeat"
+	})
+	if err != nil || retry.ID != plan.ID || retry.State != "unknown" || !retry.Confirmed {
+		t.Errorf("concurrent retry = %+v, %v", retry, err)
+	}
+	close(release)
+	if got := <-finished; got.err != nil || got.op.ID != plan.ID || got.op.State != "completed" {
+		t.Fatalf("first request = %+v, %v", got.op, got.err)
+	}
+	reopened, err := filecopy.New(store, time.Now).Get(plan.ID)
+	if err != nil || reopened.ID != plan.ID || reopened.State != "completed" {
+		t.Fatalf("reopened history = %+v, %v", reopened, err)
+	}
+}
