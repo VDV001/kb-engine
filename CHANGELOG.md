@@ -8,6 +8,9 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+- После сбоя загрузки историю действий с файлами можно перечитать в том же окне.
+
 ## [0.50.0] — 2026-12-06
 
 ### Added
