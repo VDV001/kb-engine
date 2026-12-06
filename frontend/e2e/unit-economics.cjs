@@ -68,6 +68,11 @@ async function open(browser, width, colorScheme) {
         const snapshot = { ...cabinet(), path, from, to, period: 'Устаревший ответ периода' };
         window.unitPendingPeriods.push({ resolve: () => resolve(snapshot), reject });
       }),
+      MarketsOzonUnitPrice: async (cabinet, article) => {
+        window.unitPriceRequest = [cabinet, article];
+        if (window.unitPriceUnavailable) throw new Error('Цены Ozon временно недоступны');
+        return window.unitFreshPrice || '875.00';
+      },
       MarketsUnitEconomics: async fields => {
         window.unitRequests.push(fields);
         if (fields.cost === '0' && fields.commission === '100') {
@@ -518,6 +523,22 @@ async function run(browser, width, scheme) {
     const form = page.locator('form[data-sh-unit]');
     const field = name => form.locator(`[name="${name}"]`);
     const source = name => form.locator(`[data-sh-unit-source="${name}"]`);
+    await expect(field('price')).toHaveValue('875,00');
+    await expect(source('price')).toHaveText('Цены на товары · Ozon Seller');
+    assert.deepEqual(await page.evaluate(() => window.unitPriceRequest), ['test-store', 'test-11']);
+    const loadPrice = form.getByRole('button', { name: 'Обновить цену из Ozon' });
+    const priceStatus = form.locator('[data-sh-unit-price-status]');
+    await page.evaluate(() => { window.unitPriceUnavailable = true; });
+    await loadPrice.click();
+    await expect(priceStatus).toContainText('Оставлена последняя полученная цена');
+    await expect(field('price')).toHaveValue('875,00');
+    await field('price').fill('900');
+    await page.evaluate(() => { window.unitPriceUnavailable = false; window.unitFreshPrice = '880.00'; });
+    await loadPrice.click();
+    await expect(priceStatus).toContainText('880,00 ₽');
+    await expect(field('price')).toHaveValue('900');
+    await form.getByRole('button', { name: 'Сбросить ручные правки' }).click();
+    await expect(field('price')).toHaveValue('880,00');
     await expect(field('commission')).toHaveValue('15');
     await expect(field('acquiring')).toHaveValue('0');
     await expect(source('acquiring')).toHaveText('Начисления Ozon за период');

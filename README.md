@@ -129,6 +129,7 @@ Built with TDD + DDD + Clean Architecture. Design notes:
 
 ## DVK user workflows
 
+See the [v0.51.2 changelog](CHANGELOG.md#0512--2026-12-07) for direct Ozon seller prices and the niche selector.
 See the [v0.51.1 changelog](CHANGELOG.md#0511--2026-12-07) for Ozon niche selection, draft references and saved costs.
 See the [v0.51.0 changelog](CHANGELOG.md#0510--2026-12-06) for the Ozon product draft workflow and CPC report reconciliation.
 See the [v0.50.3 changelog](CHANGELOG.md#0503--2026-12-06) for PDF search refresh and connection card improvements.

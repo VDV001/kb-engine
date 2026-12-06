@@ -1,11 +1,15 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/daniil/kb-engine/internal/adapter/ozon"
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
@@ -32,6 +36,25 @@ type unitEconomicsView struct {
 }
 
 var unitPercent = regexp.MustCompile(`^[0-9]+([.,][0-9]{1,2})?$`)
+
+// MarketsOzonUnitPrice reads the current seller price without a period or report.
+func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
+	article = strings.TrimSpace(article)
+	if article == "" || len(article) > 256 {
+		return "", errors.New("у товара нет действительного артикула продавца")
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	defer cancel()
+	client, _, err := a.settings.ozonCabinet(cabinet, ozon.DefaultURL, nil)
+	if err != nil {
+		return "", err
+	}
+	price, err := client.ProductPrice(ctx, article)
+	if err != nil {
+		return "", ozonErr("Цены товаров Ozon", err)
+	}
+	return price.String(), nil
+}
 
 // MarketsUnitEconomics estimates one sale from the scenario in the product card.
 func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, error) {

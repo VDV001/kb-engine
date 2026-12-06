@@ -83,7 +83,8 @@ async function exercise(browser, width, colorScheme) {
     await reference.fill('');
     await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-mps-cats');
     await expect(page.locator('#mk-mps-cats option')).toHaveCount(2);
-    await research.getByLabel('Ниша MPStats').fill('Термосы');
+    await research.getByLabel('Выбрать нишу из списка').selectOption('Термосы');
+    await expect(research.getByLabel('Ниша MPStats')).toHaveValue('Термосы');
     await research.getByLabel('Слова в названии аналога').fill('термос');
     await find.click();
     const analogLink = research.getByRole('link', { name: 'Тестовый аналог' });
