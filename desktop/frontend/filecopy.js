@@ -142,6 +142,7 @@ function openFileActions(trigger) {
 async function loadFileActionsPage(after) {
   fileActionsStatus.textContent = "Читается история…";
   fileActionSetBusy(true);
+  let focusAfterLoad = fileActionsClose;
   try {
     const page = await native().CopyFileHistory(after);
     const history = page.items || [];
@@ -172,9 +173,22 @@ async function loadFileActionsPage(after) {
     fileActionsStatus.textContent = history.length ? "" : "На этой странице нет доступных действий.";
   } catch (error) {
     fileActionsStatus.textContent = errText(error);
+    let retry = $("#copy-history-retry");
+    if (!retry) {
+      fileActionsBody.insertAdjacentHTML("beforeend", `<div class="file-action-buttons">
+        <button class="btn" type="button" id="copy-history-retry">Повторить загрузку истории</button>
+      </div>`);
+      retry = $("#copy-history-retry");
+    }
+    retry.onclick = () => loadFileActionsPage(after);
+    if (after && !$("#copy-history-reset")) {
+      retry.insertAdjacentHTML("afterend", '<button class="btn" type="button" id="copy-history-reset">В начало истории</button>');
+      $("#copy-history-reset").onclick = () => loadFileActionsPage("");
+    }
+    focusAfterLoad = retry;
   } finally {
     fileActionSetBusy(false);
-    fileActionsClose.focus();
+    focusAfterLoad.focus();
   }
 }
 
