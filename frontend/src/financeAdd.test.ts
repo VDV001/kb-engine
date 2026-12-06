@@ -12,6 +12,7 @@ describe('toAddRequest', () => {
       kind: 'expense',
       date: '2026-11-06',
       amount: '418,50',
+      currency: 'RUB',
       category: 'Транспорт',
       place: 'Такси',
       tz: 'Asia/Yekaterinburg',
@@ -20,7 +21,14 @@ describe('toAddRequest', () => {
 
   it('доход: источник вместо категории и места', () => {
     const f = { ...base, kind: 'income' as const, source: 'Зарплата' }
-    expect(toAddRequest(f, 'UTC')).toEqual({ kind: 'income', date: '2026-11-06', amount: '418,50', source: 'Зарплата', tz: 'UTC' })
+    expect(toAddRequest(f, 'UTC')).toEqual({ kind: 'income', date: '2026-11-06', amount: '418,50', currency: 'RUB', source: 'Зарплата', tz: 'UTC' })
+  })
+
+  it('доход с классификацией использует существующее поле источника', () => {
+    const f = { ...base, kind: 'income' as const, incomeCategory: 'Работа', incomeSubcategory: 'Зарплата', account: 'Любой счет' }
+    expect(toAddRequest(f, 'UTC')).toEqual({
+      kind: 'income', date: '2026-11-06', amount: '418,50', currency: 'RUB', source: 'Работа → Зарплата', tz: 'UTC',
+    })
   })
 
   it('повтор подтвержден — force', () => {
