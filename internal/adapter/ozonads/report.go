@@ -165,20 +165,27 @@ func parseReportCounts(row *Row, cells []string, cols map[string]int) error {
 			return err
 		}
 	}
-	if _, split := cols["продано товаров модели"]; split {
-		if row.SoldUnits == nil || row.ModelSoldUnits == nil {
-			row.SoldUnits = nil
-		} else if *row.SoldUnits > math.MaxUint64-*row.ModelSoldUnits {
-			return errors.New("итог «продано товаров» вне диапазона")
-		} else {
-			row.SoldUnits = new(*row.SoldUnits + *row.ModelSoldUnits)
+	_, split := cols["продано товаров модели"]
+	row.SoldUnits, err = attributedSoldUnits(row.SoldUnits, row.ModelSoldUnits, row.ModelOrders, split)
+	return err
+}
+
+// Orders and units are different measures. Legacy reports sometimes provide
+// model orders but no model unit count.
+func attributedSoldUnits(direct, model, modelOrders *uint64, split bool) (*uint64, error) {
+	if !split {
+		if modelOrders != nil && *modelOrders > 0 {
+			return nil, nil
 		}
-	} else if row.ModelOrders != nil && *row.ModelOrders > 0 {
-		// Orders are not units. Without counts for model items the total
-		// cannot be used in a per-unit calculation.
-		row.SoldUnits = nil
+		return direct, nil
 	}
-	return nil
+	if direct == nil || model == nil {
+		return nil, nil
+	}
+	if *direct > math.MaxUint64-*model {
+		return nil, errors.New("итог «продано товаров» вне диапазона")
+	}
+	return new(*direct + *model), nil
 }
 
 func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
@@ -199,14 +206,9 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 		return err
 	}
 	if _, split := cols["выручка с заказов модели"]; split {
-		if sales == nil || row.ModelSales == nil {
-			sales = nil
-		} else {
-			direct, model := sales.Kopecks(), row.ModelSales.Kopecks()
-			if model > 0 && direct > math.MaxInt64-model || model < 0 && direct < math.MinInt64-model {
-				return errors.New("итог «продажи в продвижении» вне диапазона")
-			}
-			sales = new(sales.Add(*row.ModelSales))
+		sales, err = attributedSales(sales, row.ModelSales)
+		if err != nil {
+			return err
 		}
 	}
 	row.SalesUnavailable = sales == nil
@@ -217,6 +219,17 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 		return err
 	}
 	return nil
+}
+
+func attributedSales(direct, model *domain.Money) (*domain.Money, error) {
+	if direct == nil || model == nil {
+		return nil, nil
+	}
+	a, b := direct.Kopecks(), model.Kopecks()
+	if b > 0 && a > math.MaxInt64-b || b < 0 && a < math.MinInt64-b {
+		return nil, errors.New("итог «продажи в продвижении» вне диапазона")
+	}
+	return new(direct.Add(*model)), nil
 }
 
 // reportColumn keeps direct and model columns separate so only amounts
