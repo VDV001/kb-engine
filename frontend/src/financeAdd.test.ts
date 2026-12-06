@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { addFailure, emptyAddForm, suggestions, toAddRequest } from './financeAdd'
 import type { Transaction } from './api'
+import { financeCategoryChoices } from './financeCategories'
 
 // Форма операции (#435): запрос — то же, что флаги kbengine fin add; разбор
 // суммы и даты остается серверу, здесь только поля и пояс человека.
@@ -67,5 +68,26 @@ describe('suggestions', () => {
     expect(s.categories).toEqual(['Еда', 'Транспорт'])
     expect(s.places).toEqual(['Магнит'])
     expect(s.sources).toEqual(['Зарплата'])
+  })
+})
+
+
+describe('подсказки классификации из старых операций', () => {
+  it('добавляет нестандартную категорию и её подкатегорию из расхода', () => {
+    const choices = financeCategoryChoices('expense', [
+      { id: 'a', kind: 'expense', date: '2026-11-01', amount: '1', category: 'Моя категория', subcategory: 'Моя подкатегория' },
+      { id: 'b', kind: 'income', date: '2026-11-01', amount: '1', source: 'Старый источник' },
+    ])
+    expect(choices.get('Моя категория')).toEqual(new Set(['Моя подкатегория']))
+    expect(choices.has('Старый источник')).toBe(false)
+  })
+
+  it('сохраняет отдельные старые источники и раскрывает известную группу дохода', () => {
+    const choices = financeCategoryChoices('income', [
+      { id: 'a', kind: 'income', date: '2026-11-01', amount: '1', source: 'Старый источник' },
+      { id: 'b', kind: 'income', date: '2026-11-01', amount: '1', source: 'Работа → Ночные смены' },
+    ])
+    expect(choices.has('Старый источник')).toBe(true)
+    expect(choices.get('Работа')?.has('Ночные смены')).toBe(true)
   })
 })

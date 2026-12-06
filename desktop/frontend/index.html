@@ -670,6 +670,12 @@
         <input id="fin-server-url" type="url" spellcheck="false" autocomplete="off" aria-label="Адрес локального kbengine serve" placeholder="http://127.0.0.1:8097" hidden>
         <button class="btn" id="fin-server-save" hidden>Сохранить</button>
       </div>
+      <div class="fin-folder" id="fin-server-folder" hidden>
+        <span class="muted">Папка журнала</span>
+        <code id="fin-server-folder-path"></code>
+        <button class="btn" type="button" id="fin-server-folder-open" disabled>Открыть папку</button>
+        <p id="fin-server-folder-status" role="status"></p>
+      </div>
     </details>
 
     <p class="muted" data-view="look">Где в окне цвета спектра. Меняется сразу; «Все» и «Ничего» не стирают твой выбор.</p>

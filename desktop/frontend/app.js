@@ -3499,6 +3499,36 @@ async function openFinanceSettings() {
   $("#fin-server-pick").focus();
 }
 $("#fin-local-options").addEventListener("click", openFinanceSettings);
+let readingFinanceFolder = false;
+async function renderFinFolder(managed) {
+  const app = native();
+  const panel = $("#fin-server-folder");
+  const path = $("#fin-server-folder-path");
+  const button = $("#fin-server-folder-open");
+  const status = $("#fin-server-folder-status");
+  panel.hidden = !managed || !app?.LocalFinancesFolder || !app?.OpenLocalFinancesFolder;
+  if (panel.hidden || path.textContent || readingFinanceFolder) return;
+  readingFinanceFolder = true;
+  status.textContent = "Определяем расположение…";
+  try {
+    path.textContent = await app.LocalFinancesFolder();
+    button.disabled = !path.textContent;
+    status.textContent = path.textContent ? "" : "Расположение локального журнала недоступно.";
+  } catch (error) {
+    status.textContent = "Не удалось определить расположение: " + errText(error);
+  } finally {
+    readingFinanceFolder = false;
+  }
+}
+$("#fin-server-folder-open").addEventListener("click", async () => {
+  const status = $("#fin-server-folder-status");
+  status.textContent = "";
+  try {
+    await native().OpenLocalFinancesFolder();
+  } catch (error) {
+    status.textContent = "Не удалось открыть папку: " + errText(error);
+  }
+});
 const isLocalServer = finIsLocal; // правило — в finsource.js
 function renderFinServer() {
   const cur = (state.modules.find((x) => x.id === "finances") || {}).server || "";
@@ -3516,6 +3546,7 @@ function renderFinServer() {
   pick.disabled = !native();
   if (document.activeElement !== url) url.value = local ? cur : FIN_LOCAL;
   url.hidden = $("#fin-server-save").hidden = !local;
+  void renderFinFolder(managed);
   renderLocalFinanceControls();
   renderFinSrc();
 }

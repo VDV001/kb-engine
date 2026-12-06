@@ -772,6 +772,10 @@ body:not(.no-hover) .hit:hover:not(.sel) { background: linear-gradient(90deg, va
 .fin-setup-status, #fin-local-settings-status { color: var(--z-faint); }
 .fin-setup-status:empty, #fin-local-settings-status:empty { display: none; }
 .fin-local-settings { margin: 14px 0; padding: 12px 0; border-block: 1px solid var(--z-rule); }
+.fin-folder:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 10px; }
+.fin-folder code { flex: 1 1 18rem; min-width: 0; user-select: text; overflow-wrap: anywhere; }
+.fin-folder p { flex-basis: 100%; margin: 0; color: var(--z-muted); }
+.fin-folder p:empty { display: none; }
 #fin-advanced summary { cursor: pointer; margin-bottom: 8px; }
 .fin-src-l { color: var(--z-faint); }
 .fin-src-name { color: var(--z-ink); }
