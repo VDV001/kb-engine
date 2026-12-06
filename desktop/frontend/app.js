@@ -1570,8 +1570,11 @@ async function renderStorage() {
   list.innerHTML = rows.map((r) => {
     const ask = storageConfirm === r.id ? `<span class="conn-confirm">${esc(r.loses)}
       <button class="btn" data-st-yes="${esc(r.id)}">${r.danger ? "Стереть" : "Очистить"}</button><button class="btn" data-st-no>Отмена</button></span>` : "";
-    const openLabel = r.openMode === "file" ? "Показать файл" : "Открыть папку";
-    const pending = r.path && (r.openMode === "parent" ? "Данных по этому пути пока нет" : !r.openMode ? "Расположение пока недоступно" : "");
+    const missingPriceCache = r.id === "prices" && r.openMode === "parent";
+    const openLabel = r.openMode === "file" ? "Показать файл" : missingPriceCache ? "Открыть папку кэша" : "Открыть папку";
+    const pending = r.path && (missingPriceCache
+      ? "Кэш цен ещё не создан. Файл появится после успешной загрузки цен моделей."
+      : r.openMode === "parent" ? "Данных по этому пути пока нет" : !r.openMode ? "Расположение пока недоступно" : "");
     const location = r.path ? `<code class="storage-path">${esc(r.path).replace(/[/\\]/g, "$&<wbr>")}</code>` : "";
     return `<li data-danger="${r.danger}">
     <span class="n">${esc(r.name)}</span>

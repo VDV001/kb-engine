@@ -20,6 +20,7 @@ async function exercise(browser, width) {
   page.setDefaultTimeout(8000);
   const errors = [];
   const transactions = [];
+  let staleRead = false;
   page.on('pageerror', error => errors.push(error.message));
   await page.addInitScript(() => {
     const source = { id: 'remote', kind: 'server', name: 'Подключенный сервер', url: 'https://source.test', enabled: true };
@@ -68,7 +69,12 @@ async function exercise(browser, width) {
       }
       const transaction = { ...row, id: `synthetic-${transactions.length}`, amount: row.amount.replace(',', '.') };
       transactions.push(transaction);
+      if (transactions.length === 1) staleRead = true;
       return route.fulfill({ status: 201, json: transaction });
+    }
+    if (path === '/app/api/finances' && staleRead) {
+      staleRead = false;
+      return route.fulfill({ json: { accounts: [], transactions: [] } });
     }
     if (path.startsWith('/app/api/')) {
       const fixtures = {
@@ -131,7 +137,9 @@ async function exercise(browser, width) {
   assert.equal(transactions.length, 0);
   await amount.fill('350,75');
   await submit.click();
-  await expect(frame.getByText('Записано:', { exact: false })).toBeVisible();
+  await expect(frame.getByText(/Сервер принял операцию, но журнал пока её не показывает/)).toBeVisible();
+  await frame.getByRole('button', { name: 'Перечитать журнал' }).click();
+  await expect(frame.getByText('Записано: первая операция в журнале')).toBeVisible();
   assert.equal(transactions.length, 1);
 
   await frame.getByRole('radio', { name: 'Доход' }).click();
@@ -171,6 +179,8 @@ async function exercise(browser, width) {
   await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
   await openModule('Финансы');
   await expect(page.locator('#fin-src-name')).toHaveText('Локальный журнал');
+  await expect(frame.getByText(/в журнале пока нет записей/i)).toHaveCount(0);
+  await expect(frame.getByRole('heading', { name: 'Финансы', exact: true })).toBeVisible();
   assert.equal(await page.evaluate(() => window.finCalls.ensure), 1);
   assert.equal(transactions.length, 2);
 

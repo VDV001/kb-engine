@@ -772,8 +772,8 @@ export interface ArchMapIndexEntry {
 
 // Путь — от корня приложения (appURL): в окне DVK витрина под /app/, и запрос
 // обязан пройти через его прокси с токеном.
-async function getJSON<T>(path: string): Promise<T> {
-  const res = await fetch(appURL(path))
+async function getJSON<T>(path: string, options?: RequestInit): Promise<T> {
+  const res = await fetch(appURL(path), options)
   if (!res.ok) {
     const said = windowPhrase(await res.text().catch(() => ''))
     // Текст сервера не показывается: в ответе 500 лежит путь к его файлам.
@@ -881,7 +881,7 @@ export const api = {
   map: (id: string) => getJSON<ArchMap>(`api/maps/${encodeURIComponent(id)}`),
   team: () => getJSON<Document | null>('api/team'),
   projects: () => getJSON<ProjectDoc | null>('api/projects'),
-  finances: () => getJSON<Finances>('api/finances'),
+  finances: () => getJSON<Finances>('api/finances', { cache: 'no-store' }),
 
   /**
    * Сводка за выбранные месяцы (YYYY-MM). Пустой список — за все время.
@@ -895,6 +895,7 @@ export const api = {
       months.length > 0
         ? `api/finances/summary?months=${encodeURIComponent(months.join(','))}`
         : 'api/finances/summary',
+      { cache: 'no-store' },
     ),
 
   /**

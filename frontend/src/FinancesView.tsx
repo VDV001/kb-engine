@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { AccountsCard } from './AccountsCard'
 import { AddTransactionForm } from './AddTransactionForm'
@@ -122,10 +122,39 @@ export function FinancesView({
   const [adding, setAdding] = useState(false)
   const [firstSaved, setFirstSaved] = useState(false)
   const finances = fresh ?? loaded
-  async function reload() {
-    setRev((r) => r + 1)
-    setFresh(await api.finances().catch(() => fresh))
+  const refreshSequence = useRef(0)
+  const [pendingWrite, setPendingWrite] = useState<{ id: string; message: string } | null>(null)
+  const [refreshingJournal, setRefreshingJournal] = useState(false)
+
+  async function reload(id: string) {
+    const seq = ++refreshSequence.current
+    setRefreshingJournal(true)
+    try {
+      const journal = await api.finances()
+      if (seq !== refreshSequence.current) return
+      setFresh(journal)
+      setRev((r) => r + 1)
+      setPendingWrite(journal.transactions.some((tx) => tx.id === id) ? null : {
+        id, message: 'Сервер принял операцию, но журнал пока её не показывает. Попробуйте перечитать журнал.',
+      })
+    } catch {
+      if (seq === refreshSequence.current) {
+        setPendingWrite({ id, message: 'Сервер принял операцию. Перечитать журнал после записи не удалось.' })
+      }
+    } finally {
+      if (seq === refreshSequence.current) setRefreshingJournal(false)
+    }
   }
+
+  const journalNotice = pendingWrite && (
+    <div className="my-3 flex flex-wrap items-center gap-2">
+      <p role="status" className="text-xs text-on-surface-variant">{pendingWrite.message}</p>
+      <button type="button" disabled={refreshingJournal} className="label bg-surface-high px-3 py-2 text-xs"
+        onClick={() => void reload(pendingWrite.id)}>
+        {refreshingJournal ? 'Перечитываю…' : 'Перечитать журнал'}
+      </button>
+    </div>
+  )
   const ledgerConnected: boolean | null =
     eng.status === 'ready'
       ? (eng.data.sources?.find((s) => s.flag === 'ledger')?.connected ?? null)
@@ -146,10 +175,10 @@ export function FinancesView({
       transactions={finances.transactions}
       accounts={finances.accounts}
       today={todayLocal()}
-      onAdded={() => {
+      onAdded={(added) => {
         // The empty layout unmounts the form after the first operation.
         setFirstSaved(empty)
-        void reload()
+        void reload(added.id)
       }}
     />
   )
@@ -158,7 +187,7 @@ export function FinancesView({
     // вносится отсюда же.
     return (
       <>
-        <EmptyFinances
+        {!pendingWrite && <EmptyFinances
           text={
             localJournal
               ? 'В журнале пока нет записей. Нажмите «Операция», чтобы добавить расход или доход.'
@@ -166,8 +195,9 @@ export function FinancesView({
               ? 'Журнал подключен и пока пуст — ни одной записи в нем нет.'
               : 'Леджер не подключен — запустите serve с флагами --ledger и --from.'
           }
-        />
+        />}
         <div className="mx-auto max-w-3xl">
+          {journalNotice}
           <AddButton adding={adding} onToggle={() => setAdding((v) => !v)} />
           {adding && <div className="mt-4">{form}</div>}
         </div>
@@ -182,6 +212,7 @@ export function FinancesView({
       localJournal={localJournal}
       addButton={
         <div className="flex flex-wrap items-center gap-3">
+          {journalNotice}
           <AddButton adding={adding} onToggle={() => setAdding((v) => !v)} />
           {firstSaved && <span role="status" className="text-xs text-on-surface-variant">Записано: первая операция в журнале</span>}
         </div>

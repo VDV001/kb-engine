@@ -319,3 +319,29 @@ func TestAppProxy_explainsOnlyWhatItShould(t *testing.T) {
 		t.Errorf("отказ без Cache-Control: no-store: %v", rec.Header())
 	}
 }
+
+func TestAppProxy_financeReadsBypassLegacyCaching(t *testing.T) {
+	rt := roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Modified-Since") != "" {
+			t.Fatalf("finance read retained cache validators: %v", r.Header)
+		}
+		if got := r.Header.Get("Cache-Control"); got != "no-cache" {
+			t.Fatalf("upstream cache control = %q", got)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Cache-Control": {"max-age=600"}},
+			Body: io.NopCloser(strings.NewReader(`{"transactions":[]}`)), Request: r}, nil
+	})
+	proxy := newAppProxy(func() (appUpstream, bool) {
+		return appUpstream{URL: "https://kb.example.ru", Token: "test-only"}, true
+	}, appUI, rt)
+	for _, endpoint := range []string{"/app/api/finances", "/app/api/finances/summary?months=2026-12"} {
+		req := httptest.NewRequest(http.MethodGet, endpoint, nil)
+		req.Header.Set("If-None-Match", "old")
+		req.Header.Set("If-Modified-Since", "Wed, 01 Dec 2021 01:00:00 GMT")
+		response := httptest.NewRecorder()
+		proxy.ServeHTTP(response, req)
+		if got := response.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("%s: cache control = %q", endpoint, got)
+		}
+	}
+}
