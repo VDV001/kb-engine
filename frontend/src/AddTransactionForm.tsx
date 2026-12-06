@@ -17,6 +17,8 @@ const currencies = [
   ['EUR', 'Евро'],
 ] as const
 
+const supportsCurrency = (value: string) => currencies.some(([code]) => code === value)
+
 const amountPattern = '-?[0-9]+([.,][0-9]{1,2})?'
 const numericAmount = new RegExp(`^${amountPattern}$`)
 
@@ -55,10 +57,19 @@ export function AddTransactionForm({
     setForm((f) => {
       if (k === 'account') {
         const currency = accountCurrency(value)
-        if (currency && currencies.some(([code]) => code === currency)) return { ...f, account: value, currency }
+        if (currency && supportsCurrency(currency)) return { ...f, account: value, currency }
       }
       if (k === categoryKey) return { ...f, [k]: value, [subcategoryKey]: '' }
       return { ...f, [k]: value }
+    })
+    setFailure(null)
+  }
+
+  const changeKind = (kind: AddForm['kind']) => {
+    setForm((f) => {
+      if (f.kind === kind) return f
+      const currency = kind === 'expense' ? accountCurrency(f.account) : undefined
+      return { ...f, kind, currency: currency && supportsCurrency(currency) ? currency : f.currency }
     })
     setFailure(null)
   }
@@ -79,7 +90,9 @@ export function AddTransactionForm({
     }
     const expectedCurrency = expense ? accountCurrency(form.account) : undefined
     if (expectedCurrency && form.currency !== expectedCurrency) {
-      setFailure({ kind: 'bad', field: 'currency', message: `Валюта счёта — ${expectedCurrency}. Выберите соответствующую валюту или другой счёт.` })
+      setFailure({ kind: 'bad', field: 'currency', message: supportsCurrency(expectedCurrency)
+        ? `Валюта счёта — ${expectedCurrency}. Выберите соответствующую валюту или другой счёт.`
+        : `Валюта счёта — ${expectedCurrency}. В форме доступны рубли, доллары США и евро. Выберите другой счёт.` })
       return
     }
     setBusy(true)
@@ -169,7 +182,7 @@ export function AddTransactionForm({
             type="button"
             role="radio"
             aria-checked={form.kind === k}
-            onClick={() => { setForm((f) => ({ ...f, kind: k })); setFailure(null) }}
+            onClick={() => changeKind(k)}
             className={`label rounded-full px-3 py-1 text-xs ${
               form.kind === k ? 'bg-secondary text-white' : 'bg-surface-high text-on-surface-variant'
             }`}

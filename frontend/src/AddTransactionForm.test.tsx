@@ -107,6 +107,9 @@ describe('AddTransactionForm', () => {
     fireEvent.click(screen.getByRole('button', { name: /записать/i }))
     expect((await screen.findByRole('alert')).textContent).toContain('Валюта счёта — USD')
     expect(add).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('radio', { name: 'Доход' }))
+    fireEvent.click(screen.getByRole('radio', { name: 'Расход' }))
+    expect((screen.getByLabelText('Валюта') as HTMLSelectElement).value).toBe('USD')
   })
 
   it('повтор: показывает найденную запись и пишет только по явной кнопке', async () => {
