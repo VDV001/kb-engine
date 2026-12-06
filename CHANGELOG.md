@@ -8,6 +8,9 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Added
+- В «Оформлении» можно сразу раскрывать подробности плана копирования и истории действий с файлами.
+
 ### Fixed
 - После сбоя загрузки историю действий с файлами можно перечитать в том же окне.
 
