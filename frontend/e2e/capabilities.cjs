@@ -25,7 +25,9 @@ async function run(browser, width, theme) {
     const policy = () => JSON.parse(sessionStorage.getItem('policy') || '{"read_pdf_page":true,"search_google_drive":false,"copy_local_file":false}');
     window.go = {main: {App: {
       Sources: async () => ({ sources: [] }),
-      Modules: async () => [], Tabs: async () => [], Accents: async () => ({off: []}),
+      Modules: async () => [], Tabs: async () => [],
+      Accents: async () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}'),
+      SetAccents: async accents => sessionStorage.setItem('accents', JSON.stringify(accents)),
       Connections: async () => [], UpdateState: async () => ({}), ServerStates: async () => [],
       IndexStatus: async () => ({indexed: 0, skipped: 0, building: false}),
       CapabilityCatalog: async () => {
@@ -67,6 +69,36 @@ async function run(browser, width, theme) {
   const copy = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Предложить копирование файла'})});
   const drive = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Искать файлы на Google Диске'})});
   const future = page.locator('.capability-card').filter({has: page.getByRole('heading', {name: 'Новая возможность'})});
+  const heading = page.getByRole('heading', {name: 'Встроенные возможности'});
+  const help = page.getByRole('button', {name: 'Как настроить права'});
+  await expect(help).toHaveCSS('text-decoration-line', 'none');
+  if (width >= 1280) {
+    const titleBox = await heading.boundingBox();
+    const helpBox = await help.boundingBox();
+    assert.ok(helpBox.x > titleBox.x, 'help button belongs on the heading row');
+    assert.ok(Math.abs(titleBox.y + titleBox.height / 2 - helpBox.y - helpBox.height / 2) <= 1);
+  }
+  await expect(pdf).toHaveCSS('background-image', /linear-gradient/);
+  const pdfDetails = pdf.locator('details');
+  const driveDetails = drive.locator('details');
+  const height = card => card.evaluate(el => el.getBoundingClientRect().height);
+  await expect(pdfDetails).toHaveJSProperty('open', false);
+  await expect(driveDetails).toHaveJSProperty('open', false);
+  const collapsedPdfHeight = await height(pdf);
+  await driveDetails.locator('summary').click();
+  await expect(driveDetails).toHaveJSProperty('open', true);
+  await expect(pdfDetails).toHaveJSProperty('open', false);
+  assert.equal(await height(pdf), collapsedPdfHeight, 'opening Google Drive stretched the collapsed PDF card');
+  if (screenshots) await page.screenshot({path: path.join(screenshots, `capabilities-independent-${width}-${theme}.png`)});
+  const expandedDriveHeight = await height(drive);
+  await pdfDetails.locator('summary').click();
+  await expect(pdfDetails).toHaveJSProperty('open', true);
+  assert.equal(await height(drive), expandedDriveHeight, 'opening PDF changed the expanded Google Drive card');
+  await driveDetails.locator('summary').click();
+  await expect(driveDetails).toHaveJSProperty('open', false);
+  await expect(pdfDetails).toHaveJSProperty('open', true);
+  await pdfDetails.locator('summary').click();
+  await expect(pdfDetails).toHaveJSProperty('open', false);
   await expect(future.getByRole('status')).toContainText('Требуется обновление DVK');
   await expect(future.getByRole('button')).toHaveCount(0);
   await expect(future).not.toContainText('Папка из новой версии');
@@ -106,6 +138,14 @@ async function run(browser, width, theme) {
   await expect(drive).toContainText('Обновите DVK для этой версии разрешений');
   await expect(drive.getByRole('button')).toHaveCount(0);
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
+  await page.evaluate(() => openSettings('look'));
+  await page.getByRole('switch', {name: 'Выключить: Подключения: линии возможностей'}).click();
+  await expect(page.locator('body')).toHaveClass(/no-capability-edge/);
+  await page.evaluate(() => openSettings('conn'));
+  await expect(pdf).toHaveCSS('background-image', 'none');
+  await page.reload();
+  await page.evaluate(() => openSettings('conn'));
+  await expect(pdf).toHaveCSS('background-image', 'none');
   assert.deepEqual(errors, []);
   await page.close();
   console.log(`${width}px ${theme}: permissions, version gates, details, keyboard, persistence, long names and overflow passed`);

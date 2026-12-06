@@ -12,7 +12,8 @@ const dirName = 'Материалы-по-договору-' + 'длинноен�
 const disabled = { id: 'catalog-1', kind: 'catalog', path: '/cfg/catalog.json', enabled: false };
 const profile = { sources: [disabled], exclude: ['cache'] };
 
-async function open(browser, width, height, os, theme) {
+async function open(browser, width, height, os, theme, deferredPdf = false) {
+  let indexedPdfAvailable = !deferredPdf;
   const page = await browser.newPage({
     viewport: { width, height }, colorScheme: theme, reducedMotion: 'reduce',
     userAgent: os === 'windows' ? 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chromium' : undefined,
@@ -64,7 +65,7 @@ async function open(browser, width, height, os, theme) {
     }
     if (url.pathname === '/api/files/search') {
       if (q === 'сбой') return route.fulfill({ status: 500, body: 'index failure' });
-      const hits = q === 'Регламент' ? [docx] : q === 'эталонная фраза' ? [pdf] : [];
+      const hits = q === 'Регламент' ? [docx] : q === 'эталонная фраза' && indexedPdfAvailable ? [pdf] : [];
       return route.fulfill({ json: { indexed: 12, skipped: 0, hits } });
     }
     if (url.pathname === '/api/files/read') return route.fulfill({ json: { text: 'эталонная фраза' } });
@@ -72,7 +73,11 @@ async function open(browser, width, height, os, theme) {
     return route.fulfill({ path: join(root, url.pathname === '/' ? 'index.html' : url.pathname) });
   });
   await page.goto(site);
-  return { page, errors, docx, pdf };
+  const finishPdfExtraction = async () => {
+    indexedPdfAvailable = true;
+    await page.evaluate(() => { window.folderOps.extracting = false; });
+  };
+  return { page, errors, docx, pdf, finishPdfExtraction };
 }
 
 async function boundsWithinViewport(el, width, height) {
@@ -202,14 +207,52 @@ async function scenario(browser, width, height, os, theme, full) {
   }
 }
 
+async function settingsRefreshesSearchAfterRecognition(browser, width, height, os, theme) {
+  const { page, errors, pdf, finishPdfExtraction } = await open(browser, width, height, os, theme, true);
+  try {
+    await page.getByRole('searchbox').fill('эталонная фраза');
+    const hit = page.locator('#results').getByText(pdf.name, { exact: true });
+    await expect(hit).toHaveCount(0);
+
+    await page.evaluate(() => openSettings('sources'));
+    await page.locator('[data-kind="folder"]').click();
+    await page.locator('#na').fill(pdf.path.slice(0, -pdf.name.length - 1));
+    await page.locator('[data-addok]').click();
+    await page.locator('#save-settings').click();
+    await expect.poll(() => page.evaluate(() => Boolean(window.folderOps.release))).toBe(true);
+    await page.evaluate(() => {
+      window.folderOps.extracting = true;
+      window.folderOps.release();
+    });
+    await expect.poll(() => page.evaluate(() => window.folderOps.building)).toBe(true);
+    await page.evaluate(() => { window.folderOps.building = false; });
+    await expect(page.locator('#save-settings')).toBeDisabled();
+    await expect(page.locator('#app')).not.toHaveClass(/busy/);
+    await expect(hit).toHaveCount(0);
+    await page.locator('#close-settings').click();
+    await finishPdfExtraction();
+    await expect(hit).toBeVisible({ timeout: 8000 });
+    await expect(page.getByRole('searchbox')).toHaveValue('эталонная фраза');
+    assert.deepEqual(errors, []);
+    console.log(`${width}px: search refreshes automatically after saving a source and recognizing a PDF`);
+  } finally {
+    await page.close();
+  }
+}
+
+async function runInBrowser(check, ...args) {
+  const browser = await chromium.launch({
+    executablePath: process.env.DVK_CHROMIUM_BIN,
+    args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
+  });
+  try { await check(browser, ...args); }
+  finally { await browser.close(); }
+}
+
 (async () => {
   for (const args of [[320, 568, 'windows', 'light', false], [390, 844, 'mac', 'light', true],
     [680, 720, 'windows', 'dark', false], [681, 720, 'mac', 'dark', false], [1280, 800, 'windows', 'dark', true]]) {
-    const browser = await chromium.launch({
-      executablePath: process.env.DVK_CHROMIUM_BIN,
-      args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
-    });
-    try { await scenario(browser, ...args); }
-    finally { await browser.close(); }
+    await runInBrowser(scenario, ...args);
+    if (args[4]) await runInBrowser(settingsRefreshesSearchAfterRecognition, ...args);
   }
 })().catch(error => { console.error(error); process.exitCode = 1; });
