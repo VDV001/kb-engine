@@ -2279,8 +2279,17 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .settings .mk-cn-intro { margin: 0 0 12px; }
 .capability-panel { grid-column: 1 / -1; min-width: 0; }
 .capability-panel > h4 { margin: 2px 0 8px; }
-.capability-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 12px; }
-.capability-card { border-inline-start: 3px solid var(--mk1, var(--z-rule)); }
+.capability-panel .capability-heading { align-items: center; }
+.capability-heading h4 { margin: 0; }
+.capability-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); align-items: start; gap: 12px; }
+.capability-card { border-inline-start-width: 3px; }
+@media (forced-colors: none) {
+  body:not(.no-capability-edge) .capability-card {
+    border-inline-start-color: transparent;
+    background: linear-gradient(var(--z-bg), var(--z-bg)) padding-box,
+      linear-gradient(180deg, var(--z-sp1), var(--z-sp3), var(--z-sp4), var(--z-sp6)) border-box;
+  }
+}
 .capability-card :is(p, li, code) { overflow-wrap: anywhere; }
 .capability-scopes { display: grid; gap: 4px; list-style: none; padding: 0; margin: 0; }
 .capability-scope { display: flex; justify-content: space-between; align-items: start; flex-wrap: wrap; gap: 6px 12px; padding: 8px 0; border-bottom: 1px solid var(--z-rule); }

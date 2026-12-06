@@ -1684,7 +1684,7 @@ function unsupportedCapabilityCard(operation) {
 function capabilityCards(state, open) {
   if (state.error) return `<section class="mk-cn-card capability-panel"><h4>Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry>Повторить</button></section>`;
   if (!state.rows?.length) return "";
-  return `<section class="capability-panel" aria-labelledby="capability-head"><div class="storage-actions"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div><div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
+  return `<section class="capability-panel" aria-labelledby="capability-head"><div class="storage-actions capability-heading"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div><div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
     if (op?.version !== 1) return unsupportedCapabilityCard(op);
     const network = op.action === "plan" ? "Агент может подготовить план для этой папки. Копирование запускаете вы в DVK." : op.network ? "В Google передается запрос. Разрешение действует для всех подключенных папок этого аккаунта." : "DVK читает файл на устройстве. Разрешение действует на эту папку.";
     const prerequisites = (op.prerequisites || []).map((step) => `<li>${esc(step)}</li>`).join("");
@@ -3055,6 +3055,7 @@ const ACCENTS = [
   ["help-search", "Справка: поиск", "рамка поиска в фокусе"],
   ["help-nav", "Справка: раздел", "переливающаяся черта у открытого раздела"],
   ["help-anim", "Справка: появление", "строки раздела выезжают по очереди"],
+  ["capability-edge", "Подключения: линии возможностей", "градиентные линии слева у карточек встроенных возможностей"],
   ["fin-src", "Финансы: источник", "имя источника данных над витриной"],
   ["mm-title", "Память: заголовок", "слово «Память» спектром"],
   ["mm-meter", "Память: шкала", "заполнение горячего слоя спектром; у потолка оранжевая, выше красная"],
