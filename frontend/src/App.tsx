@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { api } from './api'
+import type { Finances } from './api'
 import { useResource } from './hooks/useResource'
 import { AnalyticsView } from './AnalyticsView'
 import { CatalogView } from './CatalogView'
@@ -79,6 +80,7 @@ export default function App() {
   const [pickedCategory, setPickedCategory] = useState('')
   useUrlSync(tab, search)
 
+  const [latestJournal, setLatestJournal] = useState<Finances | null>(null)
   const [dashboardAttempt, setDashboardAttempt] = useState(0)
   const dashboard = useResource(api.dashboard, { key: String(dashboardAttempt) })
   const data = dashboard.status === 'ready' ? dashboard.data : null
@@ -191,7 +193,15 @@ export default function App() {
                 }}
               />
             )}
-            {tab === 'finances' && <FinancesView finances={data.finances} financesError={data.financesError} masked={masked} localJournal={window.location.hash === '#local-journal'} />}
+            {tab === 'finances' && (
+              <FinancesView
+                finances={latestJournal ?? data.finances}
+                financesError={data.financesError}
+                masked={masked}
+                localJournal={window.location.hash === '#local-journal'}
+                onJournalRead={setLatestJournal}
+              />
+            )}
             {tab === 'projects' && <ProjectsView />}
             {tab === 'team' && <DocumentView load={api.team} name="Team" masked={masked} />}
             {tab === 'now' && <NowView />}

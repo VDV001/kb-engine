@@ -102,6 +102,8 @@ func proxyToServer(w http.ResponseWriter, r *http.Request, up appUpstream, rt ht
 		writeAppError(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	financeRead := (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+		(r.URL.Path == "/app/api/finances" || r.URL.Path == "/app/api/finances/summary")
 	rp := &httputil.ReverseProxy{
 		Transport: rt,
 		Rewrite: func(pr *httputil.ProxyRequest) {
@@ -114,6 +116,11 @@ func proxyToServer(w http.ResponseWriter, r *http.Request, up appUpstream, rt ht
 					pr.Out.Header[h] = v
 				}
 			}
+			if financeRead {
+				pr.Out.Header.Del("If-None-Match")
+				pr.Out.Header.Del("If-Modified-Since")
+				pr.Out.Header.Set("Cache-Control", "no-cache")
+			}
 			if up.Token != "" { // свой serve на этом Mac — без токена
 				pr.Out.Header.Set(kbserver.TokenHeader, up.Token)
 			}
@@ -124,6 +131,9 @@ func proxyToServer(w http.ResponseWriter, r *http.Request, up appUpstream, rt ht
 				return errAppRedirect
 			}
 			resp.Header.Del("Set-Cookie")
+			if financeRead {
+				resp.Header.Set("Cache-Control", "no-store")
+			}
 			// Свой serve — «этот Mac» без токена; сервер из источников с токеном
 			// на loopback (туннель) говорит словами удаленного.
 			explainRefusal(resp, up.Token == "" && loopback.Host(base.Hostname()))

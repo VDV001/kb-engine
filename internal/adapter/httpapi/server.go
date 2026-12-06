@@ -680,6 +680,7 @@ func handleLinkHealth(a Auditor) http.HandlerFunc {
 
 func handleFinances(fin Financier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		// Empty rather than 404: the view asks unconditionally, and "no ledger
 		// configured" is a shape it can render, not an error it has to handle.
 		txs, accounts := []transactionDTO{}, []accountDTO{}
@@ -759,6 +760,7 @@ func parseMonths(raw string) []string {
 
 func handleFinanceSummary(fin Financier) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		var s finance.Summary
 		if fin != nil {
 			var err error

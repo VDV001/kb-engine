@@ -129,6 +129,7 @@ Built with TDD + DDD + Clean Architecture. Design notes:
 
 ## DVK user workflows
 
+See the [v0.50.2 changelog](CHANGELOG.md#0502--2026-12-06) for journal refresh, the local journal folder and price-cache feedback.
 See the [v0.50.1 changelog](CHANGELOG.md#0501--2026-12-06) for finance entry and file history updates.
 See the [v0.50.0 changelog](CHANGELOG.md#0500--2026-12-06) for the file, help, Ozon and MCP changes.
 

@@ -36,7 +36,13 @@ func TestLocalFinancesWritesAndReopensJournal(t *testing.T) {
 	if got := do(h, http.MethodPost, endpoint, invalid, token); got.Code != http.StatusBadRequest {
 		t.Fatalf("invalid amount: %d %s", got.Code, got.Body)
 	}
-	rows := transactions(t, open(), token)
+	reopened := open()
+	for _, read := range []string{"/api/finances", "/api/finances/summary"} {
+		if got := do(reopened, http.MethodGet, read, "", token); got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: status %d cache %q", read, got.Code, got.Header().Get("Cache-Control"))
+		}
+	}
+	rows := transactions(t, reopened, token)
 	if len(rows) != 2 {
 		t.Fatalf("journal after reopening: %#v", rows)
 	}
