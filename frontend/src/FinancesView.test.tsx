@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FinancesView } from './FinancesView'
+
+const calls = vi.hoisted(() => ({ add: vi.fn(), read: vi.fn() }))
 
 const engine = vi.hoisted(() => ({
   value: {
@@ -32,6 +34,8 @@ vi.mock('./api', () => ({
   api: {
     engine: async () => engine.value,
     financeSummary: async () => emptySummary,
+    addTransaction: calls.add,
+    finances: calls.read,
   },
 }))
 
@@ -87,4 +91,26 @@ describe('FinancesView — пустой экран объясняет причи
 
     expect(await screen.findByText(/--ledger/)).toBeTruthy()
   })
+})
+
+
+it('сообщает об отсутствии подтверждённой записи и повторяет только чтение', async () => {
+  engine.value = { sources: [{ flag: 'ledger', connected: true }] }
+  const empty = { transactions: [], accounts: [] }
+  const saved = { id: 'saved', date: '2026-12-06', amount: '1.25' }
+  calls.add.mockReset().mockResolvedValueOnce(saved)
+  calls.read.mockReset().mockResolvedValueOnce(empty).mockResolvedValueOnce({
+    accounts: [], transactions: [{ ...saved, kind: 'expense', category: 'Еда' }],
+  })
+  render(<FinancesView finances={empty} masked={false} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Операция' }))
+  fireEvent.change(screen.getByLabelText('Сумма'), { target: { value: '1.25' } })
+  fireEvent.change(screen.getByLabelText('Категория'), { target: { value: 'Еда' } })
+  fireEvent.click(screen.getByRole('button', { name: 'Записать' }))
+  expect(await screen.findByText(/сервер принял операцию, но журнал пока её не показывает/i)).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: 'Перечитать журнал' }))
+  expect(await screen.findByText(/первая операция в журнале/)).toBeTruthy()
+  expect(screen.queryByText(/сервер принял операцию, но журнал пока её не показывает/i)).toBeNull()
+  expect(calls.add).toHaveBeenCalledTimes(1)
+  expect(calls.read).toHaveBeenCalledTimes(2)
 })

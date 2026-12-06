@@ -20,7 +20,7 @@ async function exercise(browser, width, windows, theme) {
   const sep = windows ? '\\' : '/';
   const rows = [
     { id: 'chats', name: 'История чатов', bytes: 78000, files: 14, path: `${base}${sep}chats`, openMode: 'folder', loses: 'История будет удалена.' },
-    { id: 'prices', name: 'Кэш цен моделей', bytes: 25000, files: 1, path: `${base}${sep}prices.json`, openMode: 'file' },
+    { id: 'prices', name: 'Кэш цен моделей', bytes: windows ? 0 : 25000, files: windows ? 0 : 1, path: `${base}${sep}prices.json`, openMode: windows ? 'parent' : 'file' },
     { id: 'usage', name: 'Журнал вызовов модели', bytes: 0, files: 0, path: `${base}${sep}usage.jsonl`, openMode: 'parent' },
     { id: 'profile', name: 'Профиль браузера', bytes: 0, files: 0, path: `${base}${sep}${'ДлинноеИмяПапки'.repeat(6)}${sep}profile`, openMode: '', danger: true },
   ].map(row => ({ danger: false, loses: 'Данные этого пункта будут удалены.', ...row }));
@@ -80,7 +80,12 @@ async function exercise(browser, width, windows, theme) {
     await openChats.focus();
     await expect(openChats).toBeFocused();
     await page.keyboard.press('Enter');
-    await row('prices').getByRole('button', { name: /Показать файл.*Кэш цен/ }).click();
+    if (windows) {
+      await expect(row('prices')).toContainText('Кэш цен ещё не создан');
+      await row('prices').getByRole('button', { name: /Открыть папку кэша.*Кэш цен/ }).click();
+    } else {
+      await row('prices').getByRole('button', { name: /Показать файл.*Кэш цен/ }).click();
+    }
     const openUsage = row('usage').getByRole('button', { name: /Открыть папку.*Журнал вызовов/ });
     await openUsage.click();
     await expect(page.locator('#settings-error')).toContainText('Папка стала недоступна');

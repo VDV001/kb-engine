@@ -30,3 +30,13 @@ describe('запросы идут от корня приложения', () => {
     expect(String((fetch.mock.calls[0] as unknown[])[0]).startsWith(appURL('api/'))).toBe(true)
   })
 })
+
+
+it('чтение журнала и сводки всегда запрашивает свежие данные', async () => {
+  const fetch = vi.fn(async () => new Response('{}', { status: 200 }))
+  vi.stubGlobal('fetch', fetch)
+  await api.finances()
+  await api.financeSummary(['2026-12'])
+  expect(fetch).toHaveBeenNthCalledWith(1, appURL('api/finances'), { cache: 'no-store' })
+  expect(fetch).toHaveBeenNthCalledWith(2, appURL('api/finances/summary?months=2026-12'), { cache: 'no-store' })
+})
