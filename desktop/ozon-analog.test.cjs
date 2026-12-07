@@ -1,0 +1,167 @@
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const { test } = require("node:test");
+const vm = require("node:vm");
+
+const extension = "frontend/ozon-analog-extension/";
+const read = path => readFileSync(new URL(path, `file://${__dirname}/`), "utf8");
+const run = (path, context) => vm.runInContext(read(path), context, { filename: path });
+const direct = "https://ozon.ru/product/test-item-000123/?tracking=fixture#section";
+const canonical = "https://www.ozon.ru/product/123/";
+const transfer = url => JSON.stringify({ version: 1, url });
+
+function control() {
+  const handlers = new Map();
+  return {
+    value: "", hidden: true, textContent: "",
+    addEventListener(type, fn) { handlers.set(type, fn); },
+    fire(type, target = this) { return handlers.get(type)?.({ target }); },
+    removeAttribute(name) { delete this[name]; },
+  };
+}
+
+test("direct HTTPS Ozon cards only, with a canonical URL and a versioned file", () => {
+  const context = vm.createContext({ URL });
+  run(extension + "handoff.js", context);
+  const { ozonCardSKU, ozonAnalogFileURL } = context;
+  for (const url of [direct, canonical, "https://ozon.ru/product/123", "https://ozon.ru/product/пример-123/"]) {
+    assert.equal(ozonCardSKU(url), "123", url);
+  }
+  assert.equal(ozonCardSKU("https://ozon.ru/product/test-900719925474099312/"), "900719925474099312");
+  for (const url of [
+    "123", "http://ozon.ru/product/123/", "https://www.ozon.ru.evil.test/product/123/",
+    "https://seller.ozon.ru/product/123/", "https://ozon.ru:443/product/123/",
+    "https://x@ozon.ru/product/123/", "https://ozon.ru/t/123",
+    "https://ozon.ru/search/?product=123", "https://ozon.ru/product/123/reviews/",
+    "https://ozon.ru/category/../product/123/", "https://ozon.ru/product/000/",
+    "https://ozon.ru/product/1234567890123456789/", "https://ozon.ru/product/name%2fsub-123/",
+    "https://ozon.ru/product/123/\n",
+  ]) assert.equal(ozonCardSKU(url), "", url);
+  assert.equal(ozonAnalogFileURL(transfer(direct)), canonical);
+  for (const data of ["null", "{", '{"version":2,"url":"' + canonical + '"}', transfer("123"),
+    transfer("https://example.test/product/123/"), JSON.stringify({ version: 1, url: canonical, title: "extra" }),
+  ]) assert.equal(ozonAnalogFileURL(data), "", data);
+});
+
+test("extension action offers a local download only for a direct product card", async () => {
+  const manifest = JSON.parse(read(extension + "manifest.json"));
+  assert.equal(manifest.manifest_version, 3);
+  assert.deepEqual(manifest.permissions, ["activeTab"]);
+  for (const key of ["background", "host_permissions", "optional_host_permissions", "optional_permissions",
+    "content_scripts", "externally_connectable", "web_accessible_resources"]) {
+    assert.equal(Object.hasOwn(manifest, key), false, key);
+  }
+  const html = read(extension + manifest.action.default_popup);
+  for (const [url, accepted] of [[direct, true], ["https://ozon.ru/t/fixture", false], [undefined, false]]) {
+    const link = control(), status = control(), next = control();
+    const context = vm.createContext({
+      URL, document: { querySelector: selector => ({ "#save": link, "#status": status, "#next": next })[selector] },
+      chrome: { tabs: { query: async args => {
+        assert.equal(args.active, true);
+        assert.equal(args.currentWindow, true);
+        return [{ url }];
+      } } },
+    });
+    for (const [, path] of html.matchAll(/<script src="([^"]+)"><\/script>/g)) run(extension + path, context);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(link.hidden, !accepted);
+    assert.equal(next.hidden, !accepted);
+    if (accepted) {
+      assert.match(link.download, /\.dvk-ozon\.json$/);
+      const [type, encoded] = link.href.split(",");
+      assert.equal(type, "data:application/json;charset=utf-8");
+      assert.deepEqual(JSON.parse(decodeURIComponent(encoded)), { version: 1, url: canonical });
+    } else assert.equal(link.href, undefined);
+  }
+});
+
+function draft(saved) {
+  const key = "ozon-card-draft-v1";
+  let stored = JSON.stringify(saved);
+  let writes = 0;
+  function form() {
+    const fields = new Map();
+    const elem = control();
+    elem.elements = new Proxy({ namedItem(name) { return elem.elements[name]; } }, {
+      get(target, name) {
+        if (name in target) return target[name];
+        if (!fields.has(name)) fields.set(name, { ...control(), maxLength: 5000 });
+        return fields.get(name);
+      },
+    });
+    return elem;
+  }
+  const nodes = new Map();
+  for (const name of ["own", "research", "editor"]) nodes.set("#mk-draft-" + name, form());
+  const root = { querySelector(selector) {
+    if (!nodes.has(selector)) nodes.set(selector, control());
+    return nodes.get(selector);
+  } };
+  const context = vm.createContext({
+    URL, localStorage: {
+      getItem(name) { assert.equal(name, key); return stored; },
+      setItem(name, value) { assert.equal(name, key); stored = value; writes++; },
+    },
+  });
+  run(extension + "handoff.js", context);
+  run("frontend/marketdraft.js", context);
+  context.initMarketDraft(root, () => { throw Error("Import must work offline"); });
+  const ui = name => root.querySelector("#mk-draft-" + name);
+  return {
+    ui,
+    persisted: () => JSON.parse(stored),
+    writes: () => writes,
+    refs: () => ui("editor").elements.references.value,
+    async choose(text) {
+      ui("import-file").files = [{ size: Buffer.byteLength(text), text: async () => text }];
+      ui("editor").fire("input", ui("import-file")); // The native file input event bubbles.
+      await ui("import-file").fire("change");
+    },
+  };
+}
+
+test("selecting, rejecting and cancelling a file never mutates the draft", async () => {
+  const app = draft({ title: "Заготовка", references: "Личная заметка (фикстура)" });
+  const before = app.persisted();
+  await app.choose(transfer(direct));
+  assert.equal(app.ui("import-preview").hidden, false);
+  assert.match(app.ui("import-status").textContent, /123/);
+  assert.equal(app.refs(), before.references);
+  assert.equal(app.writes(), 0);
+  app.ui("import-cancel").fire("click");
+  app.ui("import-confirm").fire("click");
+  assert.equal(app.ui("import-preview").hidden, true);
+  await app.choose(transfer(direct));
+  await app.choose(transfer("https://example.test/product/123/"));
+  app.ui("import-confirm").fire("click");
+  assert.equal(app.ui("import-preview").hidden, true);
+  await app.choose(" ".repeat(1025));
+  assert.match(app.ui("import-status").textContent, /файл/i);
+  assert.equal(app.writes(), 0);
+  assert.deepEqual(app.persisted(), before);
+});
+
+test("confirm upserts and preserves the richer MPStats source and other fields after reload", async () => {
+  const app = draft({ article: "draft-fixture", references: "Заметка" });
+  await app.choose(transfer(direct));
+  app.ui("import-confirm").fire("click");
+  assert.match(app.refs(), /Аналог Ozon.*123/);
+  const saved = app.persisted();
+  assert.equal(saved.article, "draft-fixture");
+  assert.equal(saved.sources.length, 2);
+  assert.equal(saved.sources[1].analog.sku, "123");
+  for (const analog of [saved.sources[1].analog, { sku: "123", title: "Фикстура", brand: "Бренд", price: 101 }]) {
+    const reopened = draft({ ...saved, sources: [saved.sources[0], { analog }] });
+    const before = reopened.refs();
+    await reopened.choose(transfer(canonical));
+    reopened.ui("import-confirm").fire("click");
+    assert.equal(reopened.persisted().sources.length, 2);
+    assert.equal(reopened.refs(), before);
+    assert.equal(reopened.writes(), 0);
+  }
+  const legacy = "Аналог MPStats — Фикстура · SKU: 123 · Цена: 101 ₽ · " + canonical;
+  const older = draft({ references: legacy });
+  await older.choose(transfer(canonical));
+  older.ui("import-confirm").fire("click");
+  assert.equal(older.refs(), legacy);
+});
