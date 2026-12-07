@@ -99,7 +99,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
     await editor.getByLabel('Артикул нового товара').fill('NEW-27');
     await editor.getByRole('button', { name: 'Скопировать черновик' }).click();
-    await expect(editor.getByRole('status')).toContainText('скопирован');
+    await expect(editor.locator('#mk-draft-editor-status')).toContainText('скопирован');
     const state = await page.evaluate(() => ({ calls: window.draftRequests, clipboard: window.copiedDraft }));
     assert.deepEqual(state.calls, [['seller', 'article', 'OLD-12'], ['seller', 'sku', '1234'], ['99', '', ''], ['', 'Термосы', 'термос']]);
     assert.match(state.clipboard, /Артикул: NEW-27/);
@@ -107,6 +107,18 @@ async function exercise(browser, width, colorScheme) {
     assert.match(state.clipboard, /Тестовый аналог.*SKU: 101.*Бренд: Учебный бренд.*Продавец: Тестовый продавец.*Ниша MPStats: Термосы.*Цена: 500 ₽.*Фото: 3/);
     await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
     assert.equal((await editor.getByLabel('Ссылки и примечания к источникам').inputValue()).match(/product\/101/g)?.length, 1);
+    const handoff = editor.locator('#mk-draft-import-file');
+    const importPreview = editor.locator('#mk-draft-import-preview');
+    await handoff.evaluate(field => {
+      const data = new DataTransfer();
+      data.items.add(new File([JSON.stringify({ version: 1, url: 'https://www.ozon.ru/product/202/' })], 'synthetic.dvk-ozon.json'));
+      field.files = data.files;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(importPreview).toBeVisible();
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/202/);
+    await editor.locator('#mk-draft-import-confirm').click();
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Аналог Ozon.*SKU: 202/);
 
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();
