@@ -9,6 +9,9 @@ async function showOzonAnalog() {
       return;
     }
     const payload = JSON.stringify({ version: 1, url: ozonCardURL(sku) });
+    const open = document.querySelector("#open");
+    open.href = `dvk-ozon://preview/v1/${sku}`;
+    open.hidden = false;
     const save = document.querySelector("#save");
     save.href = "data:application/json;charset=utf-8," + encodeURIComponent(payload);
     save.download = `ozon-${sku}.dvk-ozon.json`;

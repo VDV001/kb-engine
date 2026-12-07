@@ -12,7 +12,7 @@ h1 { margin: 0; font-size: 17px; }
 p { margin: 8px 0 0; }
 #next { color: #3a4d69; }
 
-#save {
+#open, #save {
   display: block;
   margin-top: 12px;
   padding: 9px 12px;
@@ -24,6 +24,8 @@ p { margin: 8px 0 0; }
   font-weight: 600;
 }
 
-#save:hover { background: #103780; }
-#save:focus-visible { outline: 2px solid #103780; outline-offset: 3px; }
-#save[hidden] { display: none; }
+#open:hover { background: #103780; }
+#save { background: transparent; color: #1748a5; border: 1px solid currentColor; }
+#save:hover { background: #e4edfd; }
+#open:focus-visible, #save:focus-visible { outline: 2px solid #103780; outline-offset: 3px; }
+#open[hidden], #save[hidden] { display: none; }

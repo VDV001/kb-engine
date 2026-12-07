@@ -104,6 +104,8 @@ function draft(saved) {
     showModal() { this.open = true; },
     close() { this.open = false; },
   });
+  root.ownerDocument = root;
+  root.querySelector("#mk-draft-import-preview").querySelector = root.querySelector;
   const context = vm.createContext({
     URL, localStorage: {
       getItem(name) { assert.equal(name, key); return stored; },

@@ -10462,4 +10462,6 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
-const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths);
+const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths,
+  () => toast("Аналог добавлен", " · в источники черновика Ozon"));
+watchOzonAnalogPreviews(native(), window.runtime, marketDraft.previewAnalog);

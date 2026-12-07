@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/kbserver"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
@@ -45,7 +46,8 @@ type App struct {
 	filePreviews filePreviewStore
 	storage      *storageDesk  // экран «Хранилище» (storage.go); nil — тесты без него
 	versions     *versionsDesk // вкладка «Артефакты» (versions.go); nil — тесты без него
-	nicheLoad    onlyLatest    // загрузка ниш MPStats: новая отменяет прежнюю (markets_mpstats.go)
+	ozonPreview  ozonhandoff.Inbox
+	nicheLoad    onlyLatest // загрузка ниш MPStats: новая отменяет прежнюю (markets_mpstats.go)
 	run          func(name string, args ...string) error
 }
 
@@ -534,6 +536,9 @@ func (a *App) PickFolder() (string, error) {
 		CanCreateDirectories: false,
 	})
 }
+
+// TakeOzonAnalogPreview consumes a pending SKU from the native launcher.
+func (a *App) TakeOzonAnalogPreview() string { return a.ozonPreview.Take() }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx

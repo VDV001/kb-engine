@@ -9,6 +9,7 @@ import (
 	"time"
 	"unsafe"
 
+	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
 	"golang.org/x/sys/windows/registry"
 )
 
@@ -79,10 +80,61 @@ func register(dir, exe string) error {
 		return err
 	}
 	defer run.Close() //nolint:errcheck
-	return run.SetStringValue(appName, `"`+exe+`"`)
+	if err := run.SetStringValue(appName, `"`+exe+`"`); err != nil {
+		return err
+	}
+	if err := registerOzonPreview(exe); err != nil {
+		return fmt.Errorf("не удалось зарегистрировать ссылку предпросмотра Ozon: %w", err)
+	}
+	return nil
+}
+
+const (
+	ozonProtocolKey = `Software\Classes\` + ozonhandoff.Scheme
+	ozonCommandKey  = ozonProtocolKey + `\shell\open\command`
+)
+
+func ozonPreviewCommand(exe string) string {
+	return `"` + exe + `" ` + ozonhandoff.LaunchFlag + ` "%1"`
+}
+
+func registerOzonPreview(exe string) error {
+	command, _, err := registry.CreateKey(registry.CURRENT_USER, ozonCommandKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer command.Close() //nolint:errcheck
+	if err := command.SetStringValue("", ozonPreviewCommand(exe)); err != nil {
+		return err
+	}
+	protocol, err := registry.OpenKey(registry.CURRENT_USER, ozonProtocolKey, registry.SET_VALUE)
+	if err != nil {
+		return err
+	}
+	defer protocol.Close() //nolint:errcheck
+	if err := protocol.SetStringValue("", "URL:DVK Ozon Preview"); err != nil {
+		return err
+	}
+	return protocol.SetStringValue("URL Protocol", "")
+}
+
+func unregisterOzonPreview(exe string) {
+	command, err := registry.OpenKey(registry.CURRENT_USER, ozonCommandKey, registry.QUERY_VALUE)
+	if err != nil {
+		return
+	}
+	value, _, err := command.GetStringValue("")
+	_ = command.Close()
+	if err != nil || value != ozonPreviewCommand(exe) {
+		return
+	}
+	for _, key := range []string{ozonCommandKey, ozonProtocolKey + `\shell\open`, ozonProtocolKey + `\shell`, ozonProtocolKey} {
+		_ = registry.DeleteKey(registry.CURRENT_USER, key)
+	}
 }
 
 func unregister() {
+	unregisterOzonPreview(filepath.Join(installDir(), "kb.exe"))
 	_ = registry.DeleteKey(registry.CURRENT_USER, uninstKey)
 	if run, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
 		_ = run.DeleteValue(appName)

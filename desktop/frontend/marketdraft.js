@@ -78,7 +78,7 @@ function draftUpsertAnalog(entries, item, niche) {
   return [...entries.slice(0, end), entry];
 }
 
-function initMarketDraft(root, native, cabinets, loadNiches) {
+function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   const find = (selector) => root.querySelector(selector);
   const own = find("#mk-draft-own");
   const research = find("#mk-draft-research");
@@ -111,19 +111,27 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
     sources = draftReadSources(saved);
     references.value = draftFormatSources(sources);
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
-  function save() {
+  function save(next = sources) {
     try {
       const values = Object.fromEntries(savedFields.map(name => [name, editor.elements.namedItem(name).value]));
       // Keep the text projection readable by builds released before structured sources.
-      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(sources), sources }));
+      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(next), sources: next }));
       editorStatus.textContent = "Черновик сохранён на этом устройстве.";
-    } catch { editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием."; }
+      return true;
+    } catch {
+      editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием.";
+      return false;
+    }
   }
 
-  function applySources(next) {
+  function applySources(next, { status = editorStatus, persist = false } = {}) {
     const text = draftFormatSources(next);
     if (text.length > references.maxLength) {
-      editorStatus.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
+      status.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
+      return false;
+    }
+    if (persist && !save(next)) {
+      status.textContent = editorStatus.textContent;
       return false;
     }
     sources = next;
@@ -141,14 +149,27 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
   }
 
   const importFile = find("#mk-draft-import-file");
-  const importPreview = find("#mk-draft-import-preview");
   const importStatus = find("#mk-draft-import-status");
+  const importPreview = root.ownerDocument.querySelector("#mk-draft-import-preview");
+  const previewStatus = importPreview.querySelector("#mk-draft-import-preview-status");
+  const confirmImport = importPreview.querySelector("#mk-draft-import-confirm");
   let importSeq = 0, pendingSKU = "";
 
   function closeImportPreview() {
     importSeq++;
     pendingSKU = "";
-    importPreview.hidden = true;
+    if (importPreview.open) importPreview.close();
+  }
+
+  function previewAnalog(sku) {
+    const normalized = draftSKU(sku);
+    if (!normalized) return;
+    importSeq++;
+    pendingSKU = normalized;
+    importStatus.textContent = "";
+    previewStatus.textContent = `Ozon SKU ${pendingSKU} · ${ozonCardURL(pendingSKU)}`;
+    confirmImport.disabled = false;
+    if (!importPreview.open) importPreview.showModal();
   }
 
   importFile.addEventListener("change", async () => {
@@ -164,29 +185,27 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
         importStatus.textContent = "Выберите файл аналога, сохранённый расширением DVK.";
         return;
       }
-      pendingSKU = ozonCardSKU(url);
-      importStatus.textContent = `Ozon SKU ${pendingSKU} · ${url}`;
-      importPreview.hidden = false;
+      previewAnalog(ozonCardSKU(url));
     } catch {
       if (seq === importSeq) importStatus.textContent = "Не удалось прочитать файл аналога.";
     }
   });
 
-  find("#mk-draft-import-cancel").addEventListener("click", () => {
+  importPreview.addEventListener("cancel", event => {
+    event.preventDefault();
     closeImportPreview();
-    importStatus.textContent = "";
   });
+  importPreview.querySelector("#mk-draft-import-cancel").addEventListener("click", closeImportPreview);
 
-  find("#mk-draft-import-confirm").addEventListener("click", () => {
-    if (!pendingSKU) return;
+  confirmImport.addEventListener("click", () => {
+    if (!importPreview.open || !pendingSKU) return;
     const next = draftUpsertAnalog(sources, { sku: pendingSKU, source: "ozon" });
     if (next === sources) {
+      previewStatus.textContent = `Ozon SKU ${pendingSKU} уже есть в источниках.`;
+      confirmImport.disabled = true;
+    } else if (applySources(next, { status: previewStatus, persist: true })) {
       closeImportPreview();
-      importStatus.textContent = "Этот аналог уже есть в источниках.";
-    } else if (applySources(next)) {
-      closeImportPreview();
-      importStatus.textContent = "";
-      save();
+      onImported?.();
     }
   });
 
@@ -378,6 +397,7 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
   });
 
   return {
+    previewAnalog,
     async open() {
       const seq = ++openSeq;
       const app = native();
@@ -404,4 +424,19 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
       if (!rows.length) ownStatus.textContent = "Подключите кабинет Ozon Seller в «Подключениях».";
     },
   };
+}
+
+// Subscribe before checking the cold-start inbox. Serial reads keep an older
+// bridge response from replacing a newer preview.
+function watchOzonAnalogPreviews(app, runtime, preview) {
+  if (!app?.TakeOzonAnalogPreview || !runtime) return;
+  let reading = Promise.resolve();
+  function receive() {
+    reading = reading.then(async () => {
+      const sku = await app.TakeOzonAnalogPreview();
+      if (sku) preview(sku);
+    }).catch(error => console.error("Не удалось открыть предпросмотр аналога Ozon", error));
+  }
+  runtime.EventsOn("ozon-analog:preview", receive);
+  receive();
 }

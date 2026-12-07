@@ -398,12 +398,6 @@
             <input type="file" id="mk-draft-import-file" accept=".json">
           </label>
           <p role="status" id="mk-draft-import-status"></p>
-          <div id="mk-draft-import-preview" hidden>
-            <div class="mk-draft-actions">
-              <button class="btn mk-main" type="button" id="mk-draft-import-confirm">Добавить аналог в источники</button>
-              <button class="btn" type="button" id="mk-draft-import-cancel">Отмена</button>
-            </div>
-          </div>
           <p role="status" id="mk-draft-editor-status"></p>
           <div class="mk-draft-actions"><button class="btn mk-main" type="submit">Скопировать черновик</button></div>
         </form>
@@ -1053,6 +1047,19 @@
     <div class="task-guide-content">
       <div id="file-actions-body"></div>
       <p id="file-actions-status" role="status" aria-live="polite"></p>
+    </div>
+  </dialog>
+
+  <dialog class="task-guide" id="mk-draft-import-preview" data-esc-own aria-labelledby="mk-draft-import-title">
+    <header class="task-guide-header">
+      <h2 id="mk-draft-import-title">Аналог Ozon для черновика</h2>
+    </header>
+    <div class="task-guide-content">
+      <p id="mk-draft-import-preview-status" role="status"></p>
+      <div class="mk-draft-actions">
+        <button class="btn primary" type="button" id="mk-draft-import-confirm">Добавить аналог в источники</button>
+        <button class="btn" type="button" id="mk-draft-import-cancel" autofocus>Отмена</button>
+      </div>
     </div>
   </dialog>
 
