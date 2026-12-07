@@ -11,6 +11,16 @@ Reach it:
   curl localhost:8080/readyz
 {{- end }}
 
+{{- if eq .Values.auth.mode "bearer" }}
+
+Use Authorization: Bearer <token> for API and metrics requests. The token is
+read from key token of Secret {{ .Values.auth.existingSecret }} in namespace
+{{ .Release.Namespace }}. Kubernetes probes /healthz and /readyz without it.
+{{- else }}
+
+Public mode is enabled. Use this release only for an isolated demo.
+{{- end }}
+
 The catalog comes from
 {{- if eq .Values.catalog.source "s3" }} s3://{{ .Values.catalog.s3.bucket }}/{{ .Values.catalog.s3.key }}{{ if .Values.catalog.s3.endpoint }} at {{ .Values.catalog.s3.endpoint }}{{ end }}, fetched by an init container at pod start. Updating it means rolling the pods.
 {{- else if .Values.catalog.existingConfigMap }} ConfigMap {{ .Values.catalog.existingConfigMap }} (yours).

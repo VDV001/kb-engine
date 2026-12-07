@@ -1,20 +1,61 @@
 # Kubernetes manifests
 
-Plain manifests, applied with `kubectl apply -k`. No Helm required.
+Both the Kustomize base and the Helm chart require a bearer token for the API,
+pages and `/metrics` by default. Create a Secret named `kbengine-auth` with
+key `token` in the deployment namespace before applying either one. Use a
+random token of 32–4096 printable ASCII characters without spaces or a trailing newline.
 
 ```sh
+token_file=$(mktemp)
+openssl rand -hex 32 | tr -d '\n' > "$token_file"
+kubectl create secret generic kbengine-auth --from-file=token="$token_file"
 kubectl apply -k deploy/k8s/base
 kubectl rollout status deployment/kbengine --timeout=180s
 kubectl port-forward svc/kbengine 8080:80
-curl localhost:8080/readyz
 ```
+
+For Helm, use the same Secret in the release namespace and install the chart.
+
+```sh
+helm upgrade --install kbengine deploy/helm/kbengine --wait
+kubectl port-forward svc/kbengine 8080:80
+```
+
+From another terminal, use the saved token file for the API and query readiness
+without credentials.
+
+```sh
+curl -fsS http://localhost:8080/readyz
+printf 'Authorization: Bearer %s\n' "$(cat /path/to/token-file)" |
+  curl -fsS -H @- http://localhost:8080/api/stats
+```
+
+The pod mounts only the `token` key read-only with mode `0440` and
+`fsGroup: 65532`, so the non-root engine can read it. A missing Secret or key
+prevents the pod from starting. Helm can select a different Secret with
+`--set auth.existingSecret=NAME`. Use an image from engine version `0.30.0` or
+later if overriding the chart's image tag for bearer mode. When moving an
+existing deployment to these defaults, provision the Secret before applying the
+change. After updating the Secret, restart the Deployment to activate the new
+token. The engine reads it at startup.
+
+The container serves HTTP behind the Service. Terminate HTTPS at an ingress
+or trusted proxy before sending bearer credentials from outside the cluster,
+and restrict access to the internal HTTP backend.
+
+For a throwaway demo with synthetic data, use
+`helm upgrade --install kbengine deploy/helm/kbengine --set auth.mode=public`.
+The Kustomize equivalent for the locally built `kbengine:ci` image is
+`deploy/k8s/overlays/ci-demo`. In both cases the API, pages and metrics are
+public to anyone who can reach the Service.
 
 ## What is in here
 
 ```
-base/               what a cluster can serve on its own
-overlays/ci/        the image built from the working tree, one replica
-overlays/ci-negative/  the same, with a catalog the engine cannot parse
+base/                  bearer-protected deployment
+overlays/ci/           bearer-protected, one replica of the locally built image
+overlays/ci-demo/      public demo, one replica of the locally built image
+overlays/ci-negative/  public demo with a catalog the engine cannot parse
 ```
 
 | File in `base/` | Applied by default | Why |
@@ -41,6 +82,9 @@ catalog. They fail separately, and the cluster must react differently:
 | catalog malformed | 200 `ok` | 503 + decode error | pod leaves the Service, **keeps running** |
 | process wedged | no answer | no answer | pod restarts |
 
+In bearer mode, unauthenticated requests to `/readyz` receive the readiness
+status with a generic body. An authenticated request can read the decode error.
+
 Restarting a pod with a broken catalog does not help — it comes back broken. So
 the broken-data case drives readiness only, which leaves the pod up and the
 reason readable at the endpoint instead of hidden in a crash loop.
@@ -62,15 +106,18 @@ what will be applied and need no tooling beyond `kubectl`.
 
 ## What CI checks, and what it does not
 
-The `k8s` job in `.github/workflows/ci.yml` builds the image from the working
-tree, loads it into a kind cluster, applies these manifests, waits for rollout
-and then reads a real API route **by body**, not by status code — a 200 alone
-proves nothing when a SPA fallback answers every path. The same run asks for an
-invented path and requires a 404.
+Run `bash deploy/test-render.sh` with Helm, kubectl and Ruby to check the rendered
+bearer and public variants, the S3 init container, and ServiceMonitor credentials
+locally. The render checks run without a cluster.
 
-It also runs a negative control: readiness is broken on purpose in a scratch copy
-and the job must fail. A green run that has never been shown to go red is not
-evidence.
+The `k8s` job in `.github/workflows/ci.yml` builds the image from the working
+tree and checks the public Helm release and demo overlay in kind. It checks the
+API response body, requires a 404 for an invented API path, and compares the
+deployed pod specs. It also checks a catalog delivered through an S3-compatible
+gateway, Prometheus discovery and scraping, and a failed rollout with invalid
+catalog data. Finally, it enables the bearer defaults for both deployments with
+a temporary Secret and checks parity, anonymous probes, rejected requests and
+authenticated API and metrics responses.
 
 Not checked by CI, and not claimed anywhere:
 
@@ -79,6 +126,6 @@ Not checked by CI, and not claimed anywhere:
   traffic, and neither do these manifests.
 - **Multi-node scheduling, PodDisruptionBudget, network policy.** Single-node
   cluster; none of it is exercised.
-- **Real cloud storage.** The catalog comes from a ConfigMap. A ConfigMap has a
-  1 MiB ceiling, so a real catalog needs a PersistentVolume or an object store —
-  this repository does not yet show either.
+- **Real cloud storage.** The S3 check uses an in-cluster gateway. For catalogs
+  larger than the ConfigMap ceiling of 1 MiB, the Helm chart supports
+  `catalog.source=s3`.
