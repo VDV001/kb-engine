@@ -4,7 +4,7 @@ const scope = new URL(self.registration.scope);
 const shellPrefix = "dvk-phone-shell:" + scope.href + ":";
 const cacheName = shellPrefix + shellVersion;
 const shell = new Set([
-  "", "app.js", "state.js", "crypto.js", "outbound.js", "theme.js", "style.css",
+  "", "app.js", "state.js", "crypto.js", "outbound.js", "choicepanel.js", "theme.js", "style.css",
   "manifest.webmanifest", "icon.svg", "icon-180.png", "icon-192.png", "icon-512.png",
   "fonts/JetBrainsMono-Regular.woff2", "fonts/JetBrainsMono-Bold.woff2",
 ].map(path => new URL(path, scope).href));

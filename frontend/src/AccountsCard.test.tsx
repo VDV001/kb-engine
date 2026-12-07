@@ -414,7 +414,7 @@ describe('AccountsCard — строка банка в валютах, второ
   it('у каждой суммы подсказка о подтверждении и списаниях', () => {
     render(<AccountsCard accounts={accs} expenses="0" income="0" today="2026-10-20" />)
     const title = screen.getByTestId('amount-Банк Юг USD').getAttribute('title') ?? ''
-    expect(title.replace(/ /g, ' ')).toContain('после этого списано 9,50 $')
+    expect(title).toContain('после этого списано 9,50 $')
   })
 })
 

@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"unsafe"
 
+	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
 	"github.com/wailsapp/wails/v2/pkg/options"
 )
 
@@ -107,8 +108,14 @@ type msg struct {
 // singleInstance: второй запуск (ярлык в «Пуск» при DVK в трее) не заводит
 // второй трей и второго работника ящика, а показывает окно первого (ревью #637).
 // На Маке это делает LaunchServices.
-func singleInstance() *options.SingleInstanceLock {
-	return &options.SingleInstanceLock{UniqueId: "ru.daniilvdovin.dvk", OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+func singleInstance(preview *ozonhandoff.Inbox) *options.SingleInstanceLock {
+	return &options.SingleInstanceLock{UniqueId: "ru.daniilvdovin.dvk", OnSecondInstanceLaunch: func(launch options.SecondInstanceData) {
+		if sku, protocol := ozonhandoff.PreviewArgs(launch.Args); protocol {
+			if sku != "" {
+				preview.Offer(sku)
+			}
+			return
+		}
 		if trayOf.ctx != nil {
 			go trayOf.summon(false)
 		}

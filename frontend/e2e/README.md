@@ -62,3 +62,14 @@ NODE_PATH="$runner/node_modules" node frontend/e2e/surface-recovery.cjs
 загрузку и сохраняет выбранный раздел и запрос. Телефонный экран проверяется
 на 390 px с тестовым кодом привязки и локальными ответами API. Сценарий
 открывает раздел «Компьютер», повторяет проверку связи и возвращается к поиску.
+
+Телефонный сценарий также можно запустить с WebKit из обычного Terminal на Mac:
+
+```sh
+NODE_PATH="$runner/node_modules" DVK_PHONE_WEBKIT=1 node frontend/e2e/surface-recovery.cjs phone
+```
+
+Установите браузер WebKit той же версией Playwright, которая запускает тест.
+В управляемой сессии macOS сценарий с WebKit завершается до запуска браузера.
+Для Chromium указывайте браузер из комплекта Playwright. Запускайте каждый
+размер в отдельном процессе при `DVK_CHROMIUM_SINGLE_PROCESS=1`.

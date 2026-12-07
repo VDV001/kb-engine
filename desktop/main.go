@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
 	"github.com/daniil/kb-engine/internal/adapter/ghrelease"
@@ -31,6 +32,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/options/assetserver"
 	"github.com/wailsapp/wails/v2/pkg/options/mac"
 	"github.com/wailsapp/wails/v2/pkg/options/windows"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 //go:embed all:frontend
@@ -74,6 +76,10 @@ func browserHandler(api http.Handler, ui fs.FS) http.Handler {
 }
 
 func run() error {
+	previewSKU, protocol := ozonhandoff.PreviewArgs(os.Args[1:])
+	if protocol && previewSKU == "" {
+		return nil
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -131,6 +137,9 @@ func run() error {
 	settings.localFinances = &localFinanceHost{home: home}
 	defer settings.localFinances.stop()
 	app := newApp(idx.files, settings, idx)
+	if previewSKU != "" {
+		app.ozonPreview.Offer(previewSKU)
+	}
 	app.ozonTelegram = &ozonTelegramDesk{settings: settings, send: (telegram.Client{}).SendMessage,
 		evaluate: app.ozonAttentionAt, now: time.Now}
 	app.update = newUpdateDesk(version, ghrelease.Client{Base: ghrelease.Releases, HTTP: &http.Client{Timeout: 5 * time.Minute}},
@@ -183,7 +192,19 @@ func run() error {
 		// меню-баре (menubar_darwin.m), выход — ⌘Q или из меню значка. На Windows
 		// так же: ✕ прячет в трей, Ctrl+Alt+Space и значок возвращают (menubar_windows.go).
 		HideWindowOnClose:  true,
-		SingleInstanceLock: singleInstance(),
+		SingleInstanceLock: singleInstance(&app.ozonPreview),
+		OnDomReady: func(ctx context.Context) {
+			app.ozonPreview.Ready(func() {
+				if ctx.Err() != nil {
+					return
+				}
+				if runtime.WindowIsMinimised(ctx) {
+					runtime.WindowUnminimise(ctx)
+				}
+				wailsWindow{ctx: ctx}.Show()
+				runtime.EventsEmit(ctx, "ozon-analog:preview")
+			})
+		},
 		// Windows: без системного заголовка, «— ▢ ✕» рисует шапка окна
 		// (решение владельца 15.11: на Windows окно выглядит как на Маке).
 		Frameless: goruntime.GOOS == "windows",
@@ -207,6 +228,11 @@ func run() error {
 		Mac: &mac.Options{
 			TitleBar:   mac.TitleBarHiddenInset(),
 			Appearance: mac.NSAppearanceNameDarkAqua,
+			OnUrlOpen: func(link string) {
+				if sku := ozonhandoff.PreviewSKU(link); sku != "" {
+					app.ozonPreview.Offer(sku)
+				}
+			},
 			About: &mac.AboutInfo{
 				Title:   "DVK",
 				Message: fmt.Sprintf("Поиск по базе знаний и файлам.\nКонфиг: %s", cfgPath),
