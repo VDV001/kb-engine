@@ -8,8 +8,7 @@ func TestAttentionNotificationOnlyCountsNewReadyAlerts(t *testing.T) {
 	stock := AttentionItem{Kind: AttentionLowStock, SKU: "test-stock", Window: window}
 	report := AttentionResult{Ads: AttentionReady, Shop: AttentionStale, Items: []AttentionItem{ad, stock, ad}}
 
-	var batch AttentionNotification
-	batch = PlanAttentionNotification(report, "shop", "ads", nil)
+	batch := PlanAttentionNotification(report, "shop", "ads", nil)
 	if batch.Ads != 1 || batch.Shop != 0 || len(batch.Keys) != 1 {
 		t.Fatalf("batch = %+v", batch)
 	}

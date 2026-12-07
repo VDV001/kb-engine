@@ -5,6 +5,7 @@ import (
 	"fmt"
 )
 
+// AttentionNotification groups unseen seller signals for one Telegram summary.
 type AttentionNotification struct {
 	Ads  int
 	Shop int
