@@ -50,7 +50,7 @@ func (f *folderSettings) SetModules(list []desktopconfig.Module) error {
 			next.Modules = append(next.Modules, desktopconfig.Module{ID: m.ID, Enabled: m.Enabled})
 		}
 	}
-	return f.saveModulesLocked(next)
+	return f.saveConfigLocked(next)
 }
 
 // SetModuleServer saves where a module with data (финансы) takes it: пусто —
@@ -76,11 +76,11 @@ func (f *folderSettings) setModuleServer(id desktopconfig.ModuleID, server strin
 	} else {
 		next.Modules = append(next.Modules, desktopconfig.Module{ID: id, Server: server, Enabled: enable})
 	}
-	return f.saveModulesLocked(next)
+	return f.saveConfigLocked(next)
 }
 
-// saveModulesLocked writes next under the config.json lock; f.mu уже взят.
-func (f *folderSettings) saveModulesLocked(next desktopconfig.Config) error {
+// saveConfigLocked writes next under the config.json lock; f.mu уже взят.
+func (f *folderSettings) saveConfigLocked(next desktopconfig.Config) error {
 	// Под замком config.json, как SetSources: MCP-сервер читает файл под ним.
 	return filelock.With(f.path, func() error {
 		if err := desktopconfig.Write(f.path, next); err != nil {

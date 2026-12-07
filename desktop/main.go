@@ -24,6 +24,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
 	"github.com/daniil/kb-engine/internal/adapter/ghrelease"
 	"github.com/daniil/kb-engine/internal/adapter/httpapi"
+	"github.com/daniil/kb-engine/internal/adapter/telegram"
 	"github.com/daniil/kb-engine/internal/adapter/weblink"
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -105,7 +106,7 @@ func run() error {
 	// Индекс собирается в фоне: окно открывается сразу и показывает экран
 	// индексации, пока API отвечает 503. Закрытие окна отменяет обход: иначе он
 	// дошел бы до конца, держа диск, уже после выхода из интерфейса.
-	ctx, cancel := context.WithCancel(context.Background())
+	appContext, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	opened, _ := desktopconfig.NormalizeRoots(cfg.FolderRoots(), home) // то же, что открыл newAPI
 	settings := &folderSettings{path: cfgPath, home: home, cfg: cfg, applied: opened,
@@ -117,7 +118,7 @@ func run() error {
 	settings.publish()                 // снимок для поиска: дальше он читается без f.mu
 	settings.setOpen(opened)
 	api = settings.searchRoute(api) // общая выдача источников — и в окне, и в -browser
-	idx.start(ctx)
+	idx.start(appContext)
 
 	// Режим разработки: тот же интерфейс и API в браузере, без окна. Интерфейс
 	// правится без пересборки .app, и его можно проверить Playwright'ом.
@@ -130,6 +131,8 @@ func run() error {
 	settings.localFinances = &localFinanceHost{home: home}
 	defer settings.localFinances.stop()
 	app := newApp(idx.files, settings, idx)
+	app.ozonTelegram = &ozonTelegramDesk{settings: settings, send: (telegram.Client{}).SendMessage,
+		evaluate: app.ozonAttentionAt, now: time.Now}
 	app.update = newUpdateDesk(version, ghrelease.Client{Base: ghrelease.Releases, HTTP: &http.Client{Timeout: 5 * time.Minute}},
 		releasePublicKey(), goruntime.GOOS+"-"+goruntime.GOARCH, applyBuild(app, home))
 	app.update.dir = filepath.Dir(cfgPath) // метка «окно обновилось» рядом с настройками
@@ -173,6 +176,7 @@ func run() error {
 		},
 		OnStartup: func(ctx context.Context) {
 			app.startup(ctx)
+			go app.ozonTelegram.run(appContext, time.Tick(ozonTelegramEvery))
 			installMenuBar(tray{win: wailsWindow{ctx: ctx}, ctx: ctx})
 		},
 		// Красная кнопка прячет окно: вернуть его — ⌥Space, значок в Dock или в
@@ -188,11 +192,11 @@ func run() error {
 		// выделением, в нем Inspect Element. Без меню тег devtools недоступен.
 		EnableDefaultContextMenu: inspectable,
 		OnShutdown: func(context.Context) {
+			cancel()
 			app.filePreviews.close()
 			_ = browserHost.Stop() // сервер, запущенный кнопкой, не переживает окно
 			settings.localFinances.stop()
 			removeMenuBar()
-			cancel()
 		},
 		Bind: []any{app},
 		Windows: &windows.Options{
