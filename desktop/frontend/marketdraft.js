@@ -110,7 +110,8 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
   function save() {
     try {
       const values = Object.fromEntries(savedFields.map(name => [name, editor.elements.namedItem(name).value]));
-      localStorage.setItem(key, JSON.stringify({ ...values, sources }));
+      // Keep the text projection readable by builds released before structured sources.
+      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(sources), sources }));
       editorStatus.textContent = "Черновик сохранён на этом устройстве.";
     } catch { editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием."; }
   }

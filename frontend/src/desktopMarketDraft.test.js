@@ -64,6 +64,10 @@ it('загружает ниши и копирует сохранённый ан�
     const keep = research.querySelector('#mk-draft-analogs button')
     keep.click()
     keep.click()
+    const stored = JSON.parse(localStorage.getItem('ozon-card-draft-v1'))
+    expect(stored.references).toContain('Ручной источник')
+    expect(stored.references).toContain('SKU: 42')
+    expect(stored.sources.filter(entry => entry.analog)).toHaveLength(1)
 
     const restored = mount().root.querySelector('#mk-draft-editor')
     expect(restored.elements.references.value.match(/product\/42\//g)).toHaveLength(1)
