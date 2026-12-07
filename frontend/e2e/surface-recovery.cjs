@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const { join, resolve } = require('node:path');
 const { mkdirSync } = require('node:fs');
-const { chromium } = require('playwright');
+const { chromium, webkit } = require('playwright');
 const { expect } = require('playwright/test');
 
 const site = 'https://dvk.test';
@@ -107,30 +107,39 @@ async function phoneRecovery(page) {
   await page.getByRole('button', { name: /Тестовый чат/ }).click();
   const sources = page.locator('#srcs');
   const picker = page.locator('#pick');
-  await sources.click();
+  const outside = page.getByText('Тестовый ответ', { exact: true }).last();
+  await sources.tap();
   await expect(picker).toBeVisible();
   await expect(sources).toHaveAttribute('aria-expanded', 'true');
-  await picker.getByRole('button', { name: 'Документы' }).click();
+  await picker.getByRole('button', { name: 'Документы' }).tap();
   await expect(picker).toBeVisible();
-  await page.getByText('Тестовый ответ', { exact: true }).last().evaluate(el => {
+  await outside.tap();
+  await expect(picker).toBeHidden();
+  await expect(sources).toHaveAttribute('aria-expanded', 'false');
+  await sources.tap();
+  await outside.evaluate(el => {
     el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
   });
   await expect(picker).toBeHidden();
-  await expect(sources).toHaveAttribute('aria-expanded', 'false');
-  await sources.click();
-  await sources.click();
+  await sources.tap();
+  await sources.tap();
   await expect(picker).toBeHidden();
 }
 
 (async () => {
   for (const [name, width, exercise] of [['web', 390, webRecovery], ['web', 1280, webRecovery], ['phone', 390, phoneRecovery]]) {
     if (process.argv[2] && process.argv[2] !== name) continue;
-    const browser = await chromium.launch({
+    const isPhone = name === 'phone';
+    const useWebKit = isPhone && process.env.DVK_PHONE_WEBKIT === '1';
+    const browser = useWebKit ? await webkit.launch() : await chromium.launch({
       executablePath: process.env.DVK_CHROMIUM_BIN,
       args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
     });
     try {
-      const page = await browser.newPage({ viewport: { width, height: 850 }, reducedMotion: 'reduce', serviceWorkers: 'block' });
+      const page = await browser.newPage({
+        viewport: { width, height: 850 }, reducedMotion: 'reduce', serviceWorkers: 'block',
+        hasTouch: isPhone, isMobile: isPhone,
+      });
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       try {
@@ -138,7 +147,7 @@ async function phoneRecovery(page) {
         assert.ok(await page.locator('body').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
         assert.deepEqual(errors, []);
         if (output) await page.screenshot({ path: join(output, `surface-recovery-${name}-${width}.png`) });
-        console.log(`${name} ${width}px: recovery from temporary failure, retained navigation and keyboard — OK`);
+        console.log(`${name} ${width}px (${useWebKit ? "WebKit" : "Chromium"}): recovery, navigation and input — OK`);
       } catch (error) {
         console.error('Page errors:', errors);
         if (name === 'phone') console.error('Phone note:', await page.locator('#note').textContent());
