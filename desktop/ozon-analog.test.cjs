@@ -43,7 +43,7 @@ test("direct HTTPS Ozon cards only, with a canonical URL and a versioned file", 
   ]) assert.equal(ozonAnalogFileURL(data), "", data);
 });
 
-test("extension action offers a local download only for a direct product card", async () => {
+test("extension action offers a native preview and local download only for a direct product card", async () => {
   const manifest = JSON.parse(read(extension + "manifest.json"));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ["activeTab"]);
@@ -53,9 +53,9 @@ test("extension action offers a local download only for a direct product card", 
   }
   const html = read(extension + manifest.action.default_popup);
   for (const [url, accepted] of [[direct, true], ["https://ozon.ru/t/fixture", false], [undefined, false]]) {
-    const link = control(), status = control(), next = control();
+    const link = control(), open = control(), status = control(), next = control();
     const context = vm.createContext({
-      URL, document: { querySelector: selector => ({ "#save": link, "#status": status, "#next": next })[selector] },
+      URL, document: { querySelector: selector => ({ "#open": open, "#save": link, "#status": status, "#next": next })[selector] },
       chrome: { tabs: { query: async args => {
         assert.equal(args.active, true);
         assert.equal(args.currentWindow, true);
@@ -65,6 +65,8 @@ test("extension action offers a local download only for a direct product card", 
     for (const [, path] of html.matchAll(/<script src="([^"]+)"><\/script>/g)) run(extension + path, context);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(link.hidden, !accepted);
+    assert.equal(open.hidden, !accepted);
+    assert.equal(open.href, accepted ? "dvk-ozon://preview/v1/123" : undefined);
     assert.equal(next.hidden, !accepted);
     if (accepted) {
       assert.match(link.download, /\.dvk-ozon\.json$/);
@@ -97,6 +99,11 @@ function draft(saved) {
     if (!nodes.has(selector)) nodes.set(selector, control());
     return nodes.get(selector);
   } };
+  nodes.set("#mk-draft-import-preview", {
+    ...control(), open: false,
+    showModal() { this.open = true; },
+    close() { this.open = false; },
+  });
   const context = vm.createContext({
     URL, localStorage: {
       getItem(name) { assert.equal(name, key); return stored; },
@@ -105,10 +112,12 @@ function draft(saved) {
   });
   run(extension + "handoff.js", context);
   run("frontend/marketdraft.js", context);
-  context.initMarketDraft(root, () => { throw Error("Import must work offline"); });
+  const editor = context.initMarketDraft(root, () => { throw Error("Import must work offline"); });
   const ui = name => root.querySelector("#mk-draft-" + name);
   return {
     ui,
+    preview: editor.previewAnalog,
+    watch: context.watchOzonAnalogPreviews,
     persisted: () => JSON.parse(stored),
     writes: () => writes,
     refs: () => ui("editor").elements.references.value,
@@ -124,17 +133,17 @@ test("selecting, rejecting and cancelling a file never mutates the draft", async
   const app = draft({ title: "Заготовка", references: "Личная заметка (фикстура)" });
   const before = app.persisted();
   await app.choose(transfer(direct));
-  assert.equal(app.ui("import-preview").hidden, false);
-  assert.match(app.ui("import-status").textContent, /123/);
+  assert.equal(app.ui("import-preview").open, true);
+  assert.match(app.ui("import-preview-status").textContent, /123/);
   assert.equal(app.refs(), before.references);
   assert.equal(app.writes(), 0);
   app.ui("import-cancel").fire("click");
   app.ui("import-confirm").fire("click");
-  assert.equal(app.ui("import-preview").hidden, true);
+  assert.equal(app.ui("import-preview").open, false);
   await app.choose(transfer(direct));
   await app.choose(transfer("https://example.test/product/123/"));
   app.ui("import-confirm").fire("click");
-  assert.equal(app.ui("import-preview").hidden, true);
+  assert.equal(app.ui("import-preview").open, false);
   await app.choose(" ".repeat(1025));
   assert.match(app.ui("import-status").textContent, /файл/i);
   assert.equal(app.writes(), 0);
@@ -164,4 +173,48 @@ test("confirm upserts and preserves the richer MPStats source and other fields a
   await older.choose(transfer(canonical));
   older.ui("import-confirm").fire("click");
   assert.equal(older.refs(), legacy);
+});
+
+test("native handoff previews early and running launches without mutating the draft", async () => {
+  const app = draft({ title: "Заготовка", references: "Заметка" });
+  let sku = "900719925474099312", signal;
+  app.watch({ async TakeOzonAnalogPreview() {
+    const pending = sku;
+    sku = "";
+    return pending;
+  } }, { EventsOn(event, callback) {
+    assert.equal(event, "ozon-analog:preview");
+    signal = callback;
+  } }, app.preview);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.ui("import-preview").open, true);
+  assert.match(app.ui("import-preview-status").textContent, /900719925474099312/);
+  const before = app.persisted();
+  app.ui("import-cancel").fire("click");
+  assert.deepEqual(app.persisted(), before);
+  assert.equal(app.writes(), 0);
+  sku = "123";
+  signal();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(app.ui("import-preview").open, true);
+  assert.equal(app.writes(), 0);
+  app.ui("import-confirm").fire("click");
+  assert.equal(app.ui("import-preview").open, false);
+  assert.equal(app.writes(), 1);
+  assert.equal(app.persisted().sources[1].analog.sku, "123");
+});
+
+test("latest preview supersedes a file read in flight", async () => {
+  const app = draft({ references: "" });
+  let finish;
+  app.ui("import-file").files = [{ size: 100, text: () => new Promise(resolve => { finish = resolve; }) }];
+  const reading = app.ui("import-file").fire("change");
+  app.preview("456");
+  app.preview("file:///fixture");
+  finish(transfer(direct));
+  await reading;
+  assert.match(app.ui("import-preview-status").textContent, /456/);
+  assert.equal(app.writes(), 0);
+  app.ui("import-confirm").fire("click");
+  assert.equal(app.persisted().sources[0].analog.sku, "456");
 });
