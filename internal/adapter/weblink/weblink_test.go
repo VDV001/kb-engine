@@ -187,7 +187,7 @@ func TestFetchRejectsNonPublicAddress(t *testing.T) {
 	t.Cleanup(func() { http.DefaultClient = previous })
 
 	for _, link := range []string{"http://127.0.0.1/", "https://[::ffff:10.0.0.1]/", "http://169.254.10.1/"} {
-		if _, err := (weblink.Client{}).Fetch(t.Context(), link); !errors.Is(err, weblink.ErrBadURL) {
+		if _, err := (weblink.Client{}).Fetch(t.Context(), link); !errors.Is(err, weblink.ErrNonPublic) {
 			t.Errorf("expected a policy refusal for %s, got %v", link, err)
 		}
 	}

@@ -25,12 +25,13 @@ import (
 
 // Отказы: окно называет их словами человека.
 var (
-	ErrBadURL   = errors.New("not an http or https link")
-	ErrClosed   = errors.New("document is closed to this window")
-	ErrNotFound = errors.New("nothing at the link")
-	ErrTooBig   = errors.New("document at the link is too big")
-	ErrNotText  = errors.New("link is not a document")
-	ErrServer   = errors.New("site did not answer")
+	ErrBadURL    = errors.New("not an http or https link")
+	ErrNonPublic = errors.New("link destination is not public")
+	ErrClosed    = errors.New("document is closed to this window")
+	ErrNotFound  = errors.New("nothing at the link")
+	ErrTooBig    = errors.New("document at the link is too big")
+	ErrNotText   = errors.New("link is not a document")
+	ErrServer    = errors.New("site did not answer")
 )
 
 // DefaultMaxBytes caps what is read from one link.
@@ -145,10 +146,14 @@ func (c Client) get(ctx context.Context, link string) (*http.Response, error) {
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		if errors.Is(err, ErrBadURL) {
+		switch {
+		case errors.Is(err, ErrNonPublic):
+			return nil, ErrNonPublic
+		case errors.Is(err, ErrBadURL):
 			return nil, ErrBadURL
+		default:
+			return nil, fmt.Errorf("%w: %w", ErrServer, err)
 		}
-		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
 	return res, nil
 }

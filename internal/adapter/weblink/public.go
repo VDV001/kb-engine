@@ -32,12 +32,14 @@ var publicHTTP = &http.Client{
 
 func checkPublicURL(target *url.URL) error {
 	host := strings.ToLower(strings.TrimSuffix(target.Hostname(), "."))
-	if (target.Scheme != "http" && target.Scheme != "https") || host == "" ||
-		target.User != nil || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	if (target.Scheme != "http" && target.Scheme != "https") || host == "" || target.User != nil {
 		return ErrBadURL
 	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return ErrNonPublic
+	}
 	if ip, err := netip.ParseAddr(host); err == nil && !isPublicAddress(ip) {
-		return ErrBadURL
+		return ErrNonPublic
 	}
 	return nil
 }
@@ -104,7 +106,7 @@ func dialPublicAddresses(ctx context.Context, network, port string, addresses []
 		failures = append(failures, err)
 	}
 	if len(failures) == 0 {
-		return nil, ErrBadURL
+		return nil, ErrNonPublic
 	}
 	return nil, errors.Join(failures...)
 }
