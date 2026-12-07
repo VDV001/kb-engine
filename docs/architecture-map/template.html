@@ -537,23 +537,32 @@
   function renderSteps(flow) {
     const host = document.getElementById('steps');
     document.getElementById('stepTitle').textContent = flow.title;
-    host.innerHTML = flow.steps.map(st => {
-      const a = byId[st.from], b = byId[st.to];
-      return '<div class="step' + (st.unverified ? ' unver' : '') + '" data-step="' + st.n + '">'
-        + '<div class="num">' + st.n + '</div>'
-        + '<div>'
-        + '<div class="route">' + esc(a ? a.title : st.from) + ' → ' + esc(b ? b.title : st.to) + '</div>'
-        + '<div class="call">' + esc(st.call) + '</div>'
-        + '<div class="det">' + esc(st.detail) + '</div>'
-        + (st.source ? '<div class="src">' + esc(st.source) + '</div>' : '')
-        + (st.unverified ? '<div class="flag">связь не подтверждена кодом</div>' : '')
-        + '</div></div>';
-    }).join('');
+    function block(className, content) {
+      const node = document.createElement('div');
+      node.className = className;
+      node.textContent = String(content);
+      return node;
+    }
 
-    host.querySelectorAll('.step').forEach(el => {
-      el.addEventListener('mouseenter', () => highlight(el.dataset.step, true));
-      el.addEventListener('mouseleave', () => highlight(el.dataset.step, false));
+    const steps = flow.steps.map(st => {
+      const a = byId[st.from], b = byId[st.to];
+      const step = document.createElement('div');
+      step.className = st.unverified ? 'step unver' : 'step';
+      step.dataset.step = String(st.n);
+      const details = document.createElement('div');
+      details.append(
+        block('route', (a ? a.title : st.from) + ' → ' + (b ? b.title : st.to)),
+        block('call', st.call),
+        block('det', st.detail)
+      );
+      if (st.source) details.append(block('src', st.source));
+      if (st.unverified) details.append(block('flag', 'связь не подтверждена кодом'));
+      step.append(block('num', st.n), details);
+      step.addEventListener('mouseenter', () => highlight(step.dataset.step, true));
+      step.addEventListener('mouseleave', () => highlight(step.dataset.step, false));
+      return step;
     });
+    host.replaceChildren(...steps);
   }
 
   function highlight(n, on) {
