@@ -1,0 +1,132 @@
+// Package telegram implements the outbound subset of the Telegram Bot API.
+package telegram
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"encoding/json/v2"
+)
+
+var botToken = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
+
+const (
+	// ponytail: one in-process retry keeps a rate limit from blocking the
+	// notification worker indefinitely. Longer waits require a durable outbox.
+	maxRetryWait = 30 * time.Second
+	noRetry      = -1 * time.Second
+)
+
+// ValidToken checks the syntax of a bot token.
+func ValidToken(token string) bool { return botToken.MatchString(token) }
+
+// Client sends messages through the Telegram Bot API.
+type Client struct {
+	HTTP *http.Client
+}
+
+// SendMessage sends a message and retries at most once after an explicit rate limit.
+func (c Client) SendMessage(ctx context.Context, token string, chatID int64, message string) error {
+	if !ValidToken(token) {
+		return errors.New("проверьте токен бота Telegram")
+	}
+	payload, err := json.Marshal(struct {
+		ChatID int64  `json:"chat_id"`
+		Text   string `json:"text"`
+	}{ChatID: chatID, Text: message})
+	if err != nil {
+		return errors.New("сообщение для Telegram не удалось подготовить")
+	}
+	client := http.Client{Timeout: 10 * time.Second}
+	if c.HTTP != nil {
+		client = *c.HTTP
+	}
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	endpoint := "https://api.telegram.org/bot" + token + "/sendMessage"
+	delay, err := sendAttempt(ctx, &client, endpoint, payload)
+	if delay < 0 || delay > maxRetryWait {
+		return err
+	}
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("повтор отправки в Telegram отменён: %w", ctx.Err())
+	case <-timer.C:
+		_, err := sendAttempt(ctx, &client, endpoint, payload)
+		return err
+	}
+}
+
+func sendAttempt(ctx context.Context, client *http.Client, endpoint string, payload []byte) (time.Duration, error) {
+	if err := ctx.Err(); err != nil {
+		return noRetry, fmt.Errorf("отправка в Telegram отменена: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+	if err != nil {
+		return noRetry, errors.New("запрос к Telegram не удалось подготовить")
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		// net/http errors may contain the URL with the token.
+		return noRetry, errors.New("доставка в Telegram не подтверждена — проверьте сеть и чат")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusTooManyRequests {
+		return retryDelay(resp, time.Now()), errors.New("частота отправки в Telegram ограничена (HTTP 429)")
+	}
+	if resp.StatusCode != http.StatusOK {
+		return noRetry, fmt.Errorf("ответ Telegram HTTP %d — проверьте доступ бота к чату", resp.StatusCode)
+	}
+	var result struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result); err != nil {
+		return noRetry, errors.New("нечитаемый ответ Telegram — проверьте чат")
+	}
+	if !result.OK {
+		return noRetry, errors.New("сообщение отклонено Telegram — проверьте доступ бота к чату")
+	}
+	return noRetry, nil
+}
+
+func retryDelay(resp *http.Response, now time.Time) time.Duration {
+	delay := noRetry
+	header := strings.TrimSpace(resp.Header.Get("Retry-After"))
+	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
+		delay = retrySeconds(seconds)
+	} else if date, err := http.ParseTime(header); err == nil {
+		delay = max(0, date.Sub(now))
+	}
+	var result struct {
+		OK         bool `json:"ok"`
+		Parameters struct {
+			RetryAfter *uint64 `json:"retry_after"`
+		} `json:"parameters"`
+	}
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result); err == nil {
+		if result.OK {
+			return noRetry
+		}
+		if result.Parameters.RetryAfter != nil {
+			delay = max(delay, retrySeconds(*result.Parameters.RetryAfter))
+		}
+	}
+	return delay
+}
+
+func retrySeconds(seconds uint64) time.Duration {
+	if seconds > uint64(maxRetryWait/time.Second) {
+		return maxRetryWait + time.Second
+	}
+	return time.Duration(seconds) * time.Second
+}

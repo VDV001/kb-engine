@@ -16,6 +16,10 @@ type attentionView struct {
 // MarketsOzonAttention reads only the selected cabinets' saved snapshots.
 // Seller API and Performance API connections have independent identities.
 func (a *App) MarketsOzonAttention(shopID, adsID string) attentionView {
+	return a.ozonAttentionAt(time.Now(), shopID, adsID)
+}
+
+func (a *App) ozonAttentionAt(now time.Time, shopID, adsID string) attentionView {
 	var view attentionView
 	var shop *markets.AttentionShop
 	var ads *markets.AttentionAds
@@ -39,7 +43,7 @@ func (a *App) MarketsOzonAttention(shopID, adsID string) attentionView {
 	}
 	// ponytail: only the latest report for one campaign is saved by the ads
 	// adapter. Expand coverage by keeping reports by campaign before aggregating.
-	view.AttentionResult = markets.EvaluateAttention(time.Now().In(moscow),
+	view.AttentionResult = markets.EvaluateAttention(now.In(moscow),
 		markets.AttentionPolicy{MaxAge: 48 * time.Hour}, ads, shop)
 	return view
 }

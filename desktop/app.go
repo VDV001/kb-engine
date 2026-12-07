@@ -47,6 +47,7 @@ type App struct {
 	storage      *storageDesk  // экран «Хранилище» (storage.go); nil — тесты без него
 	versions     *versionsDesk // вкладка «Артефакты» (versions.go); nil — тесты без него
 	ozonPreview  ozonhandoff.Inbox
+	ozonTelegram *ozonTelegramDesk
 	nicheLoad    onlyLatest // загрузка ниш MPStats: новая отменяет прежнюю (markets_mpstats.go)
 	run          func(name string, args ...string) error
 }

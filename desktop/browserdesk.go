@@ -77,7 +77,7 @@ func (d *browserDesk) Choose(path string) error {
 	defer d.settings.mu.Unlock()
 	next := d.settings.cfg
 	next.Browser.Path = path
-	return d.settings.saveModulesLocked(next)
+	return d.settings.saveConfigLocked(next)
 }
 
 // Start launches the browser server with the chosen browser.

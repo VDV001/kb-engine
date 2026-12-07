@@ -49,7 +49,8 @@ type Config struct {
 	// свой набор без выключенных, то есть все.
 	Accents Accents `json:"accents"`
 	// Connections — доступы окна (Google и дальше), без секретов: они в Связке.
-	Connections []Connection `json:"connections,omitempty"`
+	Connections  []Connection `json:"connections,omitempty"`
+	OzonTelegram OzonTelegram `json:"ozonTelegram,omitzero"`
 	// DeniedPDFSources overrides the existing agent access to specific local folders.
 	DeniedPDFSources []string `json:"deniedPDFSources,omitempty"`
 	// AgentCopySources permits an agent to plan a copy to specific local folders.

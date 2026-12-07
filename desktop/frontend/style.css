@@ -2539,3 +2539,10 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 .attention-items { list-style: none; margin: 0; padding: 0; }
 .attention-items li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem 0; border-top: 1px solid var(--z-line); }
 .attention-items li p { margin: .2rem 0 0; overflow-wrap: anywhere; }
+#attention-telegram { margin-block: 1rem; }
+#attention-telegram summary { cursor: pointer; }
+#attention-telegram-form input[name="token"] { width: 190px; text-align: left; }
+#attention-telegram-form label[hidden] { display: none; }
+#attention-telegram-form input[name="timeZone"] { width: 190px; text-align: left; }
+#attention-telegram-form .attention-telegram-opt-in { display: flex; align-items: center; min-height: 30px; }
+#attention-telegram-form input[type="checkbox"] { width: auto; height: auto; margin: 0; }
