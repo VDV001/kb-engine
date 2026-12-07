@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"encoding/json/v2"
@@ -106,35 +107,30 @@ func TestOzonTelegramOptInTestAndPersistentDedupe(t *testing.T) {
 }
 
 func TestOzonTelegramChecksAtStartupAndOnTicksUntilCanceled(t *testing.T) {
-	ctx, cancel := context.WithCancel(t.Context())
-	defer cancel()
-	f := &folderSettings{cfg: desktopconfig.Config{OzonTelegram: desktopconfig.OzonTelegram{
-		Enabled: true, ChatID: 42, ShopID: "shop",
-	}}}
-	ticks := make(chan time.Time, 3)
-	ticks <- time.Time{}
-	ticks <- time.Time{}
-	ticks <- time.Time{}
-	close(ticks)
-
-	start := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
-	var checked []time.Time
-	desk := &ozonTelegramDesk{settings: f, now: func() time.Time {
-		return start.Add(time.Duration(len(checked)) * ozonTelegramEvery)
-	}, evaluate: func(now time.Time, shop, ads string) attentionView {
-		if shop != "shop" || ads != "" {
-			t.Fatalf("evaluated unexpected sources: %q / %q", shop, ads)
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		f := &folderSettings{cfg: desktopconfig.Config{OzonTelegram: desktopconfig.OzonTelegram{
+			Enabled: true, ChatID: 42, ShopID: "shop",
+		}}}
+		start := time.Now()
+		var checked []time.Time
+		desk := &ozonTelegramDesk{settings: f, now: time.Now, evaluate: func(now time.Time, shop, ads string) attentionView {
+			if shop != "shop" || ads != "" {
+				t.Fatalf("evaluated unexpected sources: %q / %q", shop, ads)
+			}
+			checked = append(checked, now)
+			if len(checked) == 3 {
+				cancel()
+			}
+			return attentionView{}
+		}}
+		desk.run(ctx, time.Tick(time.Minute))
+		if len(checked) != 3 || !checked[0].Equal(start) ||
+			checked[1].Sub(start) != 15*time.Minute || checked[2].Sub(start) != 30*time.Minute {
+			t.Fatalf("instant check times: %v", checked)
 		}
-		checked = append(checked, now)
-		if len(checked) == 3 {
-			cancel()
-		}
-		return attentionView{}
-	}}
-	desk.run(ctx, ticks)
-	if len(checked) != 3 || !checked[0].Equal(start) || checked[2].Sub(checked[0]) != 30*time.Minute {
-		t.Fatalf("check times: %v", checked)
-	}
+	})
 }
 
 func TestOzonTelegramDailyScheduleAndPersistentAttempt(t *testing.T) {

@@ -176,7 +176,7 @@ func run() error {
 		},
 		OnStartup: func(ctx context.Context) {
 			app.startup(ctx)
-			go app.ozonTelegram.run(appContext, time.Tick(ozonTelegramEvery))
+			go app.ozonTelegram.run(appContext, time.Tick(ozonTelegramDailyTick))
 			installMenuBar(tray{win: wailsWindow{ctx: ctx}, ctx: ctx})
 		},
 		// Красная кнопка прячет окно: вернуть его — ⌥Space, значок в Dock или в

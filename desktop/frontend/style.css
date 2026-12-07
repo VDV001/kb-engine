@@ -2542,5 +2542,7 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 #attention-telegram { margin-block: 1rem; }
 #attention-telegram summary { cursor: pointer; }
 #attention-telegram-form input[name="token"] { width: 190px; text-align: left; }
+#attention-telegram-form label[hidden] { display: none; }
+#attention-telegram-form input[name="timeZone"] { width: 190px; text-align: left; }
 #attention-telegram-form .attention-telegram-opt-in { display: flex; align-items: center; min-height: 30px; }
 #attention-telegram-form input[type="checkbox"] { width: auto; height: auto; margin: 0; }

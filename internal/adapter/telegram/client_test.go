@@ -47,18 +47,22 @@ func TestSendMessageRedactsTransportAndTelegramErrors(t *testing.T) {
 		status     int
 	}{
 		{"network", "", 0}, {"rejected", `{"ok":false,"description":"123:fixture"}`, 200},
-		{"http", `{"ok":true}`, 429}, {"invalid response", `123:fixture`, 200},
+		{"contradictory 429", `{"ok":true}`, 429}, {"unknown server outcome", `{"ok":false}`, 502},
+		{"invalid response", `123:fixture`, 200},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
 			client := Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+				calls++
 				if tc.status == 0 {
 					return nil, &url.Error{URL: req.URL.String(), Err: errors.New("network")}
 				}
-				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+				return &http.Response{StatusCode: tc.status, Header: http.Header{"Retry-After": {"0"}},
+					Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}}
 			err := client.SendMessage(t.Context(), "123:fixture", -100123, "Проверка")
-			if err == nil || strings.Contains(err.Error(), "123:fixture") {
-				t.Fatalf("unexpected error: %v", err)
+			if calls != 1 || err == nil || strings.Contains(err.Error(), "123:fixture") {
+				t.Fatalf("calls=%d, error=%v", calls, err)
 			}
 		})
 	}
@@ -123,8 +127,12 @@ func TestSendMessageRateLimitRetryIsBounded(t *testing.T) {
 					if tc.secondStatus == 0 {
 						return nil, errors.New("connection lost")
 					}
+					body := `{"ok":true}`
+					if tc.secondStatus == http.StatusTooManyRequests {
+						body = `{"ok":false}`
+					}
 					return &http.Response{StatusCode: tc.secondStatus, Header: http.Header{"Retry-After": {"1"}},
-						Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+						Body: io.NopCloser(strings.NewReader(body))}, nil
 				})}}
 				err := client.SendMessage(ctx, "123:fixture", 42, "fixture message")
 				if calls != tc.wantCalls || (err == nil) != tc.wantOK {

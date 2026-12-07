@@ -16,10 +16,23 @@ const initMarketAttention = (() => {
     const test = root.querySelector("#attention-telegram-test");
     const refresh = root.querySelector("#attention-telegram-refresh");
     const status = root.querySelector("#attention-telegram-status");
-    const { shopId, adsId, chatId, token, enabled } = form.elements;
+    const { shopId, adsId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
+    const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const zones = root.querySelector("#attention-telegram-zones");
+    for (const zone of new Set(["UTC", localZone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])) {
+      zones.append(new Option(zone, zone));
+    }
     let busy = false;
     let dirty = false;
     let saved = null;
+
+    function updateDeliveryFields() {
+      const daily = delivery.value === "daily";
+      for (const field of [dailyTime, timeZone]) {
+        field.closest("label").hidden = !daily;
+        field.required = daily;
+      }
+    }
 
     function show(view, note) {
       saved = view;
@@ -60,6 +73,7 @@ const initMarketAttention = (() => {
     }
 
     form.addEventListener("input", () => {
+      updateDeliveryFields();
       dirty = true;
       test.disabled = true;
       status.textContent = "Сохраните изменения перед отправкой теста.";
@@ -70,6 +84,7 @@ const initMarketAttention = (() => {
         await app.MarketsOzonTelegramSave({
           enabled: enabled.checked, shopId: shopId.value, adsId: adsId.value,
           chatId: chatId.value, token: token.value,
+          ...(delivery.value === "daily" && { dailyTime: dailyTime.value, timeZone: timeZone.value }),
         });
         token.value = "";
         dirty = false;
@@ -95,6 +110,10 @@ const initMarketAttention = (() => {
         if (!dirty) {
           enabled.checked = view.enabled;
           chatId.value = view.chatId;
+          delivery.value = view.dailyTime || view.timeZone ? "daily" : "instant";
+          dailyTime.value = view.dailyTime || "09:00";
+          timeZone.value = view.timeZone || localZone;
+          updateDeliveryFields();
         }
         panel.hidden = false;
         show(view, dirty ? "Есть несохранённые изменения." : "");

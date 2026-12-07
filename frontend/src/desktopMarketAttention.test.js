@@ -12,7 +12,7 @@ it('сохраняет явное включение Telegram и отправл�
     Connections: async () => [{ id: 'ads-fixture', name: 'Реклама', enabled: true, kind: 'ozon-ads' }],
     MarketsOzonAttention: async () => ({ ads: 'missing', shop: 'missing', items: [] }),
     MarketsOzonTelegram: async () => ({ ...settings }),
-    MarketsOzonTelegramSave: vi.fn(async ({ token, ...values }) => { Object.assign(settings, values) }),
+    MarketsOzonTelegramSave: vi.fn(async ({ token: _token, ...values }) => { Object.assign(settings, values) }),
     MarketsOzonTelegramTest: vi.fn(async () => {}),
   }
   const attention = init(root, () => app, () => {})
@@ -26,6 +26,7 @@ it('сохраняет явное включение Telegram и отправл�
   expect(test.disabled).toBe(true)
   expect(app.MarketsOzonTelegramTest).not.toHaveBeenCalled()
   expect(delivery.value).toBe('instant')
+  expect(dailyTime.closest('label').hidden).toBe(true)
 
   enabled.click()
   adsId.value = 'ads-fixture'
@@ -47,6 +48,7 @@ it('сохраняет явное включение Telegram и отправл�
 
   delivery.value = 'daily'
   delivery.dispatchEvent(new Event('input', { bubbles: true }))
+  expect(dailyTime.closest('label').hidden).toBe(false)
   dailyTime.value = '08:30'
   timeZone.value = 'Asia/Yekaterinburg'
   form.dispatchEvent(new Event('submit', { cancelable: true }))
@@ -61,4 +63,12 @@ it('сохраняет явное включение Telegram и отправл�
   expect(delivery.value).toBe('daily')
   expect(dailyTime.value).toBe('08:30')
   expect(timeZone.value).toBe('Asia/Yekaterinburg')
+
+  delivery.value = 'instant'
+  delivery.dispatchEvent(new Event('input', { bubbles: true }))
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(test.disabled).toBe(false))
+  expect(app.MarketsOzonTelegramSave).toHaveBeenLastCalledWith({
+    enabled: true, shopId: '', adsId: 'ads-fixture', chatId: '-100123', token: '',
+  })
 })

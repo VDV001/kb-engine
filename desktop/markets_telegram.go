@@ -10,16 +10,19 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // Supply IANA zones on desktop systems without zoneinfo.
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 	"github.com/daniil/kb-engine/internal/adapter/telegram"
+	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
 
 const (
-	ozonTelegramAccount = "ozon-attention-telegram-bot"
-	ozonTelegramEvery   = 15 * time.Minute
+	ozonTelegramAccount   = "ozon-attention-telegram-bot"
+	ozonTelegramEvery     = 15 * time.Minute
+	ozonTelegramDailyTick = time.Minute
 	// Alert windows age out of EvaluateAttention after 48 hours.
 	ozonTelegramKeep        = 96 * time.Hour
 	ozonTelegramTest        = "DVK · тестовое уведомление Ozon. Бот может отправлять сообщения в этот чат."
@@ -27,11 +30,13 @@ const (
 )
 
 type telegramSettingsInput struct {
-	Enabled bool   `json:"enabled"`
-	ShopID  string `json:"shopId"`
-	AdsID   string `json:"adsId"`
-	ChatID  string `json:"chatId"`
-	Token   string `json:"token"`
+	Enabled   bool   `json:"enabled"`
+	ShopID    string `json:"shopId"`
+	AdsID     string `json:"adsId"`
+	ChatID    string `json:"chatId"`
+	Token     string `json:"token"`
+	DailyTime string `json:"dailyTime"`
+	TimeZone  string `json:"timeZone"`
 }
 
 type telegramSettingsView struct {
@@ -39,6 +44,8 @@ type telegramSettingsView struct {
 	ShopID      string `json:"shopId"`
 	AdsID       string `json:"adsId"`
 	ChatID      string `json:"chatId"`
+	DailyTime   string `json:"dailyTime"`
+	TimeZone    string `json:"timeZone"`
 	LastSent    string `json:"lastSent"`
 	LastError   string `json:"lastError"`
 	CheckStatus string `json:"checkStatus"`
@@ -75,7 +82,7 @@ func (d *ozonTelegramDesk) view() telegramSettingsView {
 	defer d.mu.Unlock()
 	cfg := d.config()
 	out := telegramSettingsView{Enabled: cfg.Enabled, ShopID: cfg.ShopID, AdsID: cfg.AdsID,
-		LastError: cfg.LastError, CheckStatus: d.checkStatus}
+		DailyTime: cfg.DailyTime, TimeZone: cfg.TimeZone, LastError: cfg.LastError, CheckStatus: d.checkStatus}
 	if cfg.ChatID != 0 {
 		out.ChatID = strconv.FormatInt(cfg.ChatID, 10)
 	}
@@ -90,6 +97,11 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 	defer d.mu.Unlock()
 	in.ChatID = strings.TrimSpace(in.ChatID)
 	in.Token = strings.TrimSpace(in.Token)
+	in.DailyTime = strings.TrimSpace(in.DailyTime)
+	in.TimeZone = strings.TrimSpace(in.TimeZone)
+	if _, err := ozonDailySchedule(in.DailyTime, in.TimeZone); err != nil {
+		return err
+	}
 	var chatID int64
 	if in.ChatID != "" {
 		var err error
@@ -126,11 +138,26 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
 	cfg.Enabled, cfg.ChatID, cfg.ShopID, cfg.AdsID = in.Enabled, chatID, in.ShopID, in.AdsID
+	cfg.DailyTime, cfg.TimeZone = in.DailyTime, in.TimeZone
 	if err := f.saveConfigLocked(next); err != nil {
 		return errors.Join(errors.New("настройки Telegram не удалось сохранить"), undo())
 	}
 	d.checkStatus = ""
 	return nil
+}
+
+func ozonDailySchedule(wallTime, timeZone string) (*domain.DailySchedule, error) {
+	if wallTime == "" && timeZone == "" {
+		return nil, nil
+	}
+	if timeZone == "" || timeZone == "Local" {
+		return nil, domain.ErrDailySchedule
+	}
+	zone, err := time.LoadLocation(timeZone)
+	if err != nil {
+		return nil, domain.ErrDailySchedule
+	}
+	return domain.NewDailySchedule(wallTime, zone)
 }
 
 func (d *ozonTelegramDesk) stageToken(token string, required bool) (func() error, error) {
@@ -197,6 +224,7 @@ func (d *ozonTelegramDesk) test(ctx context.Context) error {
 }
 
 func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
+	nextInstant := d.now().Add(ozonTelegramEvery)
 	d.check(ctx)
 	for {
 		select {
@@ -206,7 +234,14 @@ func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
 			if !ok {
 				return
 			}
-			d.check(ctx)
+			now := d.now()
+			instantDue := !now.Before(nextInstant)
+			if instantDue {
+				nextInstant = now.Add(ozonTelegramEvery)
+			}
+			if cfg := d.config(); instantDue || cfg.DailyTime != "" || cfg.TimeZone != "" {
+				d.check(ctx)
+			}
 		}
 	}
 }
@@ -220,6 +255,12 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	}
 
 	now := d.now()
+	prefix := fmt.Sprintf("%x:", sha256.Sum256([]byte(strconv.FormatInt(cfg.ChatID, 10))))
+	dailyKey, status := dailySummarySlot(cfg, prefix, now)
+	if status != "" {
+		d.checkStatus = status
+		return
+	}
 	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
 	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
 		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
@@ -227,7 +268,6 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 		return
 	}
 
-	prefix := fmt.Sprintf("%x:", sha256.Sum256([]byte(strconv.FormatInt(cfg.ChatID, 10))))
 	seen := make(map[string]bool)
 	for key, until := range cfg.Seen {
 		if signal, ok := strings.CutPrefix(key, prefix); ok && until.After(now) {
@@ -248,14 +288,17 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 		return
 	}
 
-	// ponytail: persist the attempt before the network call. An interrupted
-	// request can have reached Telegram, so retrying it could send twice.
-	// A durable outbox can add retries for outcomes known to be rejected.
+	// ponytail: the journal preserves dedupe across restarts, including interrupted
+	// requests. The transport only retries an explicit 429 within its wait budget.
+	// A durable outbox would be needed to resume that wait after restarting DVK.
 	pending := make(map[string]time.Time, len(cfg.Seen)+len(batch.Keys))
 	maps.Copy(pending, cfg.Seen)
 	maps.DeleteFunc(pending, func(_ string, until time.Time) bool { return !until.After(now) })
 	for _, key := range batch.Keys {
 		pending[prefix+key] = now.Add(ozonTelegramKeep)
+	}
+	if dailyKey != "" {
+		pending[dailyKey] = now.Add(ozonTelegramKeep)
 	}
 	cfg.Seen, cfg.LastError = pending, ozonTelegramUnconfirmed
 	if err := d.writeDelivery(cfg); err != nil {
@@ -263,16 +306,39 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 		return
 	}
 	d.checkStatus = ""
-	message := fmt.Sprintf("DVK · Ozon — новые сигналы\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Внимание.",
-		batch.Ads, batch.Shop)
+	title := "DVK · Ozon — новые сигналы"
+	if dailyKey != "" {
+		title = "DVK · Ozon — Дневная сводка"
+	}
+	message := fmt.Sprintf("%s\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня.",
+		title, batch.Ads, batch.Shop)
 	if err := d.send(ctx, token, cfg.ChatID, message); err != nil {
 		d.checkStatus = err.Error()
 		return
 	}
-	cfg.LastSent, cfg.LastError = now, ""
+	cfg.LastSent, cfg.LastError = d.now(), ""
 	if err := d.writeDelivery(cfg); err != nil {
 		d.checkStatus = "Telegram принял сообщение. Статус доставки не удалось сохранить в DVK."
 	}
+}
+
+func dailySummarySlot(cfg desktopconfig.OzonTelegram, prefix string, now time.Time) (key, status string) {
+	schedule, err := ozonDailySchedule(cfg.DailyTime, cfg.TimeZone)
+	if err != nil {
+		return "", err.Error()
+	}
+	if schedule == nil {
+		return "", ""
+	}
+	day := schedule.DueDay(now)
+	if day == "" {
+		return "", "Ожидаю время дневной сводки."
+	}
+	key = prefix + "daily:" + day
+	if cfg.Seen[key].After(now) {
+		return "", "Сегодняшняя сводка уже обработана."
+	}
+	return key, ""
 }
 
 func (d *ozonTelegramDesk) writeDelivery(cfg desktopconfig.OzonTelegram) error {

@@ -424,13 +424,20 @@
         <ul id="attention-items" class="attention-items" hidden></ul>
         <details id="attention-telegram" hidden>
           <summary>Уведомления в Telegram</summary>
-          <p class="mk-intro">DVK проверяет сохранённые отчёты при запуске и каждые 15 минут. При полном выходе из DVK отправка останавливается. Если окно свёрнуто или скрыто, проверка продолжается.</p>
+          <p class="mk-intro">В режиме «По мере появления» DVK проверяет отчёты при запуске и каждые 15 минут. Дневная сводка приходит один раз за день, если после выбранного времени есть новые сигналы. DVK должен быть запущен.</p>
           <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Для подключения откройте чат с ботом и запустите его, либо добавьте бота в нужную группу и разрешите ему писать.</p>
           <form class="mk-plan-in" id="attention-telegram-form">
             <label>Магазин для уведомлений <select class="mk-sel" name="shopId"></select></label>
             <label>Реклама для уведомлений <select class="mk-sel" name="adsId"></select></label>
             <label>ID чата <input type="text" name="chatId" maxlength="20" autocomplete="off"></label>
             <label>Токен бота <input type="password" name="token" placeholder="Пусто — сохранить прежний" autocomplete="off"></label>
+            <label>Режим доставки <select class="mk-sel" name="delivery">
+              <option value="instant">По мере появления</option>
+              <option value="daily">Дневная сводка</option>
+            </select></label>
+            <label hidden>Время сводки <input type="time" name="dailyTime" value="09:00"></label>
+            <label hidden>Часовой пояс <input type="text" name="timeZone" list="attention-telegram-zones" placeholder="Europe/Moscow" autocomplete="off"></label>
+            <datalist id="attention-telegram-zones"></datalist>
             <label class="attention-telegram-opt-in"><input type="checkbox" name="enabled"> Включить автоотправку</label>
             <button class="btn mk-main" type="submit">Сохранить</button>
             <button class="btn" type="button" id="attention-telegram-test">Отправить тест</button>

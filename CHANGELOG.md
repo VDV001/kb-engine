@@ -8,6 +8,12 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Added
+- В уведомлениях Ozon в Telegram можно выбрать дневную сводку с местным временем и часовым поясом (#800).
+
+### Fixed
+- При HTTP 429 DVK повторяет отправку один раз, если Telegram указал ожидание до 30 секунд (#800).
+
 ## [0.51.3] — 2026-12-07
 
 ### Security
