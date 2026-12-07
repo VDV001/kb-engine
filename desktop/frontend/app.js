@@ -9531,10 +9531,18 @@ function shUnitEconomicsCard(p) {
   const { fields, sources, actualReturns } = shUnitValues(p, state, cpc);
   const answer = shUnitCurrentAnswer(state, fields, shUnitProduct(p), sources);
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`).join("");
+    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`);
+  const siteSKU = sh.v.source === "ozon" && /^\d{1,18}$/.test(p.sku) ? ozonCardSKU(ozonCardURL(p.sku)) : "";
+  let sitePrice = state.sitePrice;
+  if (sitePrice === undefined && siteSKU) {
+    try { sitePrice = localStorage.getItem("ozon-site-price:" + key); } catch { /* хранилище недоступно */ }
+  }
+  if (sh.v.source === "ozon" && siteSKU) {
+    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">Запишите цену с витрины для сравнения. В расчёт она не входит.</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
+  }
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
-      <div class="sh-unit-fields">${inputs}</div>
+      <div class="sh-unit-fields">${inputs.join("")}</div>
       ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button></div>` : ""}
       <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Себестоимость хранится в DVK." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
@@ -9581,7 +9589,7 @@ async function shUnitLoadSellerPrice(form, product, state) {
   const key = form.dataset.shUnit;
   const paint = () => {
     const current = $("#sh-card form[data-sh-unit]");
-    if (!current || current.dataset.shUnit !== key) return null;
+    if (!current || current.dataset.shUnit !== key || !current.querySelector("[data-sh-unit-seller-price]")) return null;
     current.querySelector("[data-sh-unit-price-status]").textContent = state.sellerPriceNote;
     current.querySelector("[data-sh-unit-seller-price]").disabled = state.sellerPricePending;
     return current;
@@ -9591,8 +9599,14 @@ async function shUnitLoadSellerPrice(form, product, state) {
   state.sellerPriceNote = "Запрашиваю текущую цену продавца…";
   paint();
   let changed = false;
+  let timeout;
   try {
-    const raw = await app.MarketsOzonUnitPrice(cabinet, product.article);
+    const raw = await Promise.race([
+      app.MarketsOzonUnitPrice(cabinet, product.article),
+      new Promise((_, reject) => {
+        timeout = setTimeout(() => reject(new Error("Не удалось дождаться цены. Ozon или приложение не ответили")), 20_000);
+      }),
+    ]);
     const price = shUnitDecimal(raw);
     if (!/^\d+[,]\d{2}$/.test(price)) throw new Error("Ozon вернул цену в неизвестном формате");
     changed = state.sellerPrice !== price;
@@ -9603,6 +9617,7 @@ async function shUnitLoadSellerPrice(form, product, state) {
   } catch (error) {
     state.sellerPriceNote = `${errText(error)}.${state.sellerPrice ? " Оставлена последняя полученная цена." : " Введите цену вручную или повторите загрузку."}`;
   } finally {
+    clearTimeout(timeout);
     state.sellerPricePending = false;
     const current = paint();
     if (current && changed && !Object.hasOwn(state.overrides, "price")) {
@@ -9656,6 +9671,15 @@ $("#mk-shop").addEventListener("input", (e) => {
   const form = e.target.closest("form[data-sh-unit]"), p = sh.v?.products[sh.sel];
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (e.target.name === "sitePrice") {
+    state.sitePrice = e.target.value;
+    try {
+      const key = "ozon-site-price:" + form.dataset.shUnit;
+      if (state.sitePrice.trim()) localStorage.setItem(key, state.sitePrice);
+      else localStorage.removeItem(key);
+    } catch { /* значение остаётся в открытом сценарии */ }
+    return;
+  }
   state.overrides[e.target.name] = e.target.value;
   shUnitRefreshFields(form, p, state, e.target.name);
 });

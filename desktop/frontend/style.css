@@ -2118,6 +2118,7 @@ body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient
 .sh-unit summary { cursor: pointer; }
 .sh-unit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 0 12px; }
 .sh-unit-field { min-width: 0; }
+.sh-unit-site-price { grid-column: 1 / -1; }
 .sh-unit-fields label { flex-direction: column; align-items: stretch; justify-content: space-between; }
 .sh-unit-fields input { box-sizing: border-box; width: 100%; min-width: 0; }
 .sh-unit-source { display: block; margin: -1px 0 9px; color: var(--z-muted); font-size: 11px; line-height: 1.35; }

@@ -66,7 +66,7 @@ function draftReadSources(saved) {
 function draftUpsertAnalog(entries, item, niche) {
   const sku = draftSKU(item.sku);
   if (!sku) return entries;
-  const sameSKU = entry => entry.analog ? entry.analog.sku === sku : entry.text.startsWith(draftAnalogPrefix) &&
+  const sameSKU = entry => entry.analog ? entry.analog.sku === sku : (entry.text.startsWith(draftAnalogPrefix) || entry.text.startsWith(draftOzonAnalogPrefix)) &&
     draftSKU(/https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/$/.exec(entry.text)?.[1]) === sku;
   const index = entries.findIndex(sameSKU);
   // A link-only import adds no facts to an existing source for this SKU.
@@ -96,6 +96,8 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     attributes: "Характеристики и материалы", references: "Источники",
   };
   const references = editor.elements.namedItem("references");
+  const savedAnalogs = find("#mk-draft-saved-analogs");
+  const savedAnalogsList = savedAnalogs.querySelector("ul");
   const savedFields = Object.keys(fields).filter(name => name !== "references");
   let sources = [];
   let ownValues = {}, ownAccepted, researchAccepted;
@@ -110,7 +112,22 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     }
     sources = draftReadSources(saved);
     references.value = draftFormatSources(sources);
+    showSavedAnalogs();
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
+  function showSavedAnalogs() {
+    const rows = sources.filter(entry => entry.analog).map(({ analog }) => {
+      const doc = root.ownerDocument, item = doc.createElement("li"), link = doc.createElement("button");
+      link.type = "button";
+      link.className = "lnk";
+      link.dataset.openUrl = ozonCardURL(analog.sku);
+      link.textContent = analog.title;
+      const facts = draftAnalogFacts(analog);
+      item.append(link, ` · SKU: ${analog.sku} · ${facts ? "MPStats · " + facts : "Сохранена ссылка. Можно дополнить данными из поиска аналогов."}`);
+      return item;
+    });
+    savedAnalogsList.replaceChildren(...rows);
+    savedAnalogs.hidden = !rows.length;
+  }
   function save(next = sources) {
     try {
       const values = Object.fromEntries(savedFields.map(name => [name, editor.elements.namedItem(name).value]));
@@ -136,6 +153,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     }
     sources = next;
     references.value = text;
+    showSavedAnalogs();
     return true;
   }
 
@@ -210,7 +228,10 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   });
 
   editor.addEventListener("input", event => {
-    if (event.target === references) sources = draftEditSources(references.value, sources);
+    if (event.target === references) {
+      sources = draftEditSources(references.value, sources);
+      showSavedAnalogs();
+    }
     else if (!savedFields.includes(event.target.name)) return;
     save();
   });
@@ -325,7 +346,9 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       keep.className = "btn";
       keep.textContent = "Добавить данные аналога в черновик";
       keep.addEventListener("click", () => {
-        if (applySources(draftUpsertAnalog(sources, item, niche))) save();
+        if (applySources(draftUpsertAnalog(sources, item, niche), { status: researchStatus, persist: true })) {
+          editorStatus.textContent = "Данные аналога сохранены в черновике.";
+        }
       });
       li.append(link, facts, keep);
       analogs.append(li);
