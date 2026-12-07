@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kbengine
+spec:
+  template:
+    spec:
+      containers:
+        - name: kbengine
+          args:
+            - serve
+            - --catalog=/data/catalog.json
+            - --addr=:8080
+            - --allow-open
+          volumeMounts:
+            - name: bearer-token
+              mountPath: /var/run/kbengine-auth
+              $patch: delete
+      volumes:
+        - name: bearer-token
+          $patch: delete

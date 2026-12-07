@@ -17,6 +17,7 @@ async function exercise(browser, width, colorScheme) {
   try {
     await page.addInitScript(() => {
       window.draftRequests = [];
+      window.open = url => { window.openedDraftAnalog = url; };
       Object.defineProperty(navigator, "clipboard", {value: {writeText: async text => { window.copiedDraft = text; }}});
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }),
@@ -81,16 +82,19 @@ async function exercise(browser, width, colorScheme) {
     await find.click();
     await expect.poll(() => page.evaluate(() => typeof window.releaseObsoleteSearch)).toBe('function');
     await reference.fill('');
-    await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-mps-cats');
-    await expect(page.locator('#mk-mps-cats option')).toHaveCount(2);
+    await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-draft-niche-paths');
+    await expect(research.locator('#mk-draft-niche-paths option')).toHaveCount(2);
     await research.getByLabel('Выбрать нишу из списка').selectOption('Термосы');
     await expect(research.getByLabel('Ниша MPStats')).toHaveValue('Термосы');
     await research.getByLabel('Слова в названии аналога').fill('термос');
     await find.click();
-    const analogLink = research.getByRole('link', { name: 'Тестовый аналог' });
-    await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
+    const analogLink = research.getByRole('button', { name: 'Тестовый аналог' });
+    await expect(analogLink).toHaveAttribute('data-open-url', 'https://www.ozon.ru/product/101/');
     await page.evaluate(() => window.releaseObsoleteSearch());
-    await expect(analogLink).toHaveAttribute('href', 'https://www.ozon.ru/product/101/');
+    await expect(analogLink).toHaveAttribute('data-open-url', 'https://www.ozon.ru/product/101/');
+    await expect(analogLink).toHaveClass('lnk');
+    await analogLink.click();
+    await expect.poll(() => page.evaluate(() => window.openedDraftAnalog)).toBe('https://www.ozon.ru/product/101/');
     await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
     await editor.getByLabel('Артикул нового товара').fill('NEW-27');
@@ -109,7 +113,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(own.getByRole('status')).toContainText('Показаны ранее загруженные поля');
     await expect(own.getByRole('checkbox', { name: /Вес с упаковкой.*250/ })).toBeVisible();
     await find.click();
-    await expect(research.getByRole('link', { name: 'Свежий аналог' })).toBeVisible();
+    await expect(research.getByRole('button', { name: 'Свежий аналог' })).toBeVisible();
     await expect(analogLink).toBeVisible();
     await expect(research.getByRole('status')).toContainText('Часть прежних результатов сохранена');
     await page.evaluate(() => { window.failOwn = false; window.partialOwn = true; window.failResearch = true; });
@@ -118,7 +122,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(own.getByRole('checkbox', { name: /Вес с упаковкой.*250/ })).toBeVisible();
     await find.click();
     await expect(research.getByRole('status')).toContainText('Показаны ранее найденные аналоги');
-    await expect(research.getByRole('link', { name: 'Свежий аналог' })).toBeVisible();
+    await expect(research.getByRole('button', { name: 'Свежий аналог' })).toBeVisible();
     await research.getByLabel('Слова в названии аналога').fill('другой запрос');
     await find.click();
     await expect(research.getByRole('status')).toHaveText('MPStats временно недоступен');

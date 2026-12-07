@@ -5,13 +5,15 @@ import { describe, expect, it, vi } from 'vitest'
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
 const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('const shCostSaves'))
 
-function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null) {
+function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null, reserve = vi.fn(async value => ({
+  '101,15': '50.58', '1 000,01 ₽': '500.01', '130': '65', '0': '0',
+})[value] ?? '')) {
   document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
   const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate }), String, adsReport, 1)
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -67,11 +69,12 @@ describe('Юнит-экономика в карточке DVK', () => {
   it('считает резерв от текущей прямой логистики и оставляет факт возвратов справкой', async () => {
     const { calculate, edit, product, render, select, submit } = setup()
     product.unitExpenses = { logistics: 101.15, returns: 30 }
-    expect(render().elements.returns.value).toBe('50,58')
+    render()
+    await vi.waitFor(() => expect(select('[name=returns]').value).toBe('50,58'))
     expect(select('[data-sh-unit-source="returns"]').textContent).toBe('50% от логистики')
     expect(select('[data-sh-unit-returns-fact]').textContent).toContain('30 ₽')
     edit('logistics', '1 000,01 ₽')
-    expect(select('[name="returns"]').value).toBe('500,01')
+    await vi.waitFor(() => expect(select('[name="returns"]').value).toBe('500,01'))
     submit()
     await Promise.resolve()
     expect(calculate).toHaveBeenCalledWith(expect.objectContaining({ logistics: '1 000,01 ₽', returns: '500,01' }))
@@ -83,21 +86,40 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(select('[data-sh-unit-source="returns"]').textContent).toBe('Вручную')
     select('[data-sh-unit-reset]').click()
     expect(select('[name="logistics"]').value).toBe('130')
-    expect(select('[name="returns"]').value).toBe('65')
+    await vi.waitFor(() => expect(select('[name="returns"]').value).toBe('65'))
     expect(select('output').textContent).toBe('')
   })
 
-  it('оставляет резерв пустым при неизвестной или неверной логистике и считает нулевую', () => {
+  it('оставляет резерв пустым при неизвестной или неверной логистике и считает нулевую', async () => {
     const { edit, product, render, select } = setup()
     product.unitExpenses = { returns: 5 }
     expect(render().elements.returns.value).toBe('')
     expect(select('[data-sh-unit-source="returns"]').textContent).toBe('Укажите логистику')
     edit('logistics', '0')
-    expect(select('[name="returns"]').value).toBe('0')
+    await vi.waitFor(() => expect(select('[name="returns"]').value).toBe('0'))
     edit('logistics', '1,005')
     expect(select('[name="returns"]').value).toBe('')
     edit('logistics', '1e2')
     expect(select('[name="returns"]').value).toBe('')
+  })
+
+  it('ждёт резерв для текущей логистики и игнорирует устаревший ответ', async () => {
+    const replies = new Map()
+    const reserve = vi.fn(value => new Promise(resolve => replies.set(value, resolve)))
+    const { calculate, edit, render, select, submit } = setup(undefined, null, reserve)
+    render()
+    edit('logistics', '101')
+    edit('logistics', '200')
+    submit()
+    expect(calculate).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(replies.has('200')).toBe(true))
+    replies.get('200')('100')
+    await vi.waitFor(() => expect(select('[name=returns]').value).toBe('100'))
+    replies.get('101')('50.5')
+    await Promise.resolve()
+    expect(select('[name=returns]').value).toBe('100')
+    submit()
+    expect(calculate).toHaveBeenCalledWith(expect.objectContaining({ logistics: '200', returns: '100' }))
   })
 
   it('берёт расходы только из явно выбранной кампании за совпадающий период', () => {

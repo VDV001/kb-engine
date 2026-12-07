@@ -9,7 +9,7 @@ kind: Kustomization
 # is not invented either — it is the one hit while writing these manifests, and
 # it is the reason liveness and readiness point at different endpoints.
 resources:
-  - ../ci
+  - ../ci-demo
 
 patches:
   - target:

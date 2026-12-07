@@ -360,7 +360,7 @@
             <label>Кабинет <select name="cabinet" required></select></label>
             <label>Искать по <select name="kind"><option value="sku">SKU Ozon</option><option value="article">Артикулу продавца</option></select></label>
             <label>SKU или артикул <input name="identifier" maxlength="256" required></label>
-            <div class="mk-draft-actions"><button class="btn" type="submit">Загрузить товар</button><button class="btn" type="button" data-mk-conn>Подключения</button></div>
+            <div class="mk-draft-actions"><button class="btn mk-main" type="submit">Загрузить товар</button><button class="btn" type="button" data-mk-conn>Подключения</button></div>
             <p role="status" id="mk-draft-own-status"></p>
             <div id="mk-draft-own-result" hidden>
               <ul id="mk-draft-own-fields"></ul>
@@ -370,10 +370,11 @@
           <form class="mk-draft-panel" id="mk-draft-research">
             <h4>Аналоги в MPStats</h4>
             <label>SKU или ссылка на товар Ozon <input name="reference" maxlength="512"></label>
-            <label>Ниша MPStats <input name="niche" maxlength="256" list="mk-mps-cats" aria-describedby="mk-draft-niches-note" placeholder="Выберите из списка или введите путь" autocomplete="off"><small id="mk-draft-niches-note" hidden></small></label>
+            <label>Ниша MPStats <input name="niche" maxlength="256" list="mk-draft-niche-paths" aria-describedby="mk-draft-niches-note" placeholder="Выберите из списка или введите путь" autocomplete="off"><small id="mk-draft-niches-note" hidden></small></label>
+            <datalist id="mk-draft-niche-paths"></datalist>
             <label>Выбрать нишу из списка <select name="nicheChoice"><option value="">Список ещё не загружен</option></select></label>
             <label>Слова в названии аналога <input name="query" maxlength="128"></label>
-            <button class="btn" type="submit">Найти аналоги</button>
+            <button class="btn mk-main" type="submit">Найти аналоги</button>
             <p role="status" id="mk-draft-research-status"></p>
             <ul id="mk-draft-analogs"></ul>
           </form>
@@ -394,7 +395,7 @@
           <label>Характеристики и материалы <textarea name="attributes" maxlength="5000" rows="3"></textarea></label>
           <label>Ссылки и примечания к источникам <textarea name="references" maxlength="5000" rows="3"></textarea></label>
           <p role="status" id="mk-draft-editor-status"></p>
-          <div class="mk-draft-actions"><button class="btn primary" type="submit">Скопировать черновик</button></div>
+          <div class="mk-draft-actions"><button class="btn mk-main" type="submit">Скопировать черновик</button></div>
         </form>
       </section>
 

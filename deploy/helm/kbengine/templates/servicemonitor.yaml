@@ -20,4 +20,11 @@ spec:
     - port: http
       path: /metrics
       interval: {{ .Values.serviceMonitor.interval }}
+      {{- if eq .Values.auth.mode "bearer" }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.auth.existingSecret | quote }}
+          key: token
+      {{- end }}
 {{- end }}

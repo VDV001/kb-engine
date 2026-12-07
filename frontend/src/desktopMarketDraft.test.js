@@ -1,0 +1,81 @@
+// @vitest-environment jsdom
+import { readFileSync } from 'node:fs'
+import { describe, expect, it, vi } from 'vitest'
+
+const code = readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
+
+function sources() {
+  return new Function(code + '\nreturn { draftReadSources, draftEditSources, draftUpsertAnalog, draftFormatSources }')()
+}
+
+describe('Источники черновика Ozon', () => {
+  it('переносит старые источники, сохраняет ручной текст и заменяет аналог по SKU', () => {
+    const { draftReadSources, draftUpsertAnalog, draftFormatSources } = sources()
+    const legacy = 'Аналог MPStats — Старая карточка · SKU: 42 · https://www.ozon.ru/product/42/'
+    const manual = 'Проверенный источник https://example.com/item'
+    const original = draftReadSources({ references: `${manual}\n\n${legacy}\nЗаметка владельца` })
+    expect(draftFormatSources(original)).toBe(`${manual}\n\n${legacy}\nЗаметка владельца`)
+    const item = { sku: '0042', title: 'Новая карточка', seller: 'Магазин', price: 500, photos: 4 }
+    const updated = draftUpsertAnalog(draftUpsertAnalog(original, item, 'Одежда'), item, 'Одежда')
+    expect(updated.filter(entry => entry.analog)).toHaveLength(1)
+    expect(draftFormatSources(updated)).toContain('Цена: 500 ₽')
+    expect(draftFormatSources(updated)).toContain('Фото: 4')
+    expect(draftFormatSources(updated)).toContain(`${manual}\n\n`)
+    expect(draftFormatSources(updated)).toContain('Заметка владельца')
+    expect(draftFormatSources(draftReadSources({ sources: JSON.parse(JSON.stringify(updated)) }))).toBe(draftFormatSources(updated))
+  })
+
+  it('сохраняет ручные изменения и удаление автоматически добавленного источника', () => {
+    const { draftEditSources, draftUpsertAnalog, draftFormatSources } = sources()
+    let entries = draftUpsertAnalog([{ text: 'Ручная заметка' }], { sku: '42', title: 'Аналог', price: 500 }, '')
+    entries = draftEditSources(draftFormatSources(entries).replace('Ручная заметка', 'Уточнённая заметка'), entries)
+    expect(entries[1].analog.price).toBe(500)
+    expect(draftEditSources('Уточнённая заметка', entries)).toEqual([{ text: 'Уточнённая заметка' }])
+  })
+})
+
+it('загружает ниши и копирует сохранённый аналог без DOM соседнего экрана', async () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const template = new DOMParser().parseFromString(html, 'text/html').querySelector('#mk-draft')
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  const fixture = { niche: 'Одежда', items: [{ sku: '42', title: 'Аналог', price: 500, photos: 4 }] }
+  const app = { Connections: vi.fn(), MarketsDraftResearch: vi.fn(async () => fixture) }
+  const copy = vi.fn(async () => true)
+  const previousRuntime = window.runtime
+  window.runtime = { ClipboardSetText: copy }
+  try {
+    localStorage.setItem('ozon-card-draft-v1', JSON.stringify({ title: 'Мой черновик', references: 'Ручной источник' }))
+    const mount = () => {
+      const root = template.cloneNode(true)
+      document.body.replaceChildren(root)
+      const controller = init(root, () => app, async () => [], async () => ['Одежда'])
+      return { root, controller }
+    }
+    const { root, controller } = mount()
+    await controller.open()
+    expect(document.querySelector('#mk-mps-cats')).toBeNull()
+    expect(root.querySelector('#mk-draft-niche-paths option').value).toBe('Одежда')
+    const research = root.querySelector('#mk-draft-research')
+    research.elements.nicheChoice.value = 'Одежда'
+    research.elements.nicheChoice.dispatchEvent(new Event('change'))
+    research.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs button.btn')).not.toBeNull())
+    expect(app.MarketsDraftResearch).toHaveBeenCalledWith('', 'Одежда', '')
+    expect(research.querySelector('#mk-draft-analogs button.lnk').dataset.openUrl).toBe('https://www.ozon.ru/product/42/')
+    const keep = research.querySelector('#mk-draft-analogs button.btn')
+    keep.click()
+    keep.click()
+    const stored = JSON.parse(localStorage.getItem('ozon-card-draft-v1'))
+    expect(stored.references).toContain('Ручной источник')
+    expect(stored.references).toContain('SKU: 42')
+    expect(stored.sources.filter(entry => entry.analog)).toHaveLength(1)
+
+    const restored = mount().root.querySelector('#mk-draft-editor')
+    expect(restored.elements.references.value.match(/product\/42\//g)).toHaveLength(1)
+    restored.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringMatching(/Мой черновик[\s\S]+Ручной источник[\s\S]+Цена: 500 ₽.*Фото: 4/)))
+  } finally {
+    window.runtime = previousRuntime
+    localStorage.clear()
+  }
+})

@@ -304,6 +304,39 @@ jobs:
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
 
+  govulncheck-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: windows
+            cgo: '0'
+          - runner: macos-latest
+            target: darwin
+            cgo: '1'
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache-dependency-path: |
+            go.sum
+            desktop/go.sum
+
+      - name: Install govulncheck for the runner
+        run: GOBIN="$RUNNER_TEMP" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+
+      - name: Scan the desktop module
+        working-directory: desktop
+        env:
+          GOOS: ${{ matrix.target }}
+          CGO_ENABLED: ${{ matrix.cgo }}
+        run: '"$RUNNER_TEMP/govulncheck" -tags desktop,production ./...'
+
   gitleaks:
     runs-on: ubuntu-latest
     env:
@@ -558,6 +591,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - name: Check deployment renders
+        run: bash deploy/test-render.sh
+
       - name: Build image
         run: docker build -t kbengine:ci .
 
@@ -573,7 +609,7 @@ jobs:
 
       - name: Apply manifests
         run: |
-          kubectl apply -k deploy/k8s/overlays/ci
+          kubectl apply -k deploy/k8s/overlays/ci-demo
           kubectl rollout status deployment/kbengine --timeout=180s
 
       # Readiness already passed by this point, so the catalog parsed. What is
@@ -615,13 +651,13 @@ jobs:
       # the other. Installing it here means drift surfaces while both are running.
       - name: Install the Helm chart alongside
         run: |
-          helm lint deploy/helm/kbengine
           kubectl create namespace helm
           helm install kbengine deploy/helm/kbengine -n helm \
             --set image.repository=kbengine \
             --set image.tag=ci \
             --set image.pullPolicy=Never \
             --set replicaCount=1 \
+            --set auth.mode=public \
             --wait --timeout 180s
 
       # Compares the objects that reached the cluster, not the template text: the
@@ -679,6 +715,7 @@ jobs:
           helm install from-s3 deploy/helm/kbengine -n s3 \
             --set image.repository=kbengine --set image.tag=ci --set image.pullPolicy=Never \
             --set replicaCount=1 \
+            --set auth.mode=public \
             --set catalog.source=s3 \
             --set catalog.s3.endpoint=http://s3.default.svc.cluster.local:9000 \
             --set catalog.s3.credentialsSecret=s3-credentials \
@@ -770,3 +807,40 @@ jobs:
           # a crash loop — that is the whole point of splitting the two probes.
           pod=$(kubectl get pod -n negative -l app.kubernetes.io/name=kbengine -o name | head -1)
           kubectl describe "$pod" -n negative | grep -B1 -A3 "Readiness probe failed" || true
+
+      - name: Verify bearer defaults with the Kubernetes Secret
+        run: |
+          token=$(openssl rand -hex 32)
+          for ns in default helm; do
+            printf '%s' "$token" | kubectl create secret generic kbengine-auth -n "$ns" --from-file=token=/dev/stdin
+          done
+
+          kubectl apply -k deploy/k8s/overlays/ci
+          kubectl rollout status deployment/kbengine --timeout=180s
+
+          helm upgrade kbengine deploy/helm/kbengine -n helm --reset-values \
+            --set image.repository=kbengine --set image.tag=ci --set image.pullPolicy=Never \
+            --set replicaCount=1 --wait --timeout 180s
+          ./scripts/gates/deploy-parity.sh default/kbengine helm/kbengine
+
+          for ns in default helm; do
+            kubectl port-forward svc/kbengine -n "$ns" 8099:80 &
+            forward=$!
+            trap 'kill "$forward" 2>/dev/null || true' EXIT
+            for _ in $(seq 1 30); do
+              curl -sf localhost:8099/healthz >/dev/null && break
+              sleep 1
+            done
+            curl -sf localhost:8099/readyz
+            for path in /api/stats /metrics; do
+              test "$(curl -sS -o /dev/null -w '%{http_code}' "localhost:8099$path")" = 401
+            done
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer incorrect' localhost:8099/api/stats)" = 401
+            curl -sf -H "Authorization: Bearer $token" localhost:8099/api/stats \
+              | jq -e '.total == 1' >/dev/null
+            curl -sf -H "Authorization: Bearer $token" localhost:8099/metrics \
+              | grep '^[[:space:]]*kbengine_catalog_entries 1$'
+            kill "$forward"
+            wait "$forward" || true
+            trap - EXIT
+          done

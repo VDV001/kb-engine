@@ -141,6 +141,8 @@ func attachErr(ref string, err error) error {
 		return fmt.Errorf("по ссылке не документ: %s", what)
 	case errors.Is(err, weblink.ErrServer):
 		return fmt.Errorf("сайт не ответил: %s — попробуйте еще раз", what)
+	case errors.Is(err, weblink.ErrNonPublic):
+		return errors.New("чат открывает только публичные ссылки. Для внутреннего документа приложите файл или используйте настроенное подключение")
 	case errors.Is(err, weblink.ErrBadURL):
 		return fmt.Errorf("это не ссылка http или https: %s", what)
 	}

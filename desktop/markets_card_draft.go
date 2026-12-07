@@ -10,6 +10,7 @@ import (
 
 	"github.com/daniil/kb-engine/internal/adapter/mpstats"
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
+	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
 
 type marketDraftOwn struct {
@@ -78,64 +79,32 @@ type marketDraftResearch struct {
 // MarketsDraftResearch searches the connected MPStats niche or uses a reference
 // SKU to determine it. Queries by name narrow the ranked sample from that niche.
 func (a *App) MarketsDraftResearch(sku, niche, query string) (marketDraftResearch, error) {
-	sku, niche, query = strings.TrimSpace(sku), strings.TrimSpace(niche), strings.TrimSpace(query)
-	if len(niche) > 512 || len(query) > 256 || (sku == "" && niche == "") {
-		return marketDraftResearch{}, errors.New("укажите нишу MPStats или SKU аналога")
-	}
 	ctx, cancel := context.WithTimeout(a.ctx, 3*time.Minute)
 	defer cancel()
-	client, connID, err := a.settings.mpstatsFirst(nil)
-	if err != nil {
-		return marketDraftResearch{}, err
-	}
-	mcp := mpstats.MCP{URL: a.settings.mcpBase(), Token: client.Token}
-	result := marketDraftResearch{Items: []marketDraftAnalog{}}
-	var reference int64
-	if sku != "" {
-		reference, err = strconv.ParseInt(sku, 10, 64)
-		if err != nil || reference <= 0 {
-			return result, errors.New("укажите числовой SKU аналога")
-		}
-		card, err := a.settings.mpstatsCard(ctx, mcp, connID, reference, false)
+	research, err := markets.DraftResearch(ctx, sku, niche, query, func() (markets.DraftResearchSource, error) {
+		client, connID, err := a.settings.mpstatsFirst(nil)
 		if err != nil {
-			return result, err
+			return markets.DraftResearchSource{}, err
 		}
-		niche = card.Niche
-		result.Items = append(result.Items, marketDraftAnalog{SKU: sku, Title: card.Name, Brand: card.Brand, Seller: card.Seller, Photos: card.Photos})
+		mcp := mpstats.MCP{URL: a.settings.mcpBase(), Token: client.Token}
+		return markets.DraftResearchSource{
+			Card: func(ctx context.Context, id int64) (markets.DraftReference, error) {
+				card, err := a.settings.mpstatsCard(ctx, mcp, connID, id, false)
+				return markets.DraftReference{Title: card.Name, Niche: card.Niche, Brand: card.Brand,
+					Seller: card.Seller, Photos: card.Photos}, err
+			},
+			NicheProducts: func(ctx context.Context, path string) ([]markets.NicheProduct, error) {
+				return a.settings.readNicheProducts(ctx, mcp, connID, path, false)
+			},
+		}, nil
+	})
+	result := marketDraftResearch{Niche: research.Niche, Note: research.Note}
+	if research.Items != nil {
+		result.Items = make([]marketDraftAnalog, len(research.Items))
+		for i, item := range research.Items {
+			result.Items[i] = marketDraftAnalog{SKU: item.SKU, Title: item.Title, Seller: item.Seller,
+				Brand: item.Brand, Price: item.Price, Photos: item.Photos}
+		}
 	}
-	result.Niche = niche
-	if niche == "" {
-		result.Note = "MPStats не указал нишу. Вы можете отдельно ввести путь ниши."
-		return result, nil
-	}
-	products, err := a.settings.readNicheProducts(ctx, mcp, connID, niche, false)
-	if err != nil {
-		if len(result.Items) > 0 {
-			result.Note = err.Error()
-			return result, nil
-		}
-		return result, err
-	}
-	words := strings.Fields(strings.ToLower(query))
-	seen := map[int64]bool{reference: true}
-	for _, product := range products {
-		if len(result.Items) == 12 {
-			break
-		}
-		name := strings.ToLower(product.Name)
-		matches := true
-		for _, word := range words {
-			if !strings.Contains(name, word) {
-				matches = false
-				break
-			}
-		}
-		if seen[product.SKU] || product.SKU <= 0 || !matches {
-			continue
-		}
-		seen[product.SKU] = true
-		result.Items = append(result.Items, marketDraftAnalog{SKU: strconv.FormatInt(product.SKU, 10), Title: product.Name,
-			Seller: product.Seller, Price: product.Price, Photos: product.Photos})
-	}
-	return result, nil
+	return result, err
 }

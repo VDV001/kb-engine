@@ -1,3 +1,7 @@
+{{- $authMode := .Values.auth.mode -}}
+{{- if not (or (eq $authMode "bearer") (eq $authMode "public")) -}}
+{{- fail "auth.mode must be bearer or public" -}}
+{{- end -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -100,8 +104,11 @@ spec:
             # means the Service reaches nothing. Widening the bind is a choice
             # someone makes, so it is written out rather than defaulted.
             - --addr=:8080
-            # Access control and TLS are the ingress's job, so the open bind is opted into.
+            # TLS terminates at the ingress. Bearer mode still authenticates requests.
             - --allow-open
+            {{- if eq $authMode "bearer" }}
+            - --token-file=/var/run/kbengine-auth/token
+            {{- end }}
           ports:
             - name: http
               containerPort: 8080
@@ -134,7 +141,21 @@ spec:
             - name: catalog
               mountPath: /data
               readOnly: true
+            {{- if eq $authMode "bearer" }}
+            - name: bearer-token
+              mountPath: /var/run/kbengine-auth
+              readOnly: true
+            {{- end }}
       volumes:
+        {{- if eq $authMode "bearer" }}
+        - name: bearer-token
+          secret:
+            secretName: {{ required "auth.existingSecret is required in bearer mode" .Values.auth.existingSecret | quote }}
+            defaultMode: 0440
+            items:
+              - key: token
+                path: token
+        {{- end }}
         {{- if eq .Values.catalog.source "s3" }}
         # Scratch space for the fetcher's cache. Separate from the catalog
         # volume so the engine's mount stays read-only.

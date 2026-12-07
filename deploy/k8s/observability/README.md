@@ -6,7 +6,7 @@ kube-state-metrics and a pile of custom resources — the right answer for a
 cluster, the wrong one for showing that one service exports usable numbers.
 
 ```sh
-kubectl apply -k deploy/k8s/overlays/ci          # the engine
+kubectl apply -k deploy/k8s/overlays/ci-demo     # public engine with the locally built kbengine:ci image
 kubectl apply -f deploy/k8s/observability/       # Prometheus + Grafana
 
 kubectl port-forward svc/grafana 3000:3000
@@ -44,6 +44,13 @@ address on its own.
 The pod name is copied into a label deliberately: `instance` is an address, which
 tells you where the scrape went, while `pod` is a name you can carry to
 `kubectl logs`.
+
+This demo scrapes without credentials. In a bearer-protected deployment,
+`/metrics` requires the engine token. With Prometheus Operator, enable
+`serviceMonitor.enabled` in Helm and let the operator read the chart's
+`auth.existingSecret` in the release namespace. For a standalone Prometheus,
+scope the scrape job to the intended engine targets and use
+`authorization.credentials_file` with a mounted copy of their token.
 
 ## What this does NOT do
 

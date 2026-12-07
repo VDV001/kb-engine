@@ -87,6 +87,11 @@ func roundedUnitFee(price, rate int64) int64 {
 	return price/unitRateWhole*rate + (price%unitRateWhole*rate+unitRateWhole/2)/unitRateWhole
 }
 
+// UnitReturnReserve estimates returns as half the direct logistics cost.
+func UnitReturnReserve(logistics Money) Money {
+	return NewMoney(roundedUnitFee(logistics.Kopecks(), unitRateWhole/2))
+}
+
 // Profit returns the net amount left from one sale under the supplied assumptions.
 func (e *UnitEconomics) Profit() Money { return e.profit }
 

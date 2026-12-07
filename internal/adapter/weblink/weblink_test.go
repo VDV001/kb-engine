@@ -172,3 +172,23 @@ func TestFetch_CharsetOctetAndSvgTitle(t *testing.T) {
 		t.Fatalf("svg title: %+v, %v", p, err)
 	}
 }
+
+type linkTransportFunc func(*http.Request) (*http.Response, error)
+
+func (f linkTransportFunc) RoundTrip(r *http.Request) (*http.Response, error) {
+	return f(r)
+}
+
+func TestFetchRejectsNonPublicAddress(t *testing.T) {
+	previous := http.DefaultClient
+	http.DefaultClient = &http.Client{Transport: linkTransportFunc(func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("request reached the transport")
+	})}
+	t.Cleanup(func() { http.DefaultClient = previous })
+
+	for _, link := range []string{"http://127.0.0.1/", "https://[::ffff:10.0.0.1]/", "http://169.254.10.1/"} {
+		if _, err := (weblink.Client{}).Fetch(t.Context(), link); !errors.Is(err, weblink.ErrNonPublic) {
+			t.Errorf("expected a policy refusal for %s, got %v", link, err)
+		}
+	}
+}

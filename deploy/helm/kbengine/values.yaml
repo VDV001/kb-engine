@@ -11,6 +11,12 @@ service:
   type: ClusterIP
   port: 80
 
+auth:
+  # bearer mounts the token key from an existing Secret in the release namespace.
+  # public serves the API and metrics without credentials for isolated demos.
+  mode: bearer
+  existingSecret: kbengine-auth
+
 # The catalog is runtime data and never lives in the image: the same image serves
 # a demo catalog here and a private one in a real deployment.
 catalog:
@@ -100,8 +106,7 @@ ingress:
 # Prometheus Operator installed, `helm install` fails on an unknown kind rather
 # than quietly creating something inert.
 #
-# The endpoint itself (/metrics) is always served — it costs nothing when nobody
-# asks, and needing to enable it before it can be debugged is its own trap.
+# In bearer mode the ServiceMonitor uses auth.existingSecret to scrape /metrics.
 serviceMonitor:
   enabled: false
   interval: 30s
@@ -122,6 +127,7 @@ podSecurityContext:
   runAsNonRoot: true
   runAsUser: 65532
   runAsGroup: 65532
+  fsGroup: 65532
   seccompProfile:
     type: RuntimeDefault
 

@@ -366,3 +366,69 @@ func TestRevokeTokenRemovesOnlyThatToken(t *testing.T) {
 		t.Fatal("own token still admitted after RevokeToken")
 	}
 }
+
+type delayedSnapshotStore struct {
+	blob.Store
+	blockNext atomic.Bool
+	snapshot  chan struct{}
+	release   chan struct{}
+}
+
+func (s *delayedSnapshotStore) GetIfChanged(ctx context.Context, key, etag string) (blob.Object, error) {
+	object, err := s.Store.GetIfChanged(ctx, key, etag)
+	if s.blockNext.Swap(false) {
+		close(s.snapshot)
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return blob.Object{}, ctx.Err()
+		}
+	}
+	return object, err
+}
+
+func TestInvalidateDiscardsInFlightDeviceRegistrySnapshot(t *testing.T) {
+	base := newStore(t)
+	ctx := t.Context()
+	owner := id(t, "owner")
+	device, token, err := userauth.AddDevice(ctx, base, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := &delayedSnapshotStore{Store: base, snapshot: make(chan struct{}), release: make(chan struct{})}
+	now := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	registry := userauth.NewRegistry(ctx, store, userauth.WithKey(userauth.DevicesKey),
+		userauth.WithClock(func() time.Time { return now }))
+	if _, ok := registry.Lookup(token); !ok {
+		t.Fatal("device is not recognized before revocation")
+	}
+	now = now.Add(userauth.RefreshEvery)
+	store.blockNext.Store(true)
+	lookup := make(chan bool, 1)
+	go func() {
+		_, ok := registry.Lookup(token)
+		lookup <- ok
+	}()
+	select {
+	case <-store.snapshot:
+	case <-time.After(2 * time.Second):
+		t.Fatal("refresh did not reach the store")
+	}
+	release := sync.OnceFunc(func() {
+		close(store.release)
+	})
+	defer release()
+	if err := userauth.RevokeDevice(ctx, base, owner, device); err != nil {
+		t.Fatal(err)
+	}
+	registry.Invalidate()
+	// Release the result read before revocation, then check both lookups.
+	release()
+	if <-lookup {
+		t.Error("lookup accepted a snapshot invalidated during its refresh")
+	}
+	if _, ok := registry.Lookup(token); ok {
+		t.Error("revoked device still authenticates")
+	}
+}

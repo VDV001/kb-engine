@@ -25,12 +25,13 @@ import (
 
 // Отказы: окно называет их словами человека.
 var (
-	ErrBadURL   = errors.New("not an http or https link")
-	ErrClosed   = errors.New("document is closed to this window")
-	ErrNotFound = errors.New("nothing at the link")
-	ErrTooBig   = errors.New("document at the link is too big")
-	ErrNotText  = errors.New("link is not a document")
-	ErrServer   = errors.New("site did not answer")
+	ErrBadURL    = errors.New("not an http or https link")
+	ErrNonPublic = errors.New("link destination is not public")
+	ErrClosed    = errors.New("document is closed to this window")
+	ErrNotFound  = errors.New("nothing at the link")
+	ErrTooBig    = errors.New("document at the link is too big")
+	ErrNotText   = errors.New("link is not a document")
+	ErrServer    = errors.New("site did not answer")
 )
 
 // DefaultMaxBytes caps what is read from one link.
@@ -46,7 +47,7 @@ type Page struct {
 // Client fetches links. LoginHosts — куда уводят закрытые документы (у Google
 // это страница входа); nil — accounts.google.com.
 type Client struct {
-	HTTP       *http.Client // nil — http.DefaultClient; срок задает ctx
+	HTTP       *http.Client // nil uses the public-address policy; injected transports are trusted
 	MaxBytes   int64        // 0 — DefaultMaxBytes
 	LoginHosts []string
 }
@@ -138,11 +139,21 @@ func (c Client) get(ctx context.Context, link string) (*http.Response, error) {
 	req.Header.Set("User-Agent", "DVK")
 	hc := c.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		if err := checkPublicURL(req.URL); err != nil {
+			return nil, err
+		}
+		hc = publicHTTP
 	}
 	res, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrServer, err)
+		switch {
+		case errors.Is(err, ErrNonPublic):
+			return nil, ErrNonPublic
+		case errors.Is(err, ErrBadURL):
+			return nil, ErrBadURL
+		default:
+			return nil, fmt.Errorf("%w: %w", ErrServer, err)
+		}
 	}
 	return res, nil
 }
