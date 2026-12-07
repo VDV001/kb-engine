@@ -144,3 +144,22 @@ func TestUnitEconomicsExcelKeepsLargeAmountsAsText(t *testing.T) {
 		t.Fatalf("an explicit zero should remain numeric: %v", got)
 	}
 }
+
+func TestMarketsUnitReturnReserve(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ logistics, want string }{
+		{"101,15", "50.58"},
+		{"1 000,01 ₽", "500.01"},
+		{"200", "100"},
+		{"0", "0"},
+		{"", ""},
+		{"-1", ""},
+		{"1,005", ""},
+		{"1e2", ""},
+		{"92233720368547758.07", "46116860184273879.04"},
+	} {
+		if got := (&App{}).MarketsUnitReturnReserve(tc.logistics); got != tc.want {
+			t.Errorf("reserve for %q = %q, want %q", tc.logistics, got, tc.want)
+		}
+	}
+}
