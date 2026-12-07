@@ -52,6 +52,13 @@ test("extension action offers a native preview and local download only for a dir
     assert.equal(Object.hasOwn(manifest, key), false, key);
   }
   const html = read(extension + manifest.action.default_popup);
+  const scripts = ["handoff.js", "popup.js"];
+  let previous = -1;
+  for (const path of scripts) {
+    const index = html.indexOf(`<script src="${path}"></script>`);
+    assert.ok(index > previous, `${path} must be loaded in order by the popup`);
+    previous = index;
+  }
   for (const [url, accepted] of [[direct, true], ["https://ozon.ru/t/fixture", false], [undefined, false]]) {
     const link = control(), open = control(), status = control(), next = control();
     const context = vm.createContext({
@@ -62,7 +69,7 @@ test("extension action offers a native preview and local download only for a dir
         return [{ url }];
       } } },
     });
-    for (const [, path] of html.matchAll(/<script src="([^"]+)"><\/script>/g)) run(extension + path, context);
+    for (const path of scripts) run(extension + path, context);
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(link.hidden, !accepted);
     assert.equal(open.hidden, !accepted);
