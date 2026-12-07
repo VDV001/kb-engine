@@ -415,13 +415,16 @@ func TestInvalidateDiscardsInFlightDeviceRegistrySnapshot(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("refresh did not reach the store")
 	}
-	defer close(store.release)
+	release := sync.OnceFunc(func() {
+		close(store.release)
+	})
+	defer release()
 	if err := userauth.RevokeDevice(ctx, base, owner, device); err != nil {
 		t.Fatal(err)
 	}
 	registry.Invalidate()
 	// Release the result read before revocation, then check both lookups.
-	store.release <- struct{}{}
+	release()
 	if <-lookup {
 		t.Error("lookup accepted a snapshot invalidated during its refresh")
 	}
