@@ -16,14 +16,9 @@ describe.each(['template.html', 'index.html'])('Architecture map %s', (file) => 
     host.id = 'steps'
     map.body.append(title, host)
     const highlight = vi.fn()
-    const escape = (value) => {
-      const text = map.createElement('span')
-      text.textContent = value
-      return text.innerHTML
-    }
-    const render = new Function('document', 'byId', 'highlight', 'esc',
+    const render = new Function('document', 'byId', 'highlight',
       page.slice(start, end) + '\nreturn renderSteps')
-    const renderSteps = render(map, { from: { title: 'Start & overview' } }, highlight, escape)
+    const renderSteps = render(map, { from: { title: 'Start & overview' } }, highlight)
 
     renderSteps({ title: 'A < B', steps: [
       { n: '2 &lt; 3', from: 'from', to: 'unknown', call: 'Read <value>', detail: 'Literal & text', source: 'code.go:1', unverified: true },
