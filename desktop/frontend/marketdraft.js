@@ -18,8 +18,10 @@ function draftAnalogData(item, niche, previous = {}) {
   const clean = value => typeof value === "string" ? value.replace(/[\r\n]+/g, " ").trim() : "";
   const sku = draftSKU(item.sku);
   if (!sku) return null;
+  const note = clean(item.note) || previous.note || "";
   return {
     ...(item.source === "ozon" ? { source: "ozon" } : {}),
+    ...(note ? { note } : {}),
     sku, title: clean(item.title) || previous.title || `Ozon SKU ${sku}`,
     brand: clean(item.brand) || previous.brand || "",
     seller: clean(item.seller) || previous.seller || "",
@@ -34,7 +36,7 @@ function draftSourceLine(entry) {
   const analog = entry.analog;
   const prefix = analog.source === "ozon" ? draftOzonAnalogPrefix : draftAnalogPrefix;
   const title = analog.source === "ozon" ? "" : analog.title;
-  return prefix + [title, `SKU: ${analog.sku}`, draftAnalogFacts(analog), ozonCardURL(analog.sku)]
+  return prefix + [title, `SKU: ${analog.sku}`, draftAnalogFacts(analog), analog.note, ozonCardURL(analog.sku)]
     .filter(Boolean).join(" · ");
 }
 
@@ -63,16 +65,27 @@ function draftReadSources(saved) {
   });
 }
 
+function draftLegacyAnalog({ text }) {
+  const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
+  if (!prefix) return null;
+  const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
+  const sku = draftSKU(link?.[1]);
+  if (!sku) return null;
+  const note = (text.slice(prefix.length, link.index) + text.slice(link.index + link[0].length))
+    .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${link[1]}`).join(" · ");
+  return { sku, source: "ozon", title: `Ozon SKU ${sku}`, note };
+}
+
 function draftUpsertAnalog(entries, item, niche) {
   const sku = draftSKU(item.sku);
   if (!sku) return entries;
-  const sameSKU = entry => entry.analog ? entry.analog.sku === sku : (entry.text.startsWith(draftAnalogPrefix) || entry.text.startsWith(draftOzonAnalogPrefix)) &&
-    draftSKU(/https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/$/.exec(entry.text)?.[1]) === sku;
-  const index = entries.findIndex(sameSKU);
+  const saved = entries.map(entry => entry.analog ?? draftLegacyAnalog(entry));
+  const index = saved.findIndex(analog => analog?.sku === sku);
   // A link-only import adds no facts to an existing source for this SKU.
   if (index >= 0 && item.source === "ozon") return entries;
-  const entry = { analog: draftAnalogData(item, niche, entries[index]?.analog) };
-  if (index >= 0) return entries.flatMap((current, i) => i === index ? [entry] : sameSKU(current) ? [] : [current]);
+  const notes = new Set(saved.filter(analog => analog?.sku === sku && analog.note).map(analog => analog.note));
+  const entry = { analog: draftAnalogData(item, niche, { ...entries[index]?.analog, note: [...notes].join(" · ") }) };
+  if (index >= 0) return entries.flatMap((current, i) => i === index ? [entry] : saved[i]?.sku === sku ? [] : [current]);
   let end = entries.length;
   while (end && entries[end - 1].text === "") end--;
   return [...entries.slice(0, end), entry];
@@ -115,7 +128,12 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     showSavedAnalogs();
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
   function showSavedAnalogs() {
-    const rows = sources.filter(entry => entry.analog).map(({ analog }) => {
+    const unique = new Map();
+    for (const entry of sources) {
+      const analog = entry.analog || draftLegacyAnalog(entry);
+      if (analog && (entry.analog || !unique.has(analog.sku))) unique.set(analog.sku, analog);
+    }
+    const rows = [...unique.values()].map(analog => {
       const doc = root.ownerDocument, item = doc.createElement("li"), link = doc.createElement("button");
       link.type = "button";
       link.className = "lnk";
@@ -123,6 +141,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       link.textContent = analog.title;
       const facts = draftAnalogFacts(analog);
       item.append(link, ` · SKU: ${analog.sku} · ${facts ? "MPStats · " + facts : "Сохранена ссылка. Можно дополнить данными из поиска аналогов."}`);
+      if (analog.note) item.append(` · ${analog.note}`);
       return item;
     });
     savedAnalogsList.replaceChildren(...rows);
@@ -347,7 +366,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       keep.textContent = "Добавить данные аналога в черновик";
       keep.addEventListener("click", () => {
         if (applySources(draftUpsertAnalog(sources, item, niche), { status: researchStatus, persist: true })) {
-          editorStatus.textContent = "Данные аналога сохранены в черновике.";
+          researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
         }
       });
       li.append(link, facts, keep);

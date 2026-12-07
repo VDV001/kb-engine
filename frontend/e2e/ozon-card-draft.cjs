@@ -138,6 +138,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/101/);
     await page.evaluate(() => window.restoreDraftStorage());
     await addAnalog.click();
+    await expect(research.getByRole('status')).toHaveText('Данные аналога сохранены в черновике.');
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
     const savedAnalogs = editor.getByRole('region', { name: 'Аналоги в черновике' });
     await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 101' })).toContainText('Учебный бренд');
