@@ -269,13 +269,12 @@ type Registry struct {
 	now   func() time.Time
 	key   string // RegistryKey или DevicesKey
 
-	mu         sync.Mutex
-	checked    time.Time // последняя попытка чтения
-	lastOK     time.Time // последнее чтение, давшее известное состояние
-	refreshing bool
-	refreshed  chan struct{} // закрывается, когда идущее чтение закончено
-	etag       string
-	users      []knownUser
+	mu        sync.Mutex
+	checked   time.Time     // последняя попытка чтения
+	lastOK    time.Time     // последнее чтение, давшее известное состояние
+	refreshed chan struct{} // identity and completion of the current refresh
+	etag      string
+	users     []knownUser
 }
 
 type knownUser struct {
@@ -315,7 +314,8 @@ func (r *Registry) Has(id domain.UserID) bool {
 // нескольких экземплярах (сейчас один); путь апгрейда — уведомления хранилища.
 func (r *Registry) Invalidate() {
 	r.mu.Lock()
-	r.checked = time.Time{}
+	r.checked, r.lastOK = time.Time{}, time.Time{}
+	r.etag, r.users, r.refreshed = "", nil, nil
 	r.mu.Unlock()
 }
 
@@ -354,7 +354,7 @@ func (r *Registry) current() []knownUser {
 	r.mu.Lock()
 	now := r.now()
 	due := r.lastOK.IsZero() || now.Sub(r.checked) >= RefreshEvery
-	if r.refreshing && r.lastOK.IsZero() {
+	if r.refreshed != nil && r.lastOK.IsZero() {
 		// Реестр еще ни разу не прочитан: ответить по пустому списку значило
 		// бы отказать всем запросам холодного старта. Ждем идущее чтение.
 		done := r.refreshed
@@ -365,12 +365,13 @@ func (r *Registry) current() []knownUser {
 		r.mu.Unlock()
 		return users
 	}
-	if !due || r.refreshing {
+	if !due || r.refreshed != nil {
 		users := r.fresh(now)
 		r.mu.Unlock()
 		return users
 	}
-	r.refreshing, r.refreshed = true, make(chan struct{})
+	done := make(chan struct{})
+	r.refreshed = done
 	etag := r.etag
 	r.mu.Unlock()
 
@@ -380,8 +381,12 @@ func (r *Registry) current() []knownUser {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	defer close(r.refreshed)
-	r.refreshing, r.checked = false, now
+	defer close(done)
+	if r.refreshed != done {
+		// Invalidate detached this refresh. Its response belongs to the previous registry.
+		return r.fresh(r.now())
+	}
+	r.refreshed, r.checked = nil, now
 	switch {
 	case errors.Is(err, blob.ErrNotModified):
 		r.lastOK = now

@@ -46,7 +46,7 @@ type Page struct {
 // Client fetches links. LoginHosts — куда уводят закрытые документы (у Google
 // это страница входа); nil — accounts.google.com.
 type Client struct {
-	HTTP       *http.Client // nil — http.DefaultClient; срок задает ctx
+	HTTP       *http.Client // nil uses the public-address policy; injected transports are trusted
 	MaxBytes   int64        // 0 — DefaultMaxBytes
 	LoginHosts []string
 }
@@ -138,10 +138,16 @@ func (c Client) get(ctx context.Context, link string) (*http.Response, error) {
 	req.Header.Set("User-Agent", "DVK")
 	hc := c.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		if err := checkPublicURL(req.URL); err != nil {
+			return nil, err
+		}
+		hc = publicHTTP
 	}
 	res, err := hc.Do(req)
 	if err != nil {
+		if errors.Is(err, ErrBadURL) {
+			return nil, ErrBadURL
+		}
 		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
 	return res, nil
