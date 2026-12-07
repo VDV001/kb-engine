@@ -14,14 +14,17 @@ const initMarketAttention = (() => {
     const shop = root.querySelector("#attention-shop");
     const ads = root.querySelector("#attention-ads");
     const status = root.querySelector("#attention-status");
+    const form = root.querySelector("#attention-form");
+    const submit = form.querySelector("button[type=submit]");
     const items = root.querySelector("#attention-items");
     let request = 0;
 
     function fill(select, connections) {
       const previous = select.value;
+      const initial = select.options.length === 0;
       select.replaceChildren(new Option("Не выбран", ""), ...connections.map((row) => new Option(row.name, row.id)));
       if (connections.some((row) => row.id === previous)) select.value = previous;
-      else if (connections.length === 1) select.value = connections[0].id;
+      else if (initial && connections.length === 1) select.value = connections[0].id;
     }
 
     function sourceStatus(label, select, state, incomplete, error) {
@@ -82,7 +85,7 @@ const initMarketAttention = (() => {
       }
     }
 
-    root.querySelector("#attention-form").addEventListener("submit", (event) => {
+    form.addEventListener("submit", (event) => {
       event.preventDefault();
       void refresh();
     });
@@ -98,14 +101,14 @@ const initMarketAttention = (() => {
           status.textContent = "Проверка доступна в окне DVK.";
           return;
         }
-        shop.disabled = ads.disabled = true;
+        shop.disabled = ads.disabled = submit.disabled = true;
         status.textContent = "Читаю список кабинетов…";
         try {
           const rows = (await app.Connections()).filter((row) => row.enabled);
           if (seq !== request) return;
           fill(shop, rows.filter((row) => row.kind === "ozon"));
           fill(ads, rows.filter((row) => row.kind === "ozon-ads"));
-          shop.disabled = ads.disabled = false;
+          shop.disabled = ads.disabled = submit.disabled = false;
           await refresh();
         } catch {
           if (seq === request) status.textContent = "Кабинеты не удалось прочитать. Откройте вкладку ещё раз.";
