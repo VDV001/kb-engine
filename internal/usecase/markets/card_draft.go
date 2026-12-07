@@ -46,16 +46,12 @@ func DraftResearch(ctx context.Context, sku, niche, query string, connect func()
 	result := DraftResearchResult{Items: []DraftAnalog{}}
 	var reference int64
 	if sku != "" {
-		reference, err = strconv.ParseInt(sku, 10, 64)
-		if err != nil || reference <= 0 {
-			return result, errors.New("укажите числовой SKU аналога")
-		}
-		card, err := source.Card(ctx, reference)
+		id, analog, cardNiche, err := draftReference(ctx, source, sku)
 		if err != nil {
 			return result, err
 		}
-		niche = card.Niche
-		result.Items = append(result.Items, DraftAnalog{SKU: sku, Title: card.Title, Brand: card.Brand, Seller: card.Seller, Photos: card.Photos})
+		reference, niche = id, cardNiche
+		result.Items = append(result.Items, analog)
 	}
 	result.Niche = niche
 	if niche == "" {
@@ -72,38 +68,57 @@ func DraftResearch(ctx context.Context, sku, niche, query string, connect func()
 	}
 
 	if reference > 0 {
-		// The reference price comes from the full sample, before query and limit.
-		i := slices.IndexFunc(products, func(product NicheProduct) bool {
-			return product.SKU == reference && product.Price > 0
-		})
-		if i >= 0 {
-			result.Items[0].Price = products[i].Price
-		}
+		result.Items[0].Price = draftReferencePrice(products, reference)
 	}
+	result.Items = appendDraftAnalogs(result.Items, products, reference, strings.Fields(strings.ToLower(query)))
+	return result, nil
+}
 
-	words := strings.Fields(strings.ToLower(query))
+func draftReference(ctx context.Context, source DraftResearchSource, sku string) (int64, DraftAnalog, string, error) {
+	reference, err := strconv.ParseInt(sku, 10, 64)
+	if err != nil || reference <= 0 {
+		return 0, DraftAnalog{}, "", errors.New("укажите числовой SKU аналога")
+	}
+	card, err := source.Card(ctx, reference)
+	if err != nil {
+		return 0, DraftAnalog{}, "", err
+	}
+	return reference, DraftAnalog{SKU: sku, Title: card.Title, Brand: card.Brand, Seller: card.Seller, Photos: card.Photos}, card.Niche, nil
+}
+
+// The reference price comes from the full sample, before query and limit.
+func draftReferencePrice(products []NicheProduct, reference int64) float64 {
+	position := slices.IndexFunc(products, func(product NicheProduct) bool {
+		return product.SKU == reference && product.Price > 0
+	})
+	if position < 0 {
+		return 0
+	}
+	return products[position].Price
+}
+
+func appendDraftAnalogs(items []DraftAnalog, products []NicheProduct, reference int64, words []string) []DraftAnalog {
 	seen := map[int64]bool{reference: true}
 	for _, product := range products {
-		if len(result.Items) == 12 {
+		if len(items) == 12 {
 			break
 		}
-		if product.SKU <= 0 || seen[product.SKU] {
-			continue
-		}
-		name := strings.ToLower(product.Name)
-		matches := true
-		for _, word := range words {
-			if !strings.Contains(name, word) {
-				matches = false
-				break
-			}
-		}
-		if !matches {
+		if product.SKU <= 0 || seen[product.SKU] || !draftTitleMatches(product.Name, words) {
 			continue
 		}
 		seen[product.SKU] = true
-		result.Items = append(result.Items, DraftAnalog{SKU: strconv.FormatInt(product.SKU, 10), Title: product.Name,
+		items = append(items, DraftAnalog{SKU: strconv.FormatInt(product.SKU, 10), Title: product.Name,
 			Seller: product.Seller, Price: product.Price, Photos: product.Photos})
 	}
-	return result, nil
+	return items
+}
+
+func draftTitleMatches(title string, words []string) bool {
+	title = strings.ToLower(title)
+	for _, word := range words {
+		if !strings.Contains(title, word) {
+			return false
+		}
+	}
+	return true
 }

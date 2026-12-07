@@ -8,6 +8,7 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -68,28 +69,29 @@ func protectedDomainTypes() (map[string]bool, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, declaration := range tree.Decls {
-			group, ok := declaration.(*ast.GenDecl)
-			if !ok || group.Tok != token.TYPE {
-				continue
-			}
-			for _, spec := range group.Specs {
-				typ := spec.(*ast.TypeSpec)
-				body, ok := typ.Type.(*ast.StructType)
-				if !ok || !typ.Name.IsExported() {
-					continue
-				}
-				for _, field := range body.Fields.List {
-					for _, name := range field.Names {
-						if !name.IsExported() {
-							types[typ.Name.Name] = true
-						}
-					}
-				}
+		addProtectedTypes(types, tree.Decls)
+	}
+	return types, nil
+}
+
+func addProtectedTypes(types map[string]bool, declarations []ast.Decl) {
+	for _, declaration := range declarations {
+		group, ok := declaration.(*ast.GenDecl)
+		if !ok || group.Tok != token.TYPE {
+			continue
+		}
+		for _, spec := range group.Specs {
+			typ := spec.(*ast.TypeSpec)
+			body, ok := typ.Type.(*ast.StructType)
+			if ok && typ.Name.IsExported() && slices.ContainsFunc(body.Fields.List, hasPrivateField) {
+				types[typ.Name.Name] = true
 			}
 		}
 	}
-	return types, nil
+}
+
+func hasPrivateField(field *ast.Field) bool {
+	return slices.ContainsFunc(field.Names, func(name *ast.Ident) bool { return !name.IsExported() })
 }
 
 func inspect(path string, body []byte, protected map[string]bool) ([]string, error) {
@@ -104,17 +106,29 @@ func inspect(path string, body []byte, protected map[string]bool) ([]string, err
 	}
 	path = filepath.ToSlash(filepath.Clean(path))
 	inDomain := strings.HasPrefix(path, "internal/domain/")
-	relative, inUsecase := strings.CutPrefix(path, "internal/usecase/")
+	owner := usecaseOwner(path)
+	domainAlias := inspectImports(tree.Imports, inDomain, owner, report)
+	if !inDomain && domainAlias != "" && domainAlias != "." {
+		inspectDomainConstruction(tree, domainAlias, protected, report)
+	}
+	return findings, nil
+}
+
+func usecaseOwner(path string) string {
+	relative, found := strings.CutPrefix(path, "internal/usecase/")
+	if !found || strings.HasSuffix(path, "_test.go") {
+		return ""
+	}
 	owner, _, _ := strings.Cut(relative, "/")
-	production := !strings.HasSuffix(path, "_test.go")
+	return owner
+}
+
+func inspectImports(imports []*ast.ImportSpec, inDomain bool, owner string, report func(token.Pos, string)) string {
 	domainAlias := ""
-	for _, spec := range tree.Imports {
-		imported, err := strconv.Unquote(spec.Path.Value)
-		if err != nil {
-			return nil, err
-		}
-		switch {
-		case imported == domain:
+	for _, spec := range imports {
+		// ParseFile already rejects invalid import strings.
+		imported, _ := strconv.Unquote(spec.Path.Value)
+		if imported == domain {
 			domainAlias = "domain"
 			if spec.Name != nil {
 				domainAlias = spec.Name.Name
@@ -122,41 +136,57 @@ func inspect(path string, body []byte, protected map[string]bool) ([]string, err
 			if !inDomain && domainAlias == "." {
 				report(spec.Pos(), "DDD: qualify imports of domain types")
 			}
-		case inDomain && (strings.HasPrefix(imported, adapter) || strings.HasPrefix(imported, usecase)):
-			report(spec.Pos(), "CA: domain imports an outer layer")
-		case inUsecase && production && strings.HasPrefix(imported, adapter):
-			report(spec.Pos(), "CA: usecase imports adapter")
-		case inUsecase && production && strings.HasPrefix(imported, usecase):
-			importedModule, _, _ := strings.Cut(strings.TrimPrefix(imported, usecase), "/")
-			if importedModule != owner && sharedUsecases[owner] != importedModule {
-				report(spec.Pos(), "CA: cross-module import of "+importedModule)
-			}
+			continue
+		}
+		if violation := importViolation(imported, inDomain, owner); violation != "" {
+			report(spec.Pos(), violation)
 		}
 	}
-	if inDomain || domainAlias == "" || domainAlias == "." {
-		return findings, nil
+	return domainAlias
+}
+
+func importViolation(imported string, inDomain bool, owner string) string {
+	outsideDomain := strings.HasPrefix(imported, adapter) || strings.HasPrefix(imported, usecase)
+	if inDomain && outsideDomain {
+		return "CA: domain imports an outer layer"
 	}
-	isProtected := func(literal *ast.CompositeLit) bool {
-		selector, ok := literal.Type.(*ast.SelectorExpr)
-		if !ok || !protected[selector.Sel.Name] {
-			return false
+	if owner == "" {
+		return ""
+	}
+	if strings.HasPrefix(imported, adapter) {
+		return "CA: usecase imports adapter"
+	}
+	if relative, found := strings.CutPrefix(imported, usecase); found {
+		importedModule, _, _ := strings.Cut(relative, "/")
+		if importedModule != owner && sharedUsecases[owner] != importedModule {
+			return "CA: cross-module import of " + importedModule
 		}
-		qualifier, ok := selector.X.(*ast.Ident)
-		return ok && qualifier.Name == domainAlias
 	}
+	return ""
+}
+
+func inspectDomainConstruction(tree *ast.File, alias string, protected map[string]bool, report func(token.Pos, string)) {
 	ast.Inspect(tree, func(node ast.Node) bool {
 		switch value := node.(type) {
 		case *ast.UnaryExpr:
-			if literal, ok := value.X.(*ast.CompositeLit); value.Op == token.AND && ok && isProtected(literal) {
+			if literal, ok := value.X.(*ast.CompositeLit); value.Op == token.AND && ok && protectedLiteral(literal, alias, protected) {
 				report(literal.Pos(), "DDD: use the constructor for the domain type")
 				return false
 			}
 		case *ast.CompositeLit:
-			if len(value.Elts) > 0 && isProtected(value) {
+			if len(value.Elts) > 0 && protectedLiteral(value, alias, protected) {
 				report(value.Pos(), "DDD: use the constructor for the domain type")
 			}
 		}
 		return true
 	})
-	return findings, nil
+}
+
+func protectedLiteral(literal *ast.CompositeLit, alias string, protected map[string]bool) bool {
+	selector, ok := literal.Type.(*ast.SelectorExpr)
+	if !ok || !protected[selector.Sel.Name] {
+		return false
+	}
+	qualifier, ok := selector.X.(*ast.Ident)
+	return ok && qualifier.Name == alias
 }
