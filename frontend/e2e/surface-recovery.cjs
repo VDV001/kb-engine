@@ -80,6 +80,44 @@ async function phoneRecovery(page) {
   await page.getByRole('button', { name: 'Назад', exact: true }).click();
   await page.getByRole('button', { name: 'Поиск', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Поиск по базе и файлам' })).toBeVisible();
+
+  // Use a paired phone with a synced chat and a synthetic source list.
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.open('dvk-phone', 1);
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('kv', 'readwrite');
+      const kv = tx.objectStore('kv');
+      const read = kv.get('state');
+      read.onsuccess = () => {
+        const state = read.result;
+        state.desk = { model: 'fixture-model', sources: [
+          { id: 'a', name: 'Документы' }, { id: 'b', name: 'Заметки' },
+        ] };
+        state.chats = { fixture: { title: 'Тестовый чат', updated: Date.now(),
+          msgs: [{ who: 'desk', text: 'Тестовый ответ', at: Date.now() }] } };
+        kv.put(state, 'state');
+      };
+      tx.oncomplete = () => { db.close(); resolve(); };
+      tx.onerror = () => { db.close(); reject(tx.error); };
+    };
+  }));
+  await page.reload();
+  await page.getByRole('button', { name: /Тестовый чат/ }).click();
+  const sources = page.locator('#srcs');
+  const picker = page.locator('#pick');
+  await sources.click();
+  await expect(picker).toBeVisible();
+  await expect(sources).toHaveAttribute('aria-expanded', 'true');
+  await picker.getByRole('button', { name: 'Документы' }).click();
+  await expect(picker).toBeVisible();
+  await page.getByText('Тестовый ответ', { exact: true }).last().click();
+  await expect(picker).toBeHidden();
+  await expect(sources).toHaveAttribute('aria-expanded', 'false');
+  await sources.click();
+  await sources.click();
+  await expect(picker).toBeHidden();
 }
 
 (async () => {
