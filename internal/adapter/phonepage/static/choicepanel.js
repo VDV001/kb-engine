@@ -13,11 +13,18 @@ export function bindChoicePanel(doc, panel, triggers, paint) {
       }
     });
   }
-  doc.addEventListener("click", ({ target }) => {
+  function closeOutside(target) {
     if (!panel.hidden && !panel.contains(target) && !triggers.some((trigger) => trigger.contains(target))) {
       setOpen(false);
     }
-  });
+  }
+  doc.addEventListener("click", ({ target }) => closeOutside(target));
+  doc.addEventListener("pointerup", ({ pointerType, target }) => {
+    // Leave interactive controls in place until their click has activated them.
+    if (pointerType === "touch" && !target.closest?.("button, a[href], input, textarea, select, label")) {
+      closeOutside(target);
+    }
+  }, { passive: true });
   doc.addEventListener("keydown", (event) => {
     if (event.key !== "Escape" || panel.hidden) return;
     event.preventDefault();
