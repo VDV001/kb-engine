@@ -59,9 +59,10 @@ it('загружает ниши и копирует сохранённый ан�
     research.elements.nicheChoice.value = 'Одежда'
     research.elements.nicheChoice.dispatchEvent(new Event('change'))
     research.dispatchEvent(new Event('submit', { cancelable: true }))
-    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs button')).not.toBeNull())
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs button.btn')).not.toBeNull())
     expect(app.MarketsDraftResearch).toHaveBeenCalledWith('', 'Одежда', '')
-    const keep = research.querySelector('#mk-draft-analogs button')
+    expect(research.querySelector('#mk-draft-analogs button.lnk').dataset.openUrl).toBe('https://www.ozon.ru/product/42/')
+    const keep = research.querySelector('#mk-draft-analogs button.btn')
     keep.click()
     keep.click()
     const stored = JSON.parse(localStorage.getItem('ozon-card-draft-v1'))

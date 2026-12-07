@@ -243,9 +243,16 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
     for (const item of rows) {
       const analog = draftAnalogData(item, niche);
       if (!analog) continue;
-      const li = document.createElement("li"), link = document.createElement("a"), facts = document.createElement("small"), keep = document.createElement("button");
-      link.href = draftAnalogURL(analog.sku);
-      link.textContent = analog.title;
+      const li = document.createElement("li"), link = document.createElement("button"), facts = document.createElement("small"), keep = document.createElement("button");
+      link.type = "button";
+      link.className = "lnk";
+      link.dataset.openUrl = draftAnalogURL(analog.sku);
+      link.dataset.tip = "Открыть на Ozon";
+      link.dataset.tipB = "Страница товара на ozon.ru в браузере";
+      const arrow = document.createElement("span");
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = " ↗";
+      link.append(analog.title, arrow);
       facts.textContent = draftAnalogFacts(analog);
       keep.type = "button";
       keep.className = "btn";
@@ -320,13 +327,6 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
       const reason = error instanceof Error ? error.message : String(error);
       researchStatus.textContent = `${reason}${previous?.rows.length ? " Показаны ранее найденные аналоги." : ""}`;
     } finally { if (seq === researchSeq) researchBusy = button.disabled = false; }
-  });
-  analogs.addEventListener("click", (event) => {
-    const link = event.target.closest("a");
-    if (link && typeof window.runtime?.BrowserOpenURL === "function") {
-      event.preventDefault();
-      window.runtime.BrowserOpenURL(link.href);
-    }
   });
 
   return {
