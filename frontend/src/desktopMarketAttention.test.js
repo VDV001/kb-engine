@@ -15,15 +15,17 @@ it('сохраняет явное включение Telegram и отправл�
     MarketsOzonTelegramSave: vi.fn(async ({ token, ...values }) => { Object.assign(settings, values) }),
     MarketsOzonTelegramTest: vi.fn(async () => {}),
   }
-  await init(root, () => app, () => {}).open()
+  const attention = init(root, () => app, () => {})
+  await attention.open()
 
   const form = root.querySelector('#attention-telegram-form')
-  const { enabled, adsId, chatId, token } = form.elements
+  const { enabled, adsId, chatId, token, delivery, dailyTime, timeZone } = form.elements
   const test = root.querySelector('#attention-telegram-test')
   expect(root.querySelector('#attention-telegram').hidden).toBe(false)
   expect(enabled.checked).toBe(false)
   expect(test.disabled).toBe(true)
   expect(app.MarketsOzonTelegramTest).not.toHaveBeenCalled()
+  expect(delivery.value).toBe('instant')
 
   enabled.click()
   adsId.value = 'ads-fixture'
@@ -42,4 +44,21 @@ it('сохраняет явное включение Telegram и отправл�
   expect(app.MarketsOzonTelegramTest).toHaveBeenCalledTimes(1)
   chatId.dispatchEvent(new Event('input', { bubbles: true }))
   expect(test.disabled).toBe(true)
+
+  delivery.value = 'daily'
+  delivery.dispatchEvent(new Event('input', { bubbles: true }))
+  dailyTime.value = '08:30'
+  timeZone.value = 'Asia/Yekaterinburg'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(test.disabled).toBe(false))
+  expect(app.MarketsOzonTelegramSave).toHaveBeenLastCalledWith({
+    enabled: true, shopId: '', adsId: 'ads-fixture', chatId: '-100123', token: '',
+    dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg',
+  })
+
+  delivery.value = 'instant'
+  await attention.open()
+  expect(delivery.value).toBe('daily')
+  expect(dailyTime.value).toBe('08:30')
+  expect(timeZone.value).toBe('Asia/Yekaterinburg')
 })

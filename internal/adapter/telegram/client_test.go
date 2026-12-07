@@ -1,12 +1,15 @@
 package telegram
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"encoding/json/v2"
 )
@@ -72,5 +75,65 @@ func TestSendMessageDoesNotFollowRedirect(t *testing.T) {
 	})}}
 	if err := client.SendMessage(t.Context(), "123:fixture", 42, "Проверка"); err == nil || calls != 1 {
 		t.Fatalf("calls=%d err=%v", calls, err)
+	}
+}
+
+func TestSendMessageRateLimitRetryIsBounded(t *testing.T) {
+	for _, tc := range []struct {
+		name, header, body string
+		secondStatus       int
+		wantWait           time.Duration
+		wantCalls          int
+		wantOK, cancel     bool
+	}{
+		{name: "header seconds", header: "2", secondStatus: 200, wantWait: 2 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "Telegram parameters", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "both hints", header: "1", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "HTTP date", header: "Sat, 01 Jan 2000 00:00:04 GMT", secondStatus: 200, wantWait: 4 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "repeated 429", header: "1", secondStatus: 429, wantWait: time.Second, wantCalls: 2},
+		{name: "ambiguous second attempt", header: "1", wantWait: time.Second, wantCalls: 2},
+		{name: "missing hint", wantCalls: 1},
+		{name: "invalid hint", header: "-1", wantCalls: 1},
+		{name: "overflowing hint", header: "9223372036854775807", wantCalls: 1},
+		{name: "over budget", header: "31", wantCalls: 1},
+		{name: "canceled during wait", header: "2", wantCalls: 1, cancel: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				start := time.Now()
+				calls := 0
+				client := Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+					calls++
+					payload, err := io.ReadAll(req.Body)
+					if err != nil || !strings.Contains(string(payload), "fixture message") {
+						t.Fatalf("unexpected payload: %q, %v", payload, err)
+					}
+					if calls == 1 {
+						if tc.cancel {
+							time.AfterFunc(time.Second, cancel)
+						}
+						return &http.Response{StatusCode: 429, Header: http.Header{"Retry-After": {tc.header}},
+							Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+					}
+					if time.Since(start) != tc.wantWait {
+						t.Fatalf("retry delay = %s, want %s", time.Since(start), tc.wantWait)
+					}
+					if tc.secondStatus == 0 {
+						return nil, errors.New("connection lost")
+					}
+					return &http.Response{StatusCode: tc.secondStatus, Header: http.Header{"Retry-After": {"1"}},
+						Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+				})}}
+				err := client.SendMessage(ctx, "123:fixture", 42, "fixture message")
+				if calls != tc.wantCalls || (err == nil) != tc.wantOK {
+					t.Fatalf("calls=%d want=%d err=%v", calls, tc.wantCalls, err)
+				}
+				if tc.cancel && !errors.Is(err, context.Canceled) {
+					t.Fatalf("canceled retry returned %v", err)
+				}
+			})
+		})
 	}
 }

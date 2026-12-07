@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"encoding/json/v2"
+
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
+	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
 
 func TestOzonTelegramOptInTestAndPersistentDedupe(t *testing.T) {
@@ -131,5 +134,93 @@ func TestOzonTelegramChecksAtStartupAndOnTicksUntilCanceled(t *testing.T) {
 	desk.run(ctx, ticks)
 	if len(checked) != 3 || !checked[0].Equal(start) || checked[2].Sub(checked[0]) != 30*time.Minute {
 		t.Fatalf("check times: %v", checked)
+	}
+}
+
+func TestOzonTelegramDailyScheduleAndPersistentAttempt(t *testing.T) {
+	const adsID = "oz-testads"
+	now := time.Date(2026, 1, 10, 3, 29, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "config.json")
+	tokens := &fakeTokens{m: map[string]string{}}
+	f := &folderSettings{path: path, tokens: tokens, cfg: desktopconfig.Config{
+		Connections: []desktopconfig.Connection{{ID: adsID, Kind: desktopconfig.ConnOzonAds, Name: "Реклама", Account: "fixture", Enabled: true}},
+	}}
+	f.publish()
+	var sent []string
+	phase := "first"
+	evaluate := func(time.Time, string, string) attentionView {
+		return attentionView{AttentionResult: markets.AttentionResult{Ads: markets.AttentionReady, Items: []markets.AttentionItem{
+			{Kind: markets.AttentionNoOrders, SKU: phase},
+		}}}
+	}
+	newDesk := func(settings *folderSettings) *ozonTelegramDesk {
+		return &ozonTelegramDesk{settings: settings, evaluate: evaluate, now: func() time.Time { return now },
+			send: func(_ context.Context, _ string, _ int64, message string) error {
+				sent = append(sent, message)
+				return errors.New("unconfirmed network outcome")
+			}}
+	}
+	desk := newDesk(f)
+	var input telegramSettingsInput
+	if err := json.Unmarshal([]byte(`{"enabled":true,"adsId":"oz-testads","chatId":"42","token":"123:fixture","dailyTime":"08:30","timeZone":"Asia/Yekaterinburg"}`), &input); err != nil {
+		t.Fatal(err)
+	}
+	if err := desk.save(input); err != nil {
+		t.Fatal(err)
+	}
+	desk.check(t.Context())
+	if len(sent) != 0 {
+		t.Fatalf("sent before 08:30 local: %v", sent)
+	}
+	now = now.Add(time.Minute)
+	desk.check(t.Context())
+	if len(sent) != 1 || !strings.Contains(sent[0], "Дневная сводка") ||
+		!strings.Contains(sent[0], "Маркеты → Ozon → Что проверить сегодня") {
+		t.Fatalf("expected one actionable summary: %v", sent)
+	}
+	cfg, err := desktopconfig.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f = &folderSettings{path: path, cfg: cfg, tokens: tokens}
+	f.publish()
+	desk = newDesk(f)
+	raw, err := json.Marshal(desk.view())
+	if err != nil || !strings.Contains(string(raw), `"dailyTime":"08:30"`) ||
+		!strings.Contains(string(raw), `"timeZone":"Asia/Yekaterinburg"`) {
+		t.Fatalf("daily schedule did not round-trip: %s, %v", raw, err)
+	}
+	phase = "second"
+	now = now.Add(time.Hour)
+	desk.check(t.Context())
+	if len(sent) != 1 {
+		t.Fatalf("sent again on the same local day: %v", sent)
+	}
+	now = now.AddDate(0, 0, 1)
+	desk.check(t.Context())
+	if len(sent) != 2 {
+		t.Fatalf("expected a summary after the next local deadline: %v", sent)
+	}
+}
+
+func TestOzonTelegramRejectsInvalidDailySettings(t *testing.T) {
+	f := &folderSettings{path: filepath.Join(t.TempDir(), "config.json")}
+	f.publish()
+	desk := &ozonTelegramDesk{settings: f}
+	for _, payload := range []string{
+		`{"dailyTime":"8:30","timeZone":"UTC"}`,
+		`{"dailyTime":"24:00","timeZone":"UTC"}`,
+		`{"dailyTime":"08:30","timeZone":"Local"}`,
+		`{"dailyTime":"08:30","timeZone":"Invalid/Zone"}`,
+		`{"dailyTime":"08:30"}`,
+		`{"timeZone":"UTC"}`,
+	} {
+		var input telegramSettingsInput
+		if err := json.Unmarshal([]byte(payload), &input); err != nil {
+			t.Fatal(err)
+		}
+		if err := desk.save(input); err == nil {
+			t.Errorf("invalid schedule accepted: %s", payload)
+		}
 	}
 }
