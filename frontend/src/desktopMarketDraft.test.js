@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
-const code = readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
+const handoff = readFileSync('../desktop/frontend/ozon-analog-extension/handoff.js', 'utf8')
+const code = handoff + '\n' + readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
 
 function sources() {
   return new Function(code + '\nreturn { draftReadSources, draftEditSources, draftUpsertAnalog, draftFormatSources }')()
