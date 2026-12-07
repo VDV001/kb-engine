@@ -229,6 +229,7 @@
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="forecast" data-tip="Прогноз" data-tip-b="сколько Вы продадите по дням и когда пик: по трем файлам — ниша прошлого года, ниша сейчас, свои продажи">Прогноз</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="shop" data-tip="Магазин" data-tip-b="Ваш магазин из кабинета Ozon по ключу или по отчету «По товарам»: выкуп, отмены, остатки, советы и что не так с каждым товаром">Магазин</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="draft">Новая карточка</button>
+          <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="attention">Что проверить сегодня</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="ads" data-tip="Реклама" data-tip-b="отчет Ozon по товарам в кампании с оплатой за клик">Реклама</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="plan" data-tip="План продаж" data-tip-b="сколько продать и довезти по неделям и по какой цене, с выгрузкой в Excel; строится по источникам «Прогноза»">План</button>
           <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="rivals" data-tip="Конкуренты" data-tip-b="кто в нише продает больше всех и что у них изменилось к прошлому такому же периоду: продажи, цена, новые товары; по ключу MPStats">Конкуренты</button>
@@ -412,6 +413,19 @@
         <div class="mk-kpis" id="mk-kpis" hidden></div>
         <div class="mk-chart" id="mk-chart" hidden></div>
         <div class="mk-how" id="mk-fc-how" hidden><b>Как посчитано.</b> Из файла 1 берется форма сезона: как продажи ниши по дням после этого периода в прошлом году соотносились с тем же периодом, что сейчас в файле 2. Из файла 2 — сколько ниша продает сейчас; отсюда рост к прошлому году. Из своих продаж — Ваша доля в нише по штукам за те же дни. Прогноз = продажи ниши сейчас × форма сезона × Ваша доля. Диапазон — насколько прошлый год прыгал вокруг своей средней за неделю. Пик — день с наибольшим прогнозом.</div>
+      </div>
+      <div class="mk-pl" id="mk-attention" data-mk-pane="attention" hidden>
+        <div class="mk-fc-run">
+          <p class="mk-intro">Проверка остатков и расходов по последним сохранённым отчётам Ozon.</p>
+          <button class="btn" type="button" data-mk-conn>Подключения</button>
+        </div>
+        <form class="mk-plan-in" id="attention-form">
+          <label>Кабинет магазина <select class="mk-sel" id="attention-shop"></select></label>
+          <label>Кабинет рекламы <select class="mk-sel" id="attention-ads"></select></label>
+          <button class="btn mk-main" type="submit">Проверить отчёты</button>
+        </form>
+        <p class="mk-intro" id="attention-status" role="status"></p>
+        <ul id="attention-items" class="attention-items" hidden></ul>
       </div>
       <div class="mk-pl" id="mk-ads" data-mk-pane="ads" hidden>
         <div class="mk-fc-run">
@@ -1068,6 +1082,7 @@
   <script src="chatnote.js"></script>
   <script src="ozon-analog-extension/handoff.js"></script>
   <script src="marketdraft.js"></script>
+  <script src="marketattention.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
 </body>
