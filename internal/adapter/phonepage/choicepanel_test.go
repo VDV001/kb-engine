@@ -37,8 +37,17 @@ assert.equal(panel.hidden, false);
 assert.equal(sources.attributes.get("aria-expanded"), "true");
 tap({ parent: panel });
 assert.equal(panel.hidden, false, "choosing a source keeps the panel open");
-tap({});
-assert.equal(panel.hidden, true, "tapping elsewhere dismisses the panel");
+const touch = target => doc.listeners.get("pointerup")?.({ target, pointerType: "touch" });
+touch({ parent: panel });
+assert.equal(panel.hidden, false, "touch within the picker keeps it open");
+const outsideButton = { closest: () => outsideButton };
+touch(outsideButton);
+assert.equal(panel.hidden, false, "wait for a button's click before collapsing");
+tap(outsideButton);
+assert.equal(panel.hidden, true, "the button click dismisses the panel");
+tap(sources);
+touch({});
+assert.equal(panel.hidden, true, "touch outside dismisses even when no click follows");
 assert.equal(model.attributes.get("aria-expanded"), "false");
 tap(sources);
 tap(sources);
@@ -50,7 +59,7 @@ assert.equal(model.focused, true);
 tap(model);
 close();
 assert.equal(panel.hidden, true);
-assert.equal(painted, 4);
+assert.equal(painted, 5);
 `
 
 func TestChoicePanelDismissal(t *testing.T) {

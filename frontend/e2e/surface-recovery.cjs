@@ -112,7 +112,9 @@ async function phoneRecovery(page) {
   await expect(sources).toHaveAttribute('aria-expanded', 'true');
   await picker.getByRole('button', { name: 'Документы' }).click();
   await expect(picker).toBeVisible();
-  await page.getByText('Тестовый ответ', { exact: true }).last().click();
+  await page.getByText('Тестовый ответ', { exact: true }).last().evaluate(el => {
+    el.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' }));
+  });
   await expect(picker).toBeHidden();
   await expect(sources).toHaveAttribute('aria-expanded', 'false');
   await sources.click();
