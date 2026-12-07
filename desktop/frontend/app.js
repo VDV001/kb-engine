@@ -7053,16 +7053,30 @@ const MK_MPS_PRESETS = [[30, "30 дн."], [90, "90 дн."], [180, "180 дн."], 
 const mkYesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoDay(d); };
 const mkDaysBack = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
 const mkIsMPS = () => !!(mk.tb && mk.tb.path && mk.tb.path.startsWith("mpstats:"));
-let mkMpsSeq = 0, mkCatsLoaded = false;
-// mkLoadCats fills the MPStats paths list once; strict — бросить ошибку наверх.
+let mkMpsSeq = 0, mkNichePathsRequest;
+
+function mkReadNichePaths() {
+  const app = native();
+  if (!app?.MarketsMPStatsCategories) return Promise.reject(new Error("Список ниш доступен в окне приложения."));
+  if (!mkNichePathsRequest) {
+    mkNichePathsRequest = Promise.resolve().then(() => app.MarketsMPStatsCategories()).then(paths => {
+      if (!Array.isArray(paths)) throw new Error("MPStats вернул список ниш в неизвестном формате.");
+      return paths;
+    }).catch(error => {
+      mkNichePathsRequest = null;
+      throw error;
+    });
+  }
+  return mkNichePathsRequest;
+}
+
 async function mkLoadCats(strict) {
-  if (mkCatsLoaded || !native() || !native().MarketsMPStatsCategories) return;
+  if (mk.cats) return;
   try {
-    const paths = await native().MarketsMPStatsCategories();
-    $("#mk-mps-cats").innerHTML = paths.map((p) => `<option value="${esc(p)}">`).join("");
-    mk.cats = paths; // поиск над таблицей ищет и по всем путям MPStats
-    mkCatsLoaded = true;
-  } catch (e) { if (strict) throw e; }
+    const paths = await mkReadNichePaths();
+    $("#mk-mps-cats").innerHTML = paths.map(p => `<option value="${esc(p)}">`).join("");
+    mk.cats = paths;
+  } catch (error) { if (strict) throw error; }
 }
 // mkLeaves — конечные категории MPStats (ниш внутри нет): «Внутрь» у них не
 // показывается; узнаются при первом заходе (живая проверка 14.11).
@@ -7158,7 +7172,7 @@ $("#mk-mps").addEventListener("click", async () => {
   mkMpsRender(false);
   if (bar.hidden) return;
   focusSoon("#mk-mps-path");
-  if (mkCatsLoaded) return;
+  if (mk.cats) return;
   try {
     await mkLoadCats(true);
   } catch (e) {
@@ -10449,4 +10463,4 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
-const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkLoadCats);
+const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths);

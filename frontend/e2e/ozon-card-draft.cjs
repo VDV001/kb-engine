@@ -81,8 +81,8 @@ async function exercise(browser, width, colorScheme) {
     await find.click();
     await expect.poll(() => page.evaluate(() => typeof window.releaseObsoleteSearch)).toBe('function');
     await reference.fill('');
-    await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-mps-cats');
-    await expect(page.locator('#mk-mps-cats option')).toHaveCount(2);
+    await expect(research.getByLabel('Ниша MPStats')).toHaveAttribute('list', 'mk-draft-niche-paths');
+    await expect(research.locator('#mk-draft-niche-paths option')).toHaveCount(2);
     await research.getByLabel('Выбрать нишу из списка').selectOption('Термосы');
     await expect(research.getByLabel('Ниша MPStats')).toHaveValue('Термосы');
     await research.getByLabel('Слова в названии аналога').fill('термос');

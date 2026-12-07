@@ -1,5 +1,6 @@
+// @vitest-environment jsdom
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 const code = readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
 
@@ -31,4 +32,45 @@ describe('Источники черновика Ozon', () => {
     expect(entries[1].analog.price).toBe(500)
     expect(draftEditSources('Уточнённая заметка', entries)).toEqual([{ text: 'Уточнённая заметка' }])
   })
+})
+
+it('загружает ниши и копирует сохранённый аналог без DOM соседнего экрана', async () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const template = new DOMParser().parseFromString(html, 'text/html').querySelector('#mk-draft')
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  const fixture = { niche: 'Одежда', items: [{ sku: '42', title: 'Аналог', price: 500, photos: 4 }] }
+  const app = { Connections: vi.fn(), MarketsDraftResearch: vi.fn(async () => fixture) }
+  const copy = vi.fn(async () => true)
+  const previousRuntime = window.runtime
+  window.runtime = { ClipboardSetText: copy }
+  try {
+    localStorage.setItem('ozon-card-draft-v1', JSON.stringify({ title: 'Мой черновик', references: 'Ручной источник' }))
+    const mount = () => {
+      const root = template.cloneNode(true)
+      document.body.replaceChildren(root)
+      const controller = init(root, () => app, async () => [], async () => ['Одежда'])
+      return { root, controller }
+    }
+    const { root, controller } = mount()
+    await controller.open()
+    expect(document.querySelector('#mk-mps-cats')).toBeNull()
+    expect(root.querySelector('#mk-draft-niche-paths option').value).toBe('Одежда')
+    const research = root.querySelector('#mk-draft-research')
+    research.elements.nicheChoice.value = 'Одежда'
+    research.elements.nicheChoice.dispatchEvent(new Event('change'))
+    research.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs button')).not.toBeNull())
+    expect(app.MarketsDraftResearch).toHaveBeenCalledWith('', 'Одежда', '')
+    const keep = research.querySelector('#mk-draft-analogs button')
+    keep.click()
+    keep.click()
+
+    const restored = mount().root.querySelector('#mk-draft-editor')
+    expect(restored.elements.references.value.match(/product\/42\//g)).toHaveLength(1)
+    restored.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(copy).toHaveBeenCalledWith(expect.stringMatching(/Мой черновик[\s\S]+Ручной источник[\s\S]+Цена: 500 ₽.*Фото: 4/)))
+  } finally {
+    window.runtime = previousRuntime
+    localStorage.clear()
+  }
 })
