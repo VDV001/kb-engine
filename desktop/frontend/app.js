@@ -1920,7 +1920,7 @@ function connMarkets(tab) {
 }
 // connShop opens «Магазин» with cabinet id: «Магазин» открывается заново с этим кабинетом (ревью #628).
 function connShop(id) {
-  try { localStorage.setItem(SH_KEY, "ozon:" + id); } catch (_) { /* без хранилища откроется прежний */ }
+  try { localStorage.setItem(SH_KEY, "ozon:" + id); } catch { /* без хранилища откроется прежний */ }
   sh.first = true;
   connMarkets("shop");
 }
@@ -5583,7 +5583,7 @@ $("#chat-log").addEventListener("click", async (e) => {
   const card = e.target.closest("[data-vo]");
   if (!card) return;
   const id = card.dataset.vo, o = chatState.verOffers.find((x) => x.id === id);
-  if (e.target.closest("[data-vo-drop]")) { try { await native().DropVersionProposal(id); } catch (err) { /* предложение и так не сохранится */ } verOfferGone(id); return; }
+  if (e.target.closest("[data-vo-drop]")) { try { await native().DropVersionProposal(id); } catch { /* предложение и так не сохранится */ } verOfferGone(id); return; }
   const save = e.target.closest("[data-vo-save]");
   if (!save || !o || save.disabled) return;
   save.disabled = true; // двойной щелчок не создает второй файл
@@ -7000,8 +7000,8 @@ const MK_TIP = {
   top10: "какую долю выручки забирают 10 крупнейших продавцов; больше 45 % — войти труднее",
   marketplace: "на каких площадках есть ниша",
 };
-function mkSave() { try { localStorage.setItem(MK_KEY, JSON.stringify({ path: mk.tb.path, picks: mk.picks, mps: mk.mps })); } catch (_) { /* без хранилища окно просто не вспомнит файл */ } }
-function mkLoad() { try { return JSON.parse(localStorage.getItem(MK_KEY) || "null"); } catch (_) { return null; } }
+function mkSave() { try { localStorage.setItem(MK_KEY, JSON.stringify({ path: mk.tb.path, picks: mk.picks, mps: mk.mps })); } catch { /* без хранилища окно просто не вспомнит файл */ } }
+function mkLoad() { try { return JSON.parse(localStorage.getItem(MK_KEY) || "null"); } catch { return null; } }
 const mkLabel = (id) => (id === "name" ? "Ниша" : id === "season" ? "Сезон" : id === "score" ? "Оценка" : ((mk.tb.fields.find((f) => f.id === id) || {}).label || id));
 const mkTip = (title, body) => ` data-tip="${esc(title)}" data-tip-b="${esc(body)}"`;
 function mkVal(id, v) {
@@ -7480,8 +7480,8 @@ const FC_WD = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"];
 const fcDate = (s) => new Date(s + "T00:00:00");
 const fcDay = (s) => { const d = fcDate(s); return `${d.getDate()} ${MON_GEN[d.getMonth()]}, ${FC_WD[d.getDay()]}`; };
 const MON_GEN = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"];
-try { const p = JSON.parse(localStorage.getItem(FC_KEY) || "null"); if (Array.isArray(p) && p.length === 3) fc.paths = p.map(String); } catch (_) { /* без хранилища — пустые поля */ }
-function fcSave() { try { localStorage.setItem(FC_KEY, JSON.stringify(fc.paths)); } catch (_) { /* окно просто не вспомнит файлы */ } }
+try { const p = JSON.parse(localStorage.getItem(FC_KEY) || "null"); if (Array.isArray(p) && p.length === 3) fc.paths = p.map(String); } catch { /* без хранилища — пустые поля */ }
+function fcSave() { try { localStorage.setItem(FC_KEY, JSON.stringify(fc.paths)); } catch { /* окно просто не вспомнит файлы */ } }
 // «Конкуренты» (#613): топ продавцов ниши из MPStats и изменения к прошлому периоду.
 const rv = { seq: 0 };
 function rvPage() {
@@ -8015,7 +8015,7 @@ $("#mk-files").addEventListener("click", async (e) => {
     mkLoadCats(); // подсказки путей MPStats для поля ниши
     if (!native() || !native().Connections) return mkErr("Прогноз работает в окне приложения.");
     let rows = [];
-    try { rows = ((await native().Connections()) || []).filter((c) => c.kind === "mpstats" && c.enabled); } catch (_) { /* нет подключений — откроем форму */ }
+    try { rows = ((await native().Connections()) || []).filter((c) => c.kind === "mpstats" && c.enabled); } catch { /* нет подключений — откроем форму */ }
     if (!rows.length) {
       await openSettings("conn");
       $("#conn-mpstats").hidden = false; $("#conn-add-mpstats").setAttribute("aria-expanded", "true");
@@ -8064,7 +8064,7 @@ try {
   const v = JSON.parse(localStorage.getItem(PL_KEY) || "null");
   if (v && v.fee === undefined && v.comm !== undefined) v.fee = String(Number(String(v.comm).replace(",", ".")) + Number(String(v.log || 0).replace(",", "."))); // прежние «Комиссия» и «Логистика» — одним полем, как в макете
   if (v) for (const k of PL_IN) if (v[k] !== undefined && v[k] !== "NaN") $("#pl-" + k).value = v[k];
-} catch (_) { /* без хранилища — значения по умолчанию */ }
+} catch { /* без хранилища — значения по умолчанию */ }
 const pl = { v: null, days: false, price: 0, lead: 10, stockFor: "", cab: null, pick: new Set() };
 // Число как пишет человек: «1 500», «1.500» (точка — тысячи), «1500,5», «−5» (ревью #599).
 function plNum(k) {
@@ -8073,7 +8073,7 @@ function plNum(k) {
   return t.split(",").length > 2 ? NaN : Number(t.replace(",", "."));
 }
 function plInput() {
-  try { localStorage.setItem(PL_KEY, JSON.stringify(Object.fromEntries(PL_IN.map((k) => [k, $("#pl-" + k).value])))); } catch (_) { /* окно просто не вспомнит ввод */ }
+  try { localStorage.setItem(PL_KEY, JSON.stringify(Object.fromEntries(PL_IN.map((k) => [k, $("#pl-" + k).value])))); } catch { /* окно просто не вспомнит ввод */ }
   const bad = PL_IN.filter((k) => !Number.isFinite(plNum(k)) || String($("#pl-" + k).value).trim() === "");
   if (bad.length) return null;
   return { stock: plNum("stock"), cost: plNum("cost"), price: plNum("price"), commission: plNum("fee"), logistics: 0, leadDays: Math.round(plNum("lead")) };
@@ -8343,7 +8343,7 @@ function shVal(k, p) {
 }
 const shHint = (k) => { const c = SH_COLS.find((x) => x[0] === k); const oz = c && sh.v && sh.v.hints[c[3]]; return (c ? c[2] : "") + (oz ? " · Ozon: " + oz : ""); };
 // Источник помнится строкой: путь к отчету или «ozon:<id подключения>».
-function shSave() { try { localStorage.setItem(SH_KEY, (shOzon() ? "ozon:" : "") + sh.v.path); } catch (_) { /* окно просто не вспомнит отчет */ } }
+function shSave() { try { localStorage.setItem(SH_KEY, (shOzon() ? "ozon:" : "") + sh.v.path); } catch { /* окно просто не вспомнит отчет */ } }
 async function shRead(src) {
   if (sh.loading) return; // вторая загрузка поверх первой перетерла бы выбор (ревью #590)
   sh.loading = true;
@@ -8428,7 +8428,7 @@ async function openShop() {
   sh.first = false;
   const app = native(), { seq, intent } = shLoad;
   const current = () => seq === shLoad.seq && intent === shLoad.intent;
-  let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch (_) { /* нет хранилища */ }
+  let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch { /* нет хранилища */ }
   if (app?.Connections) {
     const rows = await shCabinets();
     if (!current()) return;
@@ -10122,7 +10122,6 @@ const mhIso = (n) => new Date(n * 864e5).toISOString().slice(0, 10);
 const mhLabel = (n) => { const x = new Date(n * 864e5); return `${MH_WD[x.getUTCDay()]}, ${x.getUTCDate()} ${MH_MON[x.getUTCMonth()]}`; };
 const mhKey = (s) => s.toLowerCase().split(/\s+/).filter(Boolean).join(" ").replace(/\.+$/, "");
 const mhTone = (ratio) => (ratio > 0.7 ? "ok" : ratio > 0.4 ? "warn" : "bad");
-const mhPart = (h, id) => h.parts.find((p) => p.id === id) || { value: 0, max: 1 };
 function mhRuleIndex(h, text) { const k = mhKey(text); return h.rules.findIndex((r) => mhKey(r.text) === k); }
 const mhWord = (n, one, few, many) => { const a = Math.abs(n) % 100, b = a % 10; return a > 10 && a < 20 ? many : b === 1 ? one : b >= 2 && b <= 4 ? few : many; };
 const mhDays = (n) => `${n} ${mhWord(n, "день", "дня", "дней")}`;
@@ -10222,7 +10221,7 @@ function mhRulesHTML(d) {
     <div class="mh-box"><h4>Как это увидит агент</h4><p class="muted">${esc(agent)}.</p></div></div></div>`;
 }
 function mhModesHTML(d) {
-  const h = d.health, rs = h.reasons;
+  const h = d.health;
   const col = (k, range, items) => `<div class="mh-lvl ${k}${h.mode === k ? " cur" : ""}"><b>${MH_MODES[k][0]}</b><div class="muted">${range}</div><ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul></div>`;
   return `<p class="muted">Режим считается из здоровья (${h.total} из 100) и действует через MCP (<code>kbengine-mcp</code>): он виден агенту в каждом ответе памяти. Сейчас: <b class="${MH_MODES[h.mode][1]}">${MH_MODES[h.mode][0]}</b>.</p>
     <div class="mh-lvls">${col("ok", "здоровье 75 и выше", ["ответы без оговорок; правила без подтверждения все равно называются", "предложения идут в очередь"])}
