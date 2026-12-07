@@ -9424,7 +9424,7 @@ function shUnitFormAnswer(form, p, state) {
 function shUnitPaintAnswer(form, p, state) {
   const answer = shUnitFormAnswer(form, p, state);
   form.setAttribute("aria-busy", String(sh.loading || sh.periodState === "waiting" || !!state.pending));
-  form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending;
+  form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending || shUnitReserveBlocked(state);
   form.querySelector("[data-sh-unit-output]").textContent = answer?.text || "";
   form.querySelector("[data-sh-unit-excel]").disabled = !shUnitCanExport(state, answer);
 }
@@ -9448,17 +9448,31 @@ async function shUnitExport(form, p, state) {
   }
 }
 
-// Half of an entered amount, rounded up at half a kopeck. Decimal arithmetic
-// keeps amounts like 101,15 exact. Validation of the scenario stays in Go.
-function shUnitReturnReserve(raw) {
-  const amount = raw.replace(/[ \u00a0\u202f₽]/g, "").replace(/(?:рублей|рубля|рубль|руб\.|руб|р\.|р)$/, "").trim();
-  const parts = /^\+?(\d{1,17})(?:[,.](\d{0,2}))?$/.exec(amount);
-  if (!parts) return "";
-  const kopecks = BigInt(parts[1]) * 100n + BigInt((parts[2] || "").padEnd(2, "0"));
-  if (kopecks > 9223372036854775807n) return "";
-  const half = (kopecks + 1n) / 2n;
-  const fraction = half % 100n;
-  return String(half / 100n) + (fraction ? "," + String(fraction).padStart(2, "0").replace(/0$/, "") : "");
+function shUnitReserveBlocked(state) {
+  return !Object.hasOwn(state.overrides, "returns") && (state.reserve?.pending || state.reserve?.failed);
+}
+
+function shUnitReturnReserve(state, logistics) {
+  if (state.reserve?.logistics !== logistics) {
+    const calculate = native()?.MarketsUnitReturnReserve;
+    const request = { logistics, value: "", pending: !!logistics && !!calculate };
+    state.reserve = request;
+    if (request.pending) {
+      const settle = (value, failed) => {
+        if (state.reserve !== request) return;
+        Object.assign(request, { value, pending: false, failed });
+        const form = $("#sh-card form[data-sh-unit]");
+        if (form && shUnitScenarios.get(form.dataset.shUnit) === state && !Object.hasOwn(state.overrides, "returns")) {
+          shUnitRefreshFields(form, sh.v.products[sh.sel], state, "logistics");
+        }
+      };
+      Promise.resolve().then(() => calculate(logistics)).then(
+        value => settle(shUnitDecimal(value ?? ""), false),
+        () => settle("", true),
+      );
+    }
+  }
+  return state.reserve.value;
 }
 
 function shUnitValues(p, state, cpc) {
@@ -9470,11 +9484,12 @@ function shUnitValues(p, state, cpc) {
     cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
     ...state.overrides,
   };
-  if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(fields.logistics ?? "");
+  if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(state, fields.logistics ?? "");
   const sources = {};
   for (const [name] of shUnitFields) {
     if (Object.hasOwn(state.overrides, name)) sources[name] = "Вручную";
-    else if (name === "returns") sources[name] = fields.returns ? "50% от логистики" : "Укажите логистику";
+    else if (name === "returns") sources[name] = fields.returns ? "50% от логистики"
+      : state.reserve?.pending ? "Рассчитываю резерв…" : state.reserve?.failed ? "Введите резерв вручную" : "Укажите логистику";
     else if (name === "tax") sources[name] = "Вручную";
     else if (!fields[name]) sources[name] = "Нет данных";
     else if (name === "price") sources[name] = sh.v.source === "ozon" ? "Цены на товары · Ozon Seller" : "Средняя цена заказов за период";
@@ -9506,7 +9521,7 @@ function shUnitEconomicsCard(p) {
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
-        <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending ? " disabled" : ""}>Рассчитать</button>
+        <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending || shUnitReserveBlocked(state) ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
         ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost>Сохранить себестоимость в DVK</button>` : ""}
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
@@ -9535,6 +9550,7 @@ function shUnitRefreshFields(form, p, state, skip = "") {
     form.querySelector(`[data-sh-unit-source="${name}"]`).textContent = sources[name];
   }
   shUnitClearAnswer(form, state);
+  form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending || shUnitReserveBlocked(state);
 }
 
 async function shUnitLoadSellerPrice(form, product, state) {
@@ -9636,7 +9652,7 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   const key = form.dataset.shUnit;
   const p = sh.v?.products[sh.sel];
   const state = shUnitScenarios.get(key);
-  if (!p || state.pending || shUnitPeriodBlocked()) return;
+  if (!p || state.pending || shUnitPeriodBlocked() || shUnitReserveBlocked(state)) return;
   const fields = Object.fromEntries(new FormData(form));
   const product = shUnitProduct(p);
   const { sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));

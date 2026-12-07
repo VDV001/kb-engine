@@ -73,6 +73,11 @@ async function open(browser, width, colorScheme) {
         if (window.unitPriceUnavailable) throw new Error('Цены Ozon временно недоступны');
         return window.unitFreshPrice || '875.00';
       },
+      MarketsUnitReturnReserve: async value => {
+        const normalized = value.replace(/[\s₽]/g, '').replace(',', '.');
+        if (!/^\d+(?:\.\d{1,2})?$/.test(normalized)) return '';
+        return String(Math.ceil(Math.round(Number(normalized) * 100) / 2) / 100);
+      },
       MarketsUnitEconomics: async fields => {
         window.unitRequests.push(fields);
         if (fields.cost === '0' && fields.commission === '100') {

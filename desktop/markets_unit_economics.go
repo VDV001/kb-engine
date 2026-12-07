@@ -56,6 +56,16 @@ func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
 	return price.String(), nil
 }
 
+// MarketsUnitReturnReserve previews the default reserve for entered logistics.
+func (a *App) MarketsUnitReturnReserve(logistics string) string {
+	amount, err := domain.ParseMoney(logistics)
+	if err != nil || amount.Kopecks() < 0 {
+		return ""
+	}
+	reserve := domain.UnitReturnReserve(amount).String()
+	return strings.TrimSuffix(strings.TrimRight(reserve, "0"), ".")
+}
+
 // MarketsUnitEconomics estimates one sale from the scenario in the product card.
 func (a *App) MarketsUnitEconomics(raw unitEconomicsInput) (unitEconomicsView, error) {
 	in, err := parseUnitEconomics(raw)
