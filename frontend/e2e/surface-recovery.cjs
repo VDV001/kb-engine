@@ -131,6 +131,9 @@ async function phoneRecovery(page) {
     if (process.argv[2] && process.argv[2] !== name) continue;
     const isPhone = name === 'phone';
     const useWebKit = isPhone && process.env.DVK_PHONE_WEBKIT === '1';
+    if (useWebKit && process.platform === 'darwin' && process.env.CODEX_SANDBOX === 'seatbelt') {
+      throw new Error('WebKit can abort during macOS app registration in this Codex session. Run the phone WebKit check from a regular Terminal.');
+    }
     const browser = useWebKit ? await webkit.launch() : await chromium.launch({
       executablePath: process.env.DVK_CHROMIUM_BIN,
       args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
