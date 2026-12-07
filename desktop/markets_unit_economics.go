@@ -36,6 +36,7 @@ type unitEconomicsView struct {
 }
 
 var unitPercent = regexp.MustCompile(`^[0-9]+([.,][0-9]{1,2})?$`)
+var errOzonUnitPriceTimeout = errors.New("Ozon не вернул текущую цену за 15 секунд")
 
 // MarketsOzonUnitPrice reads the current seller price without a period or report.
 func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
@@ -43,7 +44,7 @@ func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
 	if article == "" || len(article) > 256 {
 		return "", errors.New("у товара нет действительного артикула продавца")
 	}
-	ctx, cancel := context.WithTimeout(a.ctx, time.Minute)
+	ctx, cancel := context.WithTimeoutCause(a.ctx, 15*time.Second, errOzonUnitPriceTimeout)
 	defer cancel()
 	client, _, err := a.settings.ozonCabinet(cabinet, ozon.DefaultURL, nil)
 	if err != nil {
@@ -51,6 +52,9 @@ func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
 	}
 	price, err := client.ProductPrice(ctx, article)
 	if err != nil {
+		if errors.Is(context.Cause(ctx), errOzonUnitPriceTimeout) {
+			return "", errOzonUnitPriceTimeout
+		}
 		return "", ozonErr("Цены товаров Ozon", err)
 	}
 	return price.String(), nil

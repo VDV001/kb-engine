@@ -33,6 +33,18 @@ describe('Источники черновика Ozon', () => {
     expect(entries[1].analog.price).toBe(500)
     expect(draftEditSources('Уточнённая заметка', entries)).toEqual([{ text: 'Уточнённая заметка' }])
   })
+
+  it('сохраняет ручные примечания к старому аналогу при дополнении из MPStats', () => {
+    const { draftReadSources, draftUpsertAnalog, draftFormatSources } = sources()
+    const url = 'https://www.ozon.ru/product/42/'
+    const old = draftReadSources({ references: `Аналог Ozon — SKU: 42 · Проверить цвет · ${url} · сверить фото` })
+    const next = draftUpsertAnalog(old, { sku: '42', title: 'Аналог из MPStats', price: 610 }, '')
+    expect(next).toHaveLength(1)
+    const reopened = draftReadSources({ sources: JSON.parse(JSON.stringify(next)) })
+    expect(draftFormatSources(reopened)).toContain('Проверить цвет · сверить фото')
+    expect(draftFormatSources(reopened)).toContain('Цена: 610 ₽')
+    expect(draftFormatSources(reopened).split(url)).toHaveLength(2)
+  })
 })
 
 it('загружает ниши и копирует сохранённый аналог без DOM соседнего экрана', async () => {

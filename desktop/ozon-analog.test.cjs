@@ -14,6 +14,9 @@ function control() {
   const handlers = new Map();
   return {
     value: "", hidden: true, textContent: "",
+    dataset: {},
+    append() {},
+    replaceChildren() {},
     addEventListener(type, fn) { handlers.set(type, fn); },
     fire(type, target = this) { return handlers.get(type)?.({ target }); },
     removeAttribute(name) { delete this[name]; },
@@ -112,6 +115,8 @@ function draft(saved) {
     close() { this.open = false; },
   });
   root.ownerDocument = root;
+  root.createElement = control;
+  root.querySelector("#mk-draft-saved-analogs").querySelector = root.querySelector;
   root.querySelector("#mk-draft-import-preview").querySelector = root.querySelector;
   const context = vm.createContext({
     URL, localStorage: {

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
+const handoff = readFileSync('../desktop/frontend/ozon-analog-extension/handoff.js', 'utf8')
 const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('const shCostSaves'))
 
 function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null, reserve = vi.fn(async value => ({
@@ -12,7 +13,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
-  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', calculator + '\nreturn shUnitEconomicsCard')
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', handoff + '\n' + calculator + '\nreturn shUnitEconomicsCard')
   const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
@@ -26,10 +27,28 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const submit = () => select('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  return { calculate, edit, product, render, select, submit }
+  return { calculate, edit, product, render, select, shop, submit }
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
+  it('сохраняет цену с витрины отдельно от расчётной цены, даже при повторном открытии', () => {
+    localStorage.clear()
+    const first = setup()
+    first.shop.v.source = 'ozon'
+    first.render()
+    first.edit('price', '850')
+    first.edit('sitePrice', '799,50')
+    expect(first.select('[name="price"]').value).toBe('850')
+    expect(first.select('[data-open-url]').dataset.openUrl).toBe('https://www.ozon.ru/product/1/')
+
+    const reopened = setup()
+    reopened.shop.v.source = 'ozon'
+    reopened.render()
+    expect(reopened.select('[name="sitePrice"]').value).toBe('799,50')
+    expect(reopened.select('[name="price"]').value).toBe('')
+    localStorage.clear()
+  })
+
   it('подставляет начисления и сохраняет отдельно введенную последнюю милю', () => {
     const { edit, product, render } = setup()
     product.unitExpenses = { commission: 15.1, acquiring: 0, logistics: 140 }

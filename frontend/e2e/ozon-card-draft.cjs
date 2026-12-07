@@ -124,8 +124,26 @@ async function exercise(browser, width, colorScheme) {
     await expect(analogLink).toHaveClass('lnk');
     await analogLink.click();
     await expect.poll(() => page.evaluate(() => window.openedDraftAnalog)).toBe('https://www.ozon.ru/product/101/');
-    await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
+    const addAnalog = research.getByRole('button', { name: 'Добавить данные аналога в черновик' });
+    await page.evaluate(() => {
+      const persist = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, data) {
+        if (key === 'ozon-card-draft-v1' && data.includes('"sku":"101"')) throw new DOMException('Test quota', 'QuotaExceededError');
+        return persist.call(this, key, data);
+      };
+      window.restoreDraftStorage = () => { Storage.prototype.setItem = persist; };
+    });
+    await addAnalog.click();
+    await expect(research.getByRole('status')).toContainText('Не удалось сохранить черновик');
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/101/);
+    await page.evaluate(() => window.restoreDraftStorage());
+    await addAnalog.click();
+    await expect(research.getByRole('status')).toHaveText('Данные аналога сохранены в черновике.');
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
+    const savedAnalogs = editor.getByRole('region', { name: 'Аналоги в черновике' });
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 101' })).toContainText('Учебный бренд');
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 101' })).toContainText('500 ₽');
+    if (output) await savedAnalogs.screenshot({ path: join(output, `ozon-saved-analogs-${width}-${colorScheme}.png`) });
     await editor.getByLabel('Артикул нового товара').fill('NEW-27');
     await editor.getByRole('button', { name: 'Скопировать черновик' }).click();
     await expect(editor.locator('#mk-draft-editor-status')).toContainText('скопирован');
@@ -147,6 +165,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/202/);
     await importPreview.getByRole('button', { name: 'Добавить аналог в источники' }).click();
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Аналог Ozon.*SKU: 202/);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 202' })).toContainText('Сохранена ссылка');
 
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();
@@ -172,6 +191,8 @@ async function exercise(browser, width, colorScheme) {
     if (output) await page.screenshot({ path: join(output, `ozon-card-draft-${width}-${colorScheme}.png`) });
     await page.reload();
     await open();
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 101' })).toHaveCount(1);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 101' })).toContainText('500 ₽');
     await expect(editor.getByLabel('Артикул нового товара')).toHaveValue('NEW-27');
     await expect(editor.getByLabel('Название', { exact: true })).toHaveValue('Название нового товара');
     await page.getByRole('button', { name: 'Как собрать карточку' }).click();
