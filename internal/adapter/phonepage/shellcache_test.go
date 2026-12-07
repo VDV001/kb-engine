@@ -97,7 +97,7 @@ assert.equal(claimed, true);
 assert.equal(cached.size, 3, "the current shell and unrelated scopes are preserved");
 assert.equal(cached.has("dvk-phone-shell:" + scope + ":old"), false);
 assert.ok(fetched.every(url => url.startsWith(scope)));
-for (const path of ["", "app.js", "state.js", "crypto.js", "outbound.js", "style.css", "theme.js",
+for (const path of ["", "app.js", "state.js", "crypto.js", "outbound.js", "choicepanel.js", "style.css", "theme.js",
   "manifest.webmanifest", "fonts/JetBrainsMono-Regular.woff2", "fonts/JetBrainsMono-Bold.woff2"]) {
   assert.ok(fetched.includes(scope + path), "missing asset " + path);
 }

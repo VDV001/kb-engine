@@ -7,6 +7,7 @@
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
 import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
 const POLL_MS = 10_000; // решение 15.11: короткий опрос раз в 10 с
@@ -388,7 +389,7 @@ function memCard(f) {
 function paintChoice(c) {
   const v = c && choiceView(c, st.desk), m = $("model"), s = $("srcs");
   m.hidden = s.hidden = !v;
-  if (!v) { $("pick").hidden = true; return; }
+  if (!v) { closeChoicePanel(); return; }
   const wait = v.pending ? " · ждет окна" : "";
   m.textContent = (v.model || "модель") + wait;
   s.textContent = "Источники · " + v.on + (v.on === v.total ? "" : " из " + v.total) + (v.pending ? " · ждет окна" : "");
@@ -1093,12 +1094,8 @@ $("msgs").addEventListener("click", async (e) => { // «Запомнить о В
     note(err.unauth ? "kb-сервер не пускает телефон: решение сохранено и уйдет, когда пустит." : "Пока не отправлено: " + err.message + ". Уйдет со следующим опросом.");
   }
 });
-// Модель и источники (#657): нажатие открывает ряд выбора, второе — закрывает.
-for (const id of ["model", "srcs"]) $(id).addEventListener("click", () => {
-  const c = st.chats[ui.chat];
-  if (!c) return;
-  $("pick").hidden = !$("pick").hidden;
-  paintChoice(c);
+const closeChoicePanel = bindChoicePanel(document, $("pick"), [$("model"), $("srcs")], () => {
+  paintChoice(st?.chats[ui.chat]);
 });
 $("pick").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-pick-model], [data-pick-src]"), c = st.chats[ui.chat];

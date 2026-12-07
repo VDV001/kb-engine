@@ -395,6 +395,10 @@
           <label>Описание <textarea name="description" maxlength="10000" rows="4"></textarea></label>
           <label>Характеристики и материалы <textarea name="attributes" maxlength="5000" rows="3"></textarea></label>
           <label>Ссылки и примечания к источникам <textarea name="references" maxlength="5000" rows="3"></textarea></label>
+          <label>Выбрать файл аналога Ozon
+            <input type="file" id="mk-draft-import-file" accept=".json">
+          </label>
+          <p role="status" id="mk-draft-import-status"></p>
           <p role="status" id="mk-draft-editor-status"></p>
           <div class="mk-draft-actions"><button class="btn mk-main" type="submit">Скопировать черновик</button></div>
         </form>
@@ -1060,9 +1064,23 @@
     </div>
   </dialog>
 
+  <dialog class="task-guide" id="mk-draft-import-preview" data-esc-own aria-labelledby="mk-draft-import-title">
+    <header class="task-guide-header">
+      <h2 id="mk-draft-import-title">Аналог Ozon для черновика</h2>
+    </header>
+    <div class="task-guide-content">
+      <p id="mk-draft-import-preview-status" role="status"></p>
+      <div class="mk-draft-actions">
+        <button class="btn primary" type="button" id="mk-draft-import-confirm">Добавить аналог в источники</button>
+        <button class="btn" type="button" id="mk-draft-import-cancel" autofocus>Отмена</button>
+      </div>
+    </div>
+  </dialog>
+
   <script src="finsource.js"></script>
   <script src="help.js"></script>
   <script src="chatnote.js"></script>
+  <script src="ozon-analog-extension/handoff.js"></script>
   <script src="marketdraft.js"></script>
   <script src="marketattention.js"></script>
   <script src="app.js"></script>
