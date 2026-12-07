@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "DVK — Сохранить аналог Ozon",
+  "version": "1.0.0",
+  "description": "Сохраняет ссылку на карточку Ozon в файл для черновика DVK.",
+  "permissions": ["activeTab"],
+  "action": {
+    "default_title": "Сохранить аналог Ozon",
+    "default_popup": "popup.html"
+  }
+}

@@ -394,6 +394,16 @@
           <label>Описание <textarea name="description" maxlength="10000" rows="4"></textarea></label>
           <label>Характеристики и материалы <textarea name="attributes" maxlength="5000" rows="3"></textarea></label>
           <label>Ссылки и примечания к источникам <textarea name="references" maxlength="5000" rows="3"></textarea></label>
+          <label>Выбрать файл аналога Ozon
+            <input type="file" id="mk-draft-import-file" accept=".json">
+          </label>
+          <p role="status" id="mk-draft-import-status"></p>
+          <div id="mk-draft-import-preview" hidden>
+            <div class="mk-draft-actions">
+              <button class="btn mk-main" type="button" id="mk-draft-import-confirm">Добавить аналог в источники</button>
+              <button class="btn" type="button" id="mk-draft-import-cancel">Отмена</button>
+            </div>
+          </div>
           <p role="status" id="mk-draft-editor-status"></p>
           <div class="mk-draft-actions"><button class="btn mk-main" type="submit">Скопировать черновик</button></div>
         </form>
@@ -1049,6 +1059,7 @@
   <script src="finsource.js"></script>
   <script src="help.js"></script>
   <script src="chatnote.js"></script>
+  <script src="ozon-analog-extension/handoff.js"></script>
   <script src="marketdraft.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
