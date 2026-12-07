@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 
-const code = readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
+const handoff = readFileSync('../desktop/frontend/ozon-analog-extension/handoff.js', 'utf8')
+const code = handoff + '\n' + readFileSync('../desktop/frontend/marketdraft.js', 'utf8')
 
 function sources() {
   return new Function(code + '\nreturn { draftReadSources, draftEditSources, draftUpsertAnalog, draftFormatSources }')()
@@ -36,7 +37,9 @@ describe('Источники черновика Ozon', () => {
 
 it('загружает ниши и копирует сохранённый аналог без DOM соседнего экрана', async () => {
   const html = readFileSync('../desktop/frontend/index.html', 'utf8')
-  const template = new DOMParser().parseFromString(html, 'text/html').querySelector('#mk-draft')
+  const surface = new DOMParser().parseFromString(html, 'text/html')
+  const template = surface.querySelector('#mk-draft')
+  const preview = surface.querySelector('#mk-draft-import-preview')
   const init = new Function(code + '\nreturn initMarketDraft')()
   const fixture = { niche: 'Одежда', items: [{ sku: '42', title: 'Аналог', price: 500, photos: 4 }] }
   const app = { Connections: vi.fn(), MarketsDraftResearch: vi.fn(async () => fixture) }
@@ -47,7 +50,7 @@ it('загружает ниши и копирует сохранённый ан�
     localStorage.setItem('ozon-card-draft-v1', JSON.stringify({ title: 'Мой черновик', references: 'Ручной источник' }))
     const mount = () => {
       const root = template.cloneNode(true)
-      document.body.replaceChildren(root)
+      document.body.replaceChildren(root, preview.cloneNode(true))
       const controller = init(root, () => app, async () => [], async () => ['Одежда'])
       return { root, controller }
     }

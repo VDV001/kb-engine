@@ -1,11 +1,10 @@
-/* global window, localStorage */
+/* global window, localStorage, ozonCardSKU, ozonCardURL, ozonAnalogFileURL, ozonAnalogFileLimit */
 const draftAnalogPrefix = "Аналог MPStats — ";
+const draftOzonAnalogPrefix = "Аналог Ozon — ";
 
 function draftSKU(raw) {
   return typeof raw === "string" && /^\d{1,18}$/.test(raw) ? raw.replace(/^0+/, "") : "";
 }
-
-function draftAnalogURL(sku) { return `https://www.ozon.ru/product/${sku}/`; }
 
 function draftAnalogFacts(analog) {
   return [
@@ -20,6 +19,7 @@ function draftAnalogData(item, niche, previous = {}) {
   const sku = draftSKU(item.sku);
   if (!sku) return null;
   return {
+    ...(item.source === "ozon" ? { source: "ozon" } : {}),
     sku, title: clean(item.title) || previous.title || `Ozon SKU ${sku}`,
     brand: clean(item.brand) || previous.brand || "",
     seller: clean(item.seller) || previous.seller || "",
@@ -32,7 +32,9 @@ function draftAnalogData(item, niche, previous = {}) {
 function draftSourceLine(entry) {
   if (!entry.analog) return entry.text;
   const analog = entry.analog;
-  return draftAnalogPrefix + [analog.title, `SKU: ${analog.sku}`, draftAnalogFacts(analog), draftAnalogURL(analog.sku)]
+  const prefix = analog.source === "ozon" ? draftOzonAnalogPrefix : draftAnalogPrefix;
+  const title = analog.source === "ozon" ? "" : analog.title;
+  return prefix + [title, `SKU: ${analog.sku}`, draftAnalogFacts(analog), ozonCardURL(analog.sku)]
     .filter(Boolean).join(" · ");
 }
 
@@ -67,6 +69,8 @@ function draftUpsertAnalog(entries, item, niche) {
   const sameSKU = entry => entry.analog ? entry.analog.sku === sku : entry.text.startsWith(draftAnalogPrefix) &&
     draftSKU(/https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/$/.exec(entry.text)?.[1]) === sku;
   const index = entries.findIndex(sameSKU);
+  // A link-only import adds no facts to an existing source for this SKU.
+  if (index >= 0 && item.source === "ozon") return entries;
   const entry = { analog: draftAnalogData(item, niche, entries[index]?.analog) };
   if (index >= 0) return entries.flatMap((current, i) => i === index ? [entry] : sameSKU(current) ? [] : [current]);
   let end = entries.length;
@@ -74,7 +78,7 @@ function draftUpsertAnalog(entries, item, niche) {
   return [...entries.slice(0, end), entry];
 }
 
-function initMarketDraft(root, native, cabinets, loadNiches) {
+function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   const find = (selector) => root.querySelector(selector);
   const own = find("#mk-draft-own");
   const research = find("#mk-draft-research");
@@ -107,19 +111,27 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
     sources = draftReadSources(saved);
     references.value = draftFormatSources(sources);
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
-  function save() {
+  function save(next = sources) {
     try {
       const values = Object.fromEntries(savedFields.map(name => [name, editor.elements.namedItem(name).value]));
       // Keep the text projection readable by builds released before structured sources.
-      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(sources), sources }));
+      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(next), sources: next }));
       editorStatus.textContent = "Черновик сохранён на этом устройстве.";
-    } catch { editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием."; }
+      return true;
+    } catch {
+      editorStatus.textContent = "Не удалось сохранить черновик. Скопируйте его перед закрытием.";
+      return false;
+    }
   }
 
-  function applySources(next) {
+  function applySources(next, { status = editorStatus, persist = false } = {}) {
     const text = draftFormatSources(next);
     if (text.length > references.maxLength) {
-      editorStatus.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
+      status.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
+      return false;
+    }
+    if (persist && !save(next)) {
+      status.textContent = editorStatus.textContent;
       return false;
     }
     sources = next;
@@ -133,18 +145,73 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
   }
 
   function referenceSKU(input) {
-    if (/^\d{1,18}$/.test(input)) return input;
-    try {
-      const url = new URL(input);
-      if (url.protocol === "https:" && ["ozon.ru", "www.ozon.ru"].includes(url.hostname)) {
-        return /^\/product\/(?:[^/]+-)?(\d{1,18})\/?$/.exec(url.pathname)?.[1] || "";
-      }
-    } catch { /* The field also accepts a bare SKU. */ }
-    return "";
+    return /^\d{1,18}$/.test(input) ? input : ozonCardSKU(input);
   }
+
+  const importFile = find("#mk-draft-import-file");
+  const importStatus = find("#mk-draft-import-status");
+  const importPreview = root.ownerDocument.querySelector("#mk-draft-import-preview");
+  const previewStatus = importPreview.querySelector("#mk-draft-import-preview-status");
+  const confirmImport = importPreview.querySelector("#mk-draft-import-confirm");
+  let importSeq = 0, pendingSKU = "";
+
+  function closeImportPreview() {
+    importSeq++;
+    pendingSKU = "";
+    if (importPreview.open) importPreview.close();
+  }
+
+  function previewAnalog(sku) {
+    const normalized = draftSKU(sku);
+    if (!normalized) return;
+    importSeq++;
+    pendingSKU = normalized;
+    importStatus.textContent = "";
+    previewStatus.textContent = `Ozon SKU ${pendingSKU} · ${ozonCardURL(pendingSKU)}`;
+    confirmImport.disabled = false;
+    if (!importPreview.open) importPreview.showModal();
+  }
+
+  importFile.addEventListener("change", async () => {
+    closeImportPreview();
+    const seq = importSeq, file = importFile.files[0];
+    importFile.value = "";
+    importStatus.textContent = "";
+    if (!file) return;
+    try {
+      const url = file.size <= ozonAnalogFileLimit ? ozonAnalogFileURL(await file.text()) : "";
+      if (seq !== importSeq) return;
+      if (!url) {
+        importStatus.textContent = "Выберите файл аналога, сохранённый расширением DVK.";
+        return;
+      }
+      previewAnalog(ozonCardSKU(url));
+    } catch {
+      if (seq === importSeq) importStatus.textContent = "Не удалось прочитать файл аналога.";
+    }
+  });
+
+  importPreview.addEventListener("cancel", event => {
+    event.preventDefault();
+    closeImportPreview();
+  });
+  importPreview.querySelector("#mk-draft-import-cancel").addEventListener("click", closeImportPreview);
+
+  confirmImport.addEventListener("click", () => {
+    if (!importPreview.open || !pendingSKU) return;
+    const next = draftUpsertAnalog(sources, { sku: pendingSKU, source: "ozon" });
+    if (next === sources) {
+      previewStatus.textContent = `Ozon SKU ${pendingSKU} уже есть в источниках.`;
+      confirmImport.disabled = true;
+    } else if (applySources(next, { status: previewStatus, persist: true })) {
+      closeImportPreview();
+      onImported?.();
+    }
+  });
 
   editor.addEventListener("input", event => {
     if (event.target === references) sources = draftEditSources(references.value, sources);
+    else if (!savedFields.includes(event.target.name)) return;
     save();
   });
   editor.addEventListener("submit", async (event) => {
@@ -246,7 +313,7 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
       const li = document.createElement("li"), link = document.createElement("button"), facts = document.createElement("small"), keep = document.createElement("button");
       link.type = "button";
       link.className = "lnk";
-      link.dataset.openUrl = draftAnalogURL(analog.sku);
+      link.dataset.openUrl = ozonCardURL(analog.sku);
       link.dataset.tip = "Открыть на Ozon";
       link.dataset.tipB = "Страница товара на ozon.ru в браузере";
       const arrow = document.createElement("span");
@@ -330,6 +397,7 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
   });
 
   return {
+    previewAnalog,
     async open() {
       const seq = ++openSeq;
       const app = native();
@@ -356,4 +424,19 @@ function initMarketDraft(root, native, cabinets, loadNiches) {
       if (!rows.length) ownStatus.textContent = "Подключите кабинет Ozon Seller в «Подключениях».";
     },
   };
+}
+
+// Subscribe before checking the cold-start inbox. Serial reads keep an older
+// bridge response from replacing a newer preview.
+function watchOzonAnalogPreviews(app, runtime, preview) {
+  if (!app?.TakeOzonAnalogPreview || !runtime) return;
+  let reading = Promise.resolve();
+  function receive() {
+    reading = reading.then(async () => {
+      const sku = await app.TakeOzonAnalogPreview();
+      if (sku) preview(sku);
+    }).catch(error => console.error("Не удалось открыть предпросмотр аналога Ozon", error));
+  }
+  runtime.EventsOn("ozon-analog:preview", receive);
+  receive();
 }

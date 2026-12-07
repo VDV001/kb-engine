@@ -17,9 +17,23 @@ async function exercise(browser, width, colorScheme) {
   try {
     await page.addInitScript(() => {
       window.draftRequests = [];
-      window.open = url => { window.openedDraftAnalog = url; };
+      const listeners = new Map();
+      window.runtime = {
+        EventsOn: (name, callback) => listeners.set(name, callback),
+        BrowserOpenURL: url => { window.openedDraftAnalog = url; },
+      };
+      let pendingPreview = localStorage.getItem("ozon-card-draft-v1") ? '' : '303';
+      window.receiveOzonPreview = sku => {
+        pendingPreview = sku;
+        listeners.get('ozon-analog:preview')();
+      };
       Object.defineProperty(navigator, "clipboard", {value: {writeText: async text => { window.copiedDraft = text; }}});
       window.go = { main: { App: {
+        TakeOzonAnalogPreview: async () => {
+          const sku = pendingPreview;
+          pendingPreview = '';
+          return sku;
+        },
         Sources: async () => ({ sources: [], exclude: [] }),
         Tabs: async () => [],
         Modules: async () => [{ id: 'markets', enabled: true }],
@@ -57,6 +71,21 @@ async function exercise(browser, width, colorScheme) {
       await expect(page.getByRole('heading', { name: 'Новая карточка Ozon' })).toBeVisible();
     };
     await page.goto(site);
+    const importPreview = page.getByRole('dialog', { name: 'Аналог Ozon для черновика' });
+    const draftStorage = () => page.evaluate(() => localStorage.getItem('ozon-card-draft-v1'));
+    await expect(importPreview).toContainText('Ozon SKU 303');
+    await expect(page.locator('#markets-view')).toBeHidden();
+    assert.equal(await draftStorage(), null);
+    await page.keyboard.press('Escape');
+    await expect(importPreview).toBeHidden();
+    assert.equal(await draftStorage(), null);
+    await page.evaluate(() => window.receiveOzonPreview('404'));
+    await expect(importPreview).toContainText('Ozon SKU 404');
+    await expect(page.getByRole('button', { name: 'Отмена', exact: true })).toBeFocused();
+    assert.equal(await draftStorage(), null);
+    await importPreview.getByRole('button', { name: 'Добавить аналог в источники' }).click();
+    await expect(importPreview).toBeHidden();
+    assert.match(await draftStorage(), /"sku":"404"/);
     await open();
     const editor = page.locator('#mk-draft-editor'), own = page.locator('#mk-draft-own'), research = page.locator('#mk-draft-research');
     await editor.getByLabel('Название', { exact: true }).fill('Название нового товара');
@@ -99,7 +128,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Ozon Seller[\s\S]+ozon\.ru\/product\/101/);
     await editor.getByLabel('Артикул нового товара').fill('NEW-27');
     await editor.getByRole('button', { name: 'Скопировать черновик' }).click();
-    await expect(editor.getByRole('status')).toContainText('скопирован');
+    await expect(editor.locator('#mk-draft-editor-status')).toContainText('скопирован');
     const state = await page.evaluate(() => ({ calls: window.draftRequests, clipboard: window.copiedDraft }));
     assert.deepEqual(state.calls, [['seller', 'article', 'OLD-12'], ['seller', 'sku', '1234'], ['99', '', ''], ['', 'Термосы', 'термос']]);
     assert.match(state.clipboard, /Артикул: NEW-27/);
@@ -107,6 +136,17 @@ async function exercise(browser, width, colorScheme) {
     assert.match(state.clipboard, /Тестовый аналог.*SKU: 101.*Бренд: Учебный бренд.*Продавец: Тестовый продавец.*Ниша MPStats: Термосы.*Цена: 500 ₽.*Фото: 3/);
     await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
     assert.equal((await editor.getByLabel('Ссылки и примечания к источникам').inputValue()).match(/product\/101/g)?.length, 1);
+    const handoff = editor.locator('#mk-draft-import-file');
+    await handoff.evaluate(field => {
+      const data = new DataTransfer();
+      data.items.add(new File([JSON.stringify({ version: 1, url: 'https://www.ozon.ru/product/202/' })], 'synthetic.dvk-ozon.json'));
+      field.files = data.files;
+      field.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await expect(importPreview).toBeVisible();
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/202/);
+    await importPreview.getByRole('button', { name: 'Добавить аналог в источники' }).click();
+    await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Аналог Ozon.*SKU: 202/);
 
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();
@@ -137,7 +177,7 @@ async function exercise(browser, width, colorScheme) {
     await page.getByRole('button', { name: 'Как собрать карточку' }).click();
     await expect(page.getByRole('dialog', { name: 'Новая карточка Ozon' })).toContainText('Поля своего товара');
     assert.deepEqual(errors, []);
-    console.log(`${width}px: own SKU and article, MPStats, stale response, draft, copy, reload, help — OK`);
+    console.log(`${width}px: native and file previews, own SKU and article, MPStats, stale response, draft, copy, reload, help — OK`);
   } catch (error) { console.error(errors); throw error; }
   finally { await page.close(); }
 }
