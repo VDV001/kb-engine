@@ -11,7 +11,7 @@ func TestAttentionUsesKnownStockAndLatestCPC(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	load := shopLoad{From: now.AddDate(0, 0, -9), To: now.AddDate(0, 0, -1), At: now,
 		Posts: []markets.OzonPosting{{At: now.AddDate(0, 0, -2), Items: []markets.OzonItem{
-			{SKU: "stock-known", Qty: 20}, {SKU: "stock-missing", Qty: 20},
+			{SKU: "stock-known", Name: "Known stock", Qty: 20}, {SKU: "stock-missing", Name: "Missing stock", Qty: 20},
 		}}},
 		Stock: []markets.OzonStock{{SKU: "stock-known", Qty: 0}},
 	}

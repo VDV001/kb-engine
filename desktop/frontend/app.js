@@ -7521,12 +7521,12 @@ $("#rv-go").addEventListener("click", async () => {
 });
 // Each marketplace remembers its own last section while «Маркеты» is open.
 const MARKET_PANES = {
-  ozon: ["niche", "forecast", "shop", "draft", "ads", "plan", "rivals"],
+  ozon: ["niche", "forecast", "shop", "draft", "attention", "ads", "plan", "rivals"],
   yandex: ["yandex", "yandex-orders", "yandex-stocks"],
   wb: ["wb", "wb-orders", "wb-stocks"],
 };
 const marketSection = new Map();
-function mkTab(id) {
+function mkTab(id, target) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
   if (!market) return;
   marketSection.set(market, id);
@@ -7542,7 +7542,7 @@ function mkTab(id) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") openShop(); else if (id === "ads") openAds(); else if (id === "draft") marketDraft.open(); else if (market === "yandex") {
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(); else if (id === "draft") marketDraft.open(); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
@@ -7882,7 +7882,7 @@ function adsRetryState(action) {
   retry.onclick = action ? () => void action() : null;
 }
 
-async function openAds() {
+async function openAds(target) {
   adsRetryState(null);
   const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
   select.disabled = true;
@@ -7894,11 +7894,11 @@ async function openAds() {
   try {
     const rows = (await app.Connections()).filter((r) => r.kind === "ozon-ads" && r.enabled);
     if (seq !== adsSeq) return;
-    const previous = select.value;
+    const previous = target?.id ?? select.value;
     select.replaceChildren(...rows.map((r) => new Option(r.name, r.id)));
     if (rows.some((r) => r.id === previous)) select.value = previous;
     select.disabled = !rows.length;
-    await adsSelectCabinet();
+    await adsSelectCabinet(target?.sku);
   } catch (err) {
     if (seq !== adsSeq) return;
     note.textContent = errText(err);
@@ -7906,7 +7906,7 @@ async function openAds() {
   }
 }
 
-async function adsSelectCabinet() {
+async function adsSelectCabinet(sku) {
   adsRetryState(null);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
@@ -7924,6 +7924,7 @@ async function adsSelectCabinet() {
     if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
     $("#ads-from").value = report.from;
     $("#ads-to").value = report.to;
+    if (typeof sku === "string") $("#ads-q").value = sku;
     adsRenderReport(report);
   } else {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -8422,13 +8423,14 @@ function shRenderCabinets(rows, selected) {
   select.hidden = rows.length < 2;
   shImportReportButton();
 }
-async function openShop() {
+async function openShop(target) {
   shRender();
-  if (!sh.first) return;
+  if (!sh.first && !target) return;
   sh.first = false;
   const app = native(), { seq, intent } = shLoad;
   const current = () => seq === shLoad.seq && intent === shLoad.intent;
   let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch { /* нет хранилища */ }
+  if (target) p = "ozon:" + target.id;
   if (app?.Connections) {
     const rows = await shCabinets();
     if (!current()) return;
@@ -8443,6 +8445,11 @@ async function openShop() {
       sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
       if ([...$("#sh-cab").options].some((o) => o.value === saved.path)) $("#sh-cab").value = saved.path;
+      if (target) {
+        sh.sel = Math.max(0, saved.products.findIndex((row) => row.sku === target.sku));
+        sh.issue = "";
+        sh.q = $("#sh-q").value = target.sku;
+      }
       shLastLine();
       return shRender();
     }
@@ -10462,4 +10469,5 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
+const marketAttention = initMarketAttention($("#mk-attention"), native, mkTab);
 const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths);
