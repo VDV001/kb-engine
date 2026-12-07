@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.51.3] — 2026-12-07
+
 ### Security
 - Чат DVK открывает публичные ссылки с проверкой адреса при подключении и перенаправлении.
 - Отвязка телефона аннулирует предыдущий снимок реестра доступа.
