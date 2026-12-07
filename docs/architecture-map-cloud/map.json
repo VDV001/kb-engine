@@ -76,7 +76,7 @@
    "layer": "authors",
    "kind": "worker",
    "sources": [
-    ".github/workflows/ci.yml:383"
+    ".github/workflows/ci.yml:416"
    ]
   },
   {
@@ -176,7 +176,7 @@
    "layer": "descriptions",
    "kind": "data",
    "sources": [
-    "deploy/helm/kbengine/values.yaml:16"
+    "deploy/helm/kbengine/values.yaml:22"
    ]
   },
   {
@@ -186,7 +186,7 @@
    "layer": "descriptions",
    "kind": "data",
    "sources": [
-    "deploy/helm/kbengine/templates/deployment.yaml:94"
+    "deploy/helm/kbengine/templates/deployment.yaml:98"
    ]
   },
   {
@@ -256,7 +256,7 @@
    "layer": "cluster",
    "kind": "external",
    "sources": [
-    ".github/workflows/ci.yml:427"
+    ".github/workflows/ci.yml:460"
    ]
   },
   {
@@ -266,7 +266,7 @@
    "layer": "cluster",
    "kind": "service",
    "sources": [
-    "deploy/k8s/base/deployment.yaml:28"
+    "deploy/k8s/base/deployment.yaml:29"
    ]
   },
   {
@@ -276,7 +276,7 @@
    "layer": "cluster",
    "kind": "service",
    "sources": [
-    "deploy/helm/kbengine/templates/deployment.yaml:33"
+    "deploy/helm/kbengine/templates/deployment.yaml:37"
    ]
   },
   {
@@ -286,7 +286,7 @@
    "layer": "cluster",
    "kind": "external",
    "sources": [
-    "deploy/k8s/base/deployment.yaml:51"
+    "deploy/k8s/base/deployment.yaml:53"
    ]
   },
   {
@@ -462,8 +462,8 @@
      "from": "k8s-deployment",
      "to": "pod",
      "call": "образ ghcr.io/vdv001/kb-engine:latest, args serve --addr=:8080 --allow-open",
-     "detail": "deploy/k8s/base/deployment.yaml:28 — бинарь по умолчанию слушает 127.0.0.1, а внутри контейнера это значит, что Service не достает до него ничего. Расширение привязки — решение человека, поэтому оно написано аргументом, а не подставлено умолчанием",
-     "source": "deploy/k8s/base/deployment.yaml:28",
+     "detail": "deploy/k8s/base/deployment.yaml:29 — бинарь по умолчанию слушает 127.0.0.1, а внутри контейнера это значит, что Service не достает до него ничего. Расширение привязки — решение человека, поэтому оно написано аргументом, а не подставлено умолчанием",
+     "source": "deploy/k8s/base/deployment.yaml:29",
      "symbol": "image",
      "unverified": false
     },
@@ -472,8 +472,8 @@
      "from": "pod",
      "to": "k8s-configmap",
      "call": "volumeMounts /data readOnly",
-     "detail": "deploy/k8s/base/deployment.yaml:80 монтирует каталог только на чтение, и корневая ФС контейнера тоже только на чтение — писать движку в кластере некуда, а он в кластере и не пишет: каждая запись идет через CLI на машине владельца",
-     "source": "deploy/k8s/base/deployment.yaml:80",
+     "detail": "deploy/k8s/base/deployment.yaml:82 монтирует каталог только на чтение, и корневая ФС контейнера тоже только на чтение — писать движку в кластере некуда, а он в кластере и не пишет: каждая запись идет через CLI на машине владельца",
+     "source": "deploy/k8s/base/deployment.yaml:82",
      "symbol": "volumeMounts",
      "unverified": false
     },
@@ -482,8 +482,8 @@
      "from": "kubelet",
      "to": "srv-healthz",
      "call": "livenessProbe httpGet /healthz",
-     "detail": "deploy/k8s/base/deployment.yaml:51 — процесс отвечает. Рестарт помогает, поэтому этот эндпоинт ведет liveness",
-     "source": "deploy/k8s/base/deployment.yaml:51",
+     "detail": "deploy/k8s/base/deployment.yaml:53 — процесс отвечает. Рестарт помогает, поэтому этот эндпоинт ведет liveness",
+     "source": "deploy/k8s/base/deployment.yaml:53",
      "symbol": "livenessProbe",
      "unverified": false
     },
@@ -492,8 +492,8 @@
      "from": "kubelet",
      "to": "srv-readyz",
      "call": "readinessProbe httpGet /readyz",
-     "detail": "deploy/k8s/base/deployment.yaml:58 — каталог разобран. Рестарт НЕ помогает: негодный каталог вернется негодным, поэтому под выводится из Service и остается жить, чтобы причину можно было прочитать на эндпоинте, а не выковыривать из падающего по кругу контейнера. Замерено, а не предположено: на испорченном каталоге /healthz отвечает 200, /readyz — 503 с текстом ошибки разбора",
-     "source": "deploy/k8s/base/deployment.yaml:58",
+     "detail": "deploy/k8s/base/deployment.yaml:60 — каталог разобран. Рестарт НЕ помогает: негодный каталог вернется негодным, поэтому под выводится из Service и остается жить, чтобы причину можно было прочитать на эндпоинте, а не выковыривать из падающего по кругу контейнера. Замерено, а не предположено: на испорченном каталоге /healthz отвечает 200, /readyz — 503 с текстом ошибки разбора",
+     "source": "deploy/k8s/base/deployment.yaml:60",
      "symbol": "readinessProbe",
      "unverified": false
     },
@@ -560,8 +560,8 @@
      "from": "helm-chart",
      "to": "helm-values",
      "call": "values.yaml + --set",
-     "detail": "deploy/helm/kbengine/values.yaml:16 — раздел catalog решает, откуда каталог возьмется: из ConfigMap, из чужого ConfigMap или из бакета. Манифестам такое решение недоступно вовсе",
-     "source": "deploy/helm/kbengine/values.yaml:16",
+     "detail": "deploy/helm/kbengine/values.yaml:22 — раздел catalog решает, откуда каталог возьмется: из ConfigMap, из чужого ConfigMap или из бакета. Манифестам такое решение недоступно вовсе",
+     "source": "deploy/helm/kbengine/values.yaml:22",
      "symbol": "catalog",
      "unverified": false
     },
@@ -570,8 +570,8 @@
      "from": "helm-values",
      "to": "helm-deployment",
      "call": "шаблонизация Deployment",
-     "detail": "deploy/helm/kbengine/templates/deployment.yaml:94 подставляет образ из values, а при пустом теге откатывается на appVersion чарта — так две версии не расходятся в разногласие",
-     "source": "deploy/helm/kbengine/templates/deployment.yaml:94",
+     "detail": "deploy/helm/kbengine/templates/deployment.yaml:98 подставляет образ из values, а при пустом теге откатывается на appVersion чарта — так две версии не расходятся в разногласие",
+     "source": "deploy/helm/kbengine/templates/deployment.yaml:98",
      "symbol": "image",
      "unverified": false
     },
@@ -580,8 +580,8 @@
      "from": "helm-deployment",
      "to": "pod",
      "call": "тот же под, что и у манифестов",
-     "detail": "deploy/helm/kbengine/templates/deployment.yaml:113 повторяет пробы. Именно эта пара описаний и расходится молча — отсюда гейт соответствия",
-     "source": "deploy/helm/kbengine/templates/deployment.yaml:113",
+     "detail": "deploy/helm/kbengine/templates/deployment.yaml:120 повторяет пробы. Именно эта пара описаний и расходится молча — отсюда гейт соответствия",
+     "source": "deploy/helm/kbengine/templates/deployment.yaml:120",
      "symbol": "livenessProbe",
      "unverified": false
     },
@@ -628,8 +628,8 @@
      "from": "gate-parity",
      "to": "helm-deployment",
      "call": "kubectl get deployment helm/kbengine -o json",
-     "detail": "Оба описания подняты в одном кластере, в разных пространствах имен: .github/workflows/ci.yml:448 сравнивает то, что ДОЕХАЛО, а не то, что написано. Текст у них разный по устройству, спецификация пода обязана совпадать",
-     "source": ".github/workflows/ci.yml:634",
+     "detail": "Оба описания подняты в одном кластере, в разных пространствах имен: .github/workflows/ci.yml:481 сравнивает то, что ДОЕХАЛО, а не то, что написано. Текст у них разный по устройству, спецификация пода обязана совпадать",
+     "source": ".github/workflows/ci.yml:670",
      "symbol": "deploy-parity",
      "unverified": false
     },
@@ -656,8 +656,8 @@
      "from": "ci",
      "to": "overlay-negative",
      "call": "kubectl apply -k deploy/k8s/overlays/ci-negative -n negative",
-     "detail": ".github/workflows/ci.yml:582 применяет наложение, которое ОБЯЗАНО провалиться. Без него зеленая джоба доказывает только то, что джоба умеет быть зеленой",
-     "source": ".github/workflows/ci.yml:761",
+     "detail": ".github/workflows/ci.yml:618 применяет наложение, которое ОБЯЗАНО провалиться. Без него зеленая джоба доказывает только то, что джоба умеет быть зеленой",
+     "source": ".github/workflows/ci.yml:798",
      "symbol": "negative",
      "unverified": false
     },
@@ -706,8 +706,8 @@
      "from": "ci",
      "to": "kind",
      "call": "rollout status обязан вернуть ошибку",
-     "detail": ".github/workflows/ci.yml:584 переворачивает условие: если выкатка ЗАВЕРШИЛАСЬ с неразбираемым каталогом, джоба падает сама и говорит, что контроль не сработал",
-     "source": ".github/workflows/ci.yml:764",
+     "detail": ".github/workflows/ci.yml:620 переворачивает условие: если выкатка ЗАВЕРШИЛАСЬ с неразбираемым каталогом, джоба падает сама и говорит, что контроль не сработал",
+     "source": ".github/workflows/ci.yml:801",
      "symbol": "rollout",
      "unverified": false
     }
@@ -724,8 +724,8 @@
      "from": "ci",
      "to": "s3-test",
      "call": "kubectl apply -f deploy/k8s/test/s3.yaml",
-     "detail": "versitygw стоит вместо S3: тот же API, никакого счета в облаке. Поднимается в том же кластере. MinIO стоял здесь до октября 2026, пока его образы не убрали с Docker Hub — .github/workflows/ci.yml:642",
-     "source": ".github/workflows/ci.yml:642",
+     "detail": "versitygw стоит вместо S3: тот же API, никакого счета в облаке. Поднимается в том же кластере. MinIO стоял здесь до октября 2026, пока его образы не убрали с Docker Hub — .github/workflows/ci.yml:678",
+     "source": ".github/workflows/ci.yml:678",
      "symbol": "s3.yaml",
      "unverified": false
     },
@@ -734,8 +734,8 @@
      "from": "ci",
      "to": "s3-catalog",
      "call": "aws s3 cp big-catalog.json → бакет",
-     "detail": ".github/workflows/ci.yml:676 кладет объект в бакет. Содержимое выдумано целиком, а РАЗМЕР настоящий — 1,72 МиБ, и джоба отдельной строкой требует, чтобы он превышал потолок ConfigMap в 1 048 576 байт, иначе проверка не про то",
-     "source": ".github/workflows/ci.yml:676",
+     "detail": ".github/workflows/ci.yml:712 кладет объект в бакет. Содержимое выдумано целиком, а РАЗМЕР настоящий — 1,72 МиБ, и джоба отдельной строкой требует, чтобы он превышал потолок ConfigMap в 1 048 576 байт, иначе проверка не про то",
+     "source": ".github/workflows/ci.yml:712",
      "symbol": "aws",
      "unverified": false
     },
@@ -744,8 +744,8 @@
      "from": "ci",
      "to": "helm-values",
      "call": "helm install --set catalog.source=s3",
-     "detail": "deploy/helm/kbengine/values.yaml:16 — переключатель источника каталога. Манифесты kustomize так не умеют, и это единственное, ради чего чарт существует отдельно",
-     "source": "deploy/helm/kbengine/values.yaml:16",
+     "detail": "deploy/helm/kbengine/values.yaml:22 — переключатель источника каталога. Манифесты kustomize так не умеют, и это единственное, ради чего чарт существует отдельно",
+     "source": "deploy/helm/kbengine/values.yaml:22",
      "symbol": "catalog",
      "unverified": false
     },
@@ -754,8 +754,8 @@
      "from": "helm-values",
      "to": "init-fetch",
      "call": "initContainers: fetch-catalog",
-     "detail": "deploy/helm/kbengine/templates/deployment.yaml:33 — init-контейнер отрабатывает ДО движка, поэтому движок не знает ни про какой S3 и остается тем же бинарем, что и локально",
-     "source": "deploy/helm/kbengine/templates/deployment.yaml:33",
+     "detail": "deploy/helm/kbengine/templates/deployment.yaml:37 — init-контейнер отрабатывает ДО движка, поэтому движок не знает ни про какой S3 и остается тем же бинарем, что и локально",
+     "source": "deploy/helm/kbengine/templates/deployment.yaml:37",
      "symbol": "initContainers",
      "unverified": false
     },
@@ -764,8 +764,8 @@
      "from": "init-fetch",
      "to": "s3-catalog",
      "call": "rclone copyto :s3,…:<бакет>/<ключ> /data/catalog.json",
-     "detail": "deploy/helm/kbengine/templates/deployment.yaml:50 забирает объект. Ключи приходят из секрета, а не из values: значение, попавшее в values, попадает и в helm get values",
-     "source": "deploy/helm/kbengine/templates/deployment.yaml:50",
+     "detail": "deploy/helm/kbengine/templates/deployment.yaml:54 забирает объект. Ключи приходят из секрета, а не из values: значение, попавшее в values, попадает и в helm get values",
+     "source": "deploy/helm/kbengine/templates/deployment.yaml:54",
      "symbol": "copyto",
      "unverified": false
     },
@@ -774,8 +774,8 @@
      "from": "init-fetch",
      "to": "pod",
      "call": "/data/catalog.json готов к старту движка",
-     "detail": "Тот же путь, что и у ConfigMap в deploy/k8s/base/deployment.yaml:80 — движок читает /data и не различает, кто положил туда файл",
-     "source": "deploy/k8s/base/deployment.yaml:80",
+     "detail": "Тот же путь, что и у ConfigMap в deploy/k8s/base/deployment.yaml:82 — движок читает /data и не различает, кто положил туда файл",
+     "source": "deploy/k8s/base/deployment.yaml:82",
      "symbol": "volumeMounts",
      "unverified": false
     },
@@ -784,8 +784,8 @@
      "from": "ci",
      "to": "srv-stats",
      "call": "число записей обязано совпасть с объектом",
-     "detail": ".github/workflows/ci.yml:537 сверяет по СЧЕТУ, а не по «оно ответило»: движок должен отдавать именно тот объект, который вышел из бакета, запись в запись",
-     "source": ".github/workflows/ci.yml:702",
+     "detail": ".github/workflows/ci.yml:570 сверяет по СЧЕТУ, а не по «оно ответило»: движок должен отдавать именно тот объект, который вышел из бакета, запись в запись",
+     "source": ".github/workflows/ci.yml:739",
      "symbol": "curl",
      "unverified": false
     }
@@ -872,8 +872,8 @@
      "from": "ci",
      "to": "prometheus",
      "call": "контроль: выдуманная метрика обязана вернуть пусто",
-     "detail": ".github/workflows/ci.yml:545 спрашивает kbengine_invented_metric и требует ноль рядов. Без этого запрос настоящей метрики доказывал бы только то, что API Prometheus отвечает",
-     "source": ".github/workflows/ci.yml:751",
+     "detail": ".github/workflows/ci.yml:578 спрашивает kbengine_invented_metric и требует ноль рядов. Без этого запрос настоящей метрики доказывал бы только то, что API Prometheus отвечает",
+     "source": ".github/workflows/ci.yml:788",
      "symbol": "kbengine_invented_metric",
      "unverified": false
     }
@@ -961,7 +961,7 @@
      "to": "localstack",
      "call": "прогон против LocalStack, а не против настоящего AWS",
      "detail": ".github/workflows/ci.yml:224 поднимает localstack/localstack:4.14 — линейка 4.x последняя бесплатная, а тег latest уже платный. Настоящий AWS не трогался ни разу, и это записано в разделе «чего карта не знает»",
-     "source": ".github/workflows/ci.yml:393",
+     "source": ".github/workflows/ci.yml:426",
      "symbol": "localstack",
      "unverified": false
     }
@@ -998,8 +998,8 @@
      "from": "k8s-base",
      "to": "ghcr",
      "call": "ghcr.io/vdv001/kb-engine:latest",
-     "detail": "deploy/k8s/base/deployment.yaml:28 — в настоящем развертывании берется последний ВЫПУЩЕННЫЙ образ",
-     "source": "deploy/k8s/base/deployment.yaml:28",
+     "detail": "deploy/k8s/base/deployment.yaml:29 — в настоящем развертывании берется последний ВЫПУЩЕННЫЙ образ",
+     "source": "deploy/k8s/base/deployment.yaml:29",
      "symbol": "image",
      "unverified": false
     },
@@ -1028,8 +1028,8 @@
      "from": "ci",
      "to": "kind",
      "call": "kind load docker-image kbengine:ci",
-     "detail": ".github/workflows/ci.yml:407 загружает образ в кластер. Кластер тянет по имени, а kbengine:ci существует только в демоне docker самого раннера — без этой строки под висит в ImagePullBackOff",
-     "source": ".github/workflows/ci.yml:574",
+     "detail": ".github/workflows/ci.yml:440 загружает образ в кластер. Кластер тянет по имени, а kbengine:ci существует только в демоне docker самого раннера — без этой строки под висит в ImagePullBackOff",
+     "source": ".github/workflows/ci.yml:610",
      "symbol": "docker-image",
      "unverified": false
     },
@@ -1038,8 +1038,8 @@
      "from": "kind",
      "to": "pod",
      "call": "выкатка с образом из ветки",
-     "detail": ".github/workflows/ci.yml:411 применяет наложение и ждет завершения выкатки. Это первый день, когда отгружаемый образ вообще ЗАПУСКАЕТСЯ в проверке, а не только собирается и сканируется",
-     "source": ".github/workflows/ci.yml:578",
+     "detail": ".github/workflows/ci.yml:444 применяет наложение и ждет завершения выкатки. Это первый день, когда отгружаемый образ вообще ЗАПУСКАЕТСЯ в проверке, а не только собирается и сканируется",
+     "source": ".github/workflows/ci.yml:614",
      "symbol": "kubectl",
      "unverified": false
     }
@@ -1072,7 +1072,7 @@
    "zone": "Kubernetes",
    "title": "Отгружаемый образ никто не запускал",
    "detail": "Джоба docker образ только собирала и сканировала, а выпуски проверялись на скачанном бинаре. То есть контейнер как контейнер не поднимался в проверке ни разу.",
-   "evidence": "Джоба k8s поднимает kind и читает живой маршрут — .github/workflows/ci.yml:389",
+   "evidence": "Джоба k8s поднимает kind и читает живой маршрут — .github/workflows/ci.yml:422",
    "severity": "high",
    "status": "закрыто",
    "fix": "kind в CI + чтение маршрута по телу + отрицательный контроль"
@@ -1082,7 +1082,7 @@
    "zone": "Kubernetes",
    "title": "Одна проба на две разные поломки",
    "detail": "Процесс и данные отказывают порознь, и Kubernetes обязан реагировать на них по-разному. Одна проба на оба случая либо перезапускает под с негодным каталогом по кругу, либо оставляет мертвый процесс в обслуживании.",
-   "evidence": "Замерено: на испорченном каталоге /healthz отвечает 200 при /readyz 503 — deploy/k8s/base/deployment.yaml:51",
+   "evidence": "Замерено: на испорченном каталоге /healthz отвечает 200 при /readyz 503 — deploy/k8s/base/deployment.yaml:53",
    "severity": "medium",
    "status": "закрыто",
    "fix": "liveness на /healthz, readiness на /readyz"
@@ -1102,7 +1102,7 @@
    "zone": "Гейты",
    "title": "Проверка отсутствия зеленая, когда отсутствует ВСЕ",
    "detail": "Тест вида «такого не должно быть» проходит и тогда, когда предмета нет вовсе — то есть в одиночку он не свидетель. Ловится только подсадкой того, что проверка обязана поймать.",
-   "evidence": "Контроль выдуманной метрики требует ноль рядов ПРИ живой настоящей — .github/workflows/ci.yml:545",
+   "evidence": "Контроль выдуманной метрики требует ноль рядов ПРИ живой настоящей — .github/workflows/ci.yml:578",
    "severity": "medium",
    "status": "правило",
    "fix": "рядом с проверкой отсутствия держать проверку присутствия"
@@ -1122,7 +1122,7 @@
    "zone": "Terraform",
    "title": "Между OpenTofu и Terraform не переносится не только lock",
    "detail": "Каталог .terraform несет конфигурацию backend, записанную OpenTofu, а lock называет registry.opentofu.org там, где Terraform ждет registry.terraform.io. Перенос падает на обоих.",
-   "evidence": ".github/workflows/ci.yml:379 — перед прогоном Terraform убираются оба",
+   "evidence": ".github/workflows/ci.yml:412 — перед прогоном Terraform убираются оба",
    "severity": "low",
    "status": "обойдено",
    "fix": "rm -rf .terraform .terraform.lock.hcl между инструментами"
