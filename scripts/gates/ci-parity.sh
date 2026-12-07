@@ -43,13 +43,15 @@ TABLE=(
 	"ci.yml:ci-parity|local|самопроверка этого гейта и сверка состава"
 	"ci.yml:arch-map|local|самопроверка валидатора карт и он сам"
 	"ci.yml:capabilities|local|самопроверка гейта таблицы возможностей и сверка с README"
-	"ci.yml:govulncheck|local|govulncheck по всем пакетам"
+	"ci.yml:govulncheck|local|govulncheck по всем пакетам ядра"
+	"ci.yml:govulncheck-desktop|local|govulncheck отдельного модуля DVK для Windows и macOS (нужен macOS SDK)"
 	"ci.yml:gitleaks|local|gitleaks по всей истории"
 	"ci.yml:offline|local|самопроверка гейта прогона без сети и он сам (нужен докер)"
 	"ci.yml:docker|local|сборка образа, verify-claims и скан trivy той же версии, что в CI (нужен докер; образ здесь arm64, в CI amd64: модули Go те же, пакеты ОС и размер могут отличаться; без скана — TRIVY_SKIP=1)"
 	"ci.yml:terraform|absent|нет opentofu и tflint, а джоба поднимает LocalStack в докере"
 	"ci.yml:k8s|absent|нужен kind (только через nix-shell -p kind), джоба поднимает кластер"
-	"codeql.yml:analyze|absent|нужен CodeQL CLI, на машине его нет"
+	"codeql.yml:analyze|absent|для Go нужен CodeQL CLI, на машине его нет"
+	"codeql.yml:analyze-web|absent|для JavaScript и TypeScript нужен CodeQL CLI, на машине его нет"
 	"dependabot-auto-merge.yml:auto-merge|n/a|автомерж обновлений бота, изменения не проверяет"
 	"release.yml:goreleaser|n/a|сборка выпуска по тегу"
 	"release.yml:docker|n/a|публикация образа выпуска"
@@ -175,6 +177,20 @@ run_job() {
 		;;
 	ci.yml:govulncheck)
 		go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+		;;
+	ci.yml:govulncheck-desktop)
+		(
+			if [[ $(go env GOHOSTOS) != darwin ]]; then
+				echo "  ✘ для desktop-скана с macOS SDK нужен Mac"
+				exit 1
+			fi
+			scan_bin_dir=$(mktemp -d)
+			trap 'rm -rf "$scan_bin_dir"' EXIT
+			GOBIN="$scan_bin_dir" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+			cd desktop
+			GOOS=windows GOARCH=amd64 CGO_ENABLED=0 "$scan_bin_dir/govulncheck" -tags desktop,production ./...
+			GOOS=darwin CGO_ENABLED=1 "$scan_bin_dir/govulncheck" -tags desktop,production ./...
+		)
 		;;
 	ci.yml:gitleaks)
 		gitleaks git --no-banner --redact --exit-code 1 .
