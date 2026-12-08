@@ -81,13 +81,14 @@ func readCSV(path string, withLines bool) ([][]string, []int, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	sep := delimiter(b)
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(b) {
 		if b, err = charmap.Windows1251.NewDecoder().Bytes(b); err != nil {
 			return nil, nil, err
 		}
 	}
-	r := csvReader(bytes.NewReader(b), delimiter(b))
+	r := csvReader(bytes.NewReader(b), sep)
 	if !withLines {
 		rows, err := r.ReadAll()
 		return rows, nil, err
@@ -119,7 +120,8 @@ const (
 // ponytail: одна таблица с устойчивой шириной в начале файла. Для неоднозначной
 // выгрузки с несколькими таблицами понадобится явный выбор диалекта.
 func delimiter(b []byte) rune {
-	sample := b[:min(len(b), sniffBytes)]
+	// Sample the original bytes in both readers, before Windows-1251 decoding.
+	sample := bytes.TrimPrefix(b[:min(len(b), sniffBytes)], []byte("\xef\xbb\xbf"))
 	if sep, found := detectDelimiter(sample, false); found {
 		return sep
 	}
@@ -182,6 +184,7 @@ func Rows(path string) iter.Seq2[[]string, error] {
 			yield(nil, err)
 			return
 		}
+		sep := delimiter(head)
 		if bom := []byte("\xef\xbb\xbf"); bytes.HasPrefix(head, bom) {
 			_, _ = br.Discard(len(bom)) // в буфере: Discard не читает файл и не падает
 			head = head[len(bom):]
@@ -190,7 +193,7 @@ func Rows(path string) iter.Seq2[[]string, error] {
 		if !utf8Head(head) {
 			src = charmap.Windows1251.NewDecoder().Reader(br)
 		}
-		r := csvReader(src, delimiter(head))
+		r := csvReader(src, sep)
 		for {
 			row, err := r.Read()
 			if errors.Is(err, io.EOF) {
