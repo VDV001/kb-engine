@@ -81,6 +81,11 @@ func TestCSVLegacySemicolonReportsStillRead(t *testing.T) {
 			body: "Отчёт, март, склад №1\nАртикул;Себестоимость\nA;12,50\nB;13,50\n",
 			want: [][]string{{"Отчёт, март, склад №1"}, {"Артикул", "Себестоимость"}, {"A", "12,50"}, {"B", "13,50"}},
 		},
+		{
+			name: "decimal commas after a report title with an optional comment column",
+			body: "Отчёт, март\nАртикул;Себестоимость;Комментарий\nA;12,50;ok\nB;13,50\n",
+			want: [][]string{{"Отчёт, март"}, {"Артикул", "Себестоимость", "Комментарий"}, {"A", "12,50", "ok"}, {"B", "13,50"}},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
