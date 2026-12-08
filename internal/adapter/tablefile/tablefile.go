@@ -114,28 +114,32 @@ const (
 	sniffBytes   = 64 << 10
 )
 
-// delimiter looks for a recurring multi-column shape in a bounded sample.
+// delimiter compares multi-column records in a bounded sample.
 // Строгий разбор пробного диалекта не считывает разделители внутри кавычек;
-// название отчета и короткие строки не должны перевешивать таблицу.
-// ponytail: одна таблица с устойчивой шириной в начале файла. Для неоднозначной
+// пролог без колонок не учитывается, строки разной ширины разрешены.
+// ponytail: одна таблица в первых 64 КиБ и 10 записях. Для неоднозначной
 // выгрузки с несколькими таблицами понадобится явный выбор диалекта.
 func delimiter(b []byte) rune {
 	// Sample the original bytes in both readers, before Windows-1251 decoding.
 	sample := bytes.TrimPrefix(b[:min(len(b), sniffBytes)], []byte("\xef\xbb\xbf"))
-	if sep, found := detectDelimiter(sample, false); found {
-		return sep
+	strictSep, strictRows := detectDelimiter(sample, false)
+	if strictRows > 1 {
+		return strictSep
 	}
-	// Старые выгрузки с кавычками в незаключенных полях читаются как раньше.
-	sep, _ := detectDelimiter(sample, true)
-	return sep
+	// Один многоколоночный пролог не перевешивает старую выгрузку
+	// с кавычками в незаключенных полях.
+	if lazySep, lazyRows := detectDelimiter(sample, true); lazyRows > strictRows {
+		return lazySep
+	}
+	return strictSep
 }
 
-func detectDelimiter(sample []byte, lazyQuotes bool) (rune, bool) {
+func detectDelimiter(sample []byte, lazyQuotes bool) (rune, int) {
 	best, bestRows, bestWidth := ',', 0, 1
 	for _, sep := range []rune{'\t', ';', ','} {
 		r := csv.NewReader(bytes.NewReader(sample))
 		r.Comma, r.FieldsPerRecord, r.LazyQuotes = sep, -1, lazyQuotes
-		frequencies := map[int]int{}
+		rows, widest := 0, 1
 		for range sniffRecords {
 			record, err := r.Read()
 			// After a parse error the next physical line can still belong to
@@ -143,18 +147,16 @@ func detectDelimiter(sample []byte, lazyQuotes bool) (rune, bool) {
 			if err != nil {
 				break
 			}
-			width := len(record)
-			if width < 2 {
-				continue
-			}
-			frequencies[width]++
-			rows := frequencies[width]
-			if rows > bestRows || rows == bestRows && width > bestWidth {
-				best, bestRows, bestWidth = sep, rows, width
+			if len(record) > 1 {
+				rows++
+				widest = max(widest, len(record))
 			}
 		}
+		if rows > bestRows || rows == bestRows && widest > bestWidth {
+			best, bestRows, bestWidth = sep, rows, widest
+		}
 	}
-	return best, bestRows > 0
+	return best, bestRows
 }
 
 func csvReader(source io.Reader, sep rune) *csv.Reader {
