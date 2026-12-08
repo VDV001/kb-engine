@@ -87,10 +87,7 @@ func readCSV(path string, withLines bool) ([][]string, []int, error) {
 			return nil, nil, err
 		}
 	}
-	r := csv.NewReader(bytes.NewReader(b))
-	r.Comma = delimiter(b)
-	r.FieldsPerRecord = -1 // у строк итога и заголовка отчета колонок меньше
-	r.LazyQuotes = true
+	r := csvReader(bytes.NewReader(b), delimiter(b))
 	if !withLines {
 		rows, err := r.ReadAll()
 		return rows, nil, err
@@ -111,32 +108,58 @@ func readCSV(path string, withLines bool) ([][]string, []int, error) {
 	}
 }
 
-// sniffLines — сколько строк сверху смотреть, решая разделитель: над таблицей
-// бывает название отчета без разделителей (живая проверка #580).
-const sniffLines = 10
+const (
+	sniffRecords = 10
+	sniffBytes   = 64 << 10
+)
 
-// delimiter picks the separator by the first lines: табуляция, точка с
-// запятой, иначе запятая. Запятая в тексте не решает: она есть и в названиях.
+// delimiter looks for a recurring multi-column shape in a bounded sample.
+// Строгий разбор пробного диалекта не считывает разделители внутри кавычек;
+// название отчета и короткие строки не должны перевешивать таблицу.
+// ponytail: одна таблица с устойчивой шириной в начале файла. Для неоднозначной
+// выгрузки с несколькими таблицами понадобится явный выбор диалекта.
 func delimiter(b []byte) rune {
-	var tab, semi bool
-	for i, line := range bytes.SplitN(b, []byte("\n"), sniffLines+1) {
-		if i == sniffLines {
-			break
-		}
-		tab = tab || bytes.ContainsRune(line, '\t')
-		semi = semi || bytes.ContainsRune(line, ';')
+	sample := b[:min(len(b), sniffBytes)]
+	if sep, found := detectDelimiter(sample, false); found {
+		return sep
 	}
-	switch {
-	case tab:
-		return '\t'
-	case semi:
-		return ';'
-	}
-	return ','
+	// Старые выгрузки с кавычками в незаключенных полях читаются как раньше.
+	sep, _ := detectDelimiter(sample, true)
+	return sep
 }
 
-// sniffBytes — сколько байт сверху пробовать на кодировку и разделитель.
-const sniffBytes = 64 << 10
+func detectDelimiter(sample []byte, lazyQuotes bool) (rune, bool) {
+	best, bestRows, bestWidth := ',', 0, 1
+	for _, sep := range []rune{'\t', ';', ','} {
+		r := csv.NewReader(bytes.NewReader(sample))
+		r.Comma, r.FieldsPerRecord, r.LazyQuotes = sep, -1, lazyQuotes
+		frequencies := map[int]int{}
+		for range sniffRecords {
+			record, err := r.Read()
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			width := len(record)
+			if err != nil || width < 2 {
+				continue
+			}
+			frequencies[width]++
+			rows := frequencies[width]
+			if rows > bestRows || rows == bestRows && width > bestWidth {
+				best, bestRows, bestWidth = sep, rows, width
+			}
+		}
+	}
+	return best, bestRows > 0
+}
+
+func csvReader(source io.Reader, sep rune) *csv.Reader {
+	r := csv.NewReader(source)
+	r.Comma = sep
+	r.FieldsPerRecord = -1 // у строк итога и заголовка отчета колонок меньше
+	r.LazyQuotes = true
+	return r
+}
 
 // Rows streams a csv row by row without the MaxBytes limit: выгрузка MPStats
 // «Товары категории» весит 650-800 МБ (живая проверка #580). Кодировку и
@@ -167,10 +190,7 @@ func Rows(path string) iter.Seq2[[]string, error] {
 		if !utf8Head(head) {
 			src = charmap.Windows1251.NewDecoder().Reader(br)
 		}
-		r := csv.NewReader(src)
-		r.Comma = delimiter(head)
-		r.FieldsPerRecord = -1
-		r.LazyQuotes = true
+		r := csvReader(src, delimiter(head))
 		for {
 			row, err := r.Read()
 			if errors.Is(err, io.EOF) {
