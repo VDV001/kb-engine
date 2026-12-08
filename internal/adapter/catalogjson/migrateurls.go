@@ -2,6 +2,7 @@ package catalogjson
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/daniil/kb-engine/internal/domain"
@@ -19,6 +20,8 @@ type URLChange struct {
 //
 // With apply=false nothing is written and the returned list is the plan. The
 // address is what an entry is, so the caller shows the result before it runs.
+// If stripping tracking would create duplicate addresses, either mode reports
+// every collision and leaves the catalog unchanged.
 func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 	members, entries, err := readEntries(path)
 	if err != nil {
@@ -26,6 +29,7 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 	}
 
 	var changes []URLChange
+	idsByTarget := make(map[string][]int)
 	for i, raw := range entries {
 		var head struct {
 			ID    int    `json:"id"`
@@ -36,6 +40,9 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 			return nil, fmt.Errorf("parse entry: %w", err)
 		}
 		cleaned := domain.StripTrackingParams(head.URL)
+		if cleaned != "" {
+			idsByTarget[cleaned] = append(idsByTarget[cleaned], head.ID)
+		}
 		if cleaned == head.URL {
 			continue
 		}
@@ -54,6 +61,18 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 			return nil, err
 		}
 		entries[i] = obj
+	}
+
+	var conflicts []error
+	for _, change := range changes {
+		ids := idsByTarget[change.To]
+		if len(ids) > 1 {
+			conflicts = append(conflicts, fmt.Errorf("%q: ID %v", change.To, ids))
+			delete(idsByTarget, change.To)
+		}
+	}
+	if len(conflicts) > 0 {
+		return nil, fmt.Errorf("коллизии после нормализации (каталог не изменён):\n%w", errors.Join(conflicts...))
 	}
 
 	if !apply || len(changes) == 0 {
