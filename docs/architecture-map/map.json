@@ -1826,7 +1826,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.Load(catalogPath)",
-          "detail": "cmd/kbengine/add.go:81 — локальная команда читает реальный путь под тем же замком, который удерживает при планировании и записи",
+          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:366. Локальная команда читает реальный путь под тем же замком, который удерживает при планировании и записи",
           "source": "internal/adapter/catalogjson/catalog.go:366",
           "unverified": false
         },
@@ -1853,7 +1853,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.AppendEntries(catalogPath, added)",
-          "detail": "cmd/kbengine/add.go:89 — AppendEntries пишет по тому же пути, который команда прочитала под замком. Обновление сохраняет поля file и version и делает снимок до замены каталога",
+          "detail": "cmd/kbengine/add.go:89 — internal/adapter/catalogjson/write.go:56. AppendEntries пишет по тому же пути, который команда прочитала под замком. Обновление сохраняет поля file и version и делает снимок до замены каталога",
           "source": "internal/adapter/catalogjson/write.go:56",
           "unverified": false
         }
