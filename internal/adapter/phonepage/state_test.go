@@ -513,6 +513,21 @@ if (typeof s.setPick === "function") {
   remote(4, { kind:"accepted", text:"", executor:"Стационарный ПК", request:"2", requestSender:"01".repeat(8) });
   want(s.waitView(c).text.includes("Стационарный ПК"), "current executor appears in the wait view");
 }
+// Заголовки новых чатов из окна обрезаются по кодовым точкам.
+for (const kind of ["asked", "history"]) {
+  const st = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: {} };
+  const prefix = "a".repeat(59);
+  const cases = [
+    [prefix + "😀z", prefix + "😀"],
+    [prefix + "az", prefix + "a"],
+    ["", "Чат"],
+  ];
+  for (const [index, [title, expected]] of cases.entries()) {
+    const chat = kind + index;
+    s.take(st, { seq: index + 1, chat, from: "desk" }, dk(index + 1, { kind, title }));
+    want(st.chats[chat]?.title === expected, kind + " preserves title code points (case " + index + ")");
+  }
+}
 console.log(fails.length ? fails.join("\n") : "ok");
 `
 
