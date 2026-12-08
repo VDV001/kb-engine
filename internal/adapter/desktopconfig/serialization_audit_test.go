@@ -70,4 +70,25 @@ func TestSettingsEditPreservesFutureFields(t *testing.T) {
 	if stored.Sources[0].Name != nil {
 		t.Error("cleared source name was restored from the stored object")
 	}
+
+	cfg.Sources = []desktopconfig.Source{{ID: "future-1", Kind: desktopconfig.KindFolder, Path: "/fixture"}}
+	if err := desktopconfig.Write(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var replacement struct {
+		Sources []map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(raw, &replacement); err != nil {
+		t.Fatal(err)
+	}
+	if len(replacement.Sources) != 1 || string(replacement.Sources[0]["kind"]) != `"folder"` {
+		t.Fatalf("source replacement was not saved: %+v", replacement.Sources)
+	}
+	if _, present := replacement.Sources[0]["futureSourcePolicy"]; present {
+		t.Error("replacing the source kind reused another kind's payload")
+	}
 }
