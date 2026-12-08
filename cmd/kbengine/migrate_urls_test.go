@@ -102,7 +102,9 @@ func TestMigrateURLs_reportsCollisionsWithoutWriting(t *testing.T) {
 {"id":30,"url":"https://example.com/b?utm_source=first"},
 {"id":40,"url":"https://example.com/a?utm_medium=second"},
 {"id":50,"url":"https://example.com/b?utm_medium=second"},
-{"id":60,"url":"https://example.com/c?utm_source=unrelated"}
+{"id":60,"url":"https://example.com/c?utm_source=unrelated"},
+{"id":70,"url":" https://example.com/d "},
+{"id":80,"url":"https://example.com/d?utm_source=first"}
 ]}`)
 			if err := os.WriteFile(path, before, 0o600); err != nil {
 				t.Fatal(err)
@@ -115,7 +117,7 @@ func TestMigrateURLs_reportsCollisionsWithoutWriting(t *testing.T) {
 			if code := run(args, &out, &errb); code != 1 {
 				t.Errorf("exit = %d, want 1; stdout %q, stderr %q", code, out.String(), errb.String())
 			}
-			for _, want := range []string{`"https://example.com/a": ID [10 20 40]`, `"https://example.com/b": ID [30 50]`} {
+			for _, want := range []string{`"https://example.com/a": ID [10 20 40]`, `"https://example.com/b": ID [30 50]`, `"https://example.com/d": ID [70 80]`} {
 				if !strings.Contains(errb.String(), want) {
 					t.Errorf("stderr %q does not report %s", errb.String(), want)
 				}

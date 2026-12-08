@@ -225,7 +225,7 @@ func TestMigrateWriteups_reusesRegisteredFile(t *testing.T) {
 {"id":1,"title":"Article A","url":"https://example.com/a","file":" notes/shared.md ","related_ids":[3,4],"extra":{"retained":true}},
 {"id":2,"title":"Article B","url":"https://example.com/b","file":"notes/shared.md","related_ids":[4]},
 {"id":3,"title":"Existing write-up","category":"writeups","file":"notes/shared.md"},
-{"id":4,"title":"Other entry"}
+{"id":4,"title":12345}
 ]}`)
 	if err := os.WriteFile(path, before, 0o600); err != nil {
 		t.Fatal(err)
@@ -302,6 +302,35 @@ func TestMigrateWriteups_refusesAmbiguousOwnersBeforeWriting(t *testing.T) {
 				t.Errorf("owners missing from stderr: %q", errb.String())
 			}
 			assertMigrationDidNotWrite(t, path, before)
+		})
+	}
+}
+
+func TestMigrateWriteups_refusesUnusableOwnerIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		entries string
+	}{
+		{"missing", `{"category":"writeups","file":"notes/shared.md"}`},
+		{"duplicate", `{"id":3,"category":"writeups","file":"notes/shared.md"},{"id":3,"title":"Another record"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, apply := range []bool{false, true} {
+				path := filepath.Join(t.TempDir(), "catalog.json")
+				before := []byte(`{"entries":[{"id":7,"url":"https://example.com/a","file":"notes/shared.md"},` + tc.entries + `]}`)
+				if err := os.WriteFile(path, before, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args := []string{"migrate", "writeups", "--catalog", path}
+				if apply {
+					args = append(args, "--apply")
+				}
+				var out, errb bytes.Buffer
+				if code := run(args, &out, &errb); code != 1 || !strings.Contains(errb.String(), "notes/shared.md") {
+					t.Errorf("apply=%v: exit = %d, want named conflict, stdout=%q stderr=%q", apply, code, out.String(), errb.String())
+				}
+				assertMigrationDidNotWrite(t, path, before)
+			}
 		})
 	}
 }
