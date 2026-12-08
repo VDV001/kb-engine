@@ -290,7 +290,7 @@ func hitIn(text string, how How, form string) (string, How) {
 	case HowTranslit:
 		for _, word := range wordSpans(folded) {
 			if contains(domain.Translit(word.w), form) {
-				return sourceSpelling(text, folded, word.at, word.at+len(word.w)), how
+				return sourceSpelling(text, word.at, word.at+len(word.w)), how
 			}
 		}
 	case HowTypo:
@@ -299,7 +299,7 @@ func hitIn(text string, how How, form string) (string, How) {
 		}
 	}
 	if start := strings.Index(folded, form); start >= 0 {
-		return sourceSpelling(text, folded, start, start+len(form)), how
+		return sourceSpelling(text, start, start+len(form)), how
 	}
 	return form, how
 }
@@ -315,7 +315,7 @@ func typoHit(text, folded, form string) (string, How, bool) {
 			if word.w != form {
 				label = HowTranslit
 			}
-			return sourceSpelling(text, folded, word.at, word.at+len(word.w)), label, true
+			return sourceSpelling(text, word.at, word.at+len(word.w)), label, true
 		}
 		if near.w == "" && within(th, form, limit) {
 			near = word
@@ -324,15 +324,12 @@ func typoHit(text, folded, form string) (string, How, bool) {
 	if near.w == "" {
 		return "", HowTypo, false
 	}
-	return sourceSpelling(text, folded, near.at, near.at+len(near.w)), HowTypo, true
+	return sourceSpelling(text, near.at, near.at+len(near.w)), HowTypo, true
 }
 
 // sourceSpelling maps a span selected in the folded string to the source,
 // retaining any combining marks that belong to the selected characters.
-func sourceSpelling(text, folded string, first, last int) string {
-	if text == folded {
-		return text[first:last]
-	}
+func sourceSpelling(text string, first, last int) string {
 	var segments norm.Iter
 	segments.InitString(norm.NFC, text)
 	start, foldedEnd := 0, 0
@@ -353,14 +350,14 @@ func sourceSpelling(text, folded string, first, last int) string {
 func exactIn(text, folded, w string) (string, bool) {
 	if strings.ContainsFunc(w, isSeparator) {
 		if start := strings.Index(folded, w); start >= 0 {
-			return sourceSpelling(text, folded, start, start+len(w)), true
+			return sourceSpelling(text, start, start+len(w)), true
 		}
 		return "", false
 	}
 	long := utf8.RuneCountInString(w) >= shortQuery
 	for _, word := range wordSpans(folded) {
 		if (long && strings.Contains(word.w, w)) || (!long && strings.HasPrefix(word.w, w)) {
-			return sourceSpelling(text, folded, word.at, word.at+len(word.w)), true
+			return sourceSpelling(text, word.at, word.at+len(word.w)), true
 		}
 	}
 	return "", false
