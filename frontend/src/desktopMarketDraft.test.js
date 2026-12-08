@@ -107,7 +107,12 @@ it('ищет SKU из сохранённой ссылки и дополняет 
   const init = new Function(code + '\nreturn initMarketDraft')()
   const lookup = vi.fn()
     .mockResolvedValueOnce({ items: [{ sku: '42', title: '', photos: 0 }] })
-    .mockResolvedValue({ items: [{ sku: '42', title: 'Найденный аналог', brand: 'Бренд', price: 500, photos: 0 }] })
+    .mockResolvedValueOnce({
+      niche: 'Ниша А',
+      items: [{ sku: '42', title: 'Найденный аналог', brand: 'Бренд', price: 500, photos: 0 }, { sku: '43', title: 'Прежний аналог' }],
+    })
+    .mockResolvedValueOnce({ note: 'Частичный ответ.', items: [{ sku: '42', title: 'Без ниши' }] })
+    .mockResolvedValueOnce({ niche: 'Ниша Б', note: 'Частичный ответ.', items: [{ sku: '42', title: 'Другая ниша' }] })
   const onImported = vi.fn(() => true)
   const readDraft = () => JSON.parse(localStorage.getItem('ozon-card-draft-v1'))
   try {
@@ -142,6 +147,19 @@ it('ищет SKU из сохранённой ссылки и дополняет 
     expect(readDraft().references).toContain('Ручной источник')
     expect(readDraft().title).toBe('Мой товар')
     expect(readDraft().sources.filter(row => row.analog)).toHaveLength(1)
+
+    const [, previous] = [...research.querySelectorAll('#mk-draft-analogs li')]
+    expect(previous.textContent).toContain('Ниша А')
+    const submit = research.querySelector('[type=submit]')
+    submit.click()
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs li').textContent).toContain('Без ниши'))
+    const [fresh, retained] = [...research.querySelectorAll('#mk-draft-analogs li')]
+    expect(fresh.textContent).not.toContain('Ниша А')
+    expect(retained.textContent).toContain('Ниша А')
+
+    submit.click()
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs li').textContent).toContain('Другая ниша'))
+    expect(research.querySelector('#mk-draft-analogs').textContent).not.toContain('Прежний аналог')
   } finally {
     localStorage.clear()
   }

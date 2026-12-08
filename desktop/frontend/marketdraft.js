@@ -359,9 +359,9 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     save();
   });
 
-  function showResearch(rows, niche = "") {
+  function showResearch(rows) {
     analogs.replaceChildren();
-    for (const item of rows) {
+    for (const { item, niche } of rows) {
       const analog = draftAnalogData(item, niche);
       if (!analog) continue;
       const li = document.createElement("li"), link = document.createElement("button"), facts = document.createElement("small"), keep = document.createElement("button");
@@ -459,24 +459,27 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     researchBusy = button.disabled = true;
     const request = JSON.stringify([sku, niche, query]);
     const previous = researchAccepted?.request === request ? researchAccepted : null;
-    showResearch(previous?.rows || [], previous?.niche);
+    showResearch(previous?.rows || []);
     researchStatus.textContent = "Читаю данные MPStats…";
     try {
       const result = await app.MarketsDraftResearch(sku, niche, query);
       if (seq !== researchSeq) return;
-      const fresh = (Array.isArray(result?.items) ? result.items : []).filter(item => {
-        const analog = draftAnalogData(item, result.niche);
+      const currentNiche = result.niche || "";
+      const fresh = (Array.isArray(result.items) ? result.items : []).filter(item => {
+        const analog = draftAnalogData(item, currentNiche);
         return analog && (analog.title !== `Ozon SKU ${analog.sku}` || draftAnalogFacts(analog));
       });
-      const combined = new Map(fresh.map(item => [item.sku, item]));
+      const combined = new Map(fresh.map(item => [item.sku, { item, niche: currentNiche }]));
       if (result.note) {
-        for (const item of previous?.rows || []) {
-          if (!combined.has(item.sku)) combined.set(item.sku, item);
+        for (const row of previous?.rows || []) {
+          if (!combined.has(row.item.sku) && (!currentNiche || row.niche === currentNiche)) {
+            combined.set(row.item.sku, row);
+          }
         }
       }
       const rows = [...combined.values()].slice(0, 12);
-      researchAccepted = { request, rows, niche: result.niche || previous?.niche || "" };
-      showResearch(rows, researchAccepted.niche);
+      researchAccepted = { request, rows };
+      showResearch(rows);
       researchStatus.textContent = rows.length
         ? `Ниша: ${result.niche || "не указана"}. Показано ${rows.length}.${result.note ? " " + result.note : ""}${rows.length > fresh.length ? " Часть прежних результатов сохранена." : ""}`
         : (sku ? `MPStats не вернул сведения по SKU ${sku}.` : "В выборке товаров ниши совпадений нет. Попробуйте убрать часть слов.")
