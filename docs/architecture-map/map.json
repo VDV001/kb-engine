@@ -489,7 +489,7 @@
       "layer": "adapters",
       "kind": "service",
       "sources": [
-        "internal/adapter/filebackup/filebackup.go:37"
+        "internal/adapter/filebackup/filebackup.go:49"
       ]
     },
     {
@@ -1416,8 +1416,8 @@
           "from": "ad-financejsonl",
           "to": "ad-filebackup",
           "call": "filebackup.Snapshot(path, now, backupsKept)",
-          "detail": "internal/adapter/financejsonl/store.go:218 — копия кладется в поддиректорию .backup рядом с файлом (filebackup.DirName), глубина ограничена backupsKept; отсутствие исходника не ошибка. Проверено рантаймом: после трех записей в .backup лежат три снимка — internal/adapter/filebackup/filebackup.go:37",
-          "source": "internal/adapter/filebackup/filebackup.go:37",
+          "detail": "internal/adapter/financejsonl/store.go:218 — копия кладется в поддиректорию .backup рядом с файлом (filebackup.DirName), глубина ограничена backupsKept; отсутствие исходника не ошибка. Проверено рантаймом: после трех записей в .backup лежат три снимка — internal/adapter/filebackup/filebackup.go:49",
+          "source": "internal/adapter/filebackup/filebackup.go:49",
           "unverified": false
         },
         {
@@ -3546,8 +3546,8 @@
           "to": "f-catalog",
           "call": "копия рядом, глубина 10",
           "symbol": "prune",
-          "source": "internal/adapter/filebackup/filebackup.go:120",
-          "detail": "internal/adapter/filebackup/filebackup.go:120 — та же глубина, что у журнала и книги; старые снимки чистятся тем же проходом"
+          "source": "internal/adapter/filebackup/filebackup.go:204",
+          "detail": "internal/adapter/filebackup/filebackup.go:204 — ротация хранит последние десять снимков этого файла; внутри секунды номер сравнивается как число"
         }
       ]
     },
