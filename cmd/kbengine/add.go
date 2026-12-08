@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -74,10 +75,10 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	var added []domain.Entry
 	var rep ingest.Report
 	// Назначение ID и дедуп должны видеть все записи предыдущего add.
-	// ponytail: замок защищает только add на Unix. Для остальных писателей
-	// нужен общий дисковый Update, для Windows — реализация filelock.
-	err = filelock.With(*catalogPath, func() error {
-		cat, err := catalogjson.Load(*catalogPath)
+	// ponytail: общая граница только для add на Unix и Windows. Пока
+	// set, inbox и миграции пишут отдельно, нужен общий дисковый Update (#815).
+	err = withLocalCatalogPath(*catalogPath, func(path string) error {
+		cat, err := catalogjson.Load(path)
 		if err != nil {
 			return err
 		}
@@ -85,7 +86,7 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		if err != nil || len(added) == 0 {
 			return err
 		}
-		return catalogjson.AppendEntries(*catalogPath, added)
+		return catalogjson.AppendEntries(path, added)
 	})
 	if rep.CategoriesUnchecked {
 		// Правило 11: инструмент обязан называть, чего он НЕ проверил.
@@ -107,6 +108,16 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "added id=%d %q\n", added[0].ID(), added[0].Title())
 	return 0
+}
+
+// withLocalCatalogPath uses the same target for the lock and the atomic rename.
+// A link to the catalog is preserved while its target is updated.
+func withLocalCatalogPath(path string, write func(string) error) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	return filelock.With(target, func() error { return write(target) })
 }
 
 // categoryRefusal turns the use case's refusal into a sentence that says what to
