@@ -85,6 +85,27 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(source('commission')).toBe('Вручную')
   })
 
+  it('пустая правка не скрывает сохранённую себестоимость и сохраняет ручной ноль', () => {
+    const { edit, product, render, select, shop } = setup()
+    shop.v.source = 'ozon'
+    render()
+    edit('cost', '')
+    const cost = select('[name="cost"]')
+    expect(cost.value).toBe('')
+    cost.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(cost.value).toBe('350')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toBe('Локальная себестоимость DVK')
+
+    edit('cost', '0')
+    product.money.unitCost = 400
+    expect(render().elements.cost.value).toBe('0')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toBe('Вручную')
+
+    edit('cost', ' ')
+    product.money.unitCost = 450
+    expect(render().elements.cost.value).toBe('450')
+  })
+
   it('считает резерв от текущей прямой логистики и оставляет факт возвратов справкой', async () => {
     const { calculate, edit, product, render, select, submit } = setup()
     product.unitExpenses = { logistics: 101.15, returns: 30 }
