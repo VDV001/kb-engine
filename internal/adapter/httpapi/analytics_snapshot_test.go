@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"net/http"
 	"testing"
 	"time"
@@ -15,10 +16,14 @@ type changingAnalyticsCatalog struct {
 	before *domain.Catalog
 	after  *domain.Catalog
 	loads  int
+	err    error
 }
 
 func (l *changingAnalyticsCatalog) Load() (*domain.Catalog, error) {
 	l.loads++
+	if l.err != nil {
+		return nil, l.err
+	}
 	if l.loads == 1 {
 		return l.before, nil
 	}
@@ -75,5 +80,19 @@ func TestServer_analyticsUsesOneCatalogSnapshot(t *testing.T) {
 				t.Errorf("catalog loads = %d, want %d", loader.loads, tc.wantLoads)
 			}
 		})
+	}
+}
+
+func TestServer_analyticsPreservesCatalogErrorResponse(t *testing.T) {
+	loader := &changingAnalyticsCatalog{err: errors.New("catalog unavailable")}
+	analyzer := analytics.NewService(loader)
+	server := httpapi.NewServer(fakeQuery{}, fakeAudit{}, analyzer, nil, nil, nil, httpapi.Documents{}, testEngine, nil)
+
+	rec := get(t, server, "/api/analytics")
+	if rec.Code != http.StatusInternalServerError || rec.Body.String() != "catalog unavailable\n" {
+		t.Errorf("response = %d %q, want 500 and the loader error", rec.Code, rec.Body)
+	}
+	if loader.loads != 1 {
+		t.Errorf("catalog loads = %d, want 1", loader.loads)
 	}
 }
