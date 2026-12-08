@@ -2572,8 +2572,8 @@
           "to": "ad-catalogjson",
           "call": "catalogjson.MigrateURLs(path, apply)",
           "symbol": "MigrateURLs",
-          "source": "internal/adapter/catalogjson/migrateurls.go:22",
-          "detail": "internal/adapter/catalogjson/migrateurls.go:22 зовет domain.StripTrackingParams и вырезает utm_*, fbclid, gclid. Ни редиректов, ни сети здесь нет — подстановка канонического адреса это drift --update-urls, другая команда",
+          "source": "internal/adapter/catalogjson/migrateurls.go:26",
+          "detail": "internal/adapter/catalogjson/migrateurls.go:26 зовет domain.StripTrackingParams и вырезает utm_*, fbclid, gclid. Ни редиректов, ни сети здесь нет — подстановка канонического адреса это drift --update-urls, другая команда",
           "unverified": false
         },
         {
@@ -3957,18 +3957,18 @@
           "from": "tui",
           "to": "uc-search",
           "call": "FilterWith",
-          "detail": "internal/usecase/search/filter.go:92 экран отдает запрос целиком: словарь переводит фразами («сборка мусора»), а по словам такая пара не переводится вовсе",
-          "source": "internal/usecase/search/filter.go:92",
+          "detail": "internal/usecase/search/filter.go:94 экран отдает запрос целиком: словарь переводит фразами («сборка мусора»), а по словам такая пара не переводится вовсе",
+          "source": "internal/usecase/search/filter.go:94",
           "unverified": false,
-          "symbol": "Matches"
+          "symbol": "matchesFolded"
         },
         {
           "n": 4,
           "from": "uc-search",
           "to": "file-searchsyn",
           "call": "подстрока и словарь",
-          "detail": "internal/usecase/search/match.go:106 основной путь — подстрока, он не менялся; словарь пробуется на слове и на фразе целиком",
-          "source": "internal/usecase/search/match.go:106",
+          "detail": "internal/usecase/search/match.go:110 основной путь — подстрока, он не менялся; словарь пробуется на слове и на фразе целиком",
+          "source": "internal/usecase/search/match.go:110",
           "unverified": false,
           "symbol": "wordMatches"
         },
@@ -3987,8 +3987,8 @@
           "from": "uc-search",
           "to": "tui",
           "call": "расстояние редактирования",
-          "detail": "internal/usecase/search/match.go:166 порог зависит от длины и до четырех букв равен нулю: из трех букв двумя правками получается половина словаря. Цена замерена — «промт» отдает 82 записи, из них около пяти шум",
-          "source": "internal/usecase/search/match.go:166",
+          "detail": "internal/usecase/search/match.go:170 порог зависит от длины и до четырех букв равен нулю: из трех букв двумя правками получается половина словаря. Цена замерена — «промт» отдает 82 записи, из них около пяти шум",
+          "source": "internal/usecase/search/match.go:170",
           "unverified": false,
           "symbol": "nearAnyWord"
         }
