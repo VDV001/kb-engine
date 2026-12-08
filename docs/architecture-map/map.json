@@ -109,7 +109,7 @@
       "layer": "commands",
       "kind": "service",
       "sources": [
-        "cmd/kbengine/add.go:33"
+        "cmd/kbengine/add.go:35"
       ]
     },
     {
@@ -1806,8 +1806,8 @@
           "from": "owner",
           "to": "cmd-add",
           "call": "kbengine add --catalog … --file … --title …",
-          "detail": "cmd/kbengine/add.go:33; запись без файла отвергается — до этой команды движок умел добавлять только бот-инбокс, и три стандарта существовали файлами, отсутствуя в каталоге",
-          "source": "cmd/kbengine/add.go:33",
+          "detail": "cmd/kbengine/add.go:35; запись без файла отвергается — до этой команды движок умел добавлять только бот-инбокс, и три стандарта существовали файлами, отсутствуя в каталоге",
+          "source": "cmd/kbengine/add.go:35",
           "unverified": false,
           "symbol": "runAdd"
         },
@@ -1816,8 +1816,8 @@
           "from": "cmd-add",
           "to": "dom-entry",
           "call": "artefactParams — конструкторы домена",
-          "detail": "cmd/kbengine/add.go:55 — artefactParams строит поля через конструкторы домена ДО того, как каталог прочитан: негодная категория, вердикт или lifecycle останавливают команду раньше чтения файла. Существование файла проверяется еще раньше — checkArtefactExists (add.go:203), и только когда файл дан: у чужой статьи идентичность адрес",
-          "source": "cmd/kbengine/add.go:55",
+          "detail": "cmd/kbengine/add.go:57 — artefactParams строит поля через конструкторы домена ДО того, как каталог прочитан: негодная категория, вердикт или lifecycle останавливают команду раньше чтения файла. Существование файла проверяется еще раньше — checkArtefactExists (add.go:203), и только когда файл дан: у чужой статьи идентичность адрес",
+          "source": "cmd/kbengine/add.go:57",
           "unverified": false,
           "symbol": "artefactParams"
         },
@@ -1826,7 +1826,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.Load(catalogPath)",
-          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:353",
+          "detail": "cmd/kbengine/add.go:81 — локальная команда читает реальный путь под тем же замком, который удерживает при планировании и записи",
           "source": "internal/adapter/catalogjson/catalog.go:366",
           "unverified": false
         },
@@ -1835,7 +1835,7 @@
           "from": "cmd-add",
           "to": "uc-ingest",
           "call": "ingest.PlanArtefacts(cat, params, time.Now())",
-          "detail": "cmd/kbengine/add.go:79 строит план и отчет: планировщик выбирается идентичностью записи (файл → PlanArtefacts, адрес → Plan), дедуп происходит здесь, а не при записи — internal/usecase/ingest/artefact.go:20",
+          "detail": "cmd/kbengine/add.go:85 строит план и отчет: планировщик выбирается идентичностью записи (файл → PlanArtefacts, адрес → Plan), дедуп происходит здесь, а не при записи — internal/usecase/ingest/artefact.go:20",
           "source": "internal/usecase/ingest/artefact.go:20",
           "unverified": false
         },
@@ -1853,7 +1853,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.AppendEntries(catalogPath, added)",
-          "detail": "cmd/kbengine/add.go:115; функция раньше не писала file и version — у бот-инбокса их нет, поэтому дефект жил незамеченным и сломал дедуп на первом же прогоне add — internal/adapter/catalogjson/write.go:56",
+          "detail": "cmd/kbengine/add.go:89 — AppendEntries пишет по тому же пути, который команда прочитала под замком. Обновление сохраняет поля file и version и делает снимок до замены каталога",
           "source": "internal/adapter/catalogjson/write.go:56",
           "unverified": false
         }
