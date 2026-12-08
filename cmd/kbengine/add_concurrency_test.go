@@ -5,6 +5,9 @@ package main
 import (
 	"bytes"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	stdsync "sync"
 	"testing"
@@ -15,13 +18,25 @@ func TestAdd_concurrentCommandsPreserveCatalog(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		sameURL bool
+		alias   bool
 		want    int
 	}{
 		{name: "distinct URLs", want: writers},
+		{name: "distinct URLs through a symbolic link", alias: true, want: writers},
 		{name: "duplicate URL", sameURL: true, want: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			path := catalogWithCategories(t)
+			var alias string
+			if tc.alias {
+				alias = filepath.Join(filepath.Dir(path), "alias.json")
+				if err := os.Symlink(path, alias); err != nil {
+					if runtime.GOOS == "windows" {
+						t.Skipf("creating a symbolic link is unavailable: %v", err)
+					}
+					t.Fatal(err)
+				}
+			}
 			start := make(chan struct{})
 			type result struct {
 				code   int
@@ -37,8 +52,12 @@ func TestAdd_concurrentCommandsPreserveCatalog(t *testing.T) {
 					if !tc.sameURL {
 						url = fmt.Sprintf("https://example.org/source/%d", i)
 					}
+					catalog := path
+					if tc.alias && i%2 != 0 {
+						catalog = alias
+					}
 					var stdout, stderr bytes.Buffer
-					code := run([]string{"add", "--catalog", path, "--title", "Source",
+					code := run([]string{"add", "--catalog", catalog, "--title", "Source",
 						"--category", "golang", "--url", url}, &stdout, &stderr)
 					results[i] = result{code, stdout.String(), stderr.String()}
 				})
@@ -58,6 +77,12 @@ func TestAdd_concurrentCommandsPreserveCatalog(t *testing.T) {
 					skipped++
 				default:
 					t.Errorf("unknown result: %q", r.stdout)
+				}
+			}
+			if tc.alias {
+				target, err := os.Readlink(alias)
+				if err != nil || target != path {
+					t.Errorf("link = %q, error %v, want preserved link to %q", target, err, path)
 				}
 			}
 			ids := make(map[any]struct{}, tc.want)
