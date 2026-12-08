@@ -29,6 +29,29 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 		return nil, err
 	}
 
+	changes, idsByTarget, err := normalizeURLRows(entries)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkURLNormalizationConflicts(changes, idsByTarget); err != nil {
+		return nil, err
+	}
+	if !apply || len(changes) == 0 {
+		return changes, nil
+	}
+	doc, err := assemble(members, entries)
+	if err != nil {
+		return nil, err
+	}
+	if err := writeFileAtomic(path, doc); err != nil {
+		return nil, err
+	}
+	return changes, nil
+}
+
+// normalizeURLRows prepares rewritten rows in memory and records every target
+// address, including addresses that would stay unchanged.
+func normalizeURLRows(entries []json.RawMessage) ([]URLChange, map[string][]int, error) {
 	var changes []URLChange
 	idsByTarget := make(map[string][]int)
 	for i, raw := range entries {
@@ -38,7 +61,7 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 			URL   string `json:"url"`
 		}
 		if err := json.Unmarshal(raw, &head); err != nil {
-			return nil, fmt.Errorf("parse entry: %w", err)
+			return nil, nil, fmt.Errorf("parse entry: %w", err)
 		}
 		cleaned := domain.StripTrackingParams(head.URL)
 		// Match the same address identity as ordinary catalog ingestion.
@@ -52,19 +75,22 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 
 		encoded, err := marshalNoEscape(cleaned)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		edited, err := readTopLevel(raw)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		obj, err := assembleObject(setMember(edited, "url", encoded))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		entries[i] = obj
 	}
+	return changes, idsByTarget, nil
+}
 
+func checkURLNormalizationConflicts(changes []URLChange, idsByTarget map[string][]int) error {
 	var conflicts []error
 	for _, change := range changes {
 		target := strings.TrimSpace(change.To)
@@ -77,18 +103,7 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 		}
 	}
 	if len(conflicts) > 0 {
-		return nil, fmt.Errorf("коллизии после нормализации (каталог не изменён):\n%w", errors.Join(conflicts...))
+		return fmt.Errorf("коллизии после нормализации (каталог не изменён):\n%w", errors.Join(conflicts...))
 	}
-
-	if !apply || len(changes) == 0 {
-		return changes, nil
-	}
-	doc, err := assemble(members, entries)
-	if err != nil {
-		return nil, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
-		return nil, err
-	}
-	return changes, nil
+	return nil
 }

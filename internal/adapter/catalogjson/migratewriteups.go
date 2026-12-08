@@ -70,29 +70,9 @@ func MigrateWriteups(path string, titleOf func(file string) string, now func() t
 		return WriteupMigration{}, nil
 	}
 
-	plan := WriteupMigration{Moved: len(inputs.movers)}
-	destinations := make(map[string]int, len(inputs.order))
-	nextID := inputs.maxID + 1
-	for _, file := range inputs.order {
-		owners := inputs.owners[file]
-		count := inputs.count[file]
-		switch len(owners) {
-		case 0:
-			plan.Created = append(plan.Created, WriteupEntry{
-				ID: nextID, File: file, Title: titleOf(file), Count: count,
-			})
-			destinations[file] = nextID
-			nextID++
-		case 1:
-			ownerID := owners[0]
-			if ownerID <= 0 || inputs.idCount[ownerID] != 1 {
-				return WriteupMigration{}, fmt.Errorf("владелец файла %q не имеет уникального положительного ID: %d", file, ownerID)
-			}
-			plan.Reused = append(plan.Reused, WriteupEntry{ID: ownerID, File: file, Count: count})
-			destinations[file] = ownerID
-		default:
-			return WriteupMigration{}, fmt.Errorf("неоднозначный владелец файла %q: ID %v", file, owners)
-		}
+	plan, destinations, err := planWriteupDestinations(inputs, titleOf)
+	if err != nil {
+		return WriteupMigration{}, err
 	}
 	if !apply {
 		return plan, nil
@@ -121,6 +101,35 @@ func MigrateWriteups(path string, titleOf func(file string) string, now func() t
 		return WriteupMigration{}, err
 	}
 	return plan, nil
+}
+
+// planWriteupDestinations resolves each referenced file before editing any row.
+func planWriteupDestinations(inputs writeupInputs, titleOf func(string) string) (WriteupMigration, map[string]int, error) {
+	plan := WriteupMigration{Moved: len(inputs.movers)}
+	destinations := make(map[string]int, len(inputs.order))
+	nextID := inputs.maxID + 1
+	for _, file := range inputs.order {
+		owners := inputs.owners[file]
+		count := inputs.count[file]
+		switch len(owners) {
+		case 0:
+			plan.Created = append(plan.Created, WriteupEntry{
+				ID: nextID, File: file, Title: titleOf(file), Count: count,
+			})
+			destinations[file] = nextID
+			nextID++
+		case 1:
+			ownerID := owners[0]
+			if ownerID <= 0 || inputs.idCount[ownerID] != 1 {
+				return WriteupMigration{}, nil, fmt.Errorf("владелец файла %q не имеет уникального положительного ID: %d", file, ownerID)
+			}
+			plan.Reused = append(plan.Reused, WriteupEntry{ID: ownerID, File: file, Count: count})
+			destinations[file] = ownerID
+		default:
+			return WriteupMigration{}, nil, fmt.Errorf("неоднозначный владелец файла %q: ID %v", file, owners)
+		}
+	}
+	return plan, destinations, nil
 }
 
 // mover is one article whose file is a pointer to notes rather than identity.
