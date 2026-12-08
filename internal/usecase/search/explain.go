@@ -3,7 +3,6 @@ package search
 import (
 	"strconv"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/text/unicode/norm"
@@ -282,90 +281,86 @@ func wordSpans(s string) []span {
 // Опечатка без единой правки через транслит названа транслитом: латинский
 // запрос против кириллицы («zhogov» — «Жогов»).
 func hitIn(text string, how How, form string) (string, How) {
+	folded := foldSearchText(text)
 	switch how {
 	case HowExact, HowSynonym:
-		if hit, ok := exactIn(text, form); ok {
+		if hit, ok := exactIn(text, folded, form); ok {
 			return hit, how
 		}
 	case HowTranslit:
-		for _, ow := range originalWords(text) {
-			if contains(domain.Translit(normalizeMatchText(ow)), form) {
-				return ow, how
+		for _, word := range wordSpans(folded) {
+			if contains(domain.Translit(word.w), form) {
+				return sourceSpelling(text, folded, word.at, word.at+len(word.w)), how
 			}
 		}
 	case HowTypo:
-		if hit, label, ok := typoHit(text, form); ok {
+		if hit, label, ok := typoHit(text, folded, form); ok {
 			return hit, label
 		}
 	}
-	return inTextSpelling(text, form), how
+	if start := strings.Index(folded, form); start >= 0 {
+		return sourceSpelling(text, folded, start, start+len(form)), how
+	}
+	return form, how
 }
 
-// typoHit finds the word of a typo match: слово без правок раньше любого
-// близкого, и без правок через транслит — это транслит, а не опечатка.
-func typoHit(text, form string) (string, How, bool) {
+// typoHit prefers a word with zero edits over any near match.
+func typoHit(text, folded, form string) (string, How, bool) {
 	limit := editLimit(form)
-	var near string
-	for _, ow := range originalWords(text) {
-		nw := normalizeMatchText(ow)
-		th := domain.Translit(nw)
+	var near span
+	for _, word := range wordSpans(folded) {
+		th := domain.Translit(word.w)
 		if th == form {
-			if nw != form {
-				return ow, HowTranslit, true
+			label := HowTypo
+			if word.w != form {
+				label = HowTranslit
 			}
-			return ow, HowTypo, true
+			return sourceSpelling(text, folded, word.at, word.at+len(word.w)), label, true
 		}
-		if near == "" && within(th, form, limit) {
-			near = ow
+		if near.w == "" && within(th, form, limit) {
+			near = word
 		}
 	}
-	return near, HowTypo, near != ""
-}
-
-// originalWords keeps combining marks attached while selecting the spelling
-// to highlight in the original field.
-func originalWords(text string) []string {
-	return strings.FieldsFunc(text, func(r rune) bool {
-		return isSeparator(r) && !unicode.IsMark(r)
-	})
-}
-
-// inTextSpelling maps a normalized substring back to its source spelling.
-func inTextSpelling(text, form string) string {
-	first := strings.Index(foldSearchText(text), form)
-	if first < 0 {
-		return form
+	if near.w == "" {
+		return "", HowTypo, false
 	}
-	last := first + len(form)
+	return sourceSpelling(text, folded, near.at, near.at+len(near.w)), HowTypo, true
+}
+
+// sourceSpelling maps a span selected in the folded string to the source,
+// retaining any combining marks that belong to the selected characters.
+func sourceSpelling(text, folded string, first, last int) string {
+	if text == folded {
+		return text[first:last]
+	}
 	var segments norm.Iter
 	segments.InitString(norm.NFC, text)
 	start, foldedEnd := 0, 0
 	for !segments.Done() {
-		originalStart := segments.Pos()
 		foldedEnd += len(foldCanonicalText(string(segments.Next())))
 		if foldedEnd <= first {
 			start = segments.Pos()
 			continue
 		}
-		if foldedEnd >= last && segments.Pos() > originalStart {
+		if foldedEnd >= last {
 			return text[start:segments.Pos()]
 		}
 	}
-	return form
+	return text[start:]
 }
 
-// exactIn reports the word of text that contains w the way contains does:
-// длинное слово — подстрокой, короткое — с начала слова; слово с разделителем
-// («ci/cd») ищется во всем тексте и подсвечивается само.
-func exactIn(text, w string) (string, bool) {
+// exactIn uses the same boundaries as contains, then recovers the source spelling.
+func exactIn(text, folded, w string) (string, bool) {
 	if strings.ContainsFunc(w, isSeparator) {
-		return inTextSpelling(text, w), strings.Contains(normalizeMatchText(text), w)
+		if start := strings.Index(folded, w); start >= 0 {
+			return sourceSpelling(text, folded, start, start+len(w)), true
+		}
+		return "", false
 	}
 	long := utf8.RuneCountInString(w) >= shortQuery
-	for _, ow := range originalWords(text) {
-		nw := normalizeMatchText(ow)
-		if (long && strings.Contains(nw, w)) || (!long && strings.HasPrefix(nw, w)) {
-			return ow, true
+	for _, word := range wordSpans(folded) {
+		if (long && strings.Contains(word.w, w)) || (!long && strings.HasPrefix(word.w, w)) {
+			return sourceSpelling(text, folded, word.at, word.at+len(word.w)), true
 		}
 	}
 	return "", false

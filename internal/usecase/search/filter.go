@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
@@ -72,7 +74,7 @@ func rank(found []domain.Entry, query string, m Matcher) []domain.Entry {
 		all[i].e = e
 		for _, w := range Explain(e, query, m) {
 			v := fieldWeight[w.Field]
-			if w.How == HowExact && strings.EqualFold(w.Hit, w.Word) {
+			if w.How == HowExact && strings.EqualFold(norm.NFC.String(w.Hit), w.Word) {
 				v *= 2
 			}
 			all[i].s += v
