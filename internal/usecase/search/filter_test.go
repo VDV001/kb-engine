@@ -137,6 +137,7 @@ func TestFilterCanonicalUnicode(t *testing.T) {
 		{"composed filename", "вложение café.pdf", "cafe\u0301.pdf", "café.pdf"},
 		{"canonical before lowercase", "I\u0307T", "İT", "I\u0307T"},
 		{"different letters", "Ёлка", "ял", ""},
+		{"mark left after NFC keeps the boundary", "ego z\u20ddGO", "go", "GO"},
 		{"short word boundary", "Оре\u0308л", "ёл", ""},
 		{"preserve ASCII identifiers", "svc foo_bar-123", "foo_bar-123", "foo_bar-123"},
 		{"keep compatibility characters distinct", "Version ①", "1", ""},
@@ -158,5 +159,18 @@ func TestFilterCanonicalUnicode(t *testing.T) {
 				t.Errorf("Explain = %+v, want exact title hit %q", why, tc.hit)
 			}
 		})
+	}
+}
+
+func TestFilterCanonicalUnicodeRanksSpellingsEqually(t *testing.T) {
+	entries := []domain.Entry{
+		entry(t, 1, "cafe\u0301"),
+		entry(t, 2, "café"),
+	}
+	for _, query := range []string{"café", "cafe\u0301"} {
+		found := search.Filter(entries, query)
+		if len(found) != 2 || found[0].ID() != 1 || found[1].ID() != 2 {
+			t.Errorf("search for %q: canonical forms should tie in catalog order, got %+v", query, found)
+		}
 	}
 }
