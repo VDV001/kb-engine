@@ -9680,8 +9680,18 @@ $("#mk-shop").addEventListener("input", (e) => {
     } catch { /* значение остаётся в открытом сценарии */ }
     return;
   }
-  state.overrides[e.target.name] = e.target.value;
-  shUnitRefreshFields(form, p, state, e.target.name);
+  const { name, value } = e.target;
+  if (name === "cost" && !value.trim()) delete state.overrides.cost;
+  else state.overrides[name] = value;
+  shUnitRefreshFields(form, p, state, name);
+});
+
+$("#mk-shop").addEventListener("change", (e) => {
+  const input = e.target.closest('form[data-sh-unit] input[name="cost"]');
+  const form = input?.form, p = sh.v?.products[sh.sel];
+  if (!form || !p || input.value.trim()) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (state) shUnitRefreshFields(form, p, state);
 });
 
 $("#mk-shop").addEventListener("submit", async (e) => {
