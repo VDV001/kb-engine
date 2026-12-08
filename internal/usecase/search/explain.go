@@ -3,7 +3,10 @@ package search
 import (
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
@@ -83,7 +86,7 @@ func fieldsOf(e domain.Entry) []field {
 // теста-обязательства (все найденное объяснено, ненайденное — нет). Путь:
 // общий обход, возвращающий ([]Why, bool), если бенчмарк FilterWith стерпит.
 func Explain(e domain.Entry, query string, m Matcher) []Why {
-	words := strings.Fields(strings.ToLower(query))
+	words := strings.Fields(query)
 	if len(words) == 0 {
 		return nil
 	}
@@ -111,7 +114,7 @@ func Explain(e domain.Entry, query string, m Matcher) []Why {
 // explainQuery mirrors Matches: сам запрос, затем его синонимы, и каждый
 // кандидат должен найтись весь. Найденное синонимом помечено синонимом.
 func (m Matcher) explainQuery(fs joined, query string) ([]Why, bool) {
-	q := norm(query)
+	q := normalizeQuery(query)
 	for i, cand := range append([]string{q}, m.syn[q]...) {
 		why, ok := m.explainAll(fs, cand)
 		if !ok {
@@ -160,7 +163,7 @@ func joinText(fs []field) (string, []int) {
 			b.WriteByte(' ')
 		}
 		starts[i] = b.Len()
-		b.WriteString(strings.ReplaceAll(strings.ToLower(f.text), "ё", "е"))
+		b.WriteString(foldSearchText(f.text))
 	}
 	return b.String(), starts
 }
@@ -175,7 +178,7 @@ func joinFields(fs []field) joined {
 			t.WriteByte(' ')
 		}
 		j.trStart = append(j.trStart, t.Len())
-		t.WriteString(domain.Translit(strings.ReplaceAll(strings.ToLower(f.text), "ё", "е")))
+		t.WriteString(domain.Translit(foldSearchText(f.text)))
 	}
 	j.tr = t.String()
 	return j
@@ -285,8 +288,8 @@ func hitIn(text string, how How, form string) (string, How) {
 			return hit, how
 		}
 	case HowTranslit:
-		for _, ow := range wordsOf(text) {
-			if contains(domain.Translit(norm(ow)), form) {
+		for _, ow := range originalWords(text) {
+			if contains(domain.Translit(normalizeQuery(ow)), form) {
 				return ow, how
 			}
 		}
@@ -303,8 +306,8 @@ func hitIn(text string, how How, form string) (string, How) {
 func typoHit(text, form string) (string, How, bool) {
 	limit := editLimit(form)
 	var near string
-	for _, ow := range wordsOf(text) {
-		nw := norm(ow)
+	for _, ow := range originalWords(text) {
+		nw := normalizeQuery(ow)
 		th := domain.Translit(nw)
 		if th == form {
 			if nw != form {
@@ -319,13 +322,33 @@ func typoHit(text, form string) (string, How, bool) {
 	return near, HowTypo, near != ""
 }
 
-// inTextSpelling returns form as it is spelled in text — с заглавными и «ё»
-// оригинала, — if lowering text kept its length; otherwise form itself.
+// originalWords keeps combining marks attached while selecting the spelling
+// to highlight in the original field.
+func originalWords(text string) []string {
+	return strings.FieldsFunc(text, func(r rune) bool {
+		return isSeparator(r) && !unicode.IsMark(r)
+	})
+}
+
+// inTextSpelling maps a normalized substring back to its source spelling.
 func inTextSpelling(text, form string) string {
-	low := strings.ReplaceAll(strings.ToLower(text), "ё", "е")
-	if len(low) == len(text) {
-		if i := strings.Index(low, form); i >= 0 {
-			return text[i : i+len(form)]
+	first := strings.Index(foldSearchText(text), form)
+	if first < 0 {
+		return form
+	}
+	last := first + len(form)
+	var segments norm.Iter
+	segments.InitString(norm.NFC, text)
+	start, foldedEnd := 0, 0
+	for !segments.Done() {
+		originalStart := segments.Pos()
+		foldedEnd += len(foldCanonicalText(string(segments.Next())))
+		if foldedEnd <= first {
+			start = segments.Pos()
+			continue
+		}
+		if foldedEnd >= last && segments.Pos() > originalStart {
+			return text[start:segments.Pos()]
 		}
 	}
 	return form
@@ -336,11 +359,11 @@ func inTextSpelling(text, form string) string {
 // («ci/cd») ищется во всем тексте и подсвечивается само.
 func exactIn(text, w string) (string, bool) {
 	if strings.ContainsFunc(w, isSeparator) {
-		return inTextSpelling(text, w), strings.Contains(norm(text), w)
+		return inTextSpelling(text, w), strings.Contains(normalizeQuery(text), w)
 	}
 	long := utf8.RuneCountInString(w) >= shortQuery
-	for _, ow := range wordsOf(text) {
-		nw := norm(ow)
+	for _, ow := range originalWords(text) {
+		nw := normalizeQuery(ow)
 		if (long && strings.Contains(nw, w)) || (!long && strings.HasPrefix(nw, w)) {
 			return ow, true
 		}

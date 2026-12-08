@@ -27,7 +27,7 @@ func Filter(entries []domain.Entry, query string) []domain.Entry {
 // Разделено, потому что словарь необязателен: без него поиск обязан работать
 // подстрокой, транслитерацией и опечатками, а слой перевода честно отсутствует.
 func FilterWith(entries []domain.Entry, query string, m Matcher) []domain.Entry {
-	words := strings.Fields(strings.ToLower(query))
+	words := strings.Fields(query)
 	if len(words) == 0 {
 		return entries
 	}
@@ -125,7 +125,7 @@ func searchable(e domain.Entry) string {
 			b.WriteByte(' ') // и между пустыми полями: склейка Explain та же
 		}
 		first = false
-		b.WriteString(strings.ToLower(t))
+		b.WriteString(t)
 	})
 	return b.String()
 }
