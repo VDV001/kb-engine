@@ -5,7 +5,6 @@ package tablefile
 import (
 	"bufio"
 	"bytes"
-	"cmp"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -136,12 +135,12 @@ func delimiter(b []byte) rune {
 }
 
 func detectDelimiter(sample []byte, lazyQuotes bool) (rune, int) {
-	best, bestRows, bestRepeat, bestWidth := ',', 0, 0, 1
+	best, bestRows := ',', 0
+	// Keep the legacy separator order when candidates have equal support.
 	for _, sep := range []rune{'\t', ';', ','} {
 		r := csv.NewReader(bytes.NewReader(sample))
 		r.Comma, r.FieldsPerRecord, r.LazyQuotes = sep, -1, lazyQuotes
-		rows, repeat, width := 0, 0, 1
-		widths := make(map[int]int, sniffRecords)
+		rows := 0
 		for range sniffRecords {
 			record, err := r.Read()
 			// After a parse error the next physical line can still belong to
@@ -149,19 +148,12 @@ func detectDelimiter(sample []byte, lazyQuotes bool) (rune, int) {
 			if err != nil {
 				break
 			}
-			columns := len(record)
-			if columns < 2 {
-				continue
-			}
-			rows++
-			widths[columns]++
-			if count := widths[columns]; count > repeat || count == repeat && columns > width {
-				repeat, width = count, columns
+			if len(record) > 1 {
+				rows++
 			}
 		}
-		// At equal row counts, prefer the width backed by more records.
-		if cmp.Or(cmp.Compare(rows, bestRows), cmp.Compare(repeat, bestRepeat), cmp.Compare(width, bestWidth)) > 0 {
-			best, bestRows, bestRepeat, bestWidth = sep, rows, repeat, width
+		if rows > bestRows {
+			best, bestRows = sep, rows
 		}
 	}
 	return best, bestRows
