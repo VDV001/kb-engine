@@ -28,6 +28,12 @@ func TestCSVQuotedForeignDelimiterRemainsCellData(t *testing.T) {
 			wantNote: "Метка\tсклад\nстрока 2",
 			lastLine: 4,
 		},
+		{
+			name:     "multiline note resembles a semicolon table",
+			body:     "Артикул,Себестоимость,Комментарий\nfixture-1,125,\"Начало \"\"заметки\"\"\na;b;c\nd;e;f\ng;h;i\nj;k;l\nконец\"\nfixture-2,200,Обычно\n",
+			wantNote: "Начало \"заметки\"\na;b;c\nd;e;f\ng;h;i\nj;k;l\nконец",
+			lastLine: 8,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
