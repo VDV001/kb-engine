@@ -4,9 +4,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/daniil/kb-engine/internal/adapter/tablefile"
+	"golang.org/x/text/encoding/charmap"
 )
 
 func TestCSVQuotedForeignDelimiterRemainsCellData(t *testing.T) {
@@ -65,5 +67,27 @@ func TestCSVLegacyBareQuotesStillRead(t *testing.T) {
 	}
 	if got := collect(t, path); !equal(got, want) {
 		t.Errorf("Rows = %q; want %q", got, want)
+	}
+}
+
+func TestCSVWindows1251UsesSameProbeInBothReaders(t *testing.T) {
+	prologue := strings.Repeat("я", 40_000)
+	body := prologue + "\nАртикул;Себестоимость\nfixture-1;125\n"
+	encoded, err := charmap.Windows1251.NewEncoder().String(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "fixture.csv")
+	if err := os.WriteFile(path, []byte(encoded), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	want := [][]string{{prologue}, {"Артикул", "Себестоимость"}, {"fixture-1", "125"}}
+	got, lines, err := tablefile.ReadWithLines(path)
+	if err != nil || !equal(got, want) || !slices.Equal(lines, []int{1, 2, 3}) {
+		t.Errorf("ReadWithLines failed to find the table after the prologue: lines %v, error %v", lines, err)
+	}
+	if got := collect(t, path); !equal(got, want) {
+		t.Error("Rows failed to find the table after the prologue")
 	}
 }
