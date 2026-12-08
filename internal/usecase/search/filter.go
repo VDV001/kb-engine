@@ -86,10 +86,10 @@ func rank(found []domain.Entry, query string, m Matcher) []domain.Entry {
 }
 
 func matchesAll(e domain.Entry, words []string, m Matcher) bool {
-	haystack := searchable(e)
+	haystack := normalizeMatchText(searchable(e))
 	// Запрос целиком отдается сравнению первым: словарь переводит фразами
 	// («сборка мусора»), а по словам такая пара не переводится вовсе.
-	if len(words) > 1 && !strings.HasPrefix(words[0], "#") && m.Matches(haystack, strings.Join(words, " ")) {
+	if len(words) > 1 && !strings.HasPrefix(words[0], "#") && m.matchesFolded(haystack, normalizeMatchText(strings.Join(words, " "))) {
 		return true
 	}
 	for _, w := range words {
@@ -99,7 +99,7 @@ func matchesAll(e domain.Entry, words []string, m Matcher) bool {
 			}
 			continue
 		}
-		if !m.Matches(haystack, w) {
+		if !m.matchesFolded(haystack, normalizeMatchText(w)) {
 			return false
 		}
 	}

@@ -52,11 +52,11 @@ type Matcher struct {
 func New(d Dictionary) Matcher {
 	syn := map[string][]string{}
 	add := func(from, to string) {
-		k := normalizeQuery(from)
-		if k == "" || normalizeQuery(to) == "" {
+		k := normalizeMatchText(from)
+		if k == "" || normalizeMatchText(to) == "" {
 			return
 		}
-		syn[k] = append(syn[k], normalizeQuery(to))
+		syn[k] = append(syn[k], normalizeMatchText(to))
 	}
 	for k, t := range d {
 		// Формы одного понятия — ключ и его Same. Связаны между собой в обе
@@ -83,8 +83,10 @@ func New(d Dictionary) Matcher {
 // Запрос целиком проверяется по словарю ДО разбора на слова: «сборка мусора»
 // переводится фразой, а по словам не переводится вовсе.
 func (m Matcher) Matches(haystack, query string) bool {
-	h := normalizeQuery(haystack)
-	q := normalizeQuery(query)
+	return m.matchesFolded(normalizeMatchText(haystack), normalizeMatchText(query))
+}
+
+func (m Matcher) matchesFolded(h, q string) bool {
 	if q == "" {
 		return true
 	}
@@ -247,7 +249,7 @@ func abs(n int) int {
 // norm приводит текст к виду, в котором слова ещё различимы: регистр и «ё»
 // снимаются, но пробелы остаются — в отличие от domain.FoldName, который
 // склеивает имя счета в одно слово.
-func normalizeQuery(s string) string {
+func normalizeMatchText(s string) string {
 	return foldSearchText(strings.TrimSpace(s))
 }
 

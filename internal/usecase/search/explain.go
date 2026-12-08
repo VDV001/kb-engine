@@ -114,7 +114,7 @@ func Explain(e domain.Entry, query string, m Matcher) []Why {
 // explainQuery mirrors Matches: сам запрос, затем его синонимы, и каждый
 // кандидат должен найтись весь. Найденное синонимом помечено синонимом.
 func (m Matcher) explainQuery(fs joined, query string) ([]Why, bool) {
-	q := normalizeQuery(query)
+	q := normalizeMatchText(query)
 	for i, cand := range append([]string{q}, m.syn[q]...) {
 		why, ok := m.explainAll(fs, cand)
 		if !ok {
@@ -289,7 +289,7 @@ func hitIn(text string, how How, form string) (string, How) {
 		}
 	case HowTranslit:
 		for _, ow := range originalWords(text) {
-			if contains(domain.Translit(normalizeQuery(ow)), form) {
+			if contains(domain.Translit(normalizeMatchText(ow)), form) {
 				return ow, how
 			}
 		}
@@ -307,7 +307,7 @@ func typoHit(text, form string) (string, How, bool) {
 	limit := editLimit(form)
 	var near string
 	for _, ow := range originalWords(text) {
-		nw := normalizeQuery(ow)
+		nw := normalizeMatchText(ow)
 		th := domain.Translit(nw)
 		if th == form {
 			if nw != form {
@@ -359,11 +359,11 @@ func inTextSpelling(text, form string) string {
 // («ci/cd») ищется во всем тексте и подсвечивается само.
 func exactIn(text, w string) (string, bool) {
 	if strings.ContainsFunc(w, isSeparator) {
-		return inTextSpelling(text, w), strings.Contains(normalizeQuery(text), w)
+		return inTextSpelling(text, w), strings.Contains(normalizeMatchText(text), w)
 	}
 	long := utf8.RuneCountInString(w) >= shortQuery
 	for _, ow := range originalWords(text) {
-		nw := normalizeQuery(ow)
+		nw := normalizeMatchText(ow)
 		if (long && strings.Contains(nw, w)) || (!long && strings.HasPrefix(nw, w)) {
 			return ow, true
 		}
