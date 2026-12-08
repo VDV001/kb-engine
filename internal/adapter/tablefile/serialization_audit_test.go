@@ -60,19 +60,37 @@ func TestCSVQuotedForeignDelimiterRemainsCellData(t *testing.T) {
 	}
 }
 
-func TestCSVLegacyBareQuotesStillRead(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "legacy.csv")
-	body := "Номер;Название\" склада\n1;Склад\" Б\n"
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
+func TestCSVLegacySemicolonReportsStillRead(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want [][]string
+	}{
+		{
+			name: "bare quotes after a comma in the report title",
+			body: "Отчёт, март\nНомер;Название\" склада\n1;Склад\" Б\n",
+			want: [][]string{{"Отчёт, март"}, {"Номер", "Название\" склада"}, {"1", "Склад\" Б"}},
+		},
+		{
+			name: "decimal commas and optional comment",
+			body: "Артикул;Себестоимость;Комментарий\nA;12,50\nB;13,50\nC;14,50;ok\nD;15,50;ok\n",
+			want: [][]string{{"Артикул", "Себестоимость", "Комментарий"}, {"A", "12,50"}, {"B", "13,50"}, {"C", "14,50", "ok"}, {"D", "15,50", "ok"}},
+		},
 	}
-	want := [][]string{{"Номер", "Название\" склада"}, {"1", "Склад\" Б"}}
-	got, err := tablefile.Read(path)
-	if err != nil || !equal(got, want) {
-		t.Errorf("Read = %q, error %v; want %q", got, err, want)
-	}
-	if got := collect(t, path); !equal(got, want) {
-		t.Errorf("Rows = %q; want %q", got, want)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "legacy.csv")
+			if err := os.WriteFile(path, []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			got, err := tablefile.Read(path)
+			if err != nil || !equal(got, tc.want) {
+				t.Errorf("Read = %q, error %v; want %q", got, err, tc.want)
+			}
+			if got := collect(t, path); !equal(got, tc.want) {
+				t.Errorf("Rows = %q; want %q", got, tc.want)
+			}
+		})
 	}
 }
 
