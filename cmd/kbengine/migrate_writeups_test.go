@@ -223,7 +223,7 @@ func TestMigrateWriteups_reusesRegisteredFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "catalog.json")
 	before := []byte(`{"entries":[
 {"id":1,"title":"Article A","url":"https://example.com/a","file":" notes/shared.md ","related_ids":[3,4],"extra":{"retained":true}},
-{"id":2,"title":"Article B","url":"https://example.com/b","file":"notes/shared.md","related_ids":[4]},
+{"id":2,"title":"Article B","url":"https://example.com/b","file":"./notes/./shared.md","related_ids":[4]},
 {"id":3,"title":"Existing write-up","category":"writeups","file":"notes/shared.md"},
 {"id":4,"title":12345}
 ]}`)
@@ -285,7 +285,7 @@ func TestMigrateWriteups_refusesAmbiguousOwnersBeforeWriting(t *testing.T) {
 {"id":1,"url":"https://example.com/a","file":"notes/other.md"},
 {"id":2,"url":"https://example.com/b","file":"notes/shared.md"},
 {"id":3,"category":"writeups","file":"notes/shared.md"},
-{"id":4,"category":"standards","file":" notes/shared.md "}
+{"id":4,"category":"standards","file":" notes/./shared.md "}
 ]}`)
 			if err := os.WriteFile(path, before, 0o600); err != nil {
 				t.Fatal(err)
