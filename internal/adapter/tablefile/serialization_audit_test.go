@@ -51,3 +51,19 @@ func TestCSVQuotedForeignDelimiterRemainsCellData(t *testing.T) {
 		})
 	}
 }
+
+func TestCSVLegacyBareQuotesStillRead(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "legacy.csv")
+	body := "Номер;Название\" склада\n1;Склад\" Б\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{{"Номер", "Название\" склада"}, {"1", "Склад\" Б"}}
+	got, err := tablefile.Read(path)
+	if err != nil || !equal(got, want) {
+		t.Errorf("Read = %q, error %v; want %q", got, err, want)
+	}
+	if got := collect(t, path); !equal(got, want) {
+		t.Errorf("Rows = %q; want %q", got, want)
+	}
+}
