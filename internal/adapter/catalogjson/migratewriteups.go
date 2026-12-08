@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/daniil/kb-engine/internal/domain"
 )
 
 // WriteupMigration is what MigrateWriteups would do, or did.
@@ -160,6 +162,11 @@ func collectWriteups(entries []json.RawMessage) (writeupInputs, error) {
 		file := strings.TrimSpace(e.File)
 		if file == "" {
 			continue
+		}
+		// ponytail: compare valid paths as add does. Repair of invalid legacy
+		// paths is a separate migration; retain their spelling for matching.
+		if notes, err := domain.NewNotesPath(file); err == nil {
+			file = notes.String()
 		}
 		if e.URL == "" || isOwnerCategory(e.Category) || isRescuedCopy(e.ID, file) {
 			inputs.owners[file] = append(inputs.owners[file], e.ID)
