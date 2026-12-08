@@ -20,7 +20,20 @@ export interface StaleCategory {
   count: number
 }
 
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const DAYS_PER_WEEK = 7
+
+// Shift by the offset at this instant before choosing its local calendar day.
+function localDay(date: Date): number {
+  return Math.floor((date.getTime() - date.getTimezoneOffset() * 60_000) / DAY_MS)
+}
+
+function entryDay(entry: Entry): number {
+  const date = dateOf(entry)
+  const time = Date.parse(date)
+  // A catalog date without a time already names a calendar day.
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? time / DAY_MS : localDay(new Date(time))
+}
 
 /**
  * staleCategories ranks categories by how long it has been since anything was
@@ -28,20 +41,19 @@ const WEEK_MS = 7 * 24 * 60 * 60 * 1000
  * ranked as infinitely stale: absence of a date is absence of an answer.
  */
 export function staleCategories(entries: Entry[], today: Date, limit: number): StaleCategory[] {
+  const end = localDay(today)
   const latest = new Map<string, number>()
   const size = new Map<string, number>()
   for (const e of entries) {
     size.set(e.category, (size.get(e.category) ?? 0) + 1)
-    const d = dateOf(e)
-    if (!d) continue
-    const t = Date.parse(d)
-    if (Number.isNaN(t)) continue
-    latest.set(e.category, Math.max(latest.get(e.category) ?? 0, t))
+    const day = entryDay(e)
+    if (Number.isNaN(day)) continue
+    latest.set(e.category, Math.max(latest.get(e.category) ?? -Infinity, day))
   }
   return [...latest.entries()]
-    .map(([category, t]) => ({
+    .map(([category, day]) => ({
       category,
-      weeks: Math.floor((today.getTime() - t) / WEEK_MS),
+      weeks: Math.floor((end - day) / DAYS_PER_WEEK),
       count: size.get(category) ?? 0,
     }))
     .sort((a, b) => b.weeks - a.weeks)
@@ -63,13 +75,11 @@ export interface Growth {
  */
 export function weeklyGrowth(entries: Entry[], today: Date, n: number): Growth {
   const weeks = new Array<number>(n).fill(0)
-  const end = today.getTime()
+  const end = localDay(today)
   for (const e of entries) {
-    const d = dateOf(e)
-    if (!d) continue
-    const t = Date.parse(d)
-    if (Number.isNaN(t)) continue
-    const back = Math.floor((end - t) / WEEK_MS)
+    const day = entryDay(e)
+    if (Number.isNaN(day)) continue
+    const back = Math.floor((end - day) / DAYS_PER_WEEK)
     if (back < 0 || back >= n) continue
     weeks[n - 1 - back]++
   }
