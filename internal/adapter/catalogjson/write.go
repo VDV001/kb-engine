@@ -123,6 +123,12 @@ func readTopLevel(raw []byte) ([]member, error) {
 		}
 		members = append(members, member{key: key, val: val})
 	}
+	if _, err := dec.Token(); err != nil { // close the top-level object
+		return nil, fmt.Errorf("parse catalog: %w", err)
+	}
+	if err := endOfDocument(dec); err != nil {
+		return nil, fmt.Errorf("parse catalog: %w", err)
+	}
 	return members, nil
 }
 

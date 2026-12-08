@@ -334,8 +334,15 @@ func flexIntsToInts(fs []flexInt) []int {
 // Catalog.Unreadable. Порванный JSON — по-прежнему отказ: там неизвестно даже,
 // сколько записей в файле, и показывать «все, кроме одной» не из чего.
 func Decode(r io.Reader) (*domain.Catalog, error) {
-	var dto catalogDTO
-	if err := json.NewDecoder(r).Decode(&dto); err != nil {
+	var dto *catalogDTO
+	dec := json.NewDecoder(r)
+	if err := dec.Decode(&dto); err != nil {
+		return nil, fmt.Errorf("decode catalog json: %w", err)
+	}
+	if dto == nil {
+		return nil, errors.New("decode catalog json: expected an object")
+	}
+	if err := endOfDocument(dec); err != nil {
 		return nil, fmt.Errorf("decode catalog json: %w", err)
 	}
 	entries := make([]domain.Entry, 0, len(dto.Entries))
@@ -360,6 +367,17 @@ func Decode(r io.Reader) (*domain.Catalog, error) {
 		domain.WithTagLabels(dto.Meta.TagLabels),
 		domain.WithUnreadable(bad),
 	)
+}
+
+func endOfDocument(dec *json.Decoder) error {
+	_, err := dec.Token()
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return errors.New("unexpected data after the catalog object")
 }
 
 // Load reads and decodes a catalog from the file at path.
