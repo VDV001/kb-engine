@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
@@ -40,8 +41,9 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 			return nil, fmt.Errorf("parse entry: %w", err)
 		}
 		cleaned := domain.StripTrackingParams(head.URL)
-		if cleaned != "" {
-			idsByTarget[cleaned] = append(idsByTarget[cleaned], head.ID)
+		// Match the same address identity as ordinary catalog ingestion.
+		if target := strings.TrimSpace(cleaned); target != "" {
+			idsByTarget[target] = append(idsByTarget[target], head.ID)
 		}
 		if cleaned == head.URL {
 			continue
@@ -65,10 +67,13 @@ func MigrateURLs(path string, apply bool) ([]URLChange, error) {
 
 	var conflicts []error
 	for _, change := range changes {
-		ids := idsByTarget[change.To]
-		if len(ids) > 1 {
-			conflicts = append(conflicts, fmt.Errorf("%q: ID %v", change.To, ids))
-			delete(idsByTarget, change.To)
+		target := strings.TrimSpace(change.To)
+		if target == strings.TrimSpace(change.From) {
+			continue
+		}
+		if ids := idsByTarget[target]; len(ids) > 1 {
+			conflicts = append(conflicts, fmt.Errorf("%q: ID %v", target, ids))
+			delete(idsByTarget, target)
 		}
 	}
 	if len(conflicts) > 0 {

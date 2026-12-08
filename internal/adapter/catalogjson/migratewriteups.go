@@ -82,16 +82,14 @@ func MigrateWriteups(path string, titleOf func(file string) string, now func() t
 			destinations[file] = nextID
 			nextID++
 		case 1:
-			owner := owners[0]
-			owner.Count = count
-			plan.Reused = append(plan.Reused, owner)
-			destinations[file] = owner.ID
-		default:
-			ids := make([]int, 0, len(owners))
-			for _, owner := range owners {
-				ids = append(ids, owner.ID)
+			ownerID := owners[0]
+			if ownerID <= 0 || inputs.idCount[ownerID] != 1 {
+				return WriteupMigration{}, fmt.Errorf("владелец файла %q не имеет уникального положительного ID: %d", file, ownerID)
 			}
-			return WriteupMigration{}, fmt.Errorf("неоднозначный владелец файла %q: ID %v", file, ids)
+			plan.Reused = append(plan.Reused, WriteupEntry{ID: ownerID, File: file, Count: count})
+			destinations[file] = ownerID
+		default:
+			return WriteupMigration{}, fmt.Errorf("неоднозначный владелец файла %q: ID %v", file, owners)
 		}
 	}
 	if !apply {
@@ -131,24 +129,25 @@ type mover struct {
 }
 
 type writeupInputs struct {
-	movers []mover
-	order  []string
-	count  map[string]int
-	owners map[string][]WriteupEntry
-	maxID  int
+	movers  []mover
+	order   []string
+	count   map[string]int
+	owners  map[string][]int
+	idCount map[int]int
+	maxID   int
 }
 
 // collectWriteups scans both notes references and actual owners before choosing
 // destinations. Order is the first occurrence of each referenced path.
 func collectWriteups(entries []json.RawMessage) (writeupInputs, error) {
 	inputs := writeupInputs{
-		count:  make(map[string]int),
-		owners: make(map[string][]WriteupEntry),
+		count:   make(map[string]int),
+		owners:  make(map[string][]int),
+		idCount: make(map[int]int),
 	}
 	for i, raw := range entries {
 		var e struct {
 			ID       int    `json:"id"`
-			Title    string `json:"title"`
 			URL      string `json:"url"`
 			Category string `json:"category"`
 			File     string `json:"file"`
@@ -157,12 +156,13 @@ func collectWriteups(entries []json.RawMessage) (writeupInputs, error) {
 			return writeupInputs{}, fmt.Errorf("parse entry %d: %w", i, err)
 		}
 		inputs.maxID = max(inputs.maxID, e.ID)
+		inputs.idCount[e.ID]++
 		file := strings.TrimSpace(e.File)
 		if file == "" {
 			continue
 		}
 		if e.URL == "" || isOwnerCategory(e.Category) || isRescuedCopy(e.ID, file) {
-			inputs.owners[file] = append(inputs.owners[file], WriteupEntry{ID: e.ID, File: file, Title: e.Title})
+			inputs.owners[file] = append(inputs.owners[file], e.ID)
 			continue
 		}
 		inputs.movers = append(inputs.movers, mover{index: i, id: e.ID, file: file})
