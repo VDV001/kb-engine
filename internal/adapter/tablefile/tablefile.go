@@ -138,11 +138,13 @@ func detectDelimiter(sample []byte, lazyQuotes bool) (rune, bool) {
 		frequencies := map[int]int{}
 		for range sniffRecords {
 			record, err := r.Read()
-			if errors.Is(err, io.EOF) {
+			// After a parse error the next physical line can still belong to
+			// the broken record, and must not count as another record.
+			if err != nil {
 				break
 			}
 			width := len(record)
-			if err != nil || width < 2 {
+			if width < 2 {
 				continue
 			}
 			frequencies[width]++
