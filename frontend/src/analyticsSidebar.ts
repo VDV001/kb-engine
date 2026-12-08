@@ -37,8 +37,7 @@ function entryDay(entry: Entry): number {
 
 /**
  * staleCategories ranks categories by how long it has been since anything was
- * added to them. A category with no dated entry at all is left out rather than
- * ranked as infinitely stale: absence of a date is absence of an answer.
+ * added to them. Categories with no entry dated today or earlier are omitted.
  */
 export function staleCategories(entries: Entry[], today: Date, limit: number): StaleCategory[] {
   const end = localDay(today)
@@ -47,7 +46,7 @@ export function staleCategories(entries: Entry[], today: Date, limit: number): S
   for (const e of entries) {
     size.set(e.category, (size.get(e.category) ?? 0) + 1)
     const day = entryDay(e)
-    if (Number.isNaN(day)) continue
+    if (Number.isNaN(day) || day > end) continue
     latest.set(e.category, Math.max(latest.get(e.category) ?? -Infinity, day))
   }
   return [...latest.entries()]
