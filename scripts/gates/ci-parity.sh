@@ -35,6 +35,7 @@ TRIVY_IMAGE=aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310
 # экранировать кавычки в кавычках при каждой правке.
 TABLE=(
 	"ci.yml:build|local|форматирование, линтер, тесты с гонками, порог покрытия 80%, сборка под каждую ОС выпуска"
+	"ci.yml:windows-catalog|absent|нужна Windows для нативного прогона TestAdd, блокировок файлов и ротации снимков"
 	"ci.yml:frontend|local|npm ci, oxlint, гейт слоев данных, vitest, сборка бандла"
 	"ci.yml:bench|local|бенчмарки горячих путей с -benchmem и проверкой, что хоть один прогнан"
 	"ci.yml:dep-age|local|самопроверка гейта возраста и он сам против origin/main"
