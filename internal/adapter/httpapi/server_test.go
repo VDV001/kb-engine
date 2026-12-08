@@ -80,11 +80,11 @@ func (fakeAudit) Duplicates() ([]audit.DuplicateGroup, error) {
 
 type fakeAnalytics struct{}
 
-func (fakeAnalytics) Growth(weeks int) ([]analytics.WeekCount, error) {
-	return []analytics.WeekCount{{Week: "17.06", Count: 3}}, nil
-}
-func (fakeAnalytics) Categories() ([]analytics.CategorySize, error) {
-	return []analytics.CategorySize{{Category: "golang", Count: 5}}, nil
+func (fakeAnalytics) Overview(weeks int) (analytics.Overview, error) {
+	return analytics.Overview{
+		Categories: []analytics.CategorySize{{Category: "golang", Count: 5}},
+		Growth:     []analytics.WeekCount{{Week: "17.06", Count: 3}},
+	}, nil
 }
 func (fakeAnalytics) Graph() (analytics.Graph, error) {
 	return analytics.Graph{

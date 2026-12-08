@@ -52,8 +52,7 @@ type Auditor interface {
 // Analyzer is the analytics port the API depends on. It owns its own clock, so
 // the handler never reads the wall clock.
 type Analyzer interface {
-	Growth(weeks int) ([]analytics.WeekCount, error)
-	Categories() ([]analytics.CategorySize, error)
+	Overview(weeks int) (analytics.Overview, error)
 	Graph() (analytics.Graph, error)
 }
 
@@ -528,20 +527,12 @@ func handleGraph(an Analyzer, cfg ConfigLoader) http.HandlerFunc {
 
 func handleAnalytics(an Analyzer) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		growth, err := an.Growth(growthWeeks)
+		overview, err := an.Overview(growthWeeks)
 		if err != nil {
 			writeError(w, err)
 			return
 		}
-		categories, err := an.Categories()
-		if err != nil {
-			writeError(w, err)
-			return
-		}
-		writeJSON(w, map[string]any{
-			"growth":     growth,
-			"categories": categories,
-		})
+		writeJSON(w, overview)
 	}
 }
 
