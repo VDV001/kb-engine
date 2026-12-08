@@ -69,7 +69,7 @@ export function take(st, m, o) {
     return true;
   }
   if (m.from === "desk" && p.kind === "asked") { // вопрос, заданный в окне (#669): заводит чат окна на телефоне
-    const c = (st.chats[m.chat] ||= { title: (p.title || "Чат").slice(0, 60), msgs: [], updated: 0 });
+    const c = (st.chats[m.chat] ||= { title: trimChatTitle(p.title || "Чат"), msgs: [], updated: 0 });
     c.msgs.push({ who: "me", text: p.text || "", at, sent: true, window: true });
     c.pending = true; // ответ окна идет следом
     c.windowTurn = true; // его ответ без источников и счетчика — свои не сбрасывать (ревью #675)
@@ -77,7 +77,7 @@ export function take(st, m, o) {
     return true;
   }
   if (m.from === "desk" && p.kind === "history") { // история чата окна пачкой (#669, ревью #675)
-    const c = (st.chats[m.chat] ||= { title: (p.title || "Чат").slice(0, 60), msgs: [], updated: 0 });
+    const c = (st.chats[m.chat] ||= { title: trimChatTitle(p.title || "Чат"), msgs: [], updated: 0 });
     for (const x of p.history || []) {
       c.msgs.push({ who: "me", text: x.q || "", at, sent: true, window: true });
       c.msgs.push({ who: "desk", text: x.a || "", at, sources: [] });
@@ -138,13 +138,17 @@ export function take(st, m, o) {
       sent.sent = true; // свой вопрос дошел: в чате он уже есть
     } else {
       const question = voice ? "🎤 вопрос голосом" : p.attach?.name ? "📎 " + p.attach.name + (p.text ? "\n" + p.text : "") : p.text;
-      if (!c.msgs.length) c.title = Array.from(question).slice(0, 60).join("");
+      if (!c.msgs.length) c.title = trimChatTitle(question);
       asked(c, question, counter, at, who);
       Object.assign(c.msgs.at(-1), { sent: true, ...(voice && { voice: true }), ...(p.attach && { attach: true }) });
     }
   }
   c.updated = Date.now();
   return true;
+}
+
+function trimChatTitle(text) {
+  return Array.from(text).slice(0, 60).join("");
 }
 
 // forget deletes chat id on the phone (ревью #662): чат, его неотправленное из
