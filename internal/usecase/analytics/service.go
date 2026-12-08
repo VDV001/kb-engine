@@ -30,23 +30,22 @@ func NewServiceWithClock(loader CatalogLoader, now func() time.Time) *Service {
 	return &Service{loader: loader, now: now}
 }
 
-// Growth returns entry growth over the last `weeks` weeks, as of the service's
-// clock.
-func (s *Service) Growth(weeks int) ([]WeekCount, error) {
-	c, err := s.loader.Load()
-	if err != nil {
-		return nil, err
-	}
-	return GrowthByWeek(c, s.now(), weeks), nil
+// Overview contains the dashboard totals from one catalog snapshot.
+type Overview struct {
+	Categories []CategorySize `json:"categories"`
+	Growth     []WeekCount    `json:"growth"`
 }
 
-// Categories returns per-category entry counts, largest first.
-func (s *Service) Categories() ([]CategorySize, error) {
+// Overview calculates weekly growth and category sizes from one catalog load.
+func (s *Service) Overview(weeks int) (Overview, error) {
 	c, err := s.loader.Load()
 	if err != nil {
-		return nil, err
+		return Overview{}, err
 	}
-	return CategorySizes(c), nil
+	return Overview{
+		Categories: CategorySizes(c),
+		Growth:     GrowthByWeek(c, s.now(), weeks),
+	}, nil
 }
 
 // Graph returns the tag-intersection knowledge graph, recomputed from the
