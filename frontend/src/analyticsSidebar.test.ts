@@ -98,5 +98,6 @@ describe('календарные границы в Europe/Berlin', () => {
       ['current', 0],
       ['today', 0],
     ])
+    expect(got[0].count).toBe(2)
   })
 })
