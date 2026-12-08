@@ -87,9 +87,11 @@ describe('календарные границы в Europe/Berlin', () => {
         e({ category: 'week-old', date_added: '2026-03-23' }),
         e({ category: 'current', date_added: '2026-03-24' }),
         e({ category: 'today', date_added: '2026-03-30' }),
+        e({ category: 'week-old', date_added: '2026-03-31' }),
+        e({ category: 'future-only', date_added: '2026-03-31' }),
       ],
       now,
-      3,
+      5,
     )
     expect(got.map(({ category, weeks }) => [category, weeks])).toEqual([
       ['week-old', 1],
