@@ -163,14 +163,20 @@ func TestFilterCanonicalUnicode(t *testing.T) {
 }
 
 func TestFilterCanonicalUnicodeRanksSpellingsEqually(t *testing.T) {
-	entries := []domain.Entry{
-		entry(t, 1, "cafe\u0301"),
-		entry(t, 2, "café"),
-	}
-	for _, query := range []string{"café", "cafe\u0301"} {
-		found := search.Filter(entries, query)
-		if len(found) != 2 || found[0].ID() != 1 || found[1].ID() != 2 {
-			t.Errorf("search for %q: canonical forms should tie in catalog order, got %+v", query, found)
+	for _, tc := range []struct {
+		first, second, query string
+	}{
+		{"cafe\u0301", "café", "café"},
+		{"cafe\u0301", "café", "cafe\u0301"},
+		{"a\u0315\u0301", "á\u0315", "á"},
+	} {
+		entries := []domain.Entry{entry(t, 1, tc.first), entry(t, 2, tc.second)}
+		var ids []int
+		for _, e := range search.Filter(entries, tc.query) {
+			ids = append(ids, e.ID())
+		}
+		if !slices.Equal(ids, []int{1, 2}) {
+			t.Errorf("search for %q in %q and %q: rank %v, want [1 2]", tc.query, tc.first, tc.second, ids)
 		}
 	}
 }
