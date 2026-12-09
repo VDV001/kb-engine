@@ -776,7 +776,12 @@ func (r *Relay) claim(ctx context.Context, st *State, m Message, req phoneReques
 		return false, fmt.Errorf("mailrelay: claim: %w", err)
 	}
 	if !granted {
-		st.Pending = PendingExecution{} // another executor may answer; save at the end of the page
+		// Once the refusal is known, make it durable before handling another
+		// message. Failed storage can only leave the earlier unconfirmed state.
+		st.Pending = PendingExecution{}
+		if err := r.Store.Save(*st); err != nil {
+			return false, fmt.Errorf("mailrelay: state: %w", err)
+		}
 		return false, nil
 	}
 	st.Pending.Granted = true

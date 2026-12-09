@@ -21,7 +21,7 @@ export function rebinds(prev, keyId) {
   return !!prev?.pair && !sameKey(prev.pair.keyId, keyId);
 }
 
-const lastQuestion = (c) => c?.msgs.findLast((m) => m.who === "me");
+const lastPhoneQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.window);
 const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
 const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
 const boundRequest = (p, q, own) => typeof p.request === "string" && /^[1-9][0-9]*$/.test(p.request) &&
@@ -38,10 +38,10 @@ function executionNotice(st, chat, c, p, own) {
   const dictated = boundRequest(p, listening, own);
   const request = dictated ? listening : c?.msgs.find((m) => m.who === "me" && boundRequest(p, m, own));
   if (!request) return false;
-  const active = !dictated && request === lastQuestion(c);
+  const active = !dictated && !c.windowTurn && request === lastPhoneQuestion(c);
   if (!dictated && (request.answered || request.refusal || (active && !c.pending && !request.execution))) return false;
   if (request.execution?.kind === p.kind ||
-      (p.kind === "unconfirmed" && (request.acceptedBy || request.execution?.kind === "interrupted"))) return false;
+      (p.kind === "unconfirmed" && (request.acceptedBy || (active && c.accepted) || request.execution?.kind === "interrupted"))) return false;
 
   request.execution = { kind: p.kind, executor: typeof p.executor === "string" ? p.executor : "" };
   if (dictated) delete c.listening;
@@ -63,7 +63,7 @@ function executionProgress(c, p, own, who) {
   if (!c || (p.kind === "step" && !p.text)) return false;
   const listening = c.listeningRequest;
   const dictated = boundRequest(p, listening, own);
-  const request = dictated ? listening : p.request ? lastQuestion(c) : latestQuestion(c);
+  const request = dictated ? listening : p.request ? lastPhoneQuestion(c) : latestQuestion(c);
   const validated = boundRequest(p, request, own) && typeof p.executor === "string" && !!p.executor.trim();
   if (request?.execution && (request.execution.kind !== "unconfirmed" || !validated)) return false;
   if (request?.acceptedBy && (!validated || request.acceptedBy !== who)) return false;
@@ -71,10 +71,11 @@ function executionProgress(c, p, own, who) {
     if (!validated) return false;
     request.acceptedBy = who;
     delete request.execution;
+    delete request.timedOut;
     c.listening ||= Date.now();
     return true;
   }
-  if (request?.answered || request?.refusal || (!c.pending && !request?.execution) || !matchesRequest(p, request, own)) return false;
+  if ((c.windowTurn && p.request) || request?.answered || request?.refusal || (!c.pending && !request?.execution) || !matchesRequest(p, request, own)) return false;
   if (validated) {
     request.acceptedBy = who;
     delete request.execution;
@@ -85,6 +86,14 @@ function executionProgress(c, p, own, who) {
     c.executor = p.executor || "";
   }
   if (p.kind === "step") c.step = p.text;
+  return true;
+}
+
+// Keep the identity after timeout, so a delayed recovery can still resolve it.
+export function expireDictation(c, now) {
+  if (typeof c?.listening !== "number" || now - c.listening <= 300_000) return false;
+  delete c.listening;
+  if (c.listeningRequest) c.listeningRequest.timedOut = true;
   return true;
 }
 
@@ -171,7 +180,7 @@ export function take(st, m, o) {
     return true;
   }
   const listening = st.chats[m.chat]?.listeningRequest;
-  const matchesListening = listening?.execution ? boundRequest(p, listening, own) : matchesRequest(p, listening, own);
+  const matchesListening = listening?.execution || listening?.timedOut ? boundRequest(p, listening, own) : matchesRequest(p, listening, own);
   if (m.from === "desk" && (p.kind === "heard" || (p.kind === "error" && listening && matchesListening))) {
     const c = st.chats[m.chat];
     if (!c || !matchesListening) return false;
@@ -188,7 +197,7 @@ export function take(st, m, o) {
   if (answer) {
     const active = latestQuestion(c);
     const q = p.request ? c.msgs.find((x) => x.who === "me" && matchesRequest(p, x, own)) : active?.execution ? undefined : active;
-    const finishesActive = p.request ? !!q && q === lastQuestion(c) && !q.answered && !q.refusal : !active?.execution;
+    const finishesActive = p.request ? !!q && !c.windowTurn && q === lastPhoneQuestion(c) && !q.answered && !q.refusal : !active?.execution;
     const withFile = q?.attach;
     const text = p.kind === "error" ? (withFile && ATTACH_WORDS[p.text]) || VOICE_WORDS[p.text] || p.text : p.text;
     c.msgs.push({ who: p.kind === "error" ? "error" : "desk", text, at, sources: p.sources || [],

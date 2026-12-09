@@ -52,6 +52,20 @@ func (s Store) Claim(ctx context.Context, id domain.UserID, seq int64) (bool, er
 	}
 }
 
+// claimWrites records an ambiguous write while blob.Update resolves conflicts.
+type claimWrites struct {
+	blob.Store
+	uncertain error
+}
+
+func (s *claimWrites) Put(ctx context.Context, key string, data []byte, match string) (string, error) {
+	etag, err := s.Store.Put(ctx, key, data, match)
+	if errors.Is(err, blob.ErrTransient) {
+		s.uncertain = err
+	}
+	return etag, err
+}
+
 func (s Store) reserveSequence(ctx context.Context, claims string, first, seq int64) (bool, error) {
 	change := func(raw []byte) ([]byte, error) {
 		var log claimLog
@@ -66,19 +80,23 @@ func (s Store) reserveSequence(ctx context.Context, claims string, first, seq in
 		log.Granted = append(log.Granted, seq)
 		return json.Marshal(log)
 	}
-	err := blob.Update(ctx, s.Blob, claims, change)
+	writer := &claimWrites{Store: s.Blob}
+	err := blob.Update(ctx, writer, claims, change)
 	if errors.Is(err, blob.ErrNotFound) {
 		initial, marshalErr := json.Marshal(claimLog{Floor: first, Granted: []int64{seq}})
 		if marshalErr != nil {
 			return false, marshalErr
 		}
-		_, err = s.Blob.Put(ctx, claims, initial, "")
+		_, err = writer.Put(ctx, claims, initial, "")
 		if errors.Is(err, blob.ErrConflict) || errors.Is(err, blob.ErrTransient) {
-			err = blob.Update(ctx, s.Blob, claims, change)
+			err = blob.Update(ctx, writer, claims, change)
 		}
 	}
 	if errors.Is(err, errClaimDenied) {
-		return false, nil // already claimed, including an ambiguous committed write
+		if writer.uncertain != nil {
+			return false, fmt.Errorf("mailbox: claim result unconfirmed: %w", writer.uncertain)
+		}
+		return false, nil // a different attempt already claimed it, or the request expired
 	}
 	return err == nil, err
 }

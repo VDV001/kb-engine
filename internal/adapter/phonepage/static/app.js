@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, executionText, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, executionText, expireDictation, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -1035,11 +1035,13 @@ function paintVoice(c) {
   $("talk").setAttribute("aria-pressed", String(rec?.mode === "ask"));
   // Окно одно на все телефоны и серверы: распознавание ждет очереди — 5 минут.
   // Старое true без времени — не повод для тревоги.
-  const waitedTooLong = typeof c?.listening === "number" && Date.now() - c.listening > 300_000;
-  if (waitedTooLong) { delete c.listening; delete c.listeningRequest; note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false); persist(); }
+  if (expireDictation(c, Date.now())) {
+    note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false);
+    persist();
+  }
   $("ask-note").textContent = rec ? (rec.mode === "ask" ? "слушаю вопрос · пауза — конец" : "слушаю · нажмите еще раз, чтобы закончить") + (hear ? " · " + hearNote(hear) : "")
     : c?.listening ? "компьютер распознает…"
-      : c?.listeningRequest && !c.listeningRequest.execution ? "запись сохранена · ждёт отправки"
+      : c?.listeningRequest && !c.listeningRequest.execution && !c.listeningRequest.timedOut ? "запись сохранена · ждёт отправки"
       : hear && hear !== "device" ? "переписка зашифрована · голос " + hearNote(hear) // до нажатия, а не после (повторное ревью #660)
         : "ответ считает компьютер · переписка зашифрована";
   if (!c) return;
