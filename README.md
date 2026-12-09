@@ -327,7 +327,9 @@ and the memory tools work with the configured memory store.
 Add `--runlog-metadata-only` to the MCP server arguments to record each tool's
 name, timing, and outcome without its raw arguments. The dashboard still shows
 the call, with an empty query field. This flag applies to new MCP calls.
-Existing journal entries follow the retention policy for that journal.
+The journal is append-only and has no automatic expiration. Existing entries,
+including their arguments, remain in the journal when you enable the flag.
+Set `KBENGINE_RUNLOG` to select a separate journal if needed.
 
 #### Files on this machine (`--files-config`)
 

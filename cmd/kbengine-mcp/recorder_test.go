@@ -14,11 +14,13 @@ import (
 
 func TestJournalRecorder_metadataOnlyOmitsArgumentsForEveryOutcome(t *testing.T) {
 	const marker = "synthetic-query-not-for-the-journal"
+	const existing = "synthetic-query-from-the-previous-mode"
 	path := filepath.Join(t.TempDir(), "runs.jsonl")
 	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
 	started, took := now.Add(-time.Second), 40*time.Millisecond
 	var stderr bytes.Buffer
 	r := newJournalRecorder(path, func() time.Time { return now }, &stderr)
+	r.RecordCall("search_catalog", []string{existing}, started.Add(-time.Second), took, 0)
 	r.metadataOnly = true
 
 	r.RecordCall("search_catalog", []string{marker}, started, took, 0)
@@ -32,11 +34,14 @@ func TestJournalRecorder_metadataOnlyOmitsArgumentsForEveryOutcome(t *testing.T)
 		t.Error("metadata-only journal contains a raw query")
 	}
 	recs, unreadable, err := runlogjsonl.Load(path, func() time.Time { return now })
-	if err != nil || unreadable != 0 || len(recs) != 2 {
+	if err != nil || unreadable != 0 || len(recs) != 3 {
 		t.Fatalf("journal load: entries=%d, unreadable=%d, err=%v", len(recs), unreadable, err)
 	}
+	if args := recs[0].Args(); len(args) != 1 || args[0] != existing {
+		t.Error("switching modes changed the existing journal entry")
+	}
 	for i, tool := range []string{"search_catalog", "search_files"} {
-		rec := recs[i]
+		rec := recs[i+1]
 		if rec.Command() != runs.ToolCommand(tool) || !rec.StartedAt().Equal(started) || rec.Took() != took || rec.ExitCode() != i {
 			t.Errorf("entry %d lost operational metadata", i)
 		}
