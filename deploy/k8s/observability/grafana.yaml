@@ -111,11 +111,11 @@ data:
         {
           "type": "timeseries",
           "title": "Ошибки в секунду",
-          "description": "E из RED. Пусто — это хорошо: значит четырехсотых и пятисотых не было.",
+          "description": "E из RED. Ответы HTTP 4xx и 5xx в секунду по шаблону маршрута и коду, суммарно по репликам.",
           "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
           "targets": [
             {
-              "expr": "sum by (route, code) (rate(kbengine_http_requests_total{code!~\"2..\"}[1m]))",
+              "expr": "sum by (route, code) (rate(kbengine_http_requests_total{code=~\"[45][0-9][0-9]\"}[1m]))",
               "legendFormat": "{{route}} {{code}}"
             }
           ]
