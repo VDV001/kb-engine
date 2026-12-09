@@ -1,7 +1,6 @@
 package memory_test
 
 import (
-	"encoding/json/v2"
 	"errors"
 	"regexp"
 	"strings"
@@ -222,6 +221,9 @@ func TestFindVectorState823(t *testing.T) {
 	if err != nil || res.Via != "vector" || strings.Join(names(res.Hits), ",") != "budget-rules" {
 		t.Fatalf("устаревший вектор должен остаться доступен: res=%+v err=%v", res, err)
 	}
+	if res.Status.MissingVectors != 1 || res.Status.StaleVectors != 1 || !res.Hits[0].StaleVector {
+		t.Errorf("состояние векторов не передано в результат: %+v", res)
+	}
 	for _, want := range []string{"1 запись без вектора", "1 запись с устаревшим вектором"} {
 		if !strings.Contains(res.Notice, want) {
 			t.Errorf("Notice = %q, want %q", res.Notice, want)
@@ -258,21 +260,8 @@ func TestFindFallbackStatus823(t *testing.T) {
 			if err != nil || (len(res.Hits) == 0) != tt.empty {
 				t.Fatalf("res=%+v, err=%v", res, err)
 			}
-			raw, err := json.Marshal(res)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var observed struct {
-				Status *struct {
-					FallbackReason string
-					Empty          bool
-				}
-			}
-			if err := json.Unmarshal(raw, &observed); err != nil {
-				t.Fatal(err)
-			}
-			if observed.Status == nil || observed.Status.FallbackReason != tt.reason || observed.Status.Empty != tt.empty {
-				t.Errorf("want reason %q, empty %v in %s", tt.reason, tt.empty, raw)
+			if string(res.Status.FallbackReason) != tt.reason || res.Status.Empty != tt.empty {
+				t.Errorf("status = %+v, want reason %q, empty %v", res.Status, tt.reason, tt.empty)
 			}
 		})
 	}

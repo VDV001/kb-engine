@@ -163,9 +163,9 @@ func TestMemoryAgent_proposeGoesToTheQueueOnly(t *testing.T) {
 		t.Errorf("негодное имя: %v", err)
 	}
 
-	hits, via, err := agent.Find("цену", 5)
-	if err != nil || via != "text" || len(hits) != 1 || hits[0].Name != "pricing" {
-		t.Fatalf("hits=%+v via=%q err=%v", hits, via, err)
+	res, err := agent.Find("цену", 5)
+	if err != nil || res.Via != "text" || len(res.Hits) != 1 || res.Hits[0].Name != "pricing" {
+		t.Fatalf("res=%+v err=%v", res, err)
 	}
 }
 

@@ -82,16 +82,39 @@ type FindOptions struct {
 
 // Hit — найденная запись, одна на выдачу.
 type Hit struct {
-	Note  domain.ColdNote
-	Score float64
+	Note        domain.ColdNote
+	Score       float64
+	StaleVector bool // Оценка получена по вектору предыдущего текста записи.
 }
 
-// FindResult — выдача и то, каким слоем она получена. Notice непуст, когда слой
-// не тот, что ждали: пустота вместо ответа читается как «в базе такого нет».
+// FallbackReason — причина перехода с векторного поиска на текстовый в auto.
+// Пустое значение означает, что перехода не было.
+type FallbackReason string
+
+// Причины перехода на текст, которые можно передавать клиентам.
+const (
+	FallbackNoIndex         FallbackReason = "no_index"
+	FallbackModelMismatch   FallbackReason = "model_mismatch"
+	FallbackEmbedderFailure FallbackReason = "embedder_failure"
+	FallbackThreshold       FallbackReason = "threshold"
+)
+
+// FindStatus — состояние поиска. Счётчики описывают весь холодный слой,
+// просмотренный при сравнении векторов, независимо от порога и лимита выдачи.
+type FindStatus struct {
+	FallbackReason FallbackReason
+	Empty          bool
+	MissingVectors int
+	StaleVectors   int
+}
+
+// FindResult — выдача, слой и статус поиска. Notice предназначен для местной
+// диагностики и может содержать подробности ошибки эмбеддера.
 type FindResult struct {
 	Hits   []Hit
 	Via    string
 	Notice string
+	Status FindStatus
 }
 
 // BuildReport — итог снятия индекса.
@@ -186,7 +209,7 @@ func (s *Service) Find(query string, o FindOptions) (FindResult, error) {
 		return FindResult{}, err
 	}
 	if o.Mode == ModeText {
-		return FindResult{Hits: textSearch(texts, query, o.Limit), Via: "text"}, nil
+		return findByText(texts, query, o.Limit, FindStatus{}, ""), nil
 	}
 	vi, vErr := s.store.LoadVectors()
 	if vErr != nil && !errors.Is(vErr, ErrNoVectors) {
@@ -198,61 +221,88 @@ func (s *Service) Find(query string, o FindOptions) (FindResult, error) {
 	return s.findByVector(texts, vi, query, o)
 }
 
+func findByText(texts []NoteText, query string, limit int, status FindStatus, notice string) FindResult {
+	hits := textSearch(texts, query, limit)
+	status.Empty = len(hits) == 0
+	return FindResult{Hits: hits, Via: "text", Notice: notice, Status: status}
+}
+
 // withoutVectors answers when the vector layer cannot: эмбеддера нет, индекс не
 // снят или снят другой моделью. Режим vector в этом случае отказывает.
 func (s *Service) withoutVectors(texts []NoteText, vi VectorIndex, hasIndex bool, query string, o FindOptions) (FindResult, error) {
 	if o.Mode == ModeVector {
 		return FindResult{}, search.ErrNoSemanticLayer
 	}
-	res := FindResult{Hits: textSearch(texts, query, o.Limit), Via: "text"}
-	if s.embed != nil && hasIndex { // индекс есть, но снят другой моделью
-		res.Notice = fmt.Sprintf("индекс векторов снят моделью %q, а ищем %q: kbengine memory index", vi.Model, s.model)
+	var status FindStatus
+	var notice string
+	switch {
+	case !hasIndex:
+		status.FallbackReason = FallbackNoIndex
+		if s.embed != nil {
+			notice = "индекс векторов не снят, ответ по тексту: kbengine memory index"
+		}
+	case s.embed == nil:
+		status.FallbackReason = FallbackEmbedderFailure
+	default:
+		status.FallbackReason = FallbackModelMismatch
+		notice = fmt.Sprintf("индекс векторов снят моделью %q, а ищем %q: kbengine memory index", vi.Model, s.model)
 	}
-	return res, nil
+	return findByText(texts, query, o.Limit, status, notice), nil
 }
 
 // findByVector answers from the vector layer and falls back to text only in auto
-// mode: служба упала или все записи ниже порога. Причина называется в Notice.
+// mode: служба упала или ни один вектор не прошёл порог.
 func (s *Service) findByVector(texts []NoteText, vi VectorIndex, query string, o FindOptions) (FindResult, error) {
 	qv, err := s.embed.Embed(query)
 	if err != nil {
 		if o.Mode == ModeVector {
 			return FindResult{}, fmt.Errorf("memory: вектор запроса не получен: %w", err)
 		}
-		return FindResult{
-			Hits: textSearch(texts, query, o.Limit), Via: "text",
-			Notice: fmt.Sprintf("смысловой слой недоступен: %v; ответ по тексту", err),
-		}, nil
+		status := FindStatus{FallbackReason: FallbackEmbedderFailure}
+		notice := fmt.Sprintf("смысловой слой недоступен: %v; ответ по тексту", err)
+		return findByText(texts, query, o.Limit, status, notice), nil
 	}
-	hits, unindexed := nearest(texts, vi, qv, o)
+	hits, status := nearest(texts, vi, qv, o)
+	vectorAnswer := len(hits) > 0 || o.Mode == ModeVector
 	var notes []string
-	if unindexed > 0 {
-		notes = append(notes, fmt.Sprintf("%d %s без свежего вектора, их вектор не видит: kbengine memory index", unindexed, plural(unindexed, "запись", "записи", "записей")))
+	if !vectorAnswer {
+		notes = append(notes, fmt.Sprintf("смысловой слой: совпадения ниже порога %.2f или отсутствуют, ответ по тексту", o.Threshold))
 	}
-	if len(hits) > 0 || o.Mode == ModeVector {
-		return FindResult{Hits: hits, Via: "vector", Notice: strings.Join(notes, "; ")}, nil
+	if n := status.MissingVectors; n > 0 {
+		notes = append(notes, fmt.Sprintf("%d %s без вектора: kbengine memory index", n, plural(n, "запись", "записи", "записей")))
 	}
-	notes = append([]string{fmt.Sprintf("смысловой слой: все записи ниже порога %.2f, ответ по тексту", o.Threshold)}, notes...)
-	return FindResult{Hits: textSearch(texts, query, o.Limit), Via: "text", Notice: strings.Join(notes, "; ")}, nil
+	if n := status.StaleVectors; n > 0 {
+		notes = append(notes, fmt.Sprintf("%d %s с устаревшим вектором: kbengine memory index", n, plural(n, "запись", "записи", "записей")))
+	}
+	notice := strings.Join(notes, "; ")
+	if vectorAnswer {
+		status.Empty = len(hits) == 0
+		return FindResult{Hits: hits, Via: "vector", Notice: notice, Status: status}, nil
+	}
+	status.FallbackReason = FallbackThreshold
+	return findByText(texts, query, o.Limit, status, notice), nil
 }
 
-// nearest ranks the notes by closeness to the query vector and counts the notes
-// the index does not see (нет вектора или отпечаток разошелся с текстом).
-func nearest(texts []NoteText, vi VectorIndex, qv search.Vector, o FindOptions) (hits []Hit, unindexed int) {
+// nearest ranks notes with vectors and counts missing and stale entries separately.
+func nearest(texts []NoteText, vi VectorIndex, qv search.Vector, o FindOptions) ([]Hit, FindStatus) {
+	var hits []Hit
+	var status FindStatus
 	for _, t := range texts {
 		e, ok := vi.Entries[t.Note.Name]
-		if !ok || e.Digest != t.Note.Digest {
-			unindexed++
-		}
 		if !ok {
+			status.MissingVectors++
 			continue
 		}
+		stale := e.Digest != t.Note.Digest
+		if stale {
+			status.StaleVectors++
+		}
 		if sc := search.Cosine(qv, e.Vector); sc >= o.Threshold { // NaN сюда не пройдет
-			hits = append(hits, Hit{Note: t.Note, Score: sc})
+			hits = append(hits, Hit{Note: t.Note, Score: sc, StaleVector: stale})
 		}
 	}
 	sortHits(hits)
-	return hits[:min(len(hits), o.Limit)], unindexed
+	return hits[:min(len(hits), o.Limit)], status
 }
 
 // sortHits orders hits by score, best first; равные — по имени, чтобы выдача была устойчивой.

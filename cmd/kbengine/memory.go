@@ -354,6 +354,11 @@ func memoryFind(args []string, stdout, stderr io.Writer) int {
 	for _, h := range res.Hits {
 		fmt.Fprintf(stdout, "%s\t%.3f\t%s\t%s\t%s\n", res.Via, h.Score, h.Note.Name, h.Note.Topic, h.Note.Description)
 	}
+	for _, h := range res.Hits {
+		if h.StaleVector {
+			fmt.Fprintf(stdout, "⚠️ %s: результат по устаревшему вектору\n", h.Note.Name)
+		}
+	}
 	if res.Notice != "" {
 		fmt.Fprintf(stdout, "⚠️ %s\n", res.Notice)
 	}

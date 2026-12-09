@@ -10,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/daniil/kb-engine/internal/adapter/mcpserver"
+	"github.com/daniil/kb-engine/internal/usecase/memory"
 	"github.com/daniil/kb-engine/internal/usecase/search"
 )
 
@@ -34,11 +35,11 @@ func (s *stubMemory) Trust() (mcpserver.MemoryTrust, error) {
 
 const memFailText = "память: /Users/someone/Library/Application Support/kb-desktop/dvk-memory/cold/x.md: permission denied"
 
-func (s *stubMemory) Find(q string, limit int) ([]mcpserver.MemoryHit, string, error) {
+func (s *stubMemory) Find(q string, limit int) (mcpserver.MemoryFindResult, error) {
 	if s.fail {
-		return nil, "", errors.New(memFailText)
+		return mcpserver.MemoryFindResult{}, errors.New(memFailText)
 	}
-	return s.hits, "text", nil
+	return mcpserver.MemoryFindResult{Hits: s.hits, Via: "text", Status: memory.FindStatus{Empty: len(s.hits) == 0}}, nil
 }
 
 func (s *stubMemory) Propose(name, topic, description, body string) error {
