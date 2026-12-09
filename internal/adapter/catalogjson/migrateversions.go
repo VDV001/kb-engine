@@ -34,34 +34,34 @@ type VersionConflict struct {
 // change. Either every entry is rewritten or none is — the same all-or-nothing
 // guarantee SetFields gives.
 func MigrateVersions(path string, apply bool) (VersionMigration, error) {
-	members, entries, err := readEntries(path)
+	result, err := planLocal(path, apply, func(raw []byte) (VersionMigration, []byte, error) {
+		members, entries, err := parseEntries(raw)
+		if err != nil {
+			return VersionMigration{}, nil, err
+		}
+
+		plan, rewritten, err := planMigration(entries)
+		if err != nil {
+			return VersionMigration{}, nil, err
+		}
+
+		if len(plan.Undecidable) > 0 {
+			return plan, nil, nil // the caller reports and stops; nothing was written
+		}
+		if !apply || len(plan.Moved) == 0 {
+			return plan, nil, nil
+		}
+
+		for i, edited := range rewritten {
+			entries[i] = edited
+		}
+		doc, err := assemble(members, entries)
+		return plan, doc, err
+	})
 	if err != nil {
 		return VersionMigration{}, err
 	}
-
-	plan, rewritten, err := planMigration(entries)
-	if err != nil {
-		return VersionMigration{}, err
-	}
-
-	if len(plan.Undecidable) > 0 {
-		return plan, nil // the caller reports and stops; nothing was written
-	}
-	if !apply || len(plan.Moved) == 0 {
-		return plan, nil
-	}
-
-	for i, edited := range rewritten {
-		entries[i] = edited
-	}
-	doc, err := assemble(members, entries)
-	if err != nil {
-		return VersionMigration{}, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
-		return VersionMigration{}, err
-	}
-	return plan, nil
+	return result, nil
 }
 
 // planMigration decides every entry and returns the plan together with the

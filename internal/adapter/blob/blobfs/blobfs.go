@@ -126,6 +126,69 @@ func (s *Store) Put(ctx context.Context, key string, data []byte, ifMatch string
 	return etag, nil
 }
 
+// WithFileLock coordinates an update of an existing regular object with
+// path-based writers that use filelock.With on that file. The callback may
+// use the store's ordinary conditional writes; the lock order is file, store.
+func (s *Store) WithFileLock(ctx context.Context, key string, fn func() error) error {
+	path, err := localPath(key)
+	if err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(s.root)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := collides(root, path); err != nil {
+		return fmt.Errorf("%w: %s: %w", blob.ErrInvalidKey, key, err)
+	}
+	if err := checkObjectLock(root, path); err != nil {
+		return err
+	}
+	return filelock.WithRootContext(ctx, root, path, func() error {
+		info, err := root.Lstat(path)
+		if err != nil {
+			return err
+		}
+		// Do not take a lock beside a symlink while CLI locks its target.
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s is not a regular file", blob.ErrInvalidKey, key)
+		}
+		if err := checkObjectLock(root, path); err != nil {
+			return err
+		}
+		return fn()
+	})
+}
+
+func checkObjectLock(root *os.Root, path string) error {
+	name := path + filelock.Suffix
+	objectLock, err := root.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !objectLock.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s is not a regular lock file", blob.ErrInvalidKey, name)
+	}
+	storeLock, err := root.Lstat(LockName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !storeLock.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s is not a regular lock file", blob.ErrInvalidKey, LockName)
+	}
+	if os.SameFile(objectLock, storeLock) {
+		return fmt.Errorf("%w: %s aliases the store lock", blob.ErrInvalidKey, name)
+	}
+	return nil
+}
+
 // localPath validates a store key and converts it to an OS-relative path.
 func localPath(key string) (string, error) {
 	if err := blob.ValidKey(key); err != nil {

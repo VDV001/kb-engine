@@ -48,6 +48,7 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 	svc := drift.NewService(catalogjson.FileLoader{Path: *catalogPath}, linkcheck.New(*timeout, *delay))
 	svc.Limit = *limit
 	rep, err := svc.Scan(ctx, time.Now())
+	stop() // gathered results may be written; a later interrupt can stop lock waiting
 	if err != nil {
 		fmt.Fprintf(stderr, "drift: %v\n", err)
 		return 1
@@ -76,7 +77,7 @@ func recordDrift(rep drift.Report, catalogPath string, updateURLs bool, stdout, 
 	records := make([]catalogjson.DriftRecord, 0, len(rep.Results))
 	for _, r := range rep.Results {
 		records = append(records, catalogjson.DriftRecord{
-			EntryID: r.EntryID, CheckedAt: r.CheckedAt, Code: r.Code, NewURL: r.Location,
+			EntryID: r.EntryID, CheckedAt: r.CheckedAt, Code: r.Code, CheckedURL: r.URL, NewURL: r.Location,
 		})
 	}
 	write := catalogjson.ApplyDrift

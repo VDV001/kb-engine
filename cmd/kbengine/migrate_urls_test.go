@@ -122,12 +122,12 @@ func TestMigrateURLs_reportsCollisionsWithoutWriting(t *testing.T) {
 					t.Errorf("stderr %q does not report %s", errb.String(), want)
 				}
 			}
-			assertMigrationDidNotWrite(t, path, before)
+			assertMigrationDidNotWrite(t, path, before, mode == "apply")
 		})
 	}
 }
 
-func assertMigrationDidNotWrite(t *testing.T, path string, before []byte) {
+func assertMigrationDidNotWrite(t *testing.T, path string, before []byte, apply bool) {
 	t.Helper()
 	after, err := os.ReadFile(path)
 	if err != nil {
@@ -140,8 +140,11 @@ func assertMigrationDidNotWrite(t *testing.T, path string, before []byte) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(files) != 1 {
-		t.Errorf("refused migration created files alongside the catalog: %v", files)
+	for _, f := range files {
+		if f.Name() == filepath.Base(path) || (apply && f.Name() == filepath.Base(path)+".lock") {
+			continue
+		}
+		t.Errorf("migration created an unexpected file alongside the catalog: %s", f.Name())
 	}
 }
 

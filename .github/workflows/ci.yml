@@ -65,8 +65,8 @@ jobs:
 
       - uses: ./.github/actions/frontend-dist
 
-      - name: Test catalog add on Windows
-        run: go test -v -count=1 -run '^TestAdd' ./cmd/kbengine
+      - name: Test catalog writers across processes on Windows
+        run: go test -v -count=1 -run '^Test(Add|CatalogWriters|CatalogMigration|LocalCatalogAPI|LocalTenantCatalogAPI)' ./cmd/kbengine
 
       - name: Test file locks and backup rotation on Windows
         run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup

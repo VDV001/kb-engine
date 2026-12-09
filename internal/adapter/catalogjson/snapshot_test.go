@@ -109,8 +109,9 @@ func TestCatalogHasOneWritePath(t *testing.T) {
 			t.Fatalf("read %s: %v", name, err)
 		}
 		// os.WriteFile и os.Rename мимо writeFileAtomic — это второй путь
-		// записи, у которого своего снимка нет.
-		for _, marker := range []string{"os.WriteFile(", "os.Rename("} {
+		// записи, у которого своего снимка нет. writeFileAtomic также доступен
+		// только через UpdateLocal, чтобы ни один писатель не обошёл замок.
+		for _, marker := range []string{"os.WriteFile(", "os.Rename(", "writeFileAtomic("} {
 			if strings.Contains(string(src), marker) && name != "write.go" {
 				offenders = append(offenders, name+": "+marker)
 			}

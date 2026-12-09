@@ -1,17 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
-	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/botinbox"
 	"github.com/daniil/kb-engine/internal/adapter/catalogjson"
-	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/ingest"
 )
@@ -74,19 +73,17 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	var added []domain.Entry
 	var rep ingest.Report
-	// Назначение ID и дедуп должны видеть все записи предыдущего add.
-	// ponytail: общая граница только для add на Unix и Windows. Пока
-	// set, inbox и миграции пишут отдельно, нужен общий дисковый Update (#815).
-	err = withLocalCatalogPath(*catalogPath, func(path string) error {
-		cat, err := catalogjson.Load(path)
+	// Назначение ID и дедуп должны видеть все записи предыдущего писателя.
+	err = catalogjson.UpdateLocal(*catalogPath, func(raw []byte) ([]byte, error) {
+		cat, err := catalogjson.Decode(bytes.NewReader(raw))
 		if err != nil {
-			return err
+			return nil, err
 		}
 		added, rep, err = plan(cat, []domain.EntryParams{params}, time.Now())
 		if err != nil || len(added) == 0 {
-			return err
+			return nil, err
 		}
-		return catalogjson.AppendEntries(path, added)
+		return catalogjson.AppendEntriesDoc(raw, added)
 	})
 	if rep.CategoriesUnchecked {
 		// Правило 11: инструмент обязан называть, чего он НЕ проверил.
@@ -108,16 +105,6 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "added id=%d %q\n", added[0].ID(), added[0].Title())
 	return 0
-}
-
-// withLocalCatalogPath uses the same target for the lock and the atomic rename.
-// A link to the catalog is preserved while its target is updated.
-func withLocalCatalogPath(path string, write func(string) error) error {
-	target, err := filepath.EvalSymlinks(path)
-	if err != nil {
-		return err
-	}
-	return filelock.With(target, func() error { return write(target) })
 }
 
 // categoryRefusal turns the use case's refusal into a sentence that says what to

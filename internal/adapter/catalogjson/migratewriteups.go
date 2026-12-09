@@ -57,50 +57,50 @@ const writeupCategory = "writeups"
 // With apply=false nothing is written and the returned plan says what would
 // change. Either every entry is rewritten or none is.
 func MigrateWriteups(path string, titleOf func(file string) string, now func() time.Time, apply bool) (WriteupMigration, error) {
-	members, entries, err := readEntries(path)
-	if err != nil {
-		return WriteupMigration{}, err
-	}
-
-	inputs, err := collectWriteups(entries)
-	if err != nil {
-		return WriteupMigration{}, err
-	}
-	if len(inputs.order) == 0 {
-		return WriteupMigration{}, nil
-	}
-
-	plan, destinations, err := planWriteupDestinations(inputs, titleOf)
-	if err != nil {
-		return WriteupMigration{}, err
-	}
-	if !apply {
-		return plan, nil
-	}
-
-	for _, m := range inputs.movers {
-		edited, err := detachWriteup(entries[m.index], destinations[m.file])
+	result, err := planLocal(path, apply, func(raw []byte) (WriteupMigration, []byte, error) {
+		members, entries, err := parseEntries(raw)
 		if err != nil {
-			return WriteupMigration{}, fmt.Errorf("entry %d: %w", m.id, err)
+			return WriteupMigration{}, nil, err
 		}
-		entries[m.index] = edited
-	}
-	for _, w := range plan.Created {
-		raw, err := writeupEntryJSON(w, now())
-		if err != nil {
-			return WriteupMigration{}, err
-		}
-		entries = append(entries, raw)
-	}
 
-	doc, err := assemble(members, entries)
+		inputs, err := collectWriteups(entries)
+		if err != nil {
+			return WriteupMigration{}, nil, err
+		}
+		if len(inputs.order) == 0 {
+			return WriteupMigration{}, nil, nil
+		}
+
+		plan, destinations, err := planWriteupDestinations(inputs, titleOf)
+		if err != nil {
+			return WriteupMigration{}, nil, err
+		}
+		if !apply {
+			return plan, nil, nil
+		}
+
+		for _, m := range inputs.movers {
+			edited, err := detachWriteup(entries[m.index], destinations[m.file])
+			if err != nil {
+				return WriteupMigration{}, nil, fmt.Errorf("entry %d: %w", m.id, err)
+			}
+			entries[m.index] = edited
+		}
+		for _, w := range plan.Created {
+			raw, err := writeupEntryJSON(w, now())
+			if err != nil {
+				return WriteupMigration{}, nil, err
+			}
+			entries = append(entries, raw)
+		}
+
+		doc, err := assemble(members, entries)
+		return plan, doc, err
+	})
 	if err != nil {
 		return WriteupMigration{}, err
 	}
-	if err := writeFileAtomic(path, doc); err != nil {
-		return WriteupMigration{}, err
-	}
-	return plan, nil
+	return result, nil
 }
 
 // planWriteupDestinations resolves each referenced file before editing any row.

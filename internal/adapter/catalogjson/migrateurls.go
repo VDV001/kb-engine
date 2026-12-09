@@ -24,29 +24,29 @@ type URLChange struct {
 // If stripping tracking would create duplicate addresses, either mode reports
 // every collision and leaves the catalog unchanged.
 func MigrateURLs(path string, apply bool) ([]URLChange, error) {
-	members, entries, err := readEntries(path)
-	if err != nil {
-		return nil, err
-	}
+	result, err := planLocal(path, apply, func(raw []byte) ([]URLChange, []byte, error) {
+		members, entries, err := parseEntries(raw)
+		if err != nil {
+			return nil, nil, err
+		}
 
-	changes, idsByTarget, err := normalizeURLRows(entries)
+		changes, idsByTarget, err := normalizeURLRows(entries)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := checkURLNormalizationConflicts(changes, idsByTarget); err != nil {
+			return nil, nil, err
+		}
+		if !apply || len(changes) == 0 {
+			return changes, nil, nil
+		}
+		doc, err := assemble(members, entries)
+		return changes, doc, err
+	})
 	if err != nil {
 		return nil, err
 	}
-	if err := checkURLNormalizationConflicts(changes, idsByTarget); err != nil {
-		return nil, err
-	}
-	if !apply || len(changes) == 0 {
-		return changes, nil
-	}
-	doc, err := assemble(members, entries)
-	if err != nil {
-		return nil, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
-		return nil, err
-	}
-	return changes, nil
+	return result, nil
 }
 
 // normalizeURLRows prepares rewritten rows in memory and records every target

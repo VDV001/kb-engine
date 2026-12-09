@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"flag"
 	"fmt"
 	"io"
@@ -48,23 +49,18 @@ func runInbox(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	cat, err := catalogjson.Load(*catalogPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "inbox: %v\n", err)
-		return 1
-	}
-
 	now := time.Now()
 	params, processed := collectInboxParams(files, now, stderr)
-
-	added, rep, err := ingest.Plan(cat, params, now)
+	rep, err := appendInbox(*catalogPath, params, now)
 	if err != nil {
 		fmt.Fprintf(stderr, "inbox: %v\n", err)
 		return 1
 	}
-	if err := persistIngest(*catalogPath, added, processed, *processedDir, now); err != nil {
-		fmt.Fprintf(stderr, "inbox: %v\n", err)
-		return 1
+	if *processedDir != "" {
+		if err := moveProcessed(processed, *processedDir, now); err != nil {
+			fmt.Fprintf(stderr, "inbox: %v\n", err)
+			return 1
+		}
 	}
 
 	fmt.Fprintf(stdout, "inbox: added %d, skipped %d duplicate(s), %d without url\n",
@@ -106,20 +102,21 @@ func collectInboxParams(files []string, now time.Time, stderr io.Writer) ([]doma
 	return params, processed
 }
 
-// persistIngest appends new entries to the catalog and moves processed files
-// into processedDir when one is configured.
-func persistIngest(catalogPath string, added []domain.Entry, processed []string, processedDir string, now time.Time) error {
-	if len(added) > 0 {
-		if err := catalogjson.AppendEntries(catalogPath, added); err != nil {
-			return err
+func appendInbox(catalogPath string, params []domain.EntryParams, now time.Time) (ingest.Report, error) {
+	var report ingest.Report
+	err := catalogjson.UpdateLocal(catalogPath, func(raw []byte) ([]byte, error) {
+		cat, err := catalogjson.Decode(bytes.NewReader(raw))
+		if err != nil {
+			return nil, err
 		}
-	}
-	if processedDir != "" {
-		if err := moveProcessed(processed, processedDir, now); err != nil {
-			return err
+		added, rep, err := ingest.Plan(cat, params, now)
+		report = rep
+		if err != nil || len(added) == 0 {
+			return nil, err
 		}
-	}
-	return nil
+		return catalogjson.AppendEntriesDoc(raw, added)
+	})
+	return report, err
 }
 
 func decodeInboxFile(path string) ([]botinbox.Article, error) {
