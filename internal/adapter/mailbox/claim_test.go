@@ -53,8 +53,8 @@ func TestClaimDoesNotGrantAfterAmbiguousStorageWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 	st.Blob = committedClaim{raw}
-	if got, err := st.Claim(ctx, id, m.Seq()); err != nil || got {
-		t.Fatalf("claim after ambiguous write = %v, %v, want refusal", got, err)
+	if got, err := st.Claim(ctx, id, m.Seq()); !errors.Is(err, blob.ErrTransient) || got {
+		t.Fatalf("claim after ambiguous write = %v, %v, want uncertainty without permission", got, err)
 	}
 	st.Blob = raw
 	if got, err := st.Claim(ctx, id, m.Seq()); err != nil || got {

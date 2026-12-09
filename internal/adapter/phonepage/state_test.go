@@ -620,6 +620,9 @@ if (typeof s.setPick === "function") {
   const fourth = q("4");
   c.listeningRequest = { counter: "5", sender };
   c.listening = Date.now();
+  want(typeof s.expireDictation === "function" && s.expireDictation(c, c.listening + 300_001) &&
+    !c.listening && c.listeningRequest?.counter === "5" && c.listeningRequest.timedOut,
+    "dictation timeout retains the request identity so a later outcome can still arrive");
   want(remote("unconfirmed", "5") && !c.listening && !!status(c.listeningRequest) && c.pending && !status(fourth),
     "dictation ambiguity persists independently from a waiting question");
   want(!remote("heard", undefined, { text: "чужая диктовка" }) && !!status(c.listeningRequest),
@@ -639,6 +642,12 @@ if (typeof s.setPick === "function") {
   remote("answer", "7", { text: "новый завершён" });
   want(sixth.answered && remote("interrupted", "4") && status(fourth).includes("прервана") && !status(sixth) && !c.pending,
     "a late outcome is attached to the old question without changing newer completion");
+  const seventh = q("8");
+  remote("asked", undefined, { text: "вопрос с компьютера" });
+  remote("answer", undefined, { text: "ответ на запрос окна" });
+  want(remote("answer", "8", { text: "ответ телефону", context: { used: 17, window: 100 }, only: ["источник телефона"] }) &&
+    seventh.answered && c.context?.used === 17 && c.only?.[0] === "источник телефона",
+    "a completed window turn does not mask the latest phone reply metadata");
   s.forget(st, "c");
   want(!remote("interrupted", "7") && !remote("unconfirmed", "7") && !remote("answer", "7", { text: "поздно" }) && !st.chats.c,
     "late statuses and answers never recreate a deleted chat");
