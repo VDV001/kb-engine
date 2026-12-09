@@ -30,6 +30,15 @@ const other = s.repair(prev, { token: "new", ...key2 }, u8(7, 7, 7, 7, 7, 7, 7, 
 want(other.after === 0 && other.counter === 0n && other.sender[0] === 7 && Object.keys(other.seen).length === 0 && other.chats.c.msgs.length === 1, "repair with a new key resets the cursor, keeps chats");
 want(s.repair(null, { token: "t", ...key1 }, u8(7, 7, 7, 7, 7, 7, 7, 7)).after === 0, "first pairing");
 
+// A nonzero cursor can precede the oldest retained mailbox record.
+const gap = s.historyGap?.(10, 14);
+want(gap?.from === 11 && gap?.to === 13, "mailbox history gap: expected 11–13");
+want(s.historyGap?.(13, 14) === null, "resume retains the first available item");
+want(s.historyGap?.(10, 11) === null, "contiguous mailbox history");
+want(s.historyGap?.(0, 14) === null, "first pairing has no history gap");
+want(s.historyGap?.(10, undefined) === null, "older server can omit the first item");
+want(s.historyGap?.(10, 14.5) === null, "invalid sequence cannot advance the cursor");
+
 // 2. take: ответ окна — в чат и снимает «ждет»; повтор — мимо; свое — отмечает
 // доставленным. take отвечает «чат изменился — перерисовать»; номер двигается всегда.
 const st = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: { c: { title: "Чат", msgs: [{ who: "me", text: "вопрос", counter: "1", sent: false }], pending: true, updated: 1 } } };
