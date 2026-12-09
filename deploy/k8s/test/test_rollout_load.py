@@ -20,10 +20,22 @@ class RolloutLoadTest(unittest.TestCase):
         self.assertEqual(result["outcomes"]["timeout"], 1)
         self.assertEqual(result["outcomes"]["generator_drop"], 1)
 
-    def test_positive_rollout_rejects_an_error_and_lack_of_traffic(self):
-        self.assertIsNone(phase_problem("rolling", summarize([("ok", 5)] * 5, 1)))
-        self.assertIsNotNone(phase_problem("rolling", summarize([("ok", 5)] * 4 + [("http_error", 7)], 1)))
+    def test_rollout_measurement_keeps_timeouts_as_a_result(self):
+        measured = summarize([("ok", 5)] * 4 + [("timeout", 1000)], 1)
+        self.assertIsNone(phase_problem("rolling", measured))
+        self.assertIsNotNone(phase_problem("before", measured))
+        self.assertIsNotNone(phase_problem("rolling", summarize([("timeout", 1000)] * 5, 1)))
         self.assertIsNotNone(phase_problem("rolling", summarize([], 1)))
+
+    def test_rollout_verdict_retains_observed_failure_timestamps(self):
+        verdict = getattr(load, "rollout_verdict", None)
+        if verdict is None:
+            self.fail("a measured timeout must be kept in the reported verdict")
+        events = [(1.1, "ok", 5), (1.5, "timeout", 1000), (3.1, "http_error", 10)]
+        got = verdict(events, 1, 3, 0)
+        self.assertFalse(got["uninterrupted_in_sample"])
+        self.assertEqual(got["failures"], [{"started_s": 1.5, "elapsed_ms": 1000, "outcome": "timeout"}])
+        self.assertTrue(verdict(events[:1], 1, 3, 0)["uninterrupted_in_sample"])
 
     def test_replacement_rejects_a_single_sample_in_the_observed_window(self):
         self.assertIsNotNone(phase_problem("replacement", load.summarize_window([(0.02, "ok", 5)], 0, 0.2)))
