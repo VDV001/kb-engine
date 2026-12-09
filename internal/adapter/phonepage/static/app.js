@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, historyGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, recordHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -679,6 +679,27 @@ const flush = single(() => sendLocked(async () => {
   }
 }));
 
+function confirmHistoryGap(state, first) {
+  const key = "mail-history-gap";
+  // ponytail: как у исходящих, вкладки сериализуются при наличии Web Locks.
+  // Для старых браузеров строгую дедупликацию даст одна транзакция IndexedDB.
+  return recordHistoryGap(first, {
+    lock: locked,
+    read: async () => {
+      const stored = await load("state");
+      if (st !== state || !currentPair(state, stored)) return null;
+      const marker = await load(key);
+      const reported = marker?.keyId && sameKey(marker.keyId, state.pair.keyId) ? marker.through : 0;
+      return Math.max(state.after, stored.after, reported);
+    },
+    commit: async (through) => {
+      if (st !== state) return false;
+      await save(key, { keyId: state.pair.keyId, through });
+      return st === state;
+    },
+  });
+}
+
 function unauth() {
   const e = new Error("unauth");
   e.unauth = true;
@@ -705,18 +726,10 @@ const poll = single(async () => {
       const page = await r.json();
       if (st !== state) return;
       if ($("note").hasAttribute("data-network")) note("");
-      const gap = historyGap(state.after, page.first);
-      if (gap) {
-        const previous = state.after;
-        state.after = gap.to;
-        try {
-          await persist();
-        } catch (e) {
-          state.after = previous;
-          throw e;
-        }
+      if (historyGap(state.after, page.first)) {
+        const gap = await confirmHistoryGap(state, page.first);
         if (st !== state) return;
-        note(`Часть истории ящика недоступна: сообщения ${gap.from}–${gap.to}.`);
+        if (gap) note(`Часть истории ящика недоступна: сообщения ${gap.from}–${gap.to}.`);
       }
       const before = state.after;
       for (const m of page.messages) {

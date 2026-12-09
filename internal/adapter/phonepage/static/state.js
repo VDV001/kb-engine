@@ -30,6 +30,16 @@ export function historyGap(after, first) {
   return { from: after + 1, to: first - 1 };
 }
 
+// Commit the warning before showing it. The marker survives cursor rollback
+// and does not change which messages the device still needs to read.
+export function recordHistoryGap(first, { lock, read, commit }) {
+  return lock(async () => {
+    const after = await read();
+    const gap = historyGap(after, first);
+    return gap && await commit(gap.to) ? gap : null;
+  });
+}
+
 // take applies one message of the mailbox; o — открытое (null — чужое,
 // поддельное). Номер ящика двигается всегда; ответ — «чат изменился,
 // перерисовать».
