@@ -39,40 +39,49 @@ want(s.historyGap?.(0, 14) === null, "first pairing has no history gap");
 want(s.historyGap?.(10, undefined) === null, "older server can omit the first item");
 want(s.historyGap?.(10, 14.5) === null, "invalid sequence cannot advance the cursor");
 
-// The warning is stored separately from the mailbox page and UI state.
-if (typeof s.recordHistoryGap !== "function") {
-  want(false, "a history warning requires a committed marker");
+// Transactions from two tabs share a durable marker, even without Web Locks.
+if (typeof s.queueHistoryGap !== "function") {
+  want(false, "a history warning requires one IndexedDB transaction");
 } else {
-  let cursor = 10, announcedThrough = 0, failWrite = false;
+  const historyKey = "mail-history-gap", pair = { keyId: key1.keyId };
+  let stored = new Map([["state", { after: 10, pair }]]);
   let tail = Promise.resolve();
-  const options = {
-    lock: (fn) => {
-      const result = tail.then(fn);
-      tail = result.catch(() => {});
-      return result;
-    },
-    read: async () => Math.max(cursor, announcedThrough),
-    commit: async (through) => {
-      if (failWrite) throw new Error("storage write");
-      announcedThrough = through;
-      return true;
-    },
-  };
-  const [a, b] = await Promise.all([s.recordHistoryGap(14, options), s.recordHistoryGap(14, options)]);
+  function transaction(first, failWrite = false) {
+    const result = tail.then(() => {
+      const next = new Map(stored), steps = [];
+      const store = {
+        get: (key) => {
+          const request = {};
+          steps.push(() => { request.result = next.get(key); request.onsuccess?.(); });
+          return request;
+        },
+        put: (value, key) => {
+          steps.push(() => {
+            if (failWrite) throw new Error("storage write");
+            next.set(key, value);
+          });
+        },
+      };
+      const notice = s.queueHistoryGap(store, first, pair.keyId, (record) => record?.after);
+      for (const step of steps) step();
+      stored = next;
+      return notice();
+    });
+    tail = result.catch(() => {});
+    return result;
+  }
+  const [a, b] = await Promise.all([transaction(14), transaction(14)]);
   want(a?.from === 11 && a?.to === 13 && b === null, "two tabs report the stored interval once");
-  cursor = 9;
-  want(await s.recordHistoryGap(14, options) === null && cursor === 9, "cursor rollback does not repeat the warning or rewrite messages");
-  failWrite = true;
-  await s.recordHistoryGap(16, options).then(
-    () => want(false, "failed marker write must reject the warning"),
-    () => want(announcedThrough === 13, "failed marker write does not advance the warning boundary"),
+  stored.get("state").after = 9;
+  want(await transaction(14) === null && stored.get("state").after === 9, "cursor rollback neither repeats the warning nor rewrites messages");
+  await transaction(16, true).then(
+    () => want(false, "failed marker transaction must reject the warning"),
+    () => want(stored.get(historyKey)?.through === 13, "failed write does not advance the warning boundary"),
   );
-  failWrite = false;
-  const retry = await s.recordHistoryGap(16, options);
+  const retry = await transaction(16);
   want(retry?.from === 14 && retry?.to === 15, "retry reports only the newly expired interval");
-  cursor = 0;
-  announcedThrough = 0;
-  want(await s.recordHistoryGap(14, options) === null, "first pairing does not report a missing interval");
+  stored = new Map([["state", { after: 0, pair }]]);
+  want(await transaction(14) === null, "first pairing does not report a missing interval");
 }
 
 // 2. take: ответ окна — в чат и снимает «ждет»; повтор — мимо; свое — отмечает
