@@ -55,6 +55,7 @@ var ErrRefused = errors.New("mailrelay: refused by the server")
 // Page is a page of the mailbox after a number; More — за ней есть еще.
 type Page struct {
 	Messages []Message
+	First    int64
 	More     bool
 }
 
