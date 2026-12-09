@@ -24,8 +24,8 @@ export function rebinds(prev, keyId) {
 const lastQuestion = (c) => c?.msgs.findLast((m) => m.who === "me");
 const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
 const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
-const boundRequest = (p, q) => typeof p.request === "string" && /^[1-9][0-9]*$/.test(p.request) &&
-  !!q?.sender && q.sender === p.requestSender && q.counter === p.request;
+const boundRequest = (p, q, own) => typeof p.request === "string" && /^[1-9][0-9]*$/.test(p.request) &&
+  q?.counter === p.request && (q.sender || own) === p.requestSender;
 
 function clearProgress(c) {
   delete c.accepted;
@@ -35,10 +35,11 @@ function clearProgress(c) {
 
 function executionNotice(st, chat, c, p, own) {
   const listening = c?.listeningRequest;
-  const dictated = boundRequest(p, listening);
-  const request = dictated ? listening : lastQuestion(c);
-  if (!boundRequest(p, request)) return false;
-  if (!dictated && (request.answered || request.refusal || (!c.pending && !request.execution))) return false;
+  const dictated = boundRequest(p, listening, own);
+  const request = dictated ? listening : c?.msgs.find((m) => m.who === "me" && boundRequest(p, m, own));
+  if (!request) return false;
+  const active = !dictated && request === lastQuestion(c);
+  if (!dictated && (request.answered || request.refusal || (active && !c.pending && !request.execution))) return false;
   if (request.execution?.kind === p.kind ||
       (p.kind === "unconfirmed" && (request.acceptedBy || request.execution?.kind === "interrupted"))) return false;
 
@@ -46,8 +47,10 @@ function executionNotice(st, chat, c, p, own) {
   if (dictated) delete c.listening;
   else {
     request.sent = true;
-    c.pending = false;
-    clearProgress(c);
+    if (active) {
+      c.pending = false;
+      clearProgress(c);
+    }
   }
   // Статус от окна подтверждает доставку даже при потерянном ответе на POST.
   if (p.requestSender === own) {
@@ -59,9 +62,9 @@ function executionNotice(st, chat, c, p, own) {
 function executionProgress(c, p, own, who) {
   if (!c || (p.kind === "step" && !p.text)) return false;
   const listening = c.listeningRequest;
-  const dictated = boundRequest(p, listening);
+  const dictated = boundRequest(p, listening, own);
   const request = dictated ? listening : p.request ? lastQuestion(c) : latestQuestion(c);
-  const validated = boundRequest(p, request) && typeof p.executor === "string" && !!p.executor.trim();
+  const validated = boundRequest(p, request, own) && typeof p.executor === "string" && !!p.executor.trim();
   if (request?.execution && (request.execution.kind !== "unconfirmed" || !validated)) return false;
   if (request?.acceptedBy && (!validated || request.acceptedBy !== who)) return false;
   if (dictated) {
@@ -168,7 +171,7 @@ export function take(st, m, o) {
     return true;
   }
   const listening = st.chats[m.chat]?.listeningRequest;
-  const matchesListening = listening?.execution ? boundRequest(p, listening) : matchesRequest(p, listening, own);
+  const matchesListening = listening?.execution ? boundRequest(p, listening, own) : matchesRequest(p, listening, own);
   if (m.from === "desk" && (p.kind === "heard" || (p.kind === "error" && listening && matchesListening))) {
     const c = st.chats[m.chat];
     if (!c || !matchesListening) return false;
