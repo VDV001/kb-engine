@@ -1,4 +1,7 @@
+import json
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import rollout_load as load
 from rollout_load import phase_problem, summarize
@@ -65,6 +68,17 @@ class RolloutLoadTest(unittest.TestCase):
         self.assertEqual(result["requests"], 5)
         self.assertNotIn("timeout", result["completed_in_window"])
         self.assertIsNotNone(phase_problem("negative_without_endpoints", result))
+
+    def test_endpoint_slice_with_null_endpoints_is_empty(self):
+        slices = {"items": [
+            {"endpoints": None},
+            {"endpoints": [{"conditions": {"ready": False}}]},
+        ]}
+        with patch.object(load, "kubectl", return_value=SimpleNamespace(stdout=json.dumps(slices))):
+            self.assertEqual(load.ready_endpoints("kind-test"), 0)
+        slices["items"].append({"endpoints": [{"conditions": {"ready": True}}]})
+        with patch.object(load, "kubectl", return_value=SimpleNamespace(stdout=json.dumps(slices))):
+            self.assertEqual(load.ready_endpoints("kind-test"), 1)
 
     def test_negative_control_requires_service_failure_not_generator_overload(self):
         healthy = [("ok", 5)] * 5
