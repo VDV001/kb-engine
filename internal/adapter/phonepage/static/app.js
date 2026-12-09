@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, executionText, expireDictation, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -453,10 +453,11 @@ function paintChat(c, follow) {
     } else {
       li.className = m.who + (m.who === "me" && m.sent === false ? " unsent" : "");
       li.textContent = m.text;
-      if (m.who === "me" && m.sent === false) {
+      const status = executionText(m.execution);
+      if (m.who === "me" && (status || m.sent === false)) {
         const meta = document.createElement("span");
         meta.className = "meta";
-        meta.textContent = m.refusal || "в очереди · уйдет при связи";
+        meta.textContent = status || m.refusal || "в очереди · уйдет при связи";
         li.append(meta);
       }
       if (m.window) { // вопрос задан в окне DVK на компьютере (#669)
@@ -475,6 +476,13 @@ function paintChat(c, follow) {
     return li;
   });
   for (const f of c.remember || []) items.push(memCard(f)); // «Запомнить о Вас?» — как в окне (#647)
+  const dictationStatus = executionText(c.listeningRequest?.execution);
+  if (dictationStatus) {
+    const li = document.createElement("li");
+    li.className = "error dictation-outcome";
+    li.textContent = "Диктовка · " + dictationStatus;
+    items.push(li);
+  }
   if (c.pending) {
     const li = document.createElement("li"), sp = document.createElement("span"), detail = document.createElement("div");
     li.className = "wait";
@@ -1001,6 +1009,7 @@ async function sendVoice(chat, mode, wav) {
       asked(saved, "🎤 вопрос голосом", counter, Date.now(), sender);
       saved.msgs.at(-1).voice = true;
     } else {
+      delete saved.listening;
       saved.listeningRequest = { counter, sender };
     }
   }, { upload });
@@ -1026,11 +1035,13 @@ function paintVoice(c) {
   $("talk").setAttribute("aria-pressed", String(rec?.mode === "ask"));
   // Окно одно на все телефоны и серверы: распознавание ждет очереди — 5 минут.
   // Старое true без времени — не повод для тревоги.
-  const waitedTooLong = typeof c?.listening === "number" && Date.now() - c.listening > 300_000;
-  if (waitedTooLong) { delete c.listening; delete c.listeningRequest; note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false); persist(); }
+  if (expireDictation(c, Date.now())) {
+    note("Компьютер не ответил на голос: окно закрыто или старше голоса с телефона.", false);
+    persist();
+  }
   $("ask-note").textContent = rec ? (rec.mode === "ask" ? "слушаю вопрос · пауза — конец" : "слушаю · нажмите еще раз, чтобы закончить") + (hear ? " · " + hearNote(hear) : "")
     : c?.listening ? "компьютер распознает…"
-      : c?.listeningRequest ? "запись сохранена · ждёт отправки"
+      : c?.listeningRequest && !c.listeningRequest.execution && !c.listeningRequest.timedOut ? "запись сохранена · ждёт отправки"
       : hear && hear !== "device" ? "переписка зашифрована · голос " + hearNote(hear) // до нажатия, а не после (повторное ревью #660)
         : "ответ считает компьютер · переписка зашифрована";
   if (!c) return;

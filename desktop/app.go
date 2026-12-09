@@ -541,7 +541,7 @@ func (a *App) PickFolder() (string, error) {
 // TakeOzonAnalogPreview consumes a pending SKU from the native launcher.
 func (a *App) TakeOzonAnalogPreview() string { return a.ozonPreview.Take() }
 
-func (a *App) startup(ctx context.Context) {
+func (a *App) startup(ctx, workerCtx context.Context) {
 	a.ctx = ctx
 	if a.update != nil { // проверка выпуска при запуске и по таймеру (#651)
 		tick := time.NewTicker(updateEvery)
@@ -586,7 +586,7 @@ func (a *App) startup(ctx context.Context) {
 			decided: func(id string, yes bool) {
 				runtime.EventsEmit(ctx, "portrait:decided", map[string]any{"id": id, "yes": yes})
 			}}
-		go w.run(ctx)
+		go w.run(workerCtx)
 	}
 }
 

@@ -49,8 +49,11 @@ func TestRelayDoesNotExecuteAfterLostClaimResponse(t *testing.T) {
 	if err := r.Tick(t.Context()); err != nil || len(a.asked) != 0 {
 		t.Fatalf("paid work started after retry: %v, %v", a.asked, err)
 	}
-	if s.st.After != 1 {
-		t.Fatalf("refused claim stalled the mailbox at %d", s.st.After)
+	if s.st.After != int64(len(b.msgs)) {
+		t.Fatalf("the mailbox cursor stopped at %d, total messages=%d", s.st.After, len(b.msgs))
+	}
+	if got := payloads(t, &b.box); len(got) != 1 || got[0].Kind != mailrelay.KindUnconfirmed {
+		t.Fatalf("responses after ambiguous legacy claim: %+v", got)
 	}
 }
 

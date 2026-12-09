@@ -184,7 +184,7 @@ func run() error {
 			Handler: withBrowserProxy(withAppProxy(api, newAppProxy(settings.appUpstream, builtAppUI(appUI), nil)), newBrowserProxy(settings.browserUpstream)),
 		},
 		OnStartup: func(ctx context.Context) {
-			app.startup(ctx)
+			app.startup(ctx, appContext)
 			go app.ozonTelegram.run(appContext, time.Tick(ozonTelegramDailyTick))
 			installMenuBar(tray{win: wailsWindow{ctx: ctx}, ctx: ctx})
 		},
