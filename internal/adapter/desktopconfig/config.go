@@ -7,7 +7,6 @@
 package desktopconfig
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -63,6 +62,8 @@ type Config struct {
 	Spend Spend `json:"spend"`
 	// Browser — какой браузер запускает кнопка «Включить» во вкладке «Браузер».
 	Browser Browser `json:"browser"`
+
+	unknown configExtraFields
 }
 
 // Path is where the window keeps its config.
@@ -101,8 +102,8 @@ func Read(path string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	var cfg Config
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	cfg, err := decodeConfig(raw)
+	if err != nil {
 		return Config{}, fmt.Errorf("config %s: %w", path, err)
 	}
 	cfg.migrate()
@@ -150,7 +151,7 @@ func Write(path string, cfg Config) error {
 	if cfg.Roots == nil {
 		cfg.Roots = []string{}
 	}
-	raw, err := json.MarshalIndent(cfg, "", "  ")
+	raw, err := encodeConfig(cfg)
 	if err != nil {
 		return err
 	}
