@@ -290,6 +290,8 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 	v := shopViewOf(rep)
 	for i := range v.Products {
 		row := &v.Products[i]
+		// Cost storage and seller price lookups use the trimmed offer ID.
+		row.Article = strings.TrimSpace(row.Article)
 		transit := l.Transit[row.SKU]
 		row.ToCustomer, row.ToWarehouse = transit.ToCustomer, transit.ToWarehouse
 	}

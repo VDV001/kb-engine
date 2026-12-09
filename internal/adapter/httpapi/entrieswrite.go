@@ -168,6 +168,9 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, v any) error {
 		return fmt.Errorf("body: %w", err)
 	}
 	if err := dec.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		if _, tooLarge := errors.AsType[*http.MaxBytesError](err); tooLarge {
+			return err
+		}
 		return errors.New("body: exactly one JSON object expected")
 	}
 	return nil

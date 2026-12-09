@@ -409,7 +409,7 @@
       "layer": "adapters",
       "kind": "service",
       "sources": [
-        "internal/adapter/catalogjson/catalog.go:366"
+        "internal/adapter/catalogjson/catalog.go:384"
       ]
     },
     {
@@ -1826,8 +1826,8 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.Load(catalogPath)",
-          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:353",
-          "source": "internal/adapter/catalogjson/catalog.go:366",
+          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:384. Команда читает каталог под тем же замком, который удерживает при планировании и записи.",
+          "source": "internal/adapter/catalogjson/catalog.go:384",
           "unverified": false
         },
         {
@@ -2572,8 +2572,8 @@
           "to": "ad-catalogjson",
           "call": "catalogjson.MigrateURLs(path, apply)",
           "symbol": "MigrateURLs",
-          "source": "internal/adapter/catalogjson/migrateurls.go:22",
-          "detail": "internal/adapter/catalogjson/migrateurls.go:22 зовет domain.StripTrackingParams и вырезает utm_*, fbclid, gclid. Ни редиректов, ни сети здесь нет — подстановка канонического адреса это drift --update-urls, другая команда",
+          "source": "internal/adapter/catalogjson/migrateurls.go:26",
+          "detail": "internal/adapter/catalogjson/migrateurls.go:26 зовет domain.StripTrackingParams и вырезает utm_*, fbclid, gclid. Ни редиректов, ни сети здесь нет — подстановка канонического адреса это drift --update-urls, другая команда",
           "unverified": false
         },
         {
@@ -2766,9 +2766,9 @@
           "n": 2,
           "from": "ad-httpapi",
           "to": "uc-analytics",
-          "call": "analytics.Service.Growth / Categories",
-          "detail": "internal/usecase/analytics/service.go:35 и :44 — считаются по каталогу, а не по заранее посчитанному файлу",
-          "source": "internal/usecase/analytics/service.go:35",
+          "call": "analytics.Service.Overview",
+          "detail": "internal/usecase/analytics/service.go:40 — рост и категории считаются по одному чтению каталога",
+          "source": "internal/usecase/analytics/service.go:40",
           "unverified": false
         },
         {
@@ -3537,8 +3537,8 @@
           "to": "ad-filebackup",
           "call": "filebackup.Snapshot(path, time.Now, backupsKept)",
           "symbol": "Snapshot",
-          "source": "internal/adapter/catalogjson/write.go:302",
-          "detail": "internal/adapter/catalogjson/write.go:302 — снимок стоит в writeFileAtomic, а не в семи вызывающих: защита, размноженная по вызовам, однажды не доедет до нового писателя. Атомарность бережет от обрывка файла, но не от неверного содержимого, записанного целиком и успешно — а set --related заменяет список связей, а не дополняет"
+          "source": "internal/adapter/catalogjson/write.go:308",
+          "detail": "internal/adapter/catalogjson/write.go:308 — снимок стоит в writeFileAtomic, а не в семи вызывающих: защита, размноженная по вызовам, однажды не доедет до нового писателя. Атомарность бережет от обрывка файла, но не от неверного содержимого, записанного целиком и успешно — а set --related заменяет список связей, а не дополняет"
         },
         {
           "n": 4,
@@ -3957,18 +3957,18 @@
           "from": "tui",
           "to": "uc-search",
           "call": "FilterWith",
-          "detail": "internal/usecase/search/filter.go:92 экран отдает запрос целиком: словарь переводит фразами («сборка мусора»), а по словам такая пара не переводится вовсе",
-          "source": "internal/usecase/search/filter.go:92",
+          "detail": "internal/usecase/search/filter.go:94 экран отдает запрос целиком: словарь переводит фразами («сборка мусора»), а по словам такая пара не переводится вовсе",
+          "source": "internal/usecase/search/filter.go:94",
           "unverified": false,
-          "symbol": "Matches"
+          "symbol": "matchesFolded"
         },
         {
           "n": 4,
           "from": "uc-search",
           "to": "file-searchsyn",
           "call": "подстрока и словарь",
-          "detail": "internal/usecase/search/match.go:106 основной путь — подстрока, он не менялся; словарь пробуется на слове и на фразе целиком",
-          "source": "internal/usecase/search/match.go:106",
+          "detail": "internal/usecase/search/match.go:110 основной путь — подстрока, он не менялся; словарь пробуется на слове и на фразе целиком",
+          "source": "internal/usecase/search/match.go:110",
           "unverified": false,
           "symbol": "wordMatches"
         },
@@ -3987,8 +3987,8 @@
           "from": "uc-search",
           "to": "tui",
           "call": "расстояние редактирования",
-          "detail": "internal/usecase/search/match.go:166 порог зависит от длины и до четырех букв равен нулю: из трех букв двумя правками получается половина словаря. Цена замерена — «промт» отдает 82 записи, из них около пяти шум",
-          "source": "internal/usecase/search/match.go:166",
+          "detail": "internal/usecase/search/match.go:170 порог зависит от длины и до четырех букв равен нулю: из трех букв двумя правками получается половина словаря. Цена замерена — «промт» отдает 82 записи, из них около пяти шум",
+          "source": "internal/usecase/search/match.go:170",
           "unverified": false,
           "symbol": "nearAnyWord"
         }

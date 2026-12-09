@@ -1,6 +1,7 @@
 package analytics_test
 
 import (
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -64,9 +65,9 @@ func TestGrowthByWeek(t *testing.T) {
 	if got[0].Count != 0 || got[1].Count != 0 {
 		t.Errorf("older weeks should be empty: %+v", got)
 	}
-	// Week label is DD.MM of that week's start (7 days per bucket back from now).
-	if got[3].Week != "17.06" {
-		t.Errorf("latest week label = %q, want 17.06", got[3].Week)
+	// The label is the first day in the bucket.
+	if got[3].Week != "18.06" {
+		t.Errorf("latest week label = %q, want 18.06", got[3].Week)
 	}
 }
 
@@ -96,5 +97,45 @@ func TestCategorySizes(t *testing.T) {
 	}
 	if got[2].Category != "frontend" || got[2].Count != 1 {
 		t.Errorf("third = %+v, want frontend/1", got[2])
+	}
+}
+
+func TestGrowthByWeekCalendarBoundaries(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, zone := range []*time.Location{time.UTC, berlin, time.FixedZone("UTC-11", -11*60*60)} {
+		t.Run(zone.String(), func(t *testing.T) {
+			now := time.Date(2026, 3, 30, 12, 0, 0, 0, zone)
+			for _, tc := range []struct {
+				name string
+				day  int
+				want string
+			}{
+				{"before window", 16, `[{"week":"17.03","count":0},{"week":"24.03","count":0}]`},
+				{"first of older week", 17, `[{"week":"17.03","count":1},{"week":"24.03","count":0}]`},
+				{"last of older week", 23, `[{"week":"17.03","count":1},{"week":"24.03","count":0}]`},
+				{"first of current week", 24, `[{"week":"17.03","count":0},{"week":"24.03","count":1}]`},
+				{"today", 30, `[{"week":"17.03","count":0},{"week":"24.03","count":1}]`},
+				{"tomorrow", 31, `[{"week":"17.03","count":0},{"week":"24.03","count":0}]`},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					catalog, err := domain.NewCatalog([]domain.Entry{
+						mkEntry(t, 1, "golang", at(2026, 3, tc.day)),
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					got, err := json.Marshal(analytics.GrowthByWeek(catalog, now, 2))
+					if err != nil {
+						t.Fatal(err)
+					}
+					if string(got) != tc.want {
+						t.Errorf("GrowthByWeek JSON = %s, want %s", got, tc.want)
+					}
+				})
+			}
+		})
 	}
 }

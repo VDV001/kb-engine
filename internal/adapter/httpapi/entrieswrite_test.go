@@ -82,6 +82,15 @@ func TestPostEntryAlreadyThere(t *testing.T) {
 	}
 }
 
+func TestWriteOversizeSuffixIs413(t *testing.T) {
+	writer := &fakeWriter{}
+	payload := `{"title":"Synthetic","category":"golang","url":"https://example.test/item"}`
+	rec := send(writeServer(writer), http.MethodPost, "/api/entries", payload+strings.Repeat(" ", 65<<10))
+	if rec.Code != http.StatusRequestEntityTooLarge || writer.added.Title != "" {
+		t.Fatalf("status %d, writer input %q, want rejection before invoking writer", rec.Code, writer.added.Title)
+	}
+}
+
 type alreadyWriter struct{ *fakeWriter }
 
 func (a *alreadyWriter) AddEntry(context.Context, httpapi.EntryAdd) (httpapi.AddedEntry, error) {
