@@ -13,6 +13,14 @@ async function scenario(browser, width) {
   try {
     await page.addInitScript(() => {
       const range = { from: '2026-12-01', to: '2026-12-06', loadedAt: '2026-12-07T07:00:00Z' };
+      const saved = {
+        ...range, campaign: '42', model: 'CPC',
+        rows: [{ sku: '101', impressions: 100, clicks: 5, spend: '100.00', orders: 0 }],
+      };
+      const newer = { ...saved, campaign: '99', rows: [{ ...saved.rows[0], sku: '303' }] };
+      let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '' };
+      let failTelegramRead = true;
+      window.telegramTests = 0;
       window.attentionCalls = [];
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }),
@@ -22,10 +30,16 @@ async function scenario(browser, width) {
         UpdateState: async () => ({}),
         IndexStatus: async () => ({ indexed: 0, skipped: 0 }),
         ServerStates: async () => [],
-        Connections: async () => [
-          { kind: 'ozon', enabled: true, name: 'Тестовый магазин', id: 'store' },
-          { kind: 'ozon-ads', enabled: true, name: 'Тестовая реклама', id: 'ads' },
-        ],
+        Connections: async () => {
+          if (window.failAttentionConnections) {
+            window.failAttentionConnections = false;
+            throw new Error('Тестовый сбой чтения кабинетов');
+          }
+          return [
+            { kind: 'ozon', enabled: true, name: 'Тестовый магазин', id: 'store' },
+            { kind: 'ozon-ads', enabled: true, name: 'Тестовая реклама', id: 'ads' },
+          ];
+        },
         MarketsOzonAttention: async (store, ads) => {
           window.attentionCalls.push([store, ads]);
           return {
@@ -37,12 +51,23 @@ async function scenario(browser, width) {
             ],
           };
         },
-        MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }],
-        MarketsOzonAdsLast: async () => ({
-          ...range, campaign: '42', model: 'CPC',
-          rows: [{ sku: '101', impressions: 100, clicks: 5, spend: '100.00', orders: 0 },
-            { sku: '303', impressions: 50, clicks: 2, spend: '50.00', orders: 1 }],
+        MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }],
+        MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
+        MarketsOzonAdsReport: async () => new Promise(resolve => {
+          window.finishNewReport = () => resolve(newer);
         }),
+        MarketsOzonTelegram: async () => {
+          if (failTelegramRead) {
+            failTelegramRead = false;
+            throw new Error('Тестовый сбой чтения Telegram');
+          }
+          return telegram;
+        },
+        MarketsOzonTelegramSave: async ({ token, ...settings }) => {
+          window.savedTelegram = { token, ...settings };
+          telegram = settings;
+        },
+        MarketsOzonTelegramTest: async () => { window.telegramTests++; },
       } } };
     });
     await page.route('**/*', route => {
@@ -63,7 +88,42 @@ async function scenario(browser, width) {
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText('Расход CPC без заказов');
     await expect(items.nth(1)).toContainText('Остаток 0 шт.');
-    await expect(panel.getByRole('status')).toContainText('Строк с неполными данными: 1');
+    const status = panel.locator('#attention-status');
+    await expect(status).toContainText('Строк с неполными данными: 1');
+
+    const notifications = panel.locator('#attention-telegram');
+    await expect(notifications).toBeVisible();
+    await notifications.getByText('Уведомления в Telegram').click();
+    const telegramStatus = notifications.getByRole('status');
+    const save = notifications.getByRole('button', { name: 'Сохранить' });
+    const testDelivery = notifications.getByRole('button', { name: 'Отправить тест' });
+    const reloadStatus = notifications.getByRole('button', { name: 'Обновить статус' });
+    await expect(telegramStatus).toContainText('Тестовый сбой чтения Telegram');
+    await expect(save).toBeDisabled();
+    await expect(testDelivery).toBeDisabled();
+    await reloadStatus.click();
+    await expect(telegramStatus).toContainText('Автоотправка выключена');
+    await notifications.getByLabel('Магазин для уведомлений').selectOption('store');
+    await notifications.getByLabel('Режим доставки').selectOption('daily');
+    await notifications.getByLabel('Время сводки').fill('08:30');
+    await notifications.getByLabel('Часовой пояс').fill('Asia/Yekaterinburg');
+    await notifications.getByLabel('ID чата').fill('42');
+    const token = notifications.getByLabel('Токен бота');
+    await token.fill('123:fixture');
+    await notifications.getByLabel('Включить автоотправку').check();
+    await expect(testDelivery).toBeDisabled();
+    await reloadStatus.click();
+    await expect(notifications.getByLabel('Время сводки')).toHaveValue('08:30');
+    await save.click();
+    await expect(telegramStatus).toContainText('Настройки сохранены');
+    await expect(token).toHaveValue('');
+    assert.deepEqual(await page.evaluate(() => window.savedTelegram), {
+      enabled: true, shopId: 'store', adsId: '', chatId: '42', token: '123:fixture',
+      dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg',
+    });
+    await testDelivery.click();
+    await expect(telegramStatus).toContainText('Telegram принял тестовое сообщение');
+    assert.equal(await page.evaluate(() => window.telegramTests), 1);
     await adsChoice.selectOption('');
     await expect(items).toHaveCount(1);
     await expect(items.first()).toContainText('SKU 202');
@@ -73,6 +133,35 @@ async function scenario(browser, width) {
     await expect(page.locator('#ads-campaign')).toHaveValue('42');
     await expect(page.locator('#ads-q')).toHaveValue('101');
     assert.deepEqual(await page.evaluate(() => window.attentionCalls), [['store', 'ads'], ['store', ''], ['store', 'ads']]);
+
+    await page.evaluate(() => { window.failAttentionConnections = true; });
+    await tab.click();
+    await expect(status).toContainText('Кабинеты не удалось прочитать');
+    await expect(items).toHaveCount(0);
+    const retry = panel.getByRole('button', { name: 'Проверить отчёты' });
+    await expect(retry).toBeEnabled();
+    await retry.click();
+    await expect(adsChoice).toHaveValue('ads');
+    await expect(items).toHaveCount(2);
+    assert.deepEqual(await page.evaluate(() => window.attentionCalls), [['store', 'ads'], ['store', ''], ['store', 'ads'], ['store', 'ads']]);
+
+    const openReport = panel.getByRole('button', { name: 'Открыть отчёт CPC' });
+    await openReport.click();
+    await page.locator('#ads-campaign').selectOption('99');
+    await page.locator('#ads-load').click();
+    await expect.poll(() => page.evaluate(() => typeof window.finishNewReport)).toBe('function');
+    await tab.click();
+    await openReport.click();
+    await expect(page.locator('#ads-campaign')).toHaveValue('42');
+    await expect(page.locator('#ads-q')).toHaveValue('101');
+    await page.evaluate(() => window.finishNewReport());
+    await expect(page.locator('#ads-campaign')).toHaveValue('42');
+
+    await page.evaluate(() => { window.overwriteAdsSnapshot = true; });
+    await tab.click();
+    await openReport.click();
+    await expect(page.locator('#ads-note')).toContainText('Исходный отчёт CPC уже заменён');
+    await expect(page.locator('#ads-q')).toHaveValue('');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

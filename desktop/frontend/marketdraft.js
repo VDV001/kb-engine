@@ -65,7 +65,9 @@ function draftReadSources(saved) {
   });
 }
 
-function draftLegacyAnalog({ text }) {
+function draftTextAnalog({ text }) {
+  const manualSKU = ozonCardSKU(text?.trim());
+  if (manualSKU) return { sku: manualSKU, source: "ozon", title: `Ozon SKU ${manualSKU}` };
   const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
   if (!prefix) return null;
   const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
@@ -79,12 +81,13 @@ function draftLegacyAnalog({ text }) {
 function draftUpsertAnalog(entries, item, niche) {
   const sku = draftSKU(item.sku);
   if (!sku) return entries;
-  const saved = entries.map(entry => entry.analog ?? draftLegacyAnalog(entry));
+  const saved = entries.map(entry => entry.analog ?? draftTextAnalog(entry));
   const index = saved.findIndex(analog => analog?.sku === sku);
   // A link-only import adds no facts to an existing source for this SKU.
   if (index >= 0 && item.source === "ozon") return entries;
+  const previous = entries.find(entry => entry.analog?.sku === sku)?.analog;
   const notes = new Set(saved.filter(analog => analog?.sku === sku && analog.note).map(analog => analog.note));
-  const entry = { analog: draftAnalogData(item, niche, { ...entries[index]?.analog, note: [...notes].join(" · ") }) };
+  const entry = { analog: draftAnalogData(item, niche, { ...previous, note: [...notes].join(" · ") }) };
   if (index >= 0) return entries.flatMap((current, i) => i === index ? [entry] : saved[i]?.sku === sku ? [] : [current]);
   let end = entries.length;
   while (end && entries[end - 1].text === "") end--;
@@ -130,7 +133,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   function showSavedAnalogs() {
     const unique = new Map();
     for (const entry of sources) {
-      const analog = entry.analog || draftLegacyAnalog(entry);
+      const analog = entry.analog || draftTextAnalog(entry);
       if (analog && (entry.analog || !unique.has(analog.sku))) unique.set(analog.sku, analog);
     }
     const rows = [...unique.values()].map(analog => {

@@ -33,6 +33,11 @@ type Client struct {
 	HTTP *http.Client
 }
 
+// Rejection means Telegram explicitly refused the message.
+type Rejection struct{ message string }
+
+func (e Rejection) Error() string { return e.message }
+
 // SendMessage sends a message and retries at most once after an explicit rate limit.
 func (c Client) SendMessage(ctx context.Context, token string, chatID int64, message string) error {
 	if !ValidToken(token) {
@@ -61,8 +66,13 @@ func (c Client) SendMessage(ctx context.Context, token string, chatID int64, mes
 	case <-ctx.Done():
 		return fmt.Errorf("повтор отправки в Telegram отменён: %w", ctx.Err())
 	case <-timer.C:
-		_, err := sendAttempt(ctx, &client, endpoint, payload)
-		return err
+		_, retryErr := sendAttempt(ctx, &client, endpoint, payload)
+		_, firstRejected := errors.AsType[Rejection](err)
+		_, retryRejected := errors.AsType[Rejection](retryErr)
+		if retryRejected && !firstRejected {
+			return err
+		}
+		return retryErr
 	}
 }
 
@@ -81,25 +91,39 @@ func sendAttempt(ctx context.Context, client *http.Client, endpoint string, payl
 		return noRetry, errors.New("доставка в Telegram не подтверждена — проверьте сеть и чат")
 	}
 	defer func() { _ = resp.Body.Close() }()
+	return messageResponse(resp)
+}
+
+func messageResponse(resp *http.Response) (time.Duration, error) {
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return retryDelay(resp, time.Now()), errors.New("частота отправки в Telegram ограничена (HTTP 429)")
-	}
-	if resp.StatusCode != http.StatusOK {
-		return noRetry, fmt.Errorf("ответ Telegram HTTP %d — проверьте доступ бота к чату", resp.StatusCode)
+		delay, rejected := retryDelay(resp, time.Now())
+		const message = "частота отправки в Telegram ограничена (HTTP 429)"
+		if rejected {
+			return delay, Rejection{message: message}
+		}
+		return delay, errors.New(message)
 	}
 	var result struct {
-		OK bool `json:"ok"`
+		OK *bool `json:"ok"`
 	}
-	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result); err != nil {
+	decodeErr := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result)
+	if resp.StatusCode != http.StatusOK {
+		message := fmt.Sprintf("ответ Telegram HTTP %d — проверьте доступ бота к чату", resp.StatusCode)
+		if resp.StatusCode >= 400 && resp.StatusCode < 500 && decodeErr == nil && result.OK != nil && !*result.OK {
+			return noRetry, Rejection{message: message}
+		}
+		return noRetry, errors.New(message)
+	}
+	if decodeErr != nil || result.OK == nil {
 		return noRetry, errors.New("нечитаемый ответ Telegram — проверьте чат")
 	}
-	if !result.OK {
-		return noRetry, errors.New("сообщение отклонено Telegram — проверьте доступ бота к чату")
+	if !*result.OK {
+		return noRetry, Rejection{message: "сообщение отклонено Telegram — проверьте доступ бота к чату"}
 	}
 	return noRetry, nil
 }
 
-func retryDelay(resp *http.Response, now time.Time) time.Duration {
+func retryDelay(resp *http.Response, now time.Time) (time.Duration, bool) {
 	delay := noRetry
 	header := strings.TrimSpace(resp.Header.Get("Retry-After"))
 	if seconds, err := strconv.ParseUint(header, 10, 64); err == nil || errors.Is(err, strconv.ErrRange) {
@@ -108,20 +132,21 @@ func retryDelay(resp *http.Response, now time.Time) time.Duration {
 		delay = max(0, date.Sub(now))
 	}
 	var result struct {
-		OK         bool `json:"ok"`
+		OK         *bool `json:"ok"`
 		Parameters struct {
 			RetryAfter *uint64 `json:"retry_after"`
 		} `json:"parameters"`
 	}
-	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result); err == nil {
-		if result.OK {
-			return noRetry
-		}
-		if result.Parameters.RetryAfter != nil {
-			delay = max(delay, retrySeconds(*result.Parameters.RetryAfter))
-		}
+	if err := json.UnmarshalRead(io.LimitReader(resp.Body, 64<<10), &result); err != nil {
+		return delay, false
 	}
-	return delay
+	if result.OK != nil && *result.OK {
+		return noRetry, false
+	}
+	if result.Parameters.RetryAfter != nil {
+		delay = max(delay, retrySeconds(*result.Parameters.RetryAfter))
+	}
+	return delay, result.OK != nil
 }
 
 func retrySeconds(seconds uint64) time.Duration {

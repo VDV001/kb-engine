@@ -45,10 +45,16 @@ func TestSendMessageRedactsTransportAndTelegramErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string
 		status     int
+		rejected   bool
 	}{
-		{"network", "", 0}, {"rejected", `{"ok":false,"description":"123:fixture"}`, 200},
-		{"contradictory 429", `{"ok":true}`, 429}, {"unknown server outcome", `{"ok":false}`, 502},
-		{"invalid response", `123:fixture`, 200},
+		{"network", "", 0, false},
+		{"bot rejected", `{"ok":false,"description":"123:fixture"}`, 200, true},
+		{"bot forbidden", `{"ok":false,"description":"123:fixture"}`, 403, true},
+		{"proxy forbidden", `123:fixture`, 403, false},
+		{"contradictory 429", `{"ok":true}`, 429, false},
+		{"unknown server outcome", `{"ok":false}`, 502, false},
+		{"invalid response", `123:fixture`, 200, false},
+		{"missing outcome", `{}`, 200, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -61,8 +67,9 @@ func TestSendMessageRedactsTransportAndTelegramErrors(t *testing.T) {
 					Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 			})}}
 			err := client.SendMessage(t.Context(), "123:fixture", -100123, "Проверка")
-			if calls != 1 || err == nil || strings.Contains(err.Error(), "123:fixture") {
-				t.Fatalf("calls=%d, error=%v", calls, err)
+			_, rejected := errors.AsType[Rejection](err)
+			if calls != 1 || err == nil || rejected != tc.rejected || strings.Contains(err.Error(), "123:fixture") {
+				t.Fatalf("calls=%d, rejected=%t, error=%v", calls, rejected, err)
 			}
 		})
 	}
@@ -89,12 +96,14 @@ func TestSendMessageRateLimitRetryIsBounded(t *testing.T) {
 		wantWait           time.Duration
 		wantCalls          int
 		wantOK, cancel     bool
+		wantRejected       bool
 	}{
 		{name: "header seconds", header: "2", secondStatus: 200, wantWait: 2 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "Telegram parameters", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "both hints", header: "1", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "HTTP date", header: "Sat, 01 Jan 2000 00:00:04 GMT", secondStatus: 200, wantWait: 4 * time.Second, wantCalls: 2, wantOK: true},
-		{name: "repeated 429", header: "1", secondStatus: 429, wantWait: time.Second, wantCalls: 2},
+		{name: "repeated 429", header: "1", body: `{"ok":false}`, secondStatus: 429, wantWait: time.Second, wantCalls: 2, wantRejected: true},
+		{name: "ambiguous 429 before rejection", header: "1", body: `{}`, secondStatus: 429, wantWait: time.Second, wantCalls: 2},
 		{name: "ambiguous second attempt", header: "1", wantWait: time.Second, wantCalls: 2},
 		{name: "missing hint", wantCalls: 1},
 		{name: "invalid hint", header: "-1", wantCalls: 1},
@@ -135,8 +144,9 @@ func TestSendMessageRateLimitRetryIsBounded(t *testing.T) {
 						Body: io.NopCloser(strings.NewReader(body))}, nil
 				})}}
 				err := client.SendMessage(ctx, "123:fixture", 42, "fixture message")
-				if calls != tc.wantCalls || (err == nil) != tc.wantOK {
-					t.Fatalf("calls=%d want=%d err=%v", calls, tc.wantCalls, err)
+				_, rejected := errors.AsType[Rejection](err)
+				if calls != tc.wantCalls || (err == nil) != tc.wantOK || rejected != tc.wantRejected {
+					t.Fatalf("calls=%d want=%d rejected=%t want=%t err=%v", calls, tc.wantCalls, rejected, tc.wantRejected, err)
 				}
 				if tc.cancel && !errors.Is(err, context.Canceled) {
 					t.Fatalf("canceled retry returned %v", err)

@@ -3,6 +3,8 @@ package main
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"encoding/json/v2"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
+	"github.com/daniil/kb-engine/internal/adapter/telegram"
 	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
 
@@ -196,6 +199,65 @@ func TestOzonTelegramDailyScheduleAndPersistentAttempt(t *testing.T) {
 	desk.check(t.Context())
 	if len(sent) != 2 {
 		t.Fatalf("expected a summary after the next local deadline: %v", sent)
+	}
+}
+
+func TestOzonTelegramDailySummarySurvivesExplicitRejection(t *testing.T) {
+	const adsID = "oz-testads"
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	path := filepath.Join(t.TempDir(), "config.json")
+	tokens := &fakeTokens{m: map[string]string{}}
+	f := &folderSettings{path: path, tokens: tokens, cfg: desktopconfig.Config{
+		Connections: []desktopconfig.Connection{{ID: adsID, Kind: desktopconfig.ConnOzonAds, Name: "Реклама", Account: "fixture", Enabled: true}},
+	}}
+	f.publish()
+	var calls int
+	allowed := false
+	client := telegram.Client{HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		status, body := http.StatusForbidden, `{"ok":false}`
+		if allowed {
+			status, body = http.StatusOK, `{"ok":true}`
+		}
+		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	newDesk := func(settings *folderSettings) *ozonTelegramDesk {
+		return &ozonTelegramDesk{settings: settings, now: func() time.Time { return now }, send: client.SendMessage,
+			evaluate: func(time.Time, string, string) attentionView {
+				return attentionView{
+					Ads:   markets.AttentionReady,
+					Items: []markets.AttentionItem{{Kind: markets.AttentionNoOrders, SKU: "101"}},
+				}
+			}}
+	}
+	desk := newDesk(f)
+	input := telegramSettingsInput{Enabled: true, AdsID: adsID, ChatID: "42", Token: "123:fixture", DailyTime: "08:30", TimeZone: "UTC"}
+	if err := desk.save(input); err != nil {
+		t.Fatal(err)
+	}
+	desk.check(t.Context())
+	cfg, err := desktopconfig.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 || len(cfg.OzonTelegram.Seen) != 0 || !strings.Contains(cfg.OzonTelegram.LastError, "HTTP 403") {
+		t.Fatalf("rejected summary consumed the slot or lost the reason: calls=%d delivery=%+v", calls, cfg.OzonTelegram)
+	}
+	f = &folderSettings{path: path, cfg: cfg, tokens: tokens}
+	f.publish()
+	desk = newDesk(f)
+	allowed = true
+	desk.check(t.Context())
+	if calls != 1 {
+		t.Fatalf("rejected delivery retried before the user checked the chat: calls=%d", calls)
+	}
+	if err := desk.test(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	desk.check(t.Context())
+	desk.check(t.Context())
+	if calls != 3 || desk.view().LastError != "" || desk.view().LastSent == "" {
+		t.Fatalf("want initial rejection, one test and one confirmed summary: calls=%d view=%+v", calls, desk.view())
 	}
 }
 

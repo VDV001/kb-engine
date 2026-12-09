@@ -7900,16 +7900,22 @@ async function openAds(target) {
     const previous = target?.id ?? select.value;
     select.replaceChildren(...rows.map((r) => new Option(r.name, r.id)));
     if (rows.some((r) => r.id === previous)) select.value = previous;
+    else if (target?.id) {
+      select.value = "";
+      select.disabled = !rows.length;
+      note.textContent = "Кабинет исходного отчёта CPC больше недоступен.";
+      return;
+    }
     select.disabled = !rows.length;
-    await adsSelectCabinet(target?.sku);
+    await adsSelectCabinet(target);
   } catch (err) {
     if (seq !== adsSeq) return;
     note.textContent = errText(err);
-    adsRetryState(openAds);
+    adsRetryState(() => openAds(target));
   }
 }
 
-async function adsSelectCabinet(sku) {
+async function adsSelectCabinet(target) {
   adsRetryState(null);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
@@ -7917,17 +7923,21 @@ async function adsSelectCabinet(sku) {
   $("#ads-q").value = "";
   adsRenderReport(null);
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
-  const app = native(), pending = adsPending.get(id);
+  // An alert points to the saved observation, even while another report is loading.
+  const app = native(), sourceWindow = target?.window;
+  const pending = sourceWindow ? undefined : adsPending.get(id);
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
   const report = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  const sourceMatches = sourceWindow && report?.campaign === target.campaign &&
+    report.from === sourceWindow.from && report.to === sourceWindow.to && report.loadedAt === sourceWindow.loadedAt;
   if (report) {
     if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
     $("#ads-from").value = report.from;
     $("#ads-to").value = report.to;
-    if (typeof sku === "string") $("#ads-q").value = sku;
+    if (sourceMatches) $("#ads-q").value = target.sku;
     adsRenderReport(report);
   } else {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -7937,15 +7947,16 @@ async function adsSelectCabinet(sku) {
   }
   if (list.status === "rejected") {
     note.textContent = errText(list.reason);
-    adsRetryState(adsSelectCabinet);
+    adsRetryState(() => adsSelectCabinet(target));
   } else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
   else if (loading.status === "rejected") note.textContent = errText(loading.reason);
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
+  else if (sourceWindow && !sourceMatches) note.textContent = "Исходный отчёт CPC уже заменён или недоступен. Проверьте отклонения ещё раз.";
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
   $("#ads-load").disabled = !campaigns.value;
 }
 
-$("#ads-cab").addEventListener("change", adsSelectCabinet);
+$("#ads-cab").addEventListener("change", () => void adsSelectCabinet());
 $("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();

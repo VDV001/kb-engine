@@ -137,6 +137,7 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
 		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
+	clearDeliveryPause(cfg)
 	cfg.Enabled, cfg.ChatID, cfg.ShopID, cfg.AdsID = in.Enabled, chatID, in.ShopID, in.AdsID
 	cfg.DailyTime, cfg.TimeZone = in.DailyTime, in.TimeZone
 	if err := f.saveConfigLocked(next); err != nil {
@@ -220,7 +221,24 @@ func (d *ozonTelegramDesk) test(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return d.send(ctx, token, cfg.ChatID, ozonTelegramTest)
+	if err := d.send(ctx, token, cfg.ChatID, ozonTelegramTest); err != nil {
+		return err
+	}
+	if clearDeliveryPause(&cfg) {
+		if err := d.writeDelivery(cfg); err != nil {
+			return errors.New("Telegram принял тест. Статус проверки не удалось сохранить в DVK")
+		}
+		d.checkStatus = ""
+	}
+	return nil
+}
+
+func clearDeliveryPause(cfg *desktopconfig.OzonTelegram) bool {
+	if !cfg.AwaitingDeliveryCheck {
+		return false
+	}
+	cfg.AwaitingDeliveryCheck, cfg.LastError = false, ""
+	return true
 }
 
 func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
@@ -250,7 +268,7 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cfg := d.config()
-	if ctx.Err() != nil || !cfg.Enabled || cfg.ChatID == 0 {
+	if ctx.Err() != nil || !cfg.Enabled || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
 		return
 	}
 
@@ -291,8 +309,9 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	// ponytail: the journal preserves dedupe across restarts, including interrupted
 	// requests. The transport only retries an explicit 429 within its wait budget.
 	// A durable outbox would be needed to resume that wait after restarting DVK.
-	pending := make(map[string]time.Time, len(cfg.Seen)+len(batch.Keys))
-	maps.Copy(pending, cfg.Seen)
+	previousSeen := cfg.Seen
+	pending := make(map[string]time.Time, len(previousSeen)+len(batch.Keys))
+	maps.Copy(pending, previousSeen)
 	maps.DeleteFunc(pending, func(_ string, until time.Time) bool { return !until.After(now) })
 	for _, key := range batch.Keys {
 		pending[prefix+key] = now.Add(ozonTelegramKeep)
@@ -312,7 +331,21 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	}
 	message := fmt.Sprintf("%s\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня.",
 		title, batch.Ads, batch.Shop)
-	if err := d.send(ctx, token, cfg.ChatID, message); err != nil {
+	d.finishDelivery(cfg, previousSeen, d.send(ctx, token, cfg.ChatID, message))
+}
+
+// finishDelivery commits the outcome while check still holds the delivery lock.
+func (d *ozonTelegramDesk) finishDelivery(cfg desktopconfig.OzonTelegram, previousSeen map[string]time.Time, err error) {
+	if err != nil {
+		if rejection, rejected := errors.AsType[telegram.Rejection](err); rejected {
+			cfg.Seen = previousSeen
+			cfg.AwaitingDeliveryCheck = true
+			cfg.LastError = rejection.Error() + ". Автоотправка приостановлена. После исправления отправьте тест или сохраните настройки снова."
+			if err := d.writeDelivery(cfg); err != nil {
+				d.checkStatus = "Telegram отклонил сообщение. Статус отказа не удалось сохранить в DVK."
+			}
+			return
+		}
 		d.checkStatus = err.Error()
 		return
 	}

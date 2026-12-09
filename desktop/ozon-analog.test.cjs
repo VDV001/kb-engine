@@ -189,6 +189,23 @@ test("confirm upserts and preserves the richer MPStats source and other fields a
   assert.equal(older.refs(), legacy);
 });
 
+test("partial enrichment preserves existing facts when a manual link precedes the same analog", () => {
+  const context = vm.createContext({ URL });
+  run(extension + "handoff.js", context);
+  run("frontend/marketdraft.js", context);
+  const sources = [
+    { text: "https://ozon.ru/product/example-123/?ref=fixture" },
+    { analog: { sku: "123", title: "Первое название", brand: "Тестовый бренд", price: 101 } },
+    { text: "Моя заметка" },
+  ];
+  const updated = context.draftUpsertAnalog(sources, { sku: "123", title: "Обновлённое название" });
+  assert.equal(updated.length, 2);
+  assert.equal(updated[0].analog.title, "Обновлённое название");
+  assert.equal(updated[0].analog.brand, "Тестовый бренд");
+  assert.equal(updated[0].analog.price, 101);
+  assert.equal(updated[1].text, "Моя заметка");
+});
+
 test("native handoff previews early and running launches without mutating the draft", async () => {
   const app = draft({ title: "Заготовка", references: "Заметка" });
   let sku = "900719925474099312", signal;
