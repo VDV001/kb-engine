@@ -10,11 +10,9 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/adapter/blob/blobfs"
-	"github.com/daniil/kb-engine/internal/adapter/catalogjson"
 	"github.com/daniil/kb-engine/internal/adapter/userauth"
 )
 
@@ -84,19 +82,5 @@ func localFinanceHandler(ctx context.Context, dir string, stderr io.Writer) (htt
 	if err != nil {
 		return nil, err
 	}
-	source.writer = storeCatalogWriter{w: lockedLocalCatalog{store: store, key: key}, now: time.Now}
 	return buildServeHandlerFrom(source, "", "", "", "", "", "", "", "", nil)
-}
-
-// lockedLocalCatalog uses the same sidecar as local CLI edits and retains
-// blobfs confinement, size limits and conditional writes.
-type lockedLocalCatalog struct {
-	store *blobfs.Store
-	key   string
-}
-
-func (w lockedLocalCatalog) Update(ctx context.Context, change func([]byte) ([]byte, error)) error {
-	return w.store.WithFileLock(ctx, w.key, func() error {
-		return catalogjson.NewStoreWriter(w.store, w.key).Update(ctx, change)
-	})
 }
