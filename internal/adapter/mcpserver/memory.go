@@ -6,6 +6,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/daniil/kb-engine/internal/domain"
+	"github.com/daniil/kb-engine/internal/usecase/memory"
 )
 
 // MemoryHit is a note of the person's memory found for the agent.
@@ -14,6 +15,14 @@ type MemoryHit struct {
 	Topic       string  `json:"topic"`
 	Description string  `json:"description"`
 	Score       float64 `json:"score"`
+	StaleVector bool    `json:"stale_vector,omitzero"`
+}
+
+// MemoryFindResult carries the safe search metadata and notes to the MCP tool.
+type MemoryFindResult struct {
+	Hits   []MemoryHit
+	Via    string
+	Status memory.FindStatus
 }
 
 // MemoryTrust — здоровье памяти для агента: режим доверия и правила, которые давно
@@ -30,8 +39,8 @@ type MemoryTrust struct {
 // найти и предложить. Записи в холодный и горячий слои, одобрения и отклонения тут
 // нет и не будет: их решает человек в окне (Touch ID) или в терминале.
 type MemoryAgent interface {
-	// Find returns the notes and the layer that answered ("vector" или "text").
-	Find(query string, limit int) ([]MemoryHit, string, error)
+	// Find returns the notes, the answering layer and its search status.
+	Find(query string, limit int) (MemoryFindResult, error)
 	// Propose puts a proposal in the approval queue; ничего другого не меняет.
 	Propose(name, topic, description, body string) error
 	// Trust — режим доверия по здоровью памяти (ADR-0008).
@@ -95,21 +104,32 @@ func addMemoryTools(s *mcp.Server, j journal, m MemoryAgent) {
 		Name: "memory_find",
 		Description: "Память владельца: правила и факты, которые он просил помнить. Ищет по смыслу, " +
 			"запасным путем по тексту. Правила из горячего слоя ты уже получил в начале сессии; " +
-			"здесь ищи факты, когда тема похожа на записанную.",
+			"здесь ищи факты, когда тема похожа на записанную. Поле status объясняет переход на текст и пустую выдачу. " +
+			"Пометка stale_vector означает, что совпадение оценено по прежнему тексту записи.",
 	}, func(in memoryFindArgs) []string {
 		if in.Query == "" {
 			return nil
 		}
 		return []string{in.Query}
 	}, func(in memoryFindArgs) (map[string]any, error) {
-		hits, via, err := m.Find(in.Query, in.Limit)
+		res, err := m.Find(in.Query, in.Limit)
 		if err != nil {
 			return nil, errMemoryUnavailable
 		}
-		if hits == nil {
-			hits = []MemoryHit{}
+		if res.Hits == nil {
+			res.Hits = []MemoryHit{}
 		}
-		return map[string]any{"found": len(hits), "via": via, "notes": hits, "trust": trustView(m)}, nil
+		status := map[string]any{
+			"empty":           res.Status.Empty,
+			"missing_vectors": res.Status.MissingVectors,
+			"stale_vectors":   res.Status.StaleVectors,
+		}
+		if res.Status.FallbackReason != "" {
+			status["fallback_reason"] = res.Status.FallbackReason
+		}
+		return map[string]any{
+			"found": len(res.Hits), "via": res.Via, "notes": res.Hits, "trust": trustView(m), "status": status,
+		}, nil
 	})
 
 	addTool(s, j, &mcp.Tool{
