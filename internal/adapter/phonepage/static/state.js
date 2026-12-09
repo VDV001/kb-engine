@@ -27,6 +27,13 @@ const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request &&
 const boundRequest = (p, q, own) => typeof p.request === "string" && /^[1-9][0-9]*$/.test(p.request) &&
   q?.counter === p.request && (q.sender || own) === p.requestSender;
 
+const findBoundPhoneRequest = (c, p, own) => c?.msgs.find((m) => m.who === "me" && boundRequest(p, m, own));
+
+function preserveAcceptance(c) {
+  const q = lastPhoneQuestion(c);
+  if (c.accepted && !c.windowTurn && q && !q.answered && !q.refusal) q.accepted = true;
+}
+
 function clearProgress(c) {
   delete c.accepted;
   delete c.executor;
@@ -36,12 +43,12 @@ function clearProgress(c) {
 function executionNotice(st, chat, c, p, own) {
   const listening = c?.listeningRequest;
   const dictated = boundRequest(p, listening, own);
-  const request = dictated ? listening : c?.msgs.find((m) => m.who === "me" && boundRequest(p, m, own));
+  const request = dictated ? listening : findBoundPhoneRequest(c, p, own);
   if (!request) return false;
   const active = !dictated && !c.windowTurn && request === lastPhoneQuestion(c);
   if (!dictated && (request.answered || request.refusal || (active && !c.pending && !request.execution))) return false;
   if (request.execution?.kind === p.kind ||
-      (p.kind === "unconfirmed" && (request.acceptedBy || (active && c.accepted) || request.execution?.kind === "interrupted"))) return false;
+      (p.kind === "unconfirmed" && (request.acceptedBy || request.accepted || (active && c.accepted) || request.execution?.kind === "interrupted"))) return false;
 
   request.execution = { kind: p.kind, executor: typeof p.executor === "string" ? p.executor : "" };
   if (dictated) delete c.listening;
@@ -63,7 +70,7 @@ function executionProgress(c, p, own, who) {
   if (!c || (p.kind === "step" && !p.text)) return false;
   const listening = c.listeningRequest;
   const dictated = boundRequest(p, listening, own);
-  const request = dictated ? listening : p.request ? lastPhoneQuestion(c) : latestQuestion(c);
+  const request = dictated ? listening : p.request ? findBoundPhoneRequest(c, p, own) : latestQuestion(c);
   const validated = boundRequest(p, request, own) && typeof p.executor === "string" && !!p.executor.trim();
   if (request?.execution && (request.execution.kind !== "unconfirmed" || !validated)) return false;
   if (request?.acceptedBy && (!validated || request.acceptedBy !== who)) return false;
@@ -75,12 +82,15 @@ function executionProgress(c, p, own, who) {
     c.listening ||= Date.now();
     return true;
   }
-  if ((c.windowTurn && p.request) || request?.answered || request?.refusal || (!c.pending && !request?.execution) || !matchesRequest(p, request, own)) return false;
+  if (request?.answered || request?.refusal || !matchesRequest(p, request, own)) return false;
+  const active = !p.request || (!c.windowTurn && request === lastPhoneQuestion(c));
+  if (active && !c.pending && !request?.execution) return false;
   if (validated) {
     request.acceptedBy = who;
     delete request.execution;
-    c.pending = true;
   }
+  if (!active) return validated;
+  if (validated) c.pending = true;
   if (p.kind === "accepted" || p.executor) {
     c.accepted = true;
     c.executor = p.executor || "";
@@ -164,6 +174,8 @@ export function take(st, m, o) {
   }
   if (m.from === "desk" && p.kind === "asked") { // вопрос, заданный в окне (#669): заводит чат окна на телефоне
     const c = (st.chats[m.chat] ||= { title: trimChatTitle(p.title || "Чат"), msgs: [], updated: 0 });
+    preserveAcceptance(c);
+    clearProgress(c);
     c.msgs.push({ who: "me", text: p.text || "", at, sent: true, window: true });
     c.pending = true; // ответ окна идет следом
     c.windowTurn = true; // его ответ без источников и счетчика — свои не сбрасывать (ревью #675)
@@ -206,6 +218,7 @@ export function take(st, m, o) {
       q.answered = true;
       delete q.execution;
       delete q.acceptedBy;
+      delete q.accepted;
     }
     if (finishesActive) {
       c.pending = false;
@@ -290,6 +303,7 @@ export function ctxView(x, talked = false) {
 
 // asked starts a new question in chat c (#646): его ожидание — с нуля.
 export function asked(c, text, counter, at, sender) {
+  preserveAcceptance(c);
   c.msgs.push({ who: "me", text, at, counter, sent: false, ...(sender && { sender }) });
   c.pending = true;
   c.updated = at;
