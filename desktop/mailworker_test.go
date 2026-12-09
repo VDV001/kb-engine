@@ -288,6 +288,24 @@ func TestMailWorkerReadsTheKeychainRarely(t *testing.T) {
 	_ = srv
 }
 
+func TestMailBoxSinceKeepsRetentionBoundary(t *testing.T) {
+	client := kbserver.Client{URL: "https://kb.invalid", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/api/mail" || r.URL.Query().Get("after") != "10" {
+			t.Fatalf("unexpected mailbox request: %s", r.URL)
+		}
+		w := httptest.NewRecorder()
+		fmt.Fprint(w, `{"first":14,"messages":[{"seq":14,"chat":"chat-1","from":"desk"}],"more":false}`)
+		return w.Result(), nil
+	})}}
+	page, err := (mailBox{client}).Since(t.Context(), 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.First != 14 || len(page.Messages) != 1 || page.Messages[0].Seq != 14 {
+		t.Fatalf("mailbox page: %+v", page)
+	}
+}
+
 // Отказ сервера насовсем (неверный чат, велико) — mailrelay.ErrRefused: такой
 // ответ уходит из исходящих, а не затыкает ящик.
 func TestMailBoxMarksRefusals(t *testing.T) {
