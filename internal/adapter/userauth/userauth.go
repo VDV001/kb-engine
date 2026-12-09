@@ -343,6 +343,19 @@ func (r *Registry) Lookup(token string) (domain.UserID, bool) {
 	return id, ok
 }
 
+// IsCurrent reports whether the credential still belongs to id in the last
+// usable registry snapshot. It performs no storage I/O, so a caller can check
+// it while holding a lock on resources tied to the registration.
+func (r *Registry) IsCurrent(id domain.UserID, credential [sha256.Size]byte) bool {
+	r.mu.Lock()
+	users := r.fresh(r.now())
+	r.mu.Unlock()
+
+	return slices.ContainsFunc(users, func(u knownUser) bool {
+		return u.id == id && subtle.ConstantTimeCompare(credential[:], u.sum) == 1
+	})
+}
+
 // current returns the known users, re-reading the registry once RefreshEvery
 // has passed.
 //
