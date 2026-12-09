@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -705,6 +705,19 @@ const poll = single(async () => {
       const page = await r.json();
       if (st !== state) return;
       if ($("note").hasAttribute("data-network")) note("");
+      const gap = historyGap(state.after, page.first);
+      if (gap) {
+        const previous = state.after;
+        state.after = gap.to;
+        try {
+          await persist();
+        } catch (e) {
+          state.after = previous;
+          throw e;
+        }
+        if (st !== state) return;
+        note(`Часть истории ящика недоступна: сообщения ${gap.from}–${gap.to}.`);
+      }
       const before = state.after;
       for (const m of page.messages) {
         let o = null;

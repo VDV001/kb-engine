@@ -24,6 +24,12 @@ export function rebinds(prev, keyId) {
 const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
 const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
 
+// historyGap returns the missing interval before the first retained message.
+export function historyGap(after, first) {
+  if (!Number.isSafeInteger(after) || !Number.isSafeInteger(first) || after <= 0 || first - after <= 1) return null;
+  return { from: after + 1, to: first - 1 };
+}
+
 // take applies one message of the mailbox; o — открытое (null — чужое,
 // поддельное). Номер ящика двигается всегда; ответ — «чат изменился,
 // перерисовать».
