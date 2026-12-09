@@ -39,6 +39,42 @@ want(s.historyGap?.(0, 14) === null, "first pairing has no history gap");
 want(s.historyGap?.(10, undefined) === null, "older server can omit the first item");
 want(s.historyGap?.(10, 14.5) === null, "invalid sequence cannot advance the cursor");
 
+// The warning is stored separately from the mailbox page and UI state.
+if (typeof s.recordHistoryGap !== "function") {
+  want(false, "a history warning requires a committed marker");
+} else {
+  let cursor = 10, announcedThrough = 0, failWrite = false;
+  let tail = Promise.resolve();
+  const options = {
+    lock: (fn) => {
+      const result = tail.then(fn);
+      tail = result.catch(() => {});
+      return result;
+    },
+    read: async () => Math.max(cursor, announcedThrough),
+    commit: async (through) => {
+      if (failWrite) throw new Error("storage write");
+      announcedThrough = through;
+      return true;
+    },
+  };
+  const [a, b] = await Promise.all([s.recordHistoryGap(14, options), s.recordHistoryGap(14, options)]);
+  want(a?.from === 11 && a?.to === 13 && b === null, "two tabs report the stored interval once");
+  cursor = 9;
+  want(await s.recordHistoryGap(14, options) === null && cursor === 9, "cursor rollback does not repeat the warning or rewrite messages");
+  failWrite = true;
+  await s.recordHistoryGap(16, options).then(
+    () => want(false, "failed marker write must reject the warning"),
+    () => want(announcedThrough === 13, "failed marker write does not advance the warning boundary"),
+  );
+  failWrite = false;
+  const retry = await s.recordHistoryGap(16, options);
+  want(retry?.from === 14 && retry?.to === 15, "retry reports only the newly expired interval");
+  cursor = 0;
+  announcedThrough = 0;
+  want(await s.recordHistoryGap(14, options) === null, "first pairing does not report a missing interval");
+}
+
 // 2. take: ответ окна — в чат и снимает «ждет»; повтор — мимо; свое — отмечает
 // доставленным. take отвечает «чат изменился — перерисовать»; номер двигается всегда.
 const st = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: { c: { title: "Чат", msgs: [{ who: "me", text: "вопрос", counter: "1", sent: false }], pending: true, updated: 1 } } };
