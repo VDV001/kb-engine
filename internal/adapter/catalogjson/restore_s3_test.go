@@ -1,6 +1,7 @@
 package catalogjson_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -65,7 +66,9 @@ func TestRestoreCatalogS3Version(t *testing.T) {
 	if got.VersionID != restoredID {
 		t.Fatalf("restored object version = %q, want %q", got.VersionID, restoredID)
 	}
-	count, err := inspectRecovery(recovered, oldSHA)
+	count, err := inspectRecovery(recovered, recoveryCatalog{
+		sha: oldSHA, count: 2, title: "Synthetic archive entry",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,8 +77,13 @@ func TestRestoreCatalogS3Version(t *testing.T) {
 	checkUnknownRecoveryVersion(t, source, dir)
 	unchanged := filepath.Join(dir, "source-after.json")
 	after := getRecoveryObject(t, source, "", unchanged)
-	if after.VersionID != current || recoverySHA(t, unchanged) != sha256.Sum256([]byte(recoveryLatest)) {
-		t.Fatal("restoration changed the current source version or content")
+	if after.VersionID != current {
+		t.Fatal("restoration changed the current source version")
+	}
+	if _, err := inspectRecovery(unchanged, recoveryCatalog{
+		sha: sha256.Sum256([]byte(recoveryLatest)), count: 1, title: "Synthetic replacement entry",
+	}); err != nil {
+		t.Fatalf("current source catalog: %v", err)
 	}
 
 	t.Logf("catalog recovery: bucket=%s source=%s restored=%s", recoveryBucket, source, restored)
@@ -88,38 +96,54 @@ func TestInspectCatalogRecoveryRejectsCurrentVersion(t *testing.T) {
 	dir := t.TempDir()
 	expected := recoveryFixture(t, dir, "old.json", recoveryOld)
 	latest := recoveryFixture(t, dir, "latest.json", recoveryLatest)
-	want := sha256.Sum256([]byte(recoveryOld))
+	want := recoveryCatalog{sha: sha256.Sum256([]byte(recoveryOld)), count: 2, title: "Synthetic archive entry"}
 	if count, err := inspectRecovery(expected, want); err != nil || count != 2 {
 		t.Fatalf("old fixture: count=%d, err=%v", count, err)
 	}
 	if _, err := inspectRecovery(latest, want); err == nil || !strings.Contains(err.Error(), "SHA-256") {
 		t.Fatalf("valid latest fixture must fail the digest check, got %v", err)
 	}
+	current := recoveryCatalog{sha: sha256.Sum256([]byte(recoveryLatest)), count: 1, title: "Synthetic replacement entry"}
+	if count, err := inspectRecovery(latest, current); err != nil || count != 1 {
+		t.Fatalf("latest fixture: count=%d, err=%v", count, err)
+	}
+	unreadable := strings.Replace(recoveryLatest, `"status":"keep"`, `"status":"invalid"`, 1)
+	bad := recoveryFixture(t, dir, "unreadable.json", unreadable)
+	current.sha = sha256.Sum256([]byte(unreadable))
+	if _, err := inspectRecovery(bad, current); err == nil || !strings.Contains(err.Error(), "unreadable=1") {
+		t.Fatalf("matching bytes must still be readable by KB, got %v", err)
+	}
 }
 
-func inspectRecovery(path string, expected [sha256.Size]byte) (int, error) {
+type recoveryCatalog struct {
+	sha   [sha256.Size]byte
+	count int
+	title string
+}
+
+func inspectRecovery(path string, expected recoveryCatalog) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 0, err
 	}
-	if actual := sha256.Sum256(data); actual != expected {
-		return 0, fmt.Errorf("restored SHA-256 = %x, want %x", actual, expected)
+	if actual := sha256.Sum256(data); actual != expected.sha {
+		return 0, fmt.Errorf("restored SHA-256 = %x, want %x", actual, expected.sha)
 	}
 	svc := query.NewService(catalogjson.FileLoader{Path: path})
 	stats, err := svc.Stats()
 	if err != nil {
 		return 0, err
 	}
-	if stats.Total != 2 || len(stats.Unreadable) != 0 {
-		return 0, fmt.Errorf("restored KB stats: total=%d, unreadable=%d, want 2 and 0", stats.Total, len(stats.Unreadable))
+	if stats.Total != expected.count || len(stats.Unreadable) != 0 {
+		return 0, fmt.Errorf("KB stats: total=%d, unreadable=%d, want %d and 0", stats.Total, len(stats.Unreadable), expected.count)
 	}
 	entries, err := svc.Entries()
 	if err != nil {
 		return 0, err
 	}
 	hits := search.Filter(entries, "#41")
-	if len(hits) != 1 || hits[0].ID() != 41 || hits[0].Title() != "Synthetic archive entry" {
-		return 0, fmt.Errorf("restored KB search did not find the old entry #41")
+	if len(hits) != 1 || hits[0].ID() != 41 || hits[0].Title() != expected.title {
+		return 0, fmt.Errorf("KB search did not find entry #41 with title %q", expected.title)
 	}
 	return stats.Total, nil
 }
@@ -162,10 +186,10 @@ func getRecoveryObject(t *testing.T, key, version, path string) recoveryObject {
 
 func checkUnknownRecoveryVersion(t *testing.T, key, dir string) {
 	t.Helper()
-	out, err := runRecoveryAWS(t, "get-object", "--bucket", recoveryBucket, "--key", key,
+	_, err := runRecoveryAWS(t, "get-object", "--bucket", recoveryBucket, "--key", key,
 		"--version-id", "00000000-0000-4000-8000-000000000000", filepath.Join(dir, "unknown.json"))
-	if err == nil || !strings.Contains(string(out), "(NoSuchVersion)") {
-		t.Fatalf("unknown version: want NoSuchVersion, got %v: %s", err, out)
+	if err == nil || !strings.Contains(err.Error(), "(NoSuchVersion)") {
+		t.Fatalf("unknown version: want NoSuchVersion, got %v", err)
 	}
 }
 
@@ -173,7 +197,7 @@ func recoveryAWS(t *testing.T, args ...string) recoveryObject {
 	t.Helper()
 	raw, err := runRecoveryAWS(t, args...)
 	if err != nil {
-		t.Fatalf("%s: %v: %s", args[0], err, raw)
+		t.Fatalf("%s: %v", args[0], err)
 	}
 	var result recoveryObject
 	if err := json.Unmarshal(raw, &result); err != nil {
@@ -192,5 +216,11 @@ func runRecoveryAWS(t *testing.T, args ...string) ([]byte, error) {
 	cmd.Env = append(os.Environ(),
 		"AWS_ACCESS_KEY_ID=test", "AWS_SECRET_ACCESS_KEY=test", "AWS_SESSION_TOKEN=", "AWS_EC2_METADATA_DISABLED=true",
 		"AWS_CONFIG_FILE="+os.DevNull, "AWS_SHARED_CREDENTIALS_FILE="+os.DevNull, "NO_PROXY=127.0.0.1")
-	return cmd.CombinedOutput()
+	var diagnostics bytes.Buffer
+	cmd.Stderr = &diagnostics
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, strings.TrimSpace(diagnostics.String()))
+	}
+	return out, nil
 }

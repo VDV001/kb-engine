@@ -564,8 +564,9 @@ jobs:
           KBENGINE_LOCALSTACK_RESTORE: "1"
         run: |
           set -o pipefail
+          status=0
           go test -v ./internal/adapter/catalogjson -run '^TestRestoreCatalogS3Version$' -count=1 |
-            tee "$RUNNER_TEMP/catalog-recovery.log"
+            tee "$RUNNER_TEMP/catalog-recovery.log" || status=$?
           {
             echo '## LocalStack catalog version recovery'
             echo
@@ -573,6 +574,7 @@ jobs:
             cat "$RUNNER_TEMP/catalog-recovery.log"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
 
       # The reason this module exists, checked rather than argued: the live
       # catalog is 1 807 283 bytes and a ConfigMap tops out at 1 048 576. The
