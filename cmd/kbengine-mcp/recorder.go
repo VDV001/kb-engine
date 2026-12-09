@@ -5,7 +5,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/daniil/kb-engine/internal/adapter/mcpserver"
 	"github.com/daniil/kb-engine/internal/adapter/runlogjsonl"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/runs"
@@ -18,12 +17,13 @@ import (
 // сообщает голое имя инструмента, приставку ставит runs.ToolCommand — одно
 // место на писателя и читателя.
 type journalRecorder struct {
-	path   string
-	now    func() time.Time
-	stderr io.Writer
+	path         string
+	now          func() time.Time
+	stderr       io.Writer
+	metadataOnly bool
 }
 
-func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) mcpserver.Recorder {
+func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) journalRecorder {
 	return journalRecorder{path: path, now: now, stderr: stderr}
 }
 
@@ -33,6 +33,9 @@ func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) mcp
 // заведенного ради вопроса «сколько раз агент вообще спрашивал базу». Ошибка при
 // этом не меняет ответ агенту: он уже отдан, здесь только наблюдение.
 func (j journalRecorder) RecordCall(tool string, args []string, startedAt time.Time, took time.Duration, exitCode int) {
+	if j.metadataOnly {
+		args = nil
+	}
 	rec, err := domain.NewRunRecord(runs.ToolCommand(tool), args, startedAt, took, exitCode, j.now())
 	if err == nil {
 		err = runlogjsonl.Append(j.path, rec)

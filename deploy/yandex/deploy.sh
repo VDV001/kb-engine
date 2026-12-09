@@ -84,6 +84,43 @@ bind() { # <yc group…> <resource id> <role> <sa id>
   y "${group[@]}" add-access-binding --id "$id" --role "$role" --service-account-id "$sid" >/dev/null
 }
 
+# Сроки версий для всего бакета, текущих проб и вложений телефона (#658).
+lifecycle_policy() {
+  jq -cn '{lifecycleRules: [
+    {id: "versions", enabled: true, noncurrentExpiration: {noncurrentDays: "30"}},
+    {id: "test", enabled: true, filter: {prefix: "test/"}, expiration: {days: "1"}, noncurrentExpiration: {noncurrentDays: "1"}},
+    {id: "mailfiles", enabled: true, filter: {prefix: "mailfiles/"}, expiration: {days: "2"}, noncurrentExpiration: {noncurrentDays: "1"}}
+  ]}'
+}
+
+# yc может вернуть snake_case, сроки в виде чисел или строк. Сохраняем
+# остальные ограничения фильтра: условие по тегу делает правило уже.
+verify_lifecycle() {
+  jq -e --argjson expected "$(lifecycle_policy)" '
+    def current:
+      if . == null then null else (.days |= tostring) end;
+    def noncurrent:
+      if . == null then null
+      else {days: ((.noncurrent_days // .noncurrentDays) | tostring)}
+           + del(.noncurrent_days, .noncurrentDays)
+      end;
+    def active_expirations:
+      [ .[]
+        | select(.enabled == true)
+        | (.noncurrent_expiration // .noncurrentExpiration) as $previous
+        | select(.expiration != null or $previous != null)
+        | [
+            (.filter.prefix // .prefix // ""),
+            ((.filter // {}) | del(.prefix)),
+            (.expiration | current),
+            ($previous | noncurrent)
+          ]
+      ] | sort;
+    ((.lifecycle_rules // .lifecycleRules // []) | active_expirations)
+      == ($expected.lifecycleRules | active_expirations)
+  ' >/dev/null
+}
+
 # verify checks the live state. Каждое чтение здесь может упасть (нет сети,
 # нет ресурса) — тогда проверка печатает ✘, а не обрывает скрипт молча.
 # Проверки идут через check "<что>" '<выражение>': выражение в одинарных
@@ -107,13 +144,7 @@ verify() {
   check "у ключа защита от удаления (без ключа данные не прочесть)" '[[ "$(jq -r ".deletion_protection // false" <<<"$keyj")" == true ]]'
   check "у бакета версии (перезапись и удаление можно откатить)" '[[ "$(jq -r ".versioning // empty" <<<"$bucket")" == VERSIONING_ENABLED ]]'
   check "анонимный доступ к бакету закрыт" '[[ "$(jq -c "(.anonymous_access_flags // {}) | [.read, .list, .config_read] | map(. == true) | any" <<<"$bucket")" == false ]]'
-  # Файлы ящика без срока копились бы без конца: окно может не забрать кусок.
-  # Имена полей в ответе yc не закреплены — ищем префикс в любом правиле.
-  check "файлы ящика (mailfiles/) удаляются по сроку" '[[ "$(jq -c "[.. | objects | select(.prefix? == \"mailfiles/\")] | length" <<<"$bucket")" -ge 1 ]]'
-  # Срок без префикса удалил бы весь бакет; правило версий на 30 дней обещано
-  # в README (ревью безопасности #659).
-  check "срок жизни объектов — только у test/ и mailfiles/" '[[ "$(jq -c "[(.lifecycle_rules // .lifecycleRules // [])[] | select((.expiration // null) != null) | select(((.filter.prefix // .prefix // \"\") | IN(\"test/\", \"mailfiles/\")) | not)] | length" <<<"$bucket")" == 0 ]]'
-  check "старые версии хранятся 30 дней" '[[ "$(jq -c "[.. | objects | select((.noncurrent_days? // .noncurrentDays? // empty | tostring) == \"30\")] | length" <<<"$bucket")" -ge 1 ]]'
+  check "правила хранения: старые версии 30 дней, test/ 1/1, mailfiles/ 2/1" 'verify_lifecycle <<<"$bucket"'
   check "ACL бакета: только $sa, только чтение и запись" '[[ -n "$sid" && "$(jq -c --arg s "$sid" "[.acl.grants[]? | select(.grantee_id != \$s or (.permission | IN(\"PERMISSION_READ\", \"PERMISSION_WRITE\") | not))] | length" <<<"$bucket")" == 0 ]]'
   # Роли шире бакета (на каталог или облако) дали бы доступ к данным в обход
   # ACL. Владельцу облака они положены; сервисным аккаунтам — нет.
@@ -211,10 +242,7 @@ bind kms symmetric-key "$kid" kms.keys.encrypterDecrypter "$sid"
 # TestLiveYandex, день; mailfiles/ — голос и вложения телефона (#658): окно
 # удаляет забранное само, забытое уходит через 2 дня, версии после удаления —
 # через день (из пересекающихся правил действует более короткий срок).
-"$YC" storage bucket update --name "$BUCKET" --lifecycle-rules "$(jq -cn '{lifecycleRules: [
-  {id: "versions", enabled: true, noncurrentExpiration: {noncurrentDays: "30"}},
-  {id: "test", enabled: true, filter: {prefix: "test/"}, expiration: {days: "1"}, noncurrentExpiration: {noncurrentDays: "1"}},
-  {id: "mailfiles", enabled: true, filter: {prefix: "mailfiles/"}, expiration: {days: "2"}, noncurrentExpiration: {noncurrentDays: "1"}}]}')" >/dev/null
+"$YC" storage bucket update --name "$BUCKET" --lifecycle-rules "$(lifecycle_policy)" >/dev/null
 
 say "· реестр $registry и образ $rev"
 rid="$(idof container registry get --name "$registry")"

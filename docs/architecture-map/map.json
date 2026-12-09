@@ -4139,7 +4139,7 @@
           "to": "cmd-mcp",
           "call": "tools/call search_catalog",
           "detail": "Клиент запускает бинарь процессом и говорит по JSON-RPC поверх stdin/stdout (cmd/kbengine-mcp/main.go). Диагностика уходит в stderr: любая лишняя строка в stdout ломает разбор у клиента",
-          "source": "cmd/kbengine-mcp/main.go:147",
+          "source": "cmd/kbengine-mcp/main.go:150",
           "symbol": "StdioTransport",
           "unverified": false
         },
@@ -4219,7 +4219,7 @@
           "to": "adp-runlog",
           "call": "runlogjsonl.Append(path, rec)",
           "detail": "Вызовы ложатся в ТОТ ЖЕ файл, что команды движка (cmd/kbengine-mcp/recorder.go берет путь у того же DefaultPath). Второй журнал рядом означал бы вторую дозапись под замком и второй ответ на вопрос «а он вообще ведется». Живой прогон 28.08: три вызова разом записаны все три, промах по id — кодом 1",
-          "source": "cmd/kbengine-mcp/recorder.go:38",
+          "source": "cmd/kbengine-mcp/recorder.go:41",
           "symbol": "Append",
           "unverified": false
         }

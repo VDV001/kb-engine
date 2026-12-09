@@ -52,6 +52,7 @@ func run(args []string, stderr io.Writer) error {
 	// Поиск по файлам включается явно: сервер над каталогом не должен сам
 	// решать, что агенту можно читать диск владельца.
 	filesConfig := fs.String("files-config", "", "config.json окна kb-desktop: включает search_files и read_file по выбранным в нем папкам")
+	runlogMetadataOnly := fs.Bool("runlog-metadata-only", false, "писать имя инструмента, время и исход без аргументов MCP-вызова")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,7 +93,9 @@ func run(args []string, stderr io.Writer) error {
 	if err != nil {
 		fmt.Fprintf(stderr, "kbengine-mcp: %v — вызовы не считаются\n", err)
 	} else {
-		recorder = newJournalRecorder(journalPath, time.Now, stderr)
+		journal := newJournalRecorder(journalPath, time.Now, stderr)
+		journal.metadataOnly = *runlogMetadataOnly
+		recorder = journal
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
