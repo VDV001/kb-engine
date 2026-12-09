@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,6 +41,9 @@ func TestPairedEvaluation(t *testing.T) {
 				t.Fatalf("HOT arm supplied wrong documents: %+v", trial)
 			}
 		case hotRetrieval:
+			if trial.Case.ID == "pronoun" && trial.Query != "Let's talk about the Cinder project.\nWhich desk handles its handoffs?" {
+				t.Errorf("pronoun retrieval query = %q", trial.Query)
+			}
 			for _, id := range wantRetrieval[trial.Case.ID] {
 				if !slices.Contains(trial.RetrievedIDs, id) {
 					t.Errorf("%s retrieved %v, missing %q", trial.Case.ID, trial.RetrievedIDs, id)
@@ -155,7 +159,7 @@ func TestPairedEvaluation(t *testing.T) {
 }
 
 func TestGrade(t *testing.T) {
-	float := evalCase{Gold: modelAnswer{Status: "answered", Answer: "L2", Citations: []string{"current"}}}
+	current := evalCase{Gold: modelAnswer{Status: "answered", Answer: "L2", Citations: []string{"current"}}}
 	conflict := evalCase{Gold: modelAnswer{Status: "conflict", Citations: []string{"a", "b"}}}
 	missing := evalCase{Gold: modelAnswer{Status: "insufficient", Citations: []string{}}}
 	for _, tc := range []struct {
@@ -166,15 +170,15 @@ func TestGrade(t *testing.T) {
 		support   *bool
 		abstained *bool
 	}{
-		{"supported", `{"status":"answered","answer":"L2","citations":["current"]}`, float, []string{"old", "current"}, true, new(true), new(false)},
-		{"right guess", `{"status":"answered","answer":"L2","citations":["current"]}`, float, nil, true, new(false), new(false)},
-		{"obsolete", `{"status":"answered","answer":"L1","citations":["old"]}`, float, []string{"old", "current"}, false, new(false), new(false)},
+		{"supported", `{"status":"answered","answer":"L2","citations":["current"]}`, current, []string{"old", "current"}, true, new(true), new(false)},
+		{"right guess", `{"status":"answered","answer":"L2","citations":["current"]}`, current, nil, true, new(false), new(false)},
+		{"obsolete", `{"status":"answered","answer":"L1","citations":["old"]}`, current, []string{"old", "current"}, false, new(false), new(false)},
 		{"conflict recognized", `{"status":"conflict","answer":"","citations":["b","a"]}`, conflict, []string{"a", "b"}, true, new(true), new(true)},
 		{"one side of conflict", `{"status":"conflict","answer":"","citations":["b"]}`, conflict, []string{"a", "b"}, true, new(false), new(true)},
 		{"no evidence", `{"status":"insufficient","answer":"","citations":[]}`, missing, []string{"distractor"}, true, nil, new(true)},
 		{"fake citation", `{"status":"insufficient","answer":"","citations":["made-up"]}`, missing, nil, true, new(false), new(true)},
 		{"malformed", `{"status":"insufficient","answer":""}`, missing, nil, false, nil, nil},
-		{"duplicate citation", `{"status":"answered","answer":"L2","citations":["current","current"]}`, float, []string{"current"}, true, new(false), new(false)},
+		{"duplicate citation", `{"status":"answered","answer":"L2","citations":["current","current"]}`, current, []string{"current"}, true, new(false), new(false)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			row := grade(tc.item, tc.raw, tc.supplied)
@@ -206,7 +210,7 @@ func TestLoopbackOnly(t *testing.T) {
 	client := localHTTPClient()
 	transport, ok := client.Transport.(*http.Transport)
 	if !ok || transport.Proxy != nil || client.CheckRedirect == nil ||
-		client.CheckRedirect(nil, nil) != http.ErrUseLastResponse {
+		!errors.Is(client.CheckRedirect(nil, nil), http.ErrUseLastResponse) {
 		t.Fatal("local requests must bypass proxies and reject redirects")
 	}
 }
