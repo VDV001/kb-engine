@@ -652,6 +652,17 @@ if (typeof s.setPick === "function") {
   c.accepted = true; // legacy accepted state has no per-request executor marker
   want(!remote("unconfirmed", "9") && c.pending && c.accepted && !status(eighth),
     "an ambiguous notice cannot replace a stored legacy acceptance");
+  remote("asked", undefined, { text: "вопрос из окна" });
+  want(!remote("unconfirmed", "9") && !status(eighth) && c.windowTurn,
+    "a window turn does not erase previously stored phone acceptance");
+  remote("answer", undefined, { text: "ответ окна" });
+  const ninth = q("10"), tenth = q("11");
+  want(remote("accepted", "10", { executor: "Победитель" }) && c.pending && !c.accepted && !status(tenth),
+    "acceptance for an older request is recorded without changing newer pending");
+  const unknownByLoser = { sender: u8(3,3,3,3,3,3,3,3), counter: 2n,
+    plain: enc({ kind: "unconfirmed", request: "10", requestSender: sender, executor: "Проигравший" }) };
+  want(!s.take(st, { seq: ++seq, chat: "c", from: "desk" }, unknownByLoser) && !status(ninth) && c.pending,
+    "an ambiguous notice cannot supersede an older request's acceptance");
   s.forget(st, "c");
   want(!remote("interrupted", "7") && !remote("unconfirmed", "7") && !remote("answer", "7", { text: "поздно" }) && !st.chats.c,
     "late statuses and answers never recreate a deleted chat");
