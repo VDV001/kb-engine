@@ -164,14 +164,14 @@ type Financier interface {
 type Option func(*options)
 
 type options struct {
-	syn              search.Matcher
-	timing           bool
-	calls            ToolCallReader
-	files            FileSearcher
-	writer           CatalogWriter
-	finWriter        FinanceWriter
-	portrait         PortraitStore
-	catalogFreshness CatalogFreshness
+	syn            search.Matcher
+	timing         bool
+	calls          ToolCallReader
+	files          FileSearcher
+	writer         CatalogWriter
+	finWriter      FinanceWriter
+	portrait       PortraitStore
+	catalogMetrics CatalogMetricsLoader
 }
 
 // WithSynonyms подключает слой перевода терминов.
@@ -209,7 +209,7 @@ func NewServer(q Querier, a Auditor, an Analyzer, fin Financier, cfg ConfigLoade
 	}
 	mux := http.NewServeMux()
 	m := newMetrics()
-	mux.HandleFunc("GET /metrics", handleMetrics(m, q, engine, o.catalogFreshness))
+	mux.HandleFunc("GET /metrics", handleMetrics(m, q, engine, o.catalogMetrics))
 	mux.HandleFunc("GET /llms.txt", handleLlmsTxt(q))
 	mux.HandleFunc("GET /healthz", handleHealthz())
 	mux.HandleFunc("GET /readyz", handleReadyz(q))

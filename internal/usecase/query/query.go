@@ -57,6 +57,11 @@ func (s *Service) Stats() (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
+	return StatsForCatalog(c), nil
+}
+
+// StatsForCatalog computes aggregate counts from an already loaded catalog.
+func StatsForCatalog(c *domain.Catalog) Stats {
 	st := Stats{
 		ByCategory:     make(map[string]int),
 		ByLifecycle:    make(map[string]int),
@@ -77,7 +82,7 @@ func (s *Service) Stats() (Stats, error) {
 			st.ByVerdict[v.String()]++
 		}
 	}
-	return st, nil
+	return st
 }
 
 // Health is how far the catalog is from being worked through. Two shares with

@@ -21,6 +21,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/searchsyn"
 	"github.com/daniil/kb-engine/internal/adapter/userauth"
 	"github.com/daniil/kb-engine/internal/domain"
+	"github.com/daniil/kb-engine/internal/usecase/query"
 	"github.com/daniil/kb-engine/internal/usecase/search"
 )
 
@@ -34,7 +35,7 @@ type catalogLoader interface {
 // из хранилища они выводятся одним правилом, поэтому живут вместе.
 type catalogSource struct {
 	loader    catalogLoader
-	freshness httpapi.CatalogFreshness
+	metrics   httpapi.CatalogMetricsLoader
 	artefacts fs.FS
 	synonyms  httpapi.Option // nil — словаря нет, поиск без перевода терминов
 	// writer — запись через API; nil у каталога на диске: туда пишет CLI.
@@ -51,8 +52,8 @@ type catalogSource struct {
 // хранилища, запись.
 func (s catalogSource) options() []httpapi.Option {
 	opts := []httpapi.Option{s.synonyms}
-	if s.freshness != nil {
-		opts = append(opts, httpapi.WithCatalogFreshness(s.freshness))
+	if s.metrics != nil {
+		opts = append(opts, httpapi.WithCatalogMetrics(s.metrics))
 	}
 	if s.writer != nil {
 		opts = append(opts, httpapi.WithCatalogWriter(s.writer))
@@ -152,7 +153,7 @@ func storeCatalogSource(ctx context.Context, store blob.Store, key string, stder
 	}
 	src := catalogSource{
 		loader:    loader,
-		freshness: loader.Freshness,
+		metrics:   func() (query.Stats, httpapi.CatalogFreshness, error) { return storeCatalogMetrics(loader) },
 		artefacts: artefacts,
 		synonyms:  storeSynonyms(ctx, store, path.Join(dataDir, searchsyn.FileName), stderr),
 		writer:    storeCatalogWriter{w: catalogjson.NewStoreWriter(store, key), now: time.Now},
@@ -171,6 +172,15 @@ func storeCatalogSource(ctx context.Context, store blob.Store, key string, stder
 	src.fin, src.finWriter = sf, sf
 	src.portrait = storePortrait{store: store, key: path.Join(path.Dir(finDir), "portrait.json")}
 	return src, nil
+}
+
+func storeCatalogMetrics(loader *catalogjson.StoreLoader) (query.Stats, httpapi.CatalogFreshness, error) {
+	cat, state, err := loader.LoadWithFreshness()
+	freshness := httpapi.CatalogFreshness(state)
+	if err != nil {
+		return query.Stats{}, freshness, err
+	}
+	return query.StatsForCatalog(cat), freshness, nil
 }
 
 // storePortrait is the person's portrait object: <человек>/portrait.json.

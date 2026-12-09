@@ -112,11 +112,12 @@ func TestStoreLoaderFailedFirstReadIsNotAStaleFallback(t *testing.T) {
 	store := &flakyStore{Store: newCountingStore(t)}
 	store.err.Store(&transient)
 	loader := catalogjson.NewStoreLoader(t.Context(), store, catalogKey)
-	if got, err := loader.Load(); got != nil || !errors.Is(err, transient) {
+	got, state, err := loader.LoadWithFreshness()
+	if got != nil || !errors.Is(err, transient) {
 		t.Fatalf("first read: catalog=%v err=%v", got, err)
 	}
-	if degraded, confirmed, staleReads := loader.Freshness(); degraded || !confirmed.IsZero() || staleReads != 0 {
-		t.Fatalf("initial failure status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+	if state != (catalogjson.Freshness{}) {
+		t.Fatalf("initial failure status: %+v", state)
 	}
 }
 
@@ -219,22 +220,31 @@ func TestStoreLoaderSharesOneInFlightRead(t *testing.T) {
 				upstream := &flakyStore{Store: base}
 				g := &gatedStore{Store: upstream}
 				l := catalogjson.NewStoreLoader(t.Context(), g, catalogKey)
+				var lastConfirmed time.Time
 				if scenario.failRead {
-					if _, err := l.Load(); err != nil {
+					_, state, err := l.LoadWithFreshness()
+					if err != nil {
 						t.Fatal(err)
 					}
+					lastConfirmed = state.LastConfirmed
 					transient := errors.New("synthetic S3 503")
 					upstream.err.Store(&transient)
 					g.calls.Store(0)
 				}
-				_, lastConfirmed, _ := l.Freshness()
 				g.gate = make(chan struct{})
 				const n = 16
 				var wg sync.WaitGroup
 				for range n {
 					wg.Go(func() {
-						if c, err := l.Load(); err != nil || c.Len() != 1 {
-							t.Errorf("Load: %v", err)
+						c, state, err := l.LoadWithFreshness()
+						if err != nil || c.Len() != 1 {
+							t.Errorf("LoadWithFreshness: %v", err)
+						}
+						if scenario.failRead && (!state.Degraded || state.LastConfirmed != lastConfirmed || state.StaleReads != 1) {
+							t.Errorf("stale status: %+v", state)
+						}
+						if !scenario.failRead && (state.Degraded || state.LastConfirmed.IsZero() || state.StaleReads != 0) {
+							t.Errorf("fresh status: %+v", state)
 						}
 					})
 				}
@@ -244,22 +254,15 @@ func TestStoreLoaderSharesOneInFlightRead(t *testing.T) {
 				if c := g.calls.Load(); c != 1 {
 					t.Fatalf("%d reads for %d concurrent loads, want 1", c, n)
 				}
-				degraded, confirmed, staleReads := l.Freshness()
-				if scenario.failRead && (!degraded || confirmed != lastConfirmed || staleReads != 1) {
-					t.Fatalf("stale status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
-				}
-				if !scenario.failRead && (degraded || confirmed.IsZero() || staleReads != 0) {
-					t.Fatalf("fresh status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
-				}
 				if scenario.failRead {
 					upstream.err.Store(nil)
 					time.Sleep(time.Second) // advances the synctest clock
-					if _, err := l.Load(); err != nil {
+					_, state, err := l.LoadWithFreshness()
+					if err != nil {
 						t.Fatal(err)
 					}
-					degraded, confirmed, staleReads = l.Freshness()
-					if degraded || !confirmed.After(lastConfirmed) || staleReads != 1 {
-						t.Fatalf("recovered status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+					if state.Degraded || !state.LastConfirmed.After(lastConfirmed) || state.StaleReads != 1 {
+						t.Fatalf("recovered status: %+v", state)
 					}
 				}
 			})

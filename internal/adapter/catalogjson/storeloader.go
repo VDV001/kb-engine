@@ -38,16 +38,22 @@ type StoreLoader struct {
 	cat      *domain.Catalog
 	inflight *loadCall
 
-	degraded      bool
-	lastConfirmed time.Time
-	staleReads    uint64
+	freshness Freshness
+}
+
+// Freshness records the outcome and cumulative state at the end of a storage read.
+type Freshness struct {
+	Degraded      bool
+	LastConfirmed time.Time
+	StaleReads    uint64
 }
 
 // loadCall is one read in flight that later callers wait for.
 type loadCall struct {
-	done chan struct{}
-	cat  *domain.Catalog
-	err  error
+	done      chan struct{}
+	cat       *domain.Catalog
+	freshness Freshness
+	err       error
 }
 
 // NewStoreLoader returns a loader of the catalog at key.
@@ -68,11 +74,18 @@ func NewStoreLoader(ctx context.Context, store blob.Store, key string) *StoreLoa
 // разобранном каталоге отдает его: витрина с диска такого сбоя не знала.
 
 func (l *StoreLoader) Load() (*domain.Catalog, error) {
+	cat, _, err := l.LoadWithFreshness()
+	return cat, err
+}
+
+// LoadWithFreshness returns the catalog and metrics from the same storage read,
+// including when several callers joined that read.
+func (l *StoreLoader) LoadWithFreshness() (*domain.Catalog, Freshness, error) {
 	l.mu.Lock()
 	if c := l.inflight; c != nil {
 		l.mu.Unlock()
 		<-c.done
-		return c.cat, c.err
+		return c.cat, c.freshness, c.err
 	}
 	c := &loadCall{done: make(chan struct{})}
 	l.inflight = c
@@ -85,26 +98,18 @@ func (l *StoreLoader) Load() (*domain.Catalog, error) {
 	if err == nil {
 		l.etag, l.cat = newETag, cat
 	}
-	l.degraded = stale
+	l.freshness.Degraded = stale
 	switch {
 	case stale:
-		l.staleReads++
+		l.freshness.StaleReads++
 	case err == nil:
-		l.lastConfirmed = time.Now()
+		l.freshness.LastConfirmed = time.Now()
 	}
-	c.cat, c.err = cat, err
+	c.cat, c.freshness, c.err = cat, l.freshness, err
 	l.inflight = nil
 	close(c.done)
 	l.mu.Unlock()
-	return cat, err
-}
-
-// Freshness reports the latest read outcome, when the catalog was last
-// validated by storage, and how many actual reads fell back to a stale copy.
-func (l *StoreLoader) Freshness() (degraded bool, lastConfirmed time.Time, staleReads uint64) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.degraded, l.lastConfirmed, l.staleReads
+	return c.cat, c.freshness, c.err
 }
 
 // read does one conditional GET against the version etag.
