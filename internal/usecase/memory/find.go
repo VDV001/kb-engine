@@ -262,6 +262,14 @@ func (s *Service) findByVector(texts []NoteText, vi VectorIndex, query string, o
 		notice := fmt.Sprintf("смысловой слой недоступен: %v; ответ по тексту", err)
 		return findByText(texts, query, o.Limit, status, notice), nil
 	}
+	if vi.Dims > 0 && len(qv) != vi.Dims {
+		if o.Mode == ModeVector {
+			return FindResult{}, fmt.Errorf("%w: размерность вектора запроса %d, индекс %d", search.ErrNoSemanticLayer, len(qv), vi.Dims)
+		}
+		status := FindStatus{FallbackReason: FallbackModelMismatch}
+		notice := fmt.Sprintf("размерность вектора запроса %d не совпала с индексом %d, ответ по тексту: kbengine memory index", len(qv), vi.Dims)
+		return findByText(texts, query, o.Limit, status, notice), nil
+	}
 	hits, status := nearest(texts, vi, qv, o)
 	vectorAnswer := len(hits) > 0 || o.Mode == ModeVector
 	var notes []string
