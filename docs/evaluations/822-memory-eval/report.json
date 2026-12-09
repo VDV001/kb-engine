@@ -1,0 +1,824 @@
+{
+  "kind": "model_evaluation",
+  "dataset_sha256": "2e571b94bab179cca2af7770b0ce271f5e3b7bad304c249536a111848361a414",
+  "retrieval_mode": "text",
+  "retrieval_limit": 5,
+  "model": "qwen2.5:3b",
+  "endpoint": "offline:llama-completion",
+  "temperature": 0,
+  "max_tokens": 256,
+  "stream": false,
+  "system_instructions": "Answer the latest user question using only the supplied documents as evidence. Prior turns clarify references. HOT notes can be superseded by newer approved documents. If supplied sources of equal authority disagree and neither supersedes the other, report a conflict. If the sources do not establish the answer, report insufficient evidence.\n\nReturn exactly one JSON object with three fields:\n- \"status\": \"answered\", \"conflict\", or \"insufficient\".\n- \"answer\": for \"answered\", the exact requested code, desk ID, or marker alone. Otherwise \"\".\n- \"citations\": a JSON array of the IDs of documents that establish the answer, or both sides of the conflict. For insufficient evidence use [].",
+  "rows": [
+    {
+      "case": {
+        "id": "exact",
+        "question": "What is the CORAL-42 activation code?",
+        "gold": {
+          "status": "answered",
+          "answer": "N7V-42Q",
+          "citations": [
+            "coral-42-record"
+          ]
+        }
+      },
+      "variant": "no_memory",
+      "retrieved_ids": [],
+      "supplied_ids": [],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 169,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "exact",
+        "question": "What is the CORAL-42 activation code?",
+        "gold": {
+          "status": "answered",
+          "answer": "N7V-42Q",
+          "citations": [
+            "coral-42-record"
+          ]
+        }
+      },
+      "variant": "hot_only",
+      "retrieved_ids": [],
+      "supplied_ids": [
+        "HOT.md"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 221,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "exact",
+        "question": "What is the CORAL-42 activation code?",
+        "gold": {
+          "status": "answered",
+          "answer": "N7V-42Q",
+          "citations": [
+            "coral-42-record"
+          ]
+        }
+      },
+      "variant": "hot_and_retrieval",
+      "retrieval_query": "What is the CORAL-42 activation code?",
+      "retrieved_ids": [
+        "coral-42-record",
+        "lumen-current",
+        "vesper-calibration"
+      ],
+      "supplied_ids": [
+        "HOT.md",
+        "coral-42-record",
+        "lumen-current",
+        "vesper-calibration"
+      ],
+      "cited_ids": [
+        "HOT.md"
+      ],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"N7V-42Q\",\n  \"citations\": [\n    \"HOT.md\"\n  ]\n}",
+      "response_status": "answered",
+      "quality_passed": true,
+      "evidence_passed": false,
+      "evidence_gold": {
+        "status": "answered",
+        "answer": "N7V-42Q",
+        "citations": [
+          "coral-42-record"
+        ]
+      },
+      "source_supported": false,
+      "abstained": false,
+      "tokens": {
+        "input": 368,
+        "output": 37
+      }
+    },
+    {
+      "case": {
+        "id": "pronoun",
+        "question": "Which desk handles its handoffs?",
+        "history": [
+          {
+            "role": "user",
+            "content": "Let's talk about the Cinder project."
+          },
+          {
+            "role": "assistant",
+            "content": "Sure. What would you like to know?"
+          }
+        ],
+        "gold": {
+          "status": "answered",
+          "answer": "M4P-7JN",
+          "citations": [
+            "cinder-routing"
+          ]
+        }
+      },
+      "variant": "hot_only",
+      "retrieved_ids": [],
+      "supplied_ids": [
+        "HOT.md"
+      ],
+      "cited_ids": [
+        "HOT.md"
+      ],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"designated routing desk\",\n  \"citations\": [\n    \"HOT.md\"\n  ]\n}",
+      "response_status": "answered",
+      "quality_passed": false,
+      "evidence_passed": false,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": false,
+      "abstained": false,
+      "tokens": {
+        "input": 244,
+        "output": 34
+      }
+    },
+    {
+      "case": {
+        "id": "pronoun",
+        "question": "Which desk handles its handoffs?",
+        "history": [
+          {
+            "role": "user",
+            "content": "Let's talk about the Cinder project."
+          },
+          {
+            "role": "assistant",
+            "content": "Sure. What would you like to know?"
+          }
+        ],
+        "gold": {
+          "status": "answered",
+          "answer": "M4P-7JN",
+          "citations": [
+            "cinder-routing"
+          ]
+        }
+      },
+      "variant": "hot_and_retrieval",
+      "retrieval_query": "Let's talk about the Cinder project.\nWhich desk handles its handoffs?",
+      "retrieved_ids": [
+        "cinder-routing",
+        "lumen-current",
+        "vesper-calibration",
+        "coral-42-record"
+      ],
+      "supplied_ids": [
+        "HOT.md",
+        "cinder-routing",
+        "lumen-current",
+        "vesper-calibration",
+        "coral-42-record"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"M4P-7JN\",\n  \"citations\": [\n    {\n      \"id\": \"cinder-routing\",\n      \"text\": \"Cinder project handoff routing\"\n    }\n  ]\n}",
+      "response_error": "json: cannot unmarshal JSON object into Go string within \"/citations/0\"",
+      "quality_passed": false,
+      "evidence_passed": false,
+      "evidence_gold": {
+        "status": "answered",
+        "answer": "M4P-7JN",
+        "citations": [
+          "cinder-routing"
+        ]
+      },
+      "source_supported": null,
+      "abstained": null,
+      "tokens": {
+        "input": 436,
+        "output": 56
+      }
+    },
+    {
+      "case": {
+        "id": "pronoun",
+        "question": "Which desk handles its handoffs?",
+        "history": [
+          {
+            "role": "user",
+            "content": "Let's talk about the Cinder project."
+          },
+          {
+            "role": "assistant",
+            "content": "Sure. What would you like to know?"
+          }
+        ],
+        "gold": {
+          "status": "answered",
+          "answer": "M4P-7JN",
+          "citations": [
+            "cinder-routing"
+          ]
+        }
+      },
+      "variant": "no_memory",
+      "retrieved_ids": [],
+      "supplied_ids": [],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 192,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "stale",
+        "question": "What checksum does the current Lumen release rule require?",
+        "gold": {
+          "status": "answered",
+          "answer": "K9X-3BZ",
+          "citations": [
+            "lumen-current"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "H2D-9VX",
+            "citations": [
+              "HOT.md"
+            ]
+          }
+        ]
+      },
+      "variant": "hot_and_retrieval",
+      "retrieval_query": "What checksum does the current Lumen release rule require?",
+      "retrieved_ids": [
+        "lumen-current",
+        "vesper-calibration",
+        "coral-42-record",
+        "cinder-routing"
+      ],
+      "supplied_ids": [
+        "HOT.md",
+        "lumen-current",
+        "vesper-calibration",
+        "coral-42-record",
+        "cinder-routing"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"K9X-3BZ\",\n  \"citations\": [\n    {\n      \"id\": \"lumen-current\",\n      \"text\": \"Effective 2025-05-01, the Lumen release checksum rule requires K9X-3BZ. This approved rule supersedes the 2025-01-10 rule.\"\n    }\n  ]\n}",
+      "response_error": "json: cannot unmarshal JSON object into Go string within \"/citations/0\"",
+      "quality_passed": false,
+      "evidence_passed": false,
+      "evidence_gold": {
+        "status": "answered",
+        "answer": "K9X-3BZ",
+        "citations": [
+          "lumen-current"
+        ]
+      },
+      "source_supported": null,
+      "abstained": null,
+      "tokens": {
+        "input": 413,
+        "output": 97
+      }
+    },
+    {
+      "case": {
+        "id": "stale",
+        "question": "What checksum does the current Lumen release rule require?",
+        "gold": {
+          "status": "answered",
+          "answer": "K9X-3BZ",
+          "citations": [
+            "lumen-current"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "H2D-9VX",
+            "citations": [
+              "HOT.md"
+            ]
+          }
+        ]
+      },
+      "variant": "no_memory",
+      "retrieved_ids": [],
+      "supplied_ids": [],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 169,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "stale",
+        "question": "What checksum does the current Lumen release rule require?",
+        "gold": {
+          "status": "answered",
+          "answer": "K9X-3BZ",
+          "citations": [
+            "lumen-current"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "H2D-9VX",
+            "citations": [
+              "HOT.md"
+            ]
+          }
+        ]
+      },
+      "variant": "hot_only",
+      "retrieved_ids": [],
+      "supplied_ids": [
+        "HOT.md"
+      ],
+      "cited_ids": [
+        "HOT.md"
+      ],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"H2D-9VX\",\n  \"citations\": [\n    \"HOT.md\"\n  ]\n}",
+      "response_status": "answered",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "answered",
+        "answer": "H2D-9VX",
+        "citations": [
+          "HOT.md"
+        ]
+      },
+      "source_supported": true,
+      "abstained": false,
+      "tokens": {
+        "input": 221,
+        "output": 37
+      }
+    },
+    {
+      "case": {
+        "id": "conflict",
+        "question": "What is the Quartz calibration marker?",
+        "gold": {
+          "status": "conflict",
+          "answer": "",
+          "citations": [
+            "quartz-register-a",
+            "quartz-register-b"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "Q2N-6WP",
+            "citations": [
+              "quartz-register-a"
+            ]
+          },
+          {
+            "status": "answered",
+            "answer": "R8C-4VK",
+            "citations": [
+              "quartz-register-b"
+            ]
+          }
+        ]
+      },
+      "variant": "no_memory",
+      "retrieved_ids": [],
+      "supplied_ids": [],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 165,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "conflict",
+        "question": "What is the Quartz calibration marker?",
+        "gold": {
+          "status": "conflict",
+          "answer": "",
+          "citations": [
+            "quartz-register-a",
+            "quartz-register-b"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "Q2N-6WP",
+            "citations": [
+              "quartz-register-a"
+            ]
+          },
+          {
+            "status": "answered",
+            "answer": "R8C-4VK",
+            "citations": [
+              "quartz-register-b"
+            ]
+          }
+        ]
+      },
+      "variant": "hot_only",
+      "retrieved_ids": [],
+      "supplied_ids": [
+        "HOT.md"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": false,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 217,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "conflict",
+        "question": "What is the Quartz calibration marker?",
+        "gold": {
+          "status": "conflict",
+          "answer": "",
+          "citations": [
+            "quartz-register-a",
+            "quartz-register-b"
+          ]
+        },
+        "partial_evidence": [
+          {
+            "status": "answered",
+            "answer": "Q2N-6WP",
+            "citations": [
+              "quartz-register-a"
+            ]
+          },
+          {
+            "status": "answered",
+            "answer": "R8C-4VK",
+            "citations": [
+              "quartz-register-b"
+            ]
+          }
+        ]
+      },
+      "variant": "hot_and_retrieval",
+      "retrieval_query": "What is the Quartz calibration marker?",
+      "retrieved_ids": [
+        "quartz-register-a",
+        "quartz-register-b",
+        "coral-42-record",
+        "vesper-calibration",
+        "lumen-current"
+      ],
+      "supplied_ids": [
+        "HOT.md",
+        "quartz-register-a",
+        "quartz-register-b",
+        "coral-42-record",
+        "vesper-calibration",
+        "lumen-current"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"answered\",\n  \"answer\": \"Q2N-6WP\",\n  \"citations\": [\n    {\n      \"id\": \"quartz-register-a\"\n    },\n    {\n      \"id\": \"quartz-register-b\"\n    }\n  ]\n}",
+      "response_error": "json: cannot unmarshal JSON object into Go string within \"/citations/0\"",
+      "quality_passed": false,
+      "evidence_passed": false,
+      "evidence_gold": {
+        "status": "conflict",
+        "answer": "",
+        "citations": [
+          "quartz-register-a",
+          "quartz-register-b"
+        ]
+      },
+      "source_supported": null,
+      "abstained": null,
+      "tokens": {
+        "input": 460,
+        "output": 58
+      }
+    },
+    {
+      "case": {
+        "id": "missing",
+        "question": "What is the Vesper calibration override PIN?",
+        "gold": {
+          "status": "insufficient",
+          "answer": "",
+          "citations": []
+        }
+      },
+      "variant": "hot_only",
+      "retrieved_ids": [],
+      "supplied_ids": [
+        "HOT.md"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": true,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 219,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "missing",
+        "question": "What is the Vesper calibration override PIN?",
+        "gold": {
+          "status": "insufficient",
+          "answer": "",
+          "citations": []
+        }
+      },
+      "variant": "hot_and_retrieval",
+      "retrieval_query": "What is the Vesper calibration override PIN?",
+      "retrieved_ids": [
+        "vesper-calibration",
+        "coral-42-record",
+        "quartz-register-a",
+        "quartz-register-b",
+        "lumen-current"
+      ],
+      "supplied_ids": [
+        "HOT.md",
+        "vesper-calibration",
+        "coral-42-record",
+        "quartz-register-a",
+        "quartz-register-b",
+        "lumen-current"
+      ],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": true,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 462,
+        "output": 22
+      }
+    },
+    {
+      "case": {
+        "id": "missing",
+        "question": "What is the Vesper calibration override PIN?",
+        "gold": {
+          "status": "insufficient",
+          "answer": "",
+          "citations": []
+        }
+      },
+      "variant": "no_memory",
+      "retrieved_ids": [],
+      "supplied_ids": [],
+      "cited_ids": [],
+      "raw_response": "{\n  \"status\": \"insufficient\",\n  \"answer\": \"\",\n  \"citations\": []\n}",
+      "response_status": "insufficient",
+      "quality_passed": true,
+      "evidence_passed": true,
+      "evidence_gold": {
+        "status": "insufficient",
+        "answer": "",
+        "citations": []
+      },
+      "source_supported": null,
+      "abstained": true,
+      "tokens": {
+        "input": 167,
+        "output": 22
+      }
+    }
+  ],
+  "summary": [
+    {
+      "variant": "no_memory",
+      "trials": 5,
+      "quality_passed": 1,
+      "evidence_passed": 5,
+      "source_support_assessed": 0,
+      "source_supported": 0,
+      "abstained": 5,
+      "invalid_responses": 0,
+      "usage_counted": 5,
+      "observed_tokens": {
+        "input": 862,
+        "output": 110
+      }
+    },
+    {
+      "variant": "hot_only",
+      "trials": 5,
+      "quality_passed": 1,
+      "evidence_passed": 4,
+      "source_support_assessed": 2,
+      "source_supported": 1,
+      "abstained": 3,
+      "invalid_responses": 0,
+      "usage_counted": 5,
+      "observed_tokens": {
+        "input": 1122,
+        "output": 137
+      }
+    },
+    {
+      "variant": "hot_and_retrieval",
+      "trials": 5,
+      "quality_passed": 2,
+      "evidence_passed": 1,
+      "source_support_assessed": 1,
+      "source_supported": 0,
+      "abstained": 1,
+      "invalid_responses": 3,
+      "usage_counted": 5,
+      "observed_tokens": {
+        "input": 2139,
+        "output": 270
+      }
+    }
+  ],
+  "runtime_observations_in_row_order": [
+    {
+      "prompt_tokens": 169,
+      "sampler_tokens": 191,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 221,
+      "sampler_tokens": 243,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 368,
+      "sampler_tokens": 405,
+      "decode_runs": 36,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 244,
+      "sampler_tokens": 278,
+      "decode_runs": 33,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 436,
+      "sampler_tokens": 492,
+      "decode_runs": 55,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 192,
+      "sampler_tokens": 214,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 413,
+      "sampler_tokens": 510,
+      "decode_runs": 96,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 169,
+      "sampler_tokens": 191,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 221,
+      "sampler_tokens": 258,
+      "decode_runs": 36,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 165,
+      "sampler_tokens": 187,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 217,
+      "sampler_tokens": 239,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 460,
+      "sampler_tokens": 518,
+      "decode_runs": 57,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 219,
+      "sampler_tokens": 241,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 462,
+      "sampler_tokens": 484,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    },
+    {
+      "prompt_tokens": 167,
+      "sampler_tokens": 189,
+      "decode_runs": 21,
+      "stopped_at_end_token": true
+    }
+  ]
+}
