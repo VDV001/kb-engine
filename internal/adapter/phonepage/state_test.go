@@ -648,6 +648,10 @@ if (typeof s.setPick === "function") {
   want(remote("answer", "8", { text: "ответ телефону", context: { used: 17, window: 100 }, only: ["источник телефона"] }) &&
     seventh.answered && c.context?.used === 17 && c.only?.[0] === "источник телефона",
     "a completed window turn does not mask the latest phone reply metadata");
+  const eighth = q("9");
+  c.accepted = true; // legacy accepted state has no per-request executor marker
+  want(!remote("unconfirmed", "9") && c.pending && c.accepted && !status(eighth),
+    "an ambiguous notice cannot replace a stored legacy acceptance");
   s.forget(st, "c");
   want(!remote("interrupted", "7") && !remote("unconfirmed", "7") && !remote("answer", "7", { text: "поздно" }) && !st.chats.c,
     "late statuses and answers never recreate a deleted chat");
