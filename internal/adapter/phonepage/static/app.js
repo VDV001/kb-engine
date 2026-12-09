@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -679,6 +679,22 @@ const flush = single(() => sendLocked(async () => {
   }
 }));
 
+async function confirmHistoryGap(state, first) {
+  let result;
+  try {
+    await kv("readwrite", (store) => {
+      result = queueHistoryGap(store, first, state.pair.keyId, (stored) => {
+        if (st !== state || !currentPair(state, stored)) return null;
+        return Math.max(state.after, stored.after);
+      });
+    });
+  } catch {
+    // Failure to store a warning must not stop processing the received page.
+    return null;
+  }
+  return st === state ? result() : null;
+}
+
 function unauth() {
   const e = new Error("unauth");
   e.unauth = true;
@@ -705,6 +721,11 @@ const poll = single(async () => {
       const page = await r.json();
       if (st !== state) return;
       if ($("note").hasAttribute("data-network")) note("");
+      if (historyGap(state.after, page.first)) {
+        const gap = await confirmHistoryGap(state, page.first);
+        if (st !== state) return;
+        if (gap) note(`Часть истории ящика недоступна: сообщения ${gap.from}–${gap.to}.`);
+      }
       const before = state.after;
       for (const m of page.messages) {
         let o = null;

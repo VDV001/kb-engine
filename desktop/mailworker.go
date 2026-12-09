@@ -685,7 +685,7 @@ func (b mailBox) Since(ctx context.Context, after int64) (mailrelay.Page, error)
 	if err != nil {
 		return mailrelay.Page{}, err
 	}
-	out := mailrelay.Page{More: p.More}
+	out := mailrelay.Page{First: p.First, More: p.More}
 	for _, m := range p.Messages {
 		out.Messages = append(out.Messages, mailrelay.Message{Seq: m.Seq, Chat: m.Chat, From: domain.MailSide(m.From), At: m.At, Sealed: m.Sealed})
 	}

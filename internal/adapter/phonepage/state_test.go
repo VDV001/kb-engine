@@ -30,6 +30,60 @@ const other = s.repair(prev, { token: "new", ...key2 }, u8(7, 7, 7, 7, 7, 7, 7, 
 want(other.after === 0 && other.counter === 0n && other.sender[0] === 7 && Object.keys(other.seen).length === 0 && other.chats.c.msgs.length === 1, "repair with a new key resets the cursor, keeps chats");
 want(s.repair(null, { token: "t", ...key1 }, u8(7, 7, 7, 7, 7, 7, 7, 7)).after === 0, "first pairing");
 
+// A nonzero cursor can precede the oldest retained mailbox record.
+const gap = s.historyGap?.(10, 14);
+want(gap?.from === 11 && gap?.to === 13, "mailbox history gap: expected 11–13");
+want(s.historyGap?.(13, 14) === null, "resume retains the first available item");
+want(s.historyGap?.(10, 11) === null, "contiguous mailbox history");
+want(s.historyGap?.(0, 14) === null, "first pairing has no history gap");
+want(s.historyGap?.(10, undefined) === null, "older server can omit the first item");
+want(s.historyGap?.(10, 14.5) === null, "invalid sequence cannot advance the cursor");
+
+// Transactions from two tabs share a durable marker, even without Web Locks.
+if (typeof s.queueHistoryGap !== "function") {
+  want(false, "a history warning requires one IndexedDB transaction");
+} else {
+  const historyKey = "mail-history-gap", pair = { keyId: key1.keyId };
+  let stored = new Map([["state", { after: 10, pair }]]);
+  let tail = Promise.resolve();
+  function transaction(first, failWrite = false) {
+    const result = tail.then(() => {
+      const next = new Map(stored), steps = [];
+      const store = {
+        get: (key) => {
+          const request = {};
+          steps.push(() => { request.result = next.get(key); request.onsuccess?.(); });
+          return request;
+        },
+        put: (value, key) => {
+          steps.push(() => {
+            if (failWrite) throw new Error("storage write");
+            next.set(key, value);
+          });
+        },
+      };
+      const notice = s.queueHistoryGap(store, first, pair.keyId, (record) => record?.after);
+      for (const step of steps) step();
+      stored = next;
+      return notice();
+    });
+    tail = result.catch(() => {});
+    return result;
+  }
+  const [a, b] = await Promise.all([transaction(14), transaction(14)]);
+  want(a?.from === 11 && a?.to === 13 && b === null, "two tabs report the stored interval once");
+  stored.get("state").after = 9;
+  want(await transaction(14) === null && stored.get("state").after === 9, "cursor rollback neither repeats the warning nor rewrites messages");
+  await transaction(16, true).then(
+    () => want(false, "failed marker transaction must reject the warning"),
+    () => want(stored.get(historyKey)?.through === 13, "failed write does not advance the warning boundary"),
+  );
+  const retry = await transaction(16);
+  want(retry?.from === 14 && retry?.to === 15, "retry reports only the newly expired interval");
+  stored = new Map([["state", { after: 0, pair }]]);
+  want(await transaction(14) === null, "first pairing does not report a missing interval");
+}
+
 // 2. take: ответ окна — в чат и снимает «ждет»; повтор — мимо; свое — отмечает
 // доставленным. take отвечает «чат изменился — перерисовать»; номер двигается всегда.
 const st = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: { c: { title: "Чат", msgs: [{ who: "me", text: "вопрос", counter: "1", sent: false }], pending: true, updated: 1 } } };

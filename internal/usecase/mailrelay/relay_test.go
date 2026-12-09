@@ -18,12 +18,13 @@ import (
 type box struct {
 	msgs    []mailrelay.Message
 	postErr error
+	first   int64
 }
 
 func (b *box) Claim(context.Context, int64) (bool, error) { return true, nil }
 
 func (b *box) Since(_ context.Context, after int64) (mailrelay.Page, error) {
-	var p mailrelay.Page
+	p := mailrelay.Page{First: b.first}
 	for _, m := range b.msgs {
 		if m.Seq > after {
 			p.Messages = append(p.Messages, m)
@@ -123,6 +124,37 @@ func replies(t *testing.T, b *box) []string {
 
 func q(text string) mailrelay.Payload {
 	return mailrelay.Payload{Kind: mailrelay.KindQuestion, Text: text}
+}
+
+func TestRelayReportsExpiredMailboxRangeAndContinues(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		after int64
+		first int64
+		want  []string
+	}{
+		{name: "evicted unread messages", after: 10, first: 14, want: []string{"mailrelay: mailbox history unavailable for messages 11–13"}},
+		{name: "continuous history", after: 10, first: 11},
+		{name: "first connection", after: 0, first: 14},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &box{first: tc.first, msgs: []mailrelay.Message{{Seq: tc.first, From: domain.MailDesk}}}
+			s := &store{st: mailrelay.State{After: tc.after, Protocol: 2}}
+			r := newRelay(b, &asker{}, s)
+			var got []string
+			r.Logf = func(format string, args ...any) {
+				got = append(got, fmt.Sprintf(format, args...))
+			}
+			for range 2 {
+				if err := r.Tick(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if s.st.After != tc.first || !slices.Equal(got, tc.want) {
+				t.Errorf("after = %d, reports = %q; want after = %d, reports = %q", s.st.After, got, tc.first, tc.want)
+			}
+		})
+	}
 }
 
 // Вопрос телефона — ход модели в чате окна, ответ шифруется и уходит в тот же

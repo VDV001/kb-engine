@@ -24,6 +24,29 @@ export function rebinds(prev, keyId) {
 const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
 const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
 
+// historyGap returns the missing interval before the first retained message.
+export function historyGap(after, first) {
+  if (!Number.isSafeInteger(after) || !Number.isSafeInteger(first) || after <= 0 || first - after <= 1) return null;
+  return { from: after + 1, to: first - 1 };
+}
+
+// Schedule both reads and the marker write in one IndexedDB transaction.
+// The returned reader is used only after the transaction commits.
+export function queueHistoryGap(store, first, keyId, activeCursor) {
+  const key = "mail-history-gap";
+  const state = store.get("state"), marker = store.get(key);
+  let gap = null;
+  marker.onsuccess = () => {
+    const after = activeCursor(state.result);
+    if (!Number.isSafeInteger(after) || after <= 0) return;
+    const previous = marker.result;
+    const reported = previous?.keyId && sameKey(previous.keyId, keyId) ? previous.through : 0;
+    gap = historyGap(Math.max(after, reported), first);
+    if (gap) store.put({ keyId, through: gap.to }, key);
+  };
+  return () => gap;
+}
+
 // take applies one message of the mailbox; o — открытое (null — чужое,
 // поддельное). Номер ящика двигается всегда; ответ — «чат изменился,
 // перерисовать».

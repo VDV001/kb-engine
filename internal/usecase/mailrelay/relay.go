@@ -52,9 +52,11 @@ type Message struct {
 // такой ответ уходит из исходящих, а не затыкает их.
 var ErrRefused = errors.New("mailrelay: refused by the server")
 
-// Page is a page of the mailbox after a number; More — за ней есть еще.
+// Page is a page of the mailbox after a number; First is the oldest retained
+// sequence, even when the page is empty. More — за ней есть еще.
 type Page struct {
 	Messages []Message
+	First    int64
 	More     bool
 }
 
@@ -485,7 +487,7 @@ type Relay struct {
 	// StepEvery — не чаще стольких шагов хода в ящик (0 — шаги не шлются):
 	// телефон опрашивает раз в 10 с, а у окна предел отправки раз в секунду.
 	StepEvery time.Duration
-	// Logf — журнал сбоев шагов хода (nil — молча).
+	// Logf — журнал сбоев шагов хода и разрывов истории (nil — молча).
 	Logf func(string, ...any)
 	// Notifier зовет телефоны push после итога хода модели (nil — не зовет).
 	Notifier Notifier
@@ -533,9 +535,9 @@ func (r Relay) Tick(ctx context.Context) error {
 		return err
 	}
 	for {
-		p, err := r.Box.Since(ctx, st.readAfter())
+		p, err := r.readPage(ctx, &st)
 		if err != nil {
-			return fmt.Errorf("mailrelay: read: %w", err)
+			return err
 		}
 		posted := false
 		for _, m := range p.Messages {
@@ -560,6 +562,27 @@ func (r Relay) Tick(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+func (r Relay) readPage(ctx context.Context, st *State) (Page, error) {
+	p, err := r.Box.Since(ctx, st.readAfter())
+	if err != nil {
+		return Page{}, fmt.Errorf("mailrelay: read: %w", err)
+	}
+	lastSeen := st.After
+	if lastSeen <= 0 || p.First <= lastSeen || p.First-lastSeen <= 1 {
+		return p, nil
+	}
+
+	// Keep the first retained message eligible for processing.
+	st.After = p.First - 1
+	if err := r.Store.Save(*st); err != nil {
+		return Page{}, fmt.Errorf("mailrelay: state: %w", err)
+	}
+	if r.Logf != nil {
+		r.Logf("mailrelay: mailbox history unavailable for messages %d–%d", lastSeen+1, st.After)
+	}
+	return p, nil
 }
 
 // start loads the state and posts what waits: заметки окна и исходящие.
