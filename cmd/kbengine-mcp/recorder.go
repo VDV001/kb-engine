@@ -5,7 +5,6 @@ import (
 	"io"
 	"time"
 
-	"github.com/daniil/kb-engine/internal/adapter/mcpserver"
 	"github.com/daniil/kb-engine/internal/adapter/runlogjsonl"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/runs"
@@ -18,12 +17,13 @@ import (
 // сообщает голое имя инструмента, приставку ставит runs.ToolCommand — одно
 // место на писателя и читателя.
 type journalRecorder struct {
-	path   string
-	now    func() time.Time
-	stderr io.Writer
+	path         string
+	now          func() time.Time
+	stderr       io.Writer
+	metadataOnly bool
 }
 
-func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) mcpserver.Recorder {
+func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) journalRecorder {
 	return journalRecorder{path: path, now: now, stderr: stderr}
 }
 

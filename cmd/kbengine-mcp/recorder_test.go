@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -10,6 +11,43 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/runlogjsonl"
 	"github.com/daniil/kb-engine/internal/usecase/runs"
 )
+
+func TestJournalRecorder_metadataOnlyOmitsArgumentsForEveryOutcome(t *testing.T) {
+	const marker = "synthetic-query-not-for-the-journal"
+	path := filepath.Join(t.TempDir(), "runs.jsonl")
+	now := time.Date(2026, 8, 28, 12, 0, 0, 0, time.UTC)
+	started, took := now.Add(-time.Second), 40*time.Millisecond
+	var stderr bytes.Buffer
+	r := newJournalRecorder(path, func() time.Time { return now }, &stderr)
+	r.metadataOnly = true
+
+	r.RecordCall("search_catalog", []string{marker}, started, took, 0)
+	r.RecordCall("search_files", []string{marker}, started, took, 1)
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(raw, []byte(marker)) {
+		t.Error("metadata-only journal contains a raw query")
+	}
+	recs, unreadable, err := runlogjsonl.Load(path, func() time.Time { return now })
+	if err != nil || unreadable != 0 || len(recs) != 2 {
+		t.Fatalf("journal load: entries=%d, unreadable=%d, err=%v", len(recs), unreadable, err)
+	}
+	for i, tool := range []string{"search_catalog", "search_files"} {
+		rec := recs[i]
+		if rec.Command() != runs.ToolCommand(tool) || !rec.StartedAt().Equal(started) || rec.Took() != took || rec.ExitCode() != i {
+			t.Errorf("entry %d lost operational metadata", i)
+		}
+		if len(rec.Args()) != 0 {
+			t.Errorf("entry %d contains private arguments", i)
+		}
+	}
+	if stderr.Len() != 0 {
+		t.Errorf("recording reported an unexpected error: %s", stderr.String())
+	}
+}
 
 // Вызов инструмента доезжает до ТОГО ЖЕ журнала, который читает `kbengine runs`.
 //
