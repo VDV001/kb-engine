@@ -50,8 +50,9 @@ func (s countingSource) ReadText(path string) (string, error) {
 func (s countingSource) Check(string) error { return nil }
 
 type memStore struct {
-	snap  *filesearch.Snapshot
-	saves int
+	snap     *filesearch.Snapshot
+	saves    int
+	failSave bool
 }
 
 func (m *memStore) Load() (filesearch.Snapshot, bool, error) {
@@ -62,6 +63,9 @@ func (m *memStore) Load() (filesearch.Snapshot, bool, error) {
 }
 
 func (m *memStore) Save(s filesearch.Snapshot) error {
+	if m.failSave {
+		return errors.New("synthetic snapshot write failure")
+	}
 	m.snap = &s
 	m.saves++
 	return nil
@@ -425,5 +429,31 @@ func TestService_RebuildsLegacyUnicodeSnapshot(t *testing.T) {
 				t.Fatalf("ASCII identifier = %+v, %v", hits, err)
 			}
 		})
+	}
+}
+
+func TestService_RetriesSavingRebuiltSnapshot(t *testing.T) {
+	const path = "/w/a.md"
+	const legacyRules = "634d5b077f5ff9f9"
+	store := &memStore{
+		snap:     &filesearch.Snapshot{Version: filesearch.SnapshotVersion, Rules: legacyRules},
+		failSave: true,
+	}
+	reads := 0
+	src := countingSource{files: map[string]file{path: {"е\u0308лка", t0}}, reads: &reads}
+	svc := filesearch.NewService(src, filesearch.WithStore(store))
+	if _, err := svc.Build(t.Context()); !errors.Is(err, filesearch.ErrSaveFailed) {
+		t.Fatalf("first build = %v, want ErrSaveFailed", err)
+	}
+	if hits, err := svc.Search("ёлка", 1); err != nil || len(hits) != 1 {
+		t.Fatalf("index in memory: hits=%v, err=%v", hits, err)
+	}
+	store.failSave = false
+	stats, err := svc.Build(t.Context())
+	if err != nil || stats.Reused != 1 || store.saves != 1 || store.snap.Rules == legacyRules {
+		t.Fatalf("retry: stats=%+v, saves=%d, rules=%q, err=%v", stats, store.saves, store.snap.Rules, err)
+	}
+	if _, err := svc.Build(t.Context()); err != nil || store.saves != 1 {
+		t.Fatalf("unchanged rebuild: saves=%d, err=%v", store.saves, err)
 	}
 }
