@@ -9,6 +9,9 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
+
+	"golang.org/x/text/unicode/norm"
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
@@ -21,7 +24,7 @@ const minTokenRunes = 2
 // владельца е не пишут, а в чужих пишут, и одно слово не должно жить под
 // двумя написаниями.
 func Tokens(text string) []string {
-	fields := strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
+	fields := strings.FieldsFunc(strings.ToLower(norm.NFC.String(text)), func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 	out := fields[:0]
@@ -248,24 +251,52 @@ func Snippet(text, query string, width int) string {
 // matchAt returns the rune offset of the first word of line whose stem is
 // wanted, or -1.
 func matchAt(line string, want map[string]bool) int {
-	r := []rune(line)
-	for i := 0; i < len(r); {
-		if !unicode.IsLetter(r[i]) && !unicode.IsDigit(r[i]) {
-			i++
+	normalized := norm.NFC.String(line)
+	start := 0
+	inWord := false
+	for offset, r := range normalized {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			if !inWord {
+				start, inWord = offset, true
+			}
 			continue
 		}
-		j := i
-		for j < len(r) && (unicode.IsLetter(r[j]) || unicode.IsDigit(r[j])) {
-			j++
+		if inWord && matchesWord(normalized[start:offset], want) {
+			return sourceRuneOffset(line, normalized, start)
 		}
-		for _, t := range terms(string(r[i:j])) {
-			if want[t] {
-				return i
-			}
-		}
-		i = j
+		inWord = false
+	}
+	if inWord && matchesWord(normalized[start:], want) {
+		return sourceRuneOffset(line, normalized, start)
 	}
 	return -1
+}
+
+func matchesWord(word string, want map[string]bool) bool {
+	for _, term := range terms(word) {
+		if want[term] {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceRuneOffset maps an NFC byte offset back to the source line so the
+// snippet can keep its original spelling.
+func sourceRuneOffset(line, normalized string, target int) int {
+	if line == normalized {
+		return utf8.RuneCountInString(line[:target])
+	}
+	var segments norm.Iter
+	segments.InitString(norm.NFC, line)
+	offset, original := 0, 0
+	for offset < target && !segments.Done() {
+		offset += len(segments.Next())
+		if offset <= target {
+			original = segments.Pos()
+		}
+	}
+	return utf8.RuneCountInString(line[:original])
 }
 
 // around cuts line to width runes so that the rune at offset at stays visible:

@@ -210,7 +210,7 @@ func TestChat_ExpiredTrashRemovalCanRetry(t *testing.T) {
 		t.Fatalf("restore expired record = %v", restoreErr)
 	}
 	trash, err := d.Trash()
-	if err != nil || len(trash) != 2 || trash[0].ID != chat.ID || trash[1].ID != expiredID || trash[1].Title != "" {
+	if err != nil || len(trash) != 2 || trash[0].ID != chat.ID || trash[1].ID != expiredID || !trash[1].CleanupFailed || trash[1].Title != "" {
 		t.Fatalf("trash after failed cleanup = %+v, %v", trash, err)
 	}
 	if err := os.Rename(path, filepath.Join(t.TempDir(), "blocked")); err != nil {

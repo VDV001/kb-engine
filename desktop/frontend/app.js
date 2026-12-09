@@ -4148,7 +4148,9 @@ function paintChatList() {
   // Корзина (ревью #662): удаленные здесь и с телефона — неделю, «Вернуть».
   const trash = chatState.trash || [];
   if (trash.length) $("#chat-list").insertAdjacentHTML("beforeend", `<li><button class="lnk chat-trash" data-trash-toggle aria-expanded="${!!chatState.trashOpen}" data-tip="Корзина" data-tip-b="удаленные чаты лежат неделю, потом стираются">Корзина · ${trash.length}</button></li>` +
-    (chatState.trashOpen ? trash.map((c) => `<li class="chat-confirm"><span>${esc(c.title)}</span><button class="btn" data-restore="${esc(c.id)}">Вернуть</button></li>`).join("") : ""));
+    (chatState.trashOpen ? trash.map((c) => c.cleanupFailed
+      ? `<li class="chat-confirm"><span>Не удалось удалить просроченный чат</span><button class="btn" data-trash-retry>Повторить удаление</button></li>`
+      : `<li class="chat-confirm"><span>${esc(c.title)}</span><button class="btn" data-restore="${esc(c.id)}">Вернуть</button></li>`).join("") : ""));
   dropStaleTip();
   const inp = $("#chat-rename-in");
   if (inp && document.activeElement !== inp) { inp.focus(); inp.select(); }
@@ -5096,6 +5098,7 @@ $("#chat-list").addEventListener("focusout", (e) => {
 });
 $("#chat-list").addEventListener("click", async (e) => {
   if (e.target.closest("[data-trash-toggle]")) { chatState.trashOpen = !chatState.trashOpen; return paintChatList(); }
+  if (e.target.closest("[data-trash-retry]")) return renderChatList();
   const back = e.target.closest("[data-restore]");
   if (back) return restoreChat(back.dataset.restore);
   const ren = e.target.closest("[data-ren]");
