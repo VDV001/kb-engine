@@ -324,6 +324,11 @@ File search requires `--files-config`. Catalog tools publish the catalog
 projection. The separate tools for access cards and machines return metadata,
 and the memory tools work with the configured memory store.
 
+Add `--runlog-metadata-only` to the MCP server arguments to record each tool's
+name, timing, and outcome without its raw arguments. The dashboard still shows
+the call, with an empty query field. This flag applies to new MCP calls.
+Existing journal entries follow the retention policy for that journal.
+
 #### Files on this machine (`--files-config`)
 
 ```jsonc

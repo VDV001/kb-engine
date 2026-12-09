@@ -33,6 +33,9 @@ func newJournalRecorder(path string, now func() time.Time, stderr io.Writer) jou
 // заведенного ради вопроса «сколько раз агент вообще спрашивал базу». Ошибка при
 // этом не меняет ответ агенту: он уже отдан, здесь только наблюдение.
 func (j journalRecorder) RecordCall(tool string, args []string, startedAt time.Time, took time.Duration, exitCode int) {
+	if j.metadataOnly {
+		args = nil
+	}
 	rec, err := domain.NewRunRecord(runs.ToolCommand(tool), args, startedAt, took, exitCode, j.now())
 	if err == nil {
 		err = runlogjsonl.Append(j.path, rec)
