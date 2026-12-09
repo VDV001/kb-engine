@@ -31,7 +31,7 @@ func setup(t *testing.T) (mailbox.Store, blob.Store, domain.UserID) {
 
 func msg(t *testing.T, chat string, from domain.MailSide, text string) domain.MailMessage {
 	t.Helper()
-	m, err := domain.NewMailMessage(chat, from, []byte(text), time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC))
+	m, err := domain.NewMailMessage(chat, from, []byte(text), time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

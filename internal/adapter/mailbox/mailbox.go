@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -38,9 +39,10 @@ const DefaultPage = 200
 // Store reads and appends the logs in Blob.
 type Store struct {
 	Blob     blob.Store
-	Keep     int   // 0 — DefaultKeep
-	MaxBytes int   // 0 — DefaultMaxBytes
-	Seen     *Seen // nil — без кэша: каждый опрос читает журнал целиком
+	Keep     int              // 0 — DefaultKeep
+	MaxBytes int              // 0 — DefaultMaxBytes
+	Seen     *Seen            // nil — без кэша: каждый опрос читает журнал целиком
+	Now      func() time.Time // nil uses the server clock
 }
 
 // Seen remembers the version of each log a poll has read: опрос без нового
@@ -57,6 +59,7 @@ type Seen struct {
 type seenLog struct {
 	etag        string
 	first, last int64
+	oldest      time.Time
 }
 
 func (s *Seen) get(id domain.UserID) (seenLog, bool) {
@@ -97,9 +100,10 @@ func (s Store) Append(ctx context.Context, id domain.UserID, m domain.MailMessag
 	if budget <= 0 {
 		budget = DefaultMaxBytes
 	}
+	cutoff := s.retentionCutoff()
 	var out domain.MailMessage
 	add := func(raw []byte) ([]byte, error) {
-		doc, got, err := appendLine(raw, m, keep, budget)
+		doc, got, err := appendLine(raw, m, keep, budget, cutoff)
 		out = got
 		return doc, err
 	}
@@ -121,29 +125,39 @@ func (s Store) Append(ctx context.Context, id domain.UserID, m domain.MailMessag
 // appendLine adds m to log raw and returns the new log and m with its number;
 // m уже в журнале — журнал как есть: повтор после сбоя хранилища или клиента
 // не дублирует, шифротекст с нонсом не повторяется (ревью #630).
-func appendLine(raw []byte, m domain.MailMessage, keep, budget int) ([]byte, domain.MailMessage, error) {
+func appendLine(raw []byte, m domain.MailMessage, keep, budget int, cutoff time.Time) ([]byte, domain.MailMessage, error) {
 	lines, err := decode(raw)
 	if err != nil {
 		return nil, domain.MailMessage{}, err
-	}
-	for _, l := range lines {
-		if l.Chat == m.Chat() && l.From == string(m.From()) && bytes.Equal(l.Sealed, m.Sealed()) {
-			return raw, m.WithSeq(l.Seq), nil
-		}
 	}
 	var last int64
 	if len(lines) > 0 {
 		last = lines[len(lines)-1].Seq
 	}
+	lines, pruned := retainedLines(lines, cutoff)
+	for _, l := range lines {
+		if l.Chat == m.Chat() && l.From == string(m.From()) && bytes.Equal(l.Sealed, m.Sealed()) {
+			if pruned {
+				raw, err = encode(lines)
+			}
+			return raw, m.WithSeq(l.Seq), err
+		}
+	}
+	lines = slices.DeleteFunc(lines, isWatermark)
 	out := m.WithSeq(last + 1)
 	lines = append(lines, lineDTO{Seq: out.Seq(), Chat: m.Chat(), From: string(m.From()), At: m.At().UTC(), Sealed: m.Sealed()})
 	if len(lines) > keep {
 		lines = lines[len(lines)-keep:]
 	}
+	doc, err := encodeToBudget(lines, budget)
+	return doc, out, err
+}
+
+func encodeToBudget(lines []lineDTO, budget int) ([]byte, error) {
 	for { // бюджет байт: старое уходит, последнее остается всегда
 		doc, err := encode(lines)
 		if err != nil || len(doc) <= budget || len(lines) == 1 {
-			return doc, out, err
+			return doc, err
 		}
 		lines = lines[1:]
 	}
@@ -180,14 +194,8 @@ func (s Store) Since(ctx context.Context, id domain.UserID, after int64, limit i
 // read returns the log lines after a cache check: все прочитано и журнал не
 // изменился — строк нет, хранилище тела не отдает (ревью #630, V2).
 func (s Store) read(ctx context.Context, id domain.UserID, after int64) ([]lineDTO, int64, error) {
-	var etag string
-	var first int64
-	if s.Seen != nil {
-		if l, ok := s.Seen.get(id); ok && after >= l.last {
-			etag, first = l.etag, l.first
-		}
-	}
-	o, err := s.Blob.GetIfChanged(ctx, key(id), etag)
+	cutoff := s.retentionCutoff()
+	o, first, err := s.readObject(ctx, id, after, cutoff)
 	switch {
 	case errors.Is(err, blob.ErrNotModified):
 		return nil, first, nil
@@ -197,14 +205,38 @@ func (s Store) read(ctx context.Context, id domain.UserID, after int64) ([]lineD
 		return nil, 0, fmt.Errorf("mailbox: read: %w", err)
 	}
 	lines, err := decode(o.Data)
-	if err != nil || len(lines) == 0 {
-		return lines, 0, err
+	if err != nil {
+		return nil, 0, err
 	}
-	first = lines[0].Seq
+	lines, pruned := retainedLines(lines, cutoff)
+	if pruned {
+		lines = s.compactExpired(ctx, id, o.ETag, lines, cutoff)
+		// A rewrite may have used a newer ETag or failed. Cache on the next read.
+		o.ETag = ""
+	}
+	lines, seen := visibleLines(lines)
+	if s.Seen != nil && o.ETag != "" {
+		seen.etag = o.ETag
+		s.Seen.put(id, seen)
+	}
+	return lines, seen.first, nil
+}
+
+func (s Store) readObject(ctx context.Context, id domain.UserID, after int64, cutoff time.Time) (blob.Object, int64, error) {
+	if after < 0 {
+		o, err := s.Blob.Get(ctx, key(id))
+		return o, 0, err
+	}
+	var etag string
+	var first int64
 	if s.Seen != nil {
-		s.Seen.put(id, seenLog{etag: o.ETag, first: first, last: lines[len(lines)-1].Seq})
+		if l, ok := s.Seen.get(id); ok && after >= l.last &&
+			(l.oldest.IsZero() || l.oldest.After(cutoff)) {
+			etag, first = l.etag, l.first
+		}
 	}
-	return lines, first, nil
+	o, err := s.Blob.GetIfChanged(ctx, key(id), etag)
+	return o, first, err
 }
 
 func decode(raw []byte) ([]lineDTO, error) {

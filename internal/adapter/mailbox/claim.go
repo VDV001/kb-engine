@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/domain"
@@ -30,7 +31,7 @@ type claimLog struct {
 // a crash after claiming requires a fresh request. Automatic takeover needs
 // execution fencing and model-provider idempotency.
 func (s Store) Claim(ctx context.Context, id domain.UserID, seq int64) (bool, error) {
-	first, digest, err := s.claimTarget(ctx, id, seq)
+	first, digest, at, err := s.claimTarget(ctx, id, seq)
 	if err != nil || first == 0 {
 		return false, err
 	}
@@ -48,7 +49,8 @@ func (s Store) Claim(ctx context.Context, id domain.UserID, seq int64) (bool, er
 	case err != nil:
 		return false, fmt.Errorf("mailbox: write claim receipt: %w", err)
 	default:
-		return true, nil
+		// A request can age out while storage is reserving its sequence.
+		return at.After(s.retentionCutoff()), nil
 	}
 }
 
@@ -101,23 +103,16 @@ func (s Store) reserveSequence(ctx context.Context, claims string, first, seq in
 	return err == nil, err
 }
 
-func (s Store) claimTarget(ctx context.Context, id domain.UserID, seq int64) (int64, string, error) {
-	o, err := s.Blob.Get(ctx, key(id))
-	switch {
-	case errors.Is(err, blob.ErrNotFound):
-		return 0, "", nil
-	case err != nil:
-		return 0, "", err
-	}
-	lines, err := decode(o.Data)
+func (s Store) claimTarget(ctx context.Context, id domain.UserID, seq int64) (int64, string, time.Time, error) {
+	lines, first, err := s.read(ctx, id, -1)
 	if err != nil {
-		return 0, "", err
+		return 0, "", time.Time{}, err
 	}
 	i, found := slices.BinarySearchFunc(lines, seq, func(line lineDTO, seq int64) int {
 		return cmp.Compare(line.Seq, seq)
 	})
 	if !found || lines[i].From != string(domain.MailPhone) {
-		return 0, "", nil
+		return 0, "", time.Time{}, nil
 	}
-	return lines[0].Seq, fmt.Sprintf("%x", sha256.Sum256(lines[i].Sealed)), nil
+	return first, fmt.Sprintf("%x", sha256.Sum256(lines[i].Sealed)), lines[i].At, nil
 }
