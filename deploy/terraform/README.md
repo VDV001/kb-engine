@@ -76,6 +76,25 @@ DynamoDB table for locking alone — one more resource to create, pay for and
 forget. CI checks the lock the only way that means anything: it plants someone
 else's lock and requires the next run to refuse.
 
+## Rehearse a catalog version restore
+
+After applying the module to disposable LocalStack on port 4566, run this
+from the repository root with AWS CLI v2 on your path.
+
+```sh
+KBENGINE_LOCALSTACK_RESTORE=1 go test -v ./internal/adapter/catalogjson -run '^TestRestoreCatalogS3Version$' -count=1
+```
+
+The test writes two synthetic versions under a unique prefix in
+`kbengine-catalog`, downloads the selected old version and writes it to a
+separate key. The ordinary KB reader checks the SHA-256, the entry count,
+and search by exact ID. The test also checks that an unknown version returns
+`NoSuchVersion` and that the latest source version and digest are unchanged.
+The Terraform CI job records the selected version's S3 `LastModified` and
+the elapsed time from requesting that version to validating the restored
+catalog in KB. This measures the LocalStack exercise. It excludes provisioning
+and applies only to the size of the synthetic fixture.
+
 ## Linting
 
 `tflint` with the AWS plugin. The bundled rules know HCL, the plugin knows what

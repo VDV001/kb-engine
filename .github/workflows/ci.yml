@@ -553,6 +553,29 @@ jobs:
           fi
           echo "invented bucket correctly absent"
 
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+          cache: true
+
+      - name: Restore a previous catalog version and verify KB reads
+        env:
+          KBENGINE_LOCALSTACK_RESTORE: "1"
+        run: |
+          set -o pipefail
+          status=0
+          go test -v ./internal/adapter/catalogjson -run '^TestRestoreCatalogS3Version$' -count=1 |
+            tee "$RUNNER_TEMP/catalog-recovery.log" || status=$?
+          {
+            echo '## LocalStack catalog version recovery'
+            echo
+            echo '```text'
+            cat "$RUNNER_TEMP/catalog-recovery.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"
+
       # The reason this module exists, checked rather than argued: the live
       # catalog is 1 807 283 bytes and a ConfigMap tops out at 1 048 576. The
       # object below is that size, with invented content — real catalogs stay out
