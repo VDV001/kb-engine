@@ -29,3 +29,14 @@ func TestRecordDriftRejectsURLChangedAfterScan(t *testing.T) {
 		t.Fatalf("stale result changed the catalog: %s, %v", after, err)
 	}
 }
+
+func TestRecordDriftAcceptsLegacyWhitespaceInURL(t *testing.T) {
+	path := writeCatalog(t, `{"entries":[{"id":1,"title":"Entry","category":"golang","status":"keep","url":"https://example.org/page "}]}`)
+	rep := drift.Report{Results: []drift.Result{{
+		EntryID: 1, URL: "https://example.org/page ", Code: 200, CheckedAt: time.Now(),
+	}}}
+	var out, stderr bytes.Buffer
+	if exit := recordDrift(rep, path, false, &out, &stderr); exit != 0 {
+		t.Errorf("exit=%d stdout=%s stderr=%s", exit, &out, &stderr)
+	}
+}
