@@ -72,7 +72,6 @@ func NewStoreLoader(ctx context.Context, store blob.Store, key string) *StoreLoa
 // прежняя копия: иначе правка, сломавшая каталог, выглядела бы как правка,
 // которая не дошла. Сбой связи с бакетом (сеть, 5xx, токен) при уже
 // разобранном каталоге отдает его: витрина с диска такого сбоя не знала.
-
 func (l *StoreLoader) Load() (*domain.Catalog, error) {
 	cat, _, err := l.LoadWithFreshness()
 	return cat, err
