@@ -611,7 +611,7 @@ if (typeof s.setPick === "function") {
     "a correlated voice answer replaces the interruption and keeps its transcript");
   want(!remote("interrupted", "1") && !c.pending, "completion wins over a later interruption");
   const second = q("2"), third = q("3");
-  want(!remote("unconfirmed", "2") && !status(second) && c.pending, "stale notice leaves the newer question waiting");
+  want(remote("unconfirmed", "2") && !!status(second) && !status(third) && c.pending, "older request shows its status while the newer question keeps waiting");
   want(remote("unconfirmed", "3") && !c.pending && !!status(third), "current question shows ambiguity");
   want(remote("answer", "2", { text: "старый ответ" }) && !!status(third) && !c.pending,
     "older reply leaves the newer ambiguity in place");
@@ -632,11 +632,13 @@ if (typeof s.setPick === "function") {
     "late correlated dictation clears its status without finishing a question");
   want(!remote("interrupted", "5") && c.pending, "completed dictation ignores notices");
   const fifth = q("6");
+  delete fifth.sender; // own question stored by a previous page version
   want(remote("unconfirmed", "6") && remote("answer", "6", { text: "сразу ответ" }) && fifth.answered && !status(fifth),
     "real answer supersedes ambiguity without a progress event");
   const sixth = q("7");
   remote("answer", "7", { text: "новый завершён" });
-  want(sixth.answered && !remote("interrupted", "4") && !status(fourth), "a newer completed question also blocks stale notices");
+  want(sixth.answered && remote("interrupted", "4") && status(fourth).includes("прервана") && !status(sixth) && !c.pending,
+    "a late outcome is attached to the old question without changing newer completion");
   s.forget(st, "c");
   want(!remote("interrupted", "7") && !remote("unconfirmed", "7") && !remote("answer", "7", { text: "поздно" }) && !st.chats.c,
     "late statuses and answers never recreate a deleted chat");
