@@ -180,6 +180,9 @@ func checkObjectLock(root *os.Root, path string) error {
 	if err != nil {
 		return err
 	}
+	if !storeLock.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s is not a regular lock file", blob.ErrInvalidKey, LockName)
+	}
 	if os.SameFile(objectLock, storeLock) {
 		return fmt.Errorf("%w: %s aliases the store lock", blob.ErrInvalidKey, name)
 	}
