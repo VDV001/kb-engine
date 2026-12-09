@@ -86,6 +86,9 @@ type Service struct {
 	store Store            // nil — индекс живет только в памяти
 	now   func() time.Time // часы снаружи: тесты и сборка решают, что «свежий файл»
 
+	buildMu     sync.Mutex // serializes builds through snapshot publication
+	savePending bool       // protected by buildMu
+
 	mu       sync.RWMutex
 	ix       *Index
 	stats    Stats
@@ -107,7 +110,9 @@ func NewService(src Source, opts ...Option) *Service {
 // не пропадает молча — он посчитан в Skipped, чтобы «нашлось меньше, чем
 // лежит» было видно числом.
 func (s *Service) Build(ctx context.Context) (Stats, error) {
-	return s.Replace(ctx, s.source())
+	s.buildMu.Lock()
+	defer s.buildMu.Unlock()
+	return s.replaceIncremental(ctx, s.source())
 }
 
 // Replace builds a fresh index from src and, only if that succeeds, swaps both
@@ -121,12 +126,20 @@ func (s *Service) Build(ctx context.Context) (Stats, error) {
 // ~/git целиком (замер 03.11: ~1 ГБ на 40 тыс. файлов). Путь: сегменты на диске
 // с mmap вместо индекса целиком в памяти.
 func (s *Service) Replace(ctx context.Context, src Source) (Stats, error) {
+	s.buildMu.Lock()
+	defer s.buildMu.Unlock()
+	return s.replaceIncremental(ctx, src)
+}
+
+func (s *Service) replaceIncremental(ctx context.Context, src Source) (Stats, error) {
 	prev, warning := s.previous()
 	return s.replace(ctx, src, prev, warning)
 }
 
 // ReplaceFresh builds without the previous snapshot when the identity of its roots is no longer trusted.
 func (s *Service) ReplaceFresh(ctx context.Context, src Source) (Stats, error) {
+	s.buildMu.Lock()
+	defer s.buildMu.Unlock()
 	return s.replace(ctx, src, nil, "")
 }
 
@@ -152,8 +165,10 @@ func (s *Service) replace(ctx context.Context, src Source, prev *Index, warning 
 	s.mu.Unlock()
 	// Без изменений снимок не переписывается: это ~100 МБ на каждый запуск.
 	unchanged := prev != nil && !b.metadataChanged && st.Reused == st.Indexed && len(prev.docs) == st.Indexed
-	if s.store != nil && !unchanged {
-		if err := s.store.Save(ix.Snapshot()); err != nil {
+	if s.store != nil && (!unchanged || s.savePending) {
+		err := s.store.Save(ix.Snapshot())
+		s.savePending = err != nil
+		if err != nil {
 			return st, fmt.Errorf("%w: %w", ErrSaveFailed, err)
 		}
 	}
