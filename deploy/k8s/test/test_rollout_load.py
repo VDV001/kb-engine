@@ -1,5 +1,6 @@
 import unittest
 
+import rollout_load as load
 from rollout_load import phase_problem, summarize
 
 
@@ -33,6 +34,25 @@ class RolloutLoadTest(unittest.TestCase):
         # even when a wider negative phase had unrelated client errors.
         self.assertIsNotNone(phase_problem("negative_without_endpoints", summarize([("ok", 5)] * 5, 1)))
         self.assertIsNone(phase_problem("negative_without_endpoints", summarize([("timeout", 1000)] * 5, 1)))
+
+    def test_ready_pods_stop_replacement_even_when_availability_lags(self):
+        state = {
+            "observed_generation": 2, "available": 1,
+            "pods": [{"uid": "new1", "ready": True}, {"uid": "new2", "ready": True}],
+        }
+        classify = getattr(load, "replacement_state", lambda *_: "replacing")
+        self.assertEqual(classify({"old1", "old2"}, 1, state), "settling")
+
+    def test_requests_completing_after_observed_outage_do_not_prove_it(self):
+        window = getattr(load, "summarize_window", None)
+        if window is None:
+            self.fail("outage evidence must use a completion-bounded window")
+        samples = [(0.05, "ok", 10), (0.25, "ok", 10), (0.45, "ok", 10),
+                   (0.65, "timeout", 1000), (0.85, "timeout", 1000)]
+        result = window(samples, 0, 1)
+        self.assertEqual(result["requests"], 5)
+        self.assertNotIn("timeout", result["completed_in_window"])
+        self.assertIsNotNone(phase_problem("negative_without_endpoints", result))
 
     def test_negative_control_requires_service_failure_not_generator_overload(self):
         healthy = [("ok", 5)] * 5
