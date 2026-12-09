@@ -22,6 +22,8 @@ DEPLOYMENT = "deployment/kbengine"
 BASELINE_SECONDS = 4
 ROLLOUT_TIMEOUT = 90
 NEGATIVE_TIMEOUT = 30
+OBSERVATION_PERIOD = 0.25
+MIN_OUTAGE_SECONDS = 2
 
 
 def summarize(samples, duration):
@@ -42,7 +44,9 @@ def phase_problem(phase, report):
     outcomes = report["outcomes"]
     if outcomes.get("generator_drop") or report["achieved_rps"] < 0.8 * RPS:
         return "generator missed its request-rate budget"
-    if phase == "negative":
+    if phase == "replacement" and report["requests"] < 2:
+        return "too few requests observed during replacement"
+    if phase in ("negative", "negative_without_endpoints"):
         failures = sum(outcomes.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
         return None if failures >= 2 else "negative control did not observe a service outage"
     if outcomes.get("ok", 0) != report["requests"]:
@@ -144,7 +148,58 @@ def setup(context, report):
         sleep(0.5)
 
 
-def rollouts(context, report, boundaries):
+def observe_replacement(context, baseline, snapshots):
+    old = {pod["uid"] for pod in baseline["pods"] if pod["ready"]}
+    deadline = monotonic() + ROLLOUT_TIMEOUT
+    first_active = last_active = None
+    while monotonic() < deadline:
+        state = snapshot(context)
+        at = monotonic()
+        if state["observed_generation"] > baseline["generation"]:
+            new_pods = [pod for pod in state["pods"] if pod["uid"] not in old]
+            ready = sum(pod["ready"] for pod in new_pods)
+            if ready == 2 and state["available"] == 2:
+                if len(old) != 2 or first_active is None or last_active <= first_active:
+                    raise RuntimeError("no observable window with the two original pods being replaced")
+                return first_active, last_active
+            if new_pods:
+                if first_active is None:
+                    first_active = at
+                    snapshots["replacement_first"] = state
+                last_active = at
+                snapshots["replacement_last"] = state
+            else:
+                first_active = last_active = None
+        sleep(OBSERVATION_PERIOD)
+    raise RuntimeError("timed out while observing the two-pod replacement")
+
+
+def ready_endpoints(context):
+    raw = kubectl(context, "get", "endpointslices", "-l", "kubernetes.io/service-name=kbengine", "-o", "json").stdout
+    return sum(
+        endpoint.get("conditions", {}).get("ready") is not False
+        for item in json.loads(raw)["items"]
+        for endpoint in item["endpoints"]
+    )
+
+
+def observe_outage(context):
+    deadline = monotonic() + NEGATIVE_TIMEOUT
+    since = None
+    while monotonic() < deadline:
+        ready = ready_endpoints(context)
+        at = monotonic()
+        if ready != 0:
+            since = None
+        elif since is None:
+            since = at
+        elif at - since >= MIN_OUTAGE_SECONDS:
+            return since, at
+        sleep(OBSERVATION_PERIOD)
+    raise RuntimeError("negative control did not keep the Service without ready endpoints")
+
+
+def rollouts(context, report, boundaries, windows):
     snapshots = report["snapshots"]
 
     def phase(name):
@@ -154,7 +209,7 @@ def rollouts(context, report, boundaries):
     sleep(BASELINE_SECONDS)
     phase("rolling")
     kubectl(context, "rollout", "restart", DEPLOYMENT)
-    snapshots["during"] = snapshot(context)
+    windows["replacement"] = observe_replacement(context, snapshots["before"], snapshots)
     kubectl(context, "rollout", "status", DEPLOYMENT, f"--timeout={ROLLOUT_TIMEOUT}s")
     phase("after")
     snapshots["after"] = snapshot(context)
@@ -172,21 +227,23 @@ def rollouts(context, report, boundaries):
         }]}},
     }}
     kubectl(context, "patch", DEPLOYMENT, "--type=strategic", "-p", json.dumps(bad))
+    windows["negative_without_endpoints"] = observe_outage(context)
     result = kubectl(context, "rollout", "status", DEPLOYMENT, f"--timeout={NEGATIVE_TIMEOUT}s", allow_failure=True)
     snapshots["negative"] = snapshot(context)
+    snapshots["negative_ready_endpoints"] = ready_endpoints(context)
     if not result.returncode or "timed out waiting" not in result.stdout + result.stderr:
         raise RuntimeError(f"expected the broken rollout to time out: {result.stdout}{result.stderr}")
-    if snapshots["negative"]["available"] != 0:
+    if snapshots["negative"]["available"] != 0 or snapshots["negative_ready_endpoints"] != 0:
         raise RuntimeError("negative control left a replica available")
 
 
 def measure(context, report):
     setup(context, report["snapshots"])
-    stop, events, boundaries = Event(), SimpleQueue(), []
+    stop, events, boundaries, windows = Event(), SimpleQueue(), [], {}
     thread = Thread(target=generate, args=(stop, events))
     thread.start()
     try:
-        rollouts(context, report, boundaries)
+        rollouts(context, report, boundaries, windows)
     finally:
         end = monotonic()
         stop.set()
@@ -194,7 +251,13 @@ def measure(context, report):
         samples = []
         while not events.empty():
             samples.append(events.get_nowait())
-        for (name, start), (_, finish) in zip(boundaries, boundaries[1:] + [("end", end)]):
+        phases = {name: (start, finish) for (name, start), (_, finish) in zip(boundaries, boundaries[1:] + [("end", end)])}
+        origin = boundaries[0][1] if boundaries else end
+        report["observed_windows_s"] = {
+            name: [round(start - origin, 3), round(finish - origin, 3)]
+            for name, (start, finish) in windows.items()
+        }
+        for name, (start, finish) in (phases | windows).items():
             report["phases"][name] = summarize(
                 [(outcome, ms) for at, outcome, ms in samples if start <= at < finish],
                 finish - start,
@@ -222,6 +285,8 @@ def main():
             "baseline_s": BASELINE_SECONDS,
             "rollout_timeout_s": ROLLOUT_TIMEOUT,
             "negative_timeout_s": NEGATIVE_TIMEOUT,
+            "observation_period_s": OBSERVATION_PERIOD,
+            "min_outage_window_s": MIN_OUTAGE_SECONDS,
             "ci_step_budget_s": 480,
             "target": f"http://127.0.0.1:{HOST_PORT}/api/stats",
         },

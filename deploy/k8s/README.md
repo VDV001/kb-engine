@@ -150,7 +150,10 @@ python3 -B deploy/k8s/test/rollout_load.py --context kind-kbengine-rollout --rep
 
 The JSON report records Deployment and Pod state, phase duration, target and
 achieved request rates, outcomes including timeouts and missed generator slots,
-and p95 latency of successful requests. The client opens a new HTTP connection
+and p95 latency of successful requests. Separate windows bracket observations
+of Pods being replaced and of a Service without ready endpoints. The gate
+requires successful requests in the first window and failures in the second.
+The client opens a new HTTP connection
 for each request, aims for 5 requests per second, allows 8 concurrent requests,
 uses a one-second socket timeout and requires at least 80% of the target rate.
 CI gives the step eight minutes. A passing run reports zero failed samples in
