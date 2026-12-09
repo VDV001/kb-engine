@@ -585,15 +585,22 @@ if (typeof s.setPick === "function") {
     want(!remote("interrupted", request, fields) && c.pending && !status(first), "invalid interruption leaves normal waiting intact");
   }
   first.voice = true;
+  st.outbox.push({ chat: "c", counter: "1" }, { chat: "c", counter: "2" }, { chat: "other", counter: "1" });
   want(remote("unconfirmed", "1", { executor: "Другой компьютер" }) && !c.pending && first.sent && status(first).includes("подтвердить"),
     "ambiguity stops waiting for a voice question and persists readable text");
-  want(status(structuredClone(first)) === status(first) && st.outbox.length === 0 && c.context.used === 42 && c.only[0] === "прежний источник",
-    "status survives storage, neither resends nor changes previous results");
+  want(st.outbox.length === 3 && st.outbox[0].drop && !st.outbox[1].drop && !st.outbox[2].drop,
+    "only the exact delivered request is suppressed in the outbox");
+  want(status(structuredClone(first)) === status(first) && c.context.used === 42 && c.only[0] === "прежний источник",
+    "status survives storage and preserves previous results");
   want(!remote("accepted", undefined, { executor: "Ноутбук" }) && !remote("step", "1", { text: "Шаг" }) &&
     !remote("accepted", "1", { executor: "Ноутбук", requestSender: other }) && !c.pending,
     "untagged or unverified progress cannot revive a request");
   want(remote("step", "1", { executor: "Ноутбук", text: "Читаю" }) && c.pending && !status(first) && c.step === "Читаю",
     "correlated progress from the winner revives waiting even if another executor reported ambiguity");
+  const losingStep = { sender: u8(3,3,3,3,3,3,3,3), counter: 1n,
+    plain: enc({ kind: "step", request: "1", requestSender: sender, executor: "Ноутбук", text: "Чужой шаг" }) };
+  want(!s.take(st, { seq: ++seq, chat: "c", from: "desk" }, losingStep) && c.step === "Читаю",
+    "another desk sender cannot replace winning progress even with the same label");
   want(!remote("unconfirmed", "1") && c.pending && c.accepted, "ambiguity cannot supersede validated progress");
   want(remote("interrupted", "1", { executor: "Ноутбук" }) && !c.pending && status(first).includes("прервана") && !c.accepted && !c.step,
     "durable interruption replaces progress and has distinct text");
@@ -615,6 +622,12 @@ if (typeof s.setPick === "function") {
   c.listening = Date.now();
   want(remote("unconfirmed", "5") && !c.listening && !!status(c.listeningRequest) && c.pending && !status(fourth),
     "dictation ambiguity persists independently from a waiting question");
+  want(!remote("heard", undefined, { text: "чужая диктовка" }) && !!status(c.listeningRequest),
+    "an unbound transcript cannot resolve a dictation status");
+  want(remote("accepted", "5", { executor: "Ноутбук" }) && c.listening && !status(c.listeningRequest) && !c.accepted,
+    "dictation acceptance restores only its own listening state");
+  want(remote("interrupted", "5") && !c.listening && status(c.listeningRequest).includes("прервана") && c.pending,
+    "dictation interruption independently persists in the chat");
   want(remote("heard", "5", { text: "поздняя диктовка" }) && c.heard === "поздняя диктовка" && !c.listeningRequest && c.pending,
     "late correlated dictation clears its status without finishing a question");
   want(!remote("interrupted", "5") && c.pending, "completed dictation ignores notices");

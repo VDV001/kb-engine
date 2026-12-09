@@ -21,8 +21,75 @@ export function rebinds(prev, keyId) {
   return !!prev?.pair && !sameKey(prev.pair.keyId, keyId);
 }
 
+const lastQuestion = (c) => c?.msgs.findLast((m) => m.who === "me");
 const latestQuestion = (c) => c?.msgs.findLast((m) => m.who === "me" && !m.answered && !m.refusal);
 const matchesRequest = (p, q, own) => !p.request || (q?.counter === p.request && (q.sender || own) === p.requestSender);
+const boundRequest = (p, q) => typeof p.request === "string" && /^[1-9][0-9]*$/.test(p.request) &&
+  !!q?.sender && q.sender === p.requestSender && q.counter === p.request;
+
+function clearProgress(c) {
+  delete c.accepted;
+  delete c.executor;
+  delete c.step;
+}
+
+function executionNotice(st, chat, c, p, own) {
+  const listening = c?.listeningRequest;
+  const dictated = boundRequest(p, listening);
+  const request = dictated ? listening : lastQuestion(c);
+  if (!boundRequest(p, request)) return false;
+  if (!dictated && (request.answered || request.refusal || (!c.pending && !request.execution))) return false;
+  if (request.execution?.kind === p.kind ||
+      (p.kind === "unconfirmed" && (request.acceptedBy || request.execution?.kind === "interrupted"))) return false;
+
+  request.execution = { kind: p.kind, executor: typeof p.executor === "string" ? p.executor : "" };
+  if (dictated) delete c.listening;
+  else {
+    request.sent = true;
+    c.pending = false;
+    clearProgress(c);
+  }
+  // Статус от окна подтверждает доставку даже при потерянном ответе на POST.
+  if (p.requestSender === own) {
+    for (const item of st.outbox || []) if (item.chat === chat && item.counter === p.request) item.drop = true;
+  }
+  return true;
+}
+
+function executionProgress(c, p, own, who) {
+  if (!c || (p.kind === "step" && !p.text)) return false;
+  const listening = c.listeningRequest;
+  const dictated = boundRequest(p, listening);
+  const request = dictated ? listening : p.request ? lastQuestion(c) : latestQuestion(c);
+  const validated = boundRequest(p, request) && typeof p.executor === "string" && !!p.executor.trim();
+  if (request?.execution && (request.execution.kind !== "unconfirmed" || !validated)) return false;
+  if (request?.acceptedBy && (!validated || request.acceptedBy !== who)) return false;
+  if (dictated) {
+    if (!validated) return false;
+    request.acceptedBy = who;
+    delete request.execution;
+    c.listening ||= Date.now();
+    return true;
+  }
+  if (request?.answered || request?.refusal || (!c.pending && !request?.execution) || !matchesRequest(p, request, own)) return false;
+  if (validated) {
+    request.acceptedBy = who;
+    delete request.execution;
+    c.pending = true;
+  }
+  if (p.kind === "accepted" || p.executor) {
+    c.accepted = true;
+    c.executor = p.executor || "";
+  }
+  if (p.kind === "step") c.step = p.text;
+  return true;
+}
+
+export function executionText(status) {
+  if (status?.kind === "interrupted") return "Обработка запроса прервана" + (status.executor ? " · " + status.executor : "");
+  if (status?.kind === "unconfirmed") return "Не удалось подтвердить, что компьютер взял запрос в работу";
+  return "";
+}
 
 // historyGap returns the missing interval before the first retained message.
 export function historyGap(after, first) {
@@ -66,22 +133,14 @@ export function take(st, m, o) {
   if (m.chat.startsWith("desk-")) return false; // состояние окна для другого телефона того же ключа
   if (m.chat === searchChat(st)) return found(st, m, p);
   if (m.chat.startsWith("search-")) return false; // поиск другого телефона того же ключа
-  if (m.from === "desk" && (p.kind === "remember" || p.kind === "memory")) return remembered(st.chats[m.chat], p);
-  if (m.from === "desk" && p.kind === "accepted") { // окно взяло вопрос (#646): показ, не сообщение
-    const c = st.chats[m.chat];
-    if (!c?.pending || !matchesRequest(p, latestQuestion(c), own)) return false;
-    c.accepted = true;
-    c.executor = p.executor || "";
-    return true;
-  }
-  if (m.from === "desk" && p.kind === "step") { // ход модели: показ, не сообщение (#622)
-    const c = st.chats[m.chat];
-    if (!c?.pending || !p.text || !matchesRequest(p, latestQuestion(c), own)) return false;
-    if (p.executor) { c.accepted = true; c.executor = p.executor; }
-    c.step = p.text; // подпись — как в окне, ее строит окно
-    return true;
-  }
   if (st.gone?.[m.chat]) return false; // удаленный чат: поздний ответ или отказ его не возвращают (ревью #662)
+  if (m.from === "desk" && (p.kind === "remember" || p.kind === "memory")) return remembered(st.chats[m.chat], p);
+  if (m.from === "desk" && (p.kind === "interrupted" || p.kind === "unconfirmed")) {
+    return executionNotice(st, m.chat, st.chats[m.chat], p, own);
+  }
+  if (m.from === "desk" && (p.kind === "accepted" || p.kind === "step")) {
+    return executionProgress(st.chats[m.chat], p, own, who);
+  }
   if (m.from === "desk" && (p.kind === "rename" || p.kind === "delete" || p.kind === "edited")) { // один чат в двух местах (#649)
     if (p.kind === "edited" || !st.chats[m.chat]) return false; // подтверждение — правка уже на телефоне
     // Чат окна выпал из 50 (#669): с неотправленным вопросом он остается — окно
@@ -109,9 +168,10 @@ export function take(st, m, o) {
     return true;
   }
   const listening = st.chats[m.chat]?.listeningRequest;
-  if (m.from === "desk" && (p.kind === "heard" || (p.kind === "error" && listening && matchesRequest(p, listening, own)))) {
+  const matchesListening = listening?.execution ? boundRequest(p, listening) : matchesRequest(p, listening, own);
+  if (m.from === "desk" && (p.kind === "heard" || (p.kind === "error" && listening && matchesListening))) {
     const c = st.chats[m.chat];
-    if (!c || !matchesRequest(p, listening, own)) return false;
+    if (!c || !matchesListening) return false;
     delete c.listening; // «heard» — ответ только диктовке: «ждет» вопроса не трогает (повторное ревью #660)
     delete c.listeningRequest;
     if (p.kind === "error") c.listenError = VOICE_WORDS[p.text] || p.text;
@@ -124,23 +184,25 @@ export function take(st, m, o) {
   const c = (st.chats[m.chat] ||= { title: "Чат", msgs: [], updated: 0 });
   if (answer) {
     const active = latestQuestion(c);
-    const q = p.request ? c.msgs.find((x) => x.who === "me" && matchesRequest(p, x, own)) : active;
+    const q = p.request ? c.msgs.find((x) => x.who === "me" && matchesRequest(p, x, own)) : active?.execution ? undefined : active;
+    const finishesActive = p.request ? !!q && q === lastQuestion(c) && !q.answered && !q.refusal : !active?.execution;
     const withFile = q?.attach;
     const text = p.kind === "error" ? (withFile && ATTACH_WORDS[p.text]) || VOICE_WORDS[p.text] || p.text : p.text;
     c.msgs.push({ who: p.kind === "error" ? "error" : "desk", text, at, sources: p.sources || [],
       ...(p.kind === "answer" && p.model && { model: p.model }), ...(p.executor && { executor: p.executor }) });
-    if (q) q.answered = true;
-    const finishesActive = !p.request || matchesRequest(p, active, own);
+    if (q) {
+      q.answered = true;
+      delete q.execution;
+      delete q.acceptedBy;
+    }
     if (finishesActive) {
       c.pending = false;
-      delete c.step;
-      delete c.accepted;
-      delete c.executor;
+      clearProgress(c);
     }
     // Без счета провайдера — без круга, как в окне; сбой хода круг не трогает:
     // в окне он ничего не сохраняет и прежний счет остается (ревью #654).
     if (!listening && finishesActive) delete c.listening;
-    const voiceQuestion = p.request ? q : c.msgs.findLast((x) => x.who === "me" && x.voice);
+    const voiceQuestion = p.request ? q : c.msgs.findLast((x) => x.who === "me" && x.voice && !x.execution);
     if (voiceQuestion?.voice) {
       if (p.heard) voiceQuestion.text = p.heard;
       delete voiceQuestion.voice;
@@ -219,9 +281,7 @@ export function asked(c, text, counter, at, sender) {
   c.msgs.push({ who: "me", text, at, counter, sent: false, ...(sender && { sender }) });
   c.pending = true;
   c.updated = at;
-  delete c.accepted; // «принял» и шаг — прежнего вопроса (ревью #653)
-  delete c.executor;
-  delete c.step;
+  clearProgress(c); // «принял» и шаг — прежнего вопроса (ревью #653)
 }
 
 // posted marks the question of outbox item o sent: сервер его принял, ждать
@@ -233,12 +293,12 @@ export function posted(st, o, refusal) {
   if (!c) return;
   const own = hex(st.sender);
   const m = c.msgs.find((x) => x.who === "me" && x.counter === o.counter && (x.sender || own) === own);
-  if (m && refusal) {
+  if (m && refusal && !m.execution) {
     const active = latestQuestion(c) === m;
     m.refusal = refusal;
     if (active) c.pending = false;
   } else if (m) m.sent = true;
-  if (c.listeningRequest?.counter === o.counter && c.listeningRequest.sender === own) {
+  if (c.listeningRequest?.counter === o.counter && c.listeningRequest.sender === own && !c.listeningRequest.execution) {
     if (refusal) {
       delete c.listeningRequest;
       c.listenError = refusal;
