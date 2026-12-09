@@ -1,11 +1,234 @@
-"""Measure delivery of KB requests while replicas are being replaced."""
+"""Measure KB availability through a Service during a kind rollout."""
+
+import argparse
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+from http.client import HTTPConnection, HTTPException
+import json
+from math import ceil, floor
+from pathlib import Path
+from queue import SimpleQueue
+import subprocess
+from threading import Event, Thread
+from time import monotonic, sleep
 
 RPS = 5
+WORKERS = 8
+REQUEST_TIMEOUT = 1
+HOST_PORT = 18080
+NODE_PORT = 30080
+NAMESPACE = "rollout-load"
+DEPLOYMENT = "deployment/kbengine"
+BASELINE_SECONDS = 4
+ROLLOUT_TIMEOUT = 90
+NEGATIVE_TIMEOUT = 30
 
 
 def summarize(samples, duration):
-    return {"duration_s": duration}
+    outcomes = Counter(outcome for outcome, _ in samples)
+    requests = sum(outcomes.values()) - outcomes["generator_drop"]
+    latency = sorted(ms for outcome, ms in samples if outcome == "ok")
+    p95 = latency[ceil(0.95 * len(latency)) - 1] if latency else None
+    return {
+        "duration_s": round(duration, 3),
+        "requests": requests,
+        "achieved_rps": round(requests / duration, 3) if duration else 0,
+        "p95_ms": round(p95, 3) if p95 is not None else None,
+        "outcomes": dict(outcomes),
+    }
 
 
 def phase_problem(phase, report):
+    outcomes = report["outcomes"]
+    if outcomes.get("generator_drop") or report["achieved_rps"] < 0.8 * RPS:
+        return "generator missed its request-rate budget"
+    if phase == "negative":
+        failures = sum(outcomes.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
+        return None if failures >= 2 else "negative control did not observe a service outage"
+    if outcomes.get("ok", 0) != report["requests"]:
+        return "service errors during the healthy rollout"
     return None
+
+
+def probe():
+    # A fresh TCP connection per request exercises Service routing for each hit.
+    conn = HTTPConnection("127.0.0.1", HOST_PORT, timeout=REQUEST_TIMEOUT)
+    try:
+        conn.request("GET", "/api/stats", headers={"Connection": "close"})
+        response = conn.getresponse()
+        if response.status != 200:
+            return "http_error"
+        body = json.loads(response.read(8192))
+        return "ok" if isinstance(body, dict) and body.get("total") == 1 else "invalid_body"
+    except TimeoutError:
+        return "timeout"
+    except (HTTPException, OSError):
+        return "transport_error"
+    except (UnicodeError, ValueError):
+        return "invalid_body"
+    finally:
+        conn.close()
+
+
+def generate(stop, events):
+    period = 1 / RPS
+    deadline = monotonic()
+
+    def record():
+        started = monotonic()
+        outcome = probe()
+        events.put((started, outcome, (monotonic() - started) * 1000))
+
+    with ThreadPoolExecutor(max_workers=WORKERS) as workers:
+        pending = []
+        while not stop.wait(max(0, deadline - monotonic())):
+            missed = max(0, floor((monotonic() - deadline) / period))
+            for _ in range(missed):
+                events.put((deadline, "generator_drop", None))
+                deadline += period
+            pending = [request for request in pending if not request.done()]
+            if len(pending) == WORKERS:
+                events.put((deadline, "generator_drop", None))
+            else:
+                pending.append(workers.submit(record))
+            deadline += period
+
+
+def kubectl(context, *args, allow_failure=False):
+    command = ["kubectl", "--context", context, "-n", NAMESPACE, *args]
+    result = subprocess.run(command, capture_output=True, text=True, timeout=180, check=False)
+    if result.returncode and not allow_failure:
+        raise RuntimeError(f"{' '.join(command)}: {result.stdout}{result.stderr}")
+    return result
+
+
+def snapshot(context):
+    deployment = json.loads(kubectl(context, "get", DEPLOYMENT, "-o", "json").stdout)
+    pods = json.loads(kubectl(context, "get", "pods", "-l", "app.kubernetes.io/name=kbengine", "-o", "json").stdout)
+    spec, status = deployment["spec"], deployment["status"]
+    return {
+        "desired": spec["replicas"],
+        "strategy": spec["strategy"],
+        "generation": deployment["metadata"]["generation"],
+        "observed_generation": status.get("observedGeneration", 0),
+        "available": status.get("availableReplicas", 0),
+        "ready": status.get("readyReplicas", 0),
+        "updated": status.get("updatedReplicas", 0),
+        "pods": [{
+            "name": pod["metadata"]["name"],
+            "uid": pod["metadata"]["uid"],
+            "ready": any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", [])),
+        } for pod in pods["items"]],
+    }
+
+
+def setup(context, report):
+    overlay = str(Path(__file__).resolve().parents[1] / "overlays" / "ci-demo")
+    kubectl(context, "create", "namespace", NAMESPACE)
+    kubectl(context, "apply", "-k", overlay)
+    service = {"spec": {"type": "NodePort", "ports": [{"name": "http", "port": 80, "targetPort": "http", "nodePort": NODE_PORT}]}}
+    kubectl(context, "patch", "service/kbengine", "--type=merge", "-p", json.dumps(service))
+    kubectl(context, "scale", DEPLOYMENT, "--replicas=2")
+    kubectl(context, "rollout", "status", DEPLOYMENT, f"--timeout={ROLLOUT_TIMEOUT}s")
+    report["before"] = snapshot(context)
+    if report["before"]["ready"] != 2 or report["before"]["available"] != 2:
+        raise RuntimeError("two replicas must be ready before the measurement")
+
+
+def rollouts(context, report, boundaries):
+    snapshots = report["snapshots"]
+
+    def phase(name):
+        boundaries.append((name, monotonic()))
+
+    phase("before")
+    sleep(BASELINE_SECONDS)
+    phase("rolling")
+    kubectl(context, "rollout", "restart", DEPLOYMENT)
+    snapshots["during"] = snapshot(context)
+    kubectl(context, "rollout", "status", DEPLOYMENT, f"--timeout={ROLLOUT_TIMEOUT}s")
+    phase("after")
+    snapshots["after"] = snapshot(context)
+    old = {pod["uid"] for pod in snapshots["before"]["pods"] if pod["ready"]}
+    new = {pod["uid"] for pod in snapshots["after"]["pods"] if pod["ready"]}
+    if len(old) != 2 or len(new) != 2 or not old.isdisjoint(new):
+        raise RuntimeError("the positive rollout did not replace both ready pods")
+    sleep(BASELINE_SECONDS)
+
+    phase("negative")
+    bad = {"spec": {
+        "strategy": {"type": "Recreate", "rollingUpdate": None},
+        "template": {"spec": {"containers": [{
+            "name": "kbengine", "readinessProbe": {"httpGet": {"path": "/api/nosuchroute"}},
+        }]}},
+    }}
+    kubectl(context, "patch", DEPLOYMENT, "--type=strategic", "-p", json.dumps(bad))
+    result = kubectl(context, "rollout", "status", DEPLOYMENT, f"--timeout={NEGATIVE_TIMEOUT}s", allow_failure=True)
+    snapshots["negative"] = snapshot(context)
+    if not result.returncode or "timed out waiting" not in result.stdout + result.stderr:
+        raise RuntimeError(f"expected the broken rollout to time out: {result.stdout}{result.stderr}")
+    if snapshots["negative"]["available"] != 0:
+        raise RuntimeError("negative control left a replica available")
+
+
+def measure(context, report):
+    setup(context, report["snapshots"])
+    stop, events, boundaries = Event(), SimpleQueue(), []
+    thread = Thread(target=generate, args=(stop, events))
+    thread.start()
+    try:
+        rollouts(context, report, boundaries)
+    finally:
+        end = monotonic()
+        stop.set()
+        thread.join()
+        samples = []
+        while not events.empty():
+            samples.append(events.get_nowait())
+        for (name, start), (_, finish) in zip(boundaries, boundaries[1:] + [("end", end)]):
+            report["phases"][name] = summarize(
+                [(outcome, ms) for at, outcome, ms in samples if start <= at < finish],
+                finish - start,
+            )
+
+    for name, summary in report["phases"].items():
+        problem = phase_problem(name, summary)
+        if problem:
+            raise RuntimeError(f"{name}: {problem}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--context", required=True, help="kind context for the disposable test cluster")
+    parser.add_argument("--report", type=Path, required=True)
+    args = parser.parse_args()
+    if not args.context.startswith("kind-"):
+        parser.error("--context must name a kind context")
+    report = {
+        "profile": {
+            "target_rps": RPS,
+            "minimum_achieved_rps": 0.8 * RPS,
+            "max_inflight": WORKERS,
+            "timeout_s": REQUEST_TIMEOUT,
+            "baseline_s": BASELINE_SECONDS,
+            "rollout_timeout_s": ROLLOUT_TIMEOUT,
+            "negative_timeout_s": NEGATIVE_TIMEOUT,
+            "ci_step_budget_s": 480,
+            "target": f"http://127.0.0.1:{HOST_PORT}/api/stats",
+        },
+        "snapshots": {},
+        "phases": {},
+    }
+    try:
+        measure(args.context, report)
+    except Exception as error:
+        report["error"] = str(error)
+        raise
+    finally:
+        result = json.dumps(report, indent=2) + "\n"
+        args.report.write_text(result)
+        print(result, end="")
+
+
+if __name__ == "__main__":
+    main()
