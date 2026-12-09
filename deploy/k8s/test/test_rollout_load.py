@@ -24,6 +24,16 @@ class RolloutLoadTest(unittest.TestCase):
         self.assertIsNotNone(phase_problem("rolling", summarize([("ok", 5)] * 4 + [("http_error", 7)], 1)))
         self.assertIsNotNone(phase_problem("rolling", summarize([], 1)))
 
+    def test_replacement_rejects_a_single_sample_in_the_observed_window(self):
+        self.assertIsNotNone(phase_problem("replacement", summarize([("ok", 5)], 0.2)))
+        self.assertIsNone(phase_problem("replacement", summarize([("ok", 5)] * 3, 0.6)))
+
+    def test_unavailable_window_must_contain_its_own_client_failures(self):
+        # Healthy responses while endpoints are gone are a failed control,
+        # even when a wider negative phase had unrelated client errors.
+        self.assertIsNotNone(phase_problem("negative_without_endpoints", summarize([("ok", 5)] * 5, 1)))
+        self.assertIsNone(phase_problem("negative_without_endpoints", summarize([("timeout", 1000)] * 5, 1)))
+
     def test_negative_control_requires_service_failure_not_generator_overload(self):
         healthy = [("ok", 5)] * 5
         self.assertIsNotNone(phase_problem("negative", summarize(healthy, 1)))
