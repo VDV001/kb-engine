@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -177,5 +178,55 @@ func TestChat_ListPurgesExpiredTrash(t *testing.T) {
 	_, _ = d.List()
 	if _, err := os.Stat(filepath.Join(d.trashDir(), c.ID+".json")); err == nil {
 		t.Fatal("просроченный чат лежит в корзине")
+	}
+}
+
+func TestChat_ExpiredTrashRemovalCanRetry(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	_ = d.SetSettings(desktopconfig.Chat{URL: "http://127.0.0.1:11434/v1", Model: "x"}, "")
+	chat, err := d.Ask(askReq{Question: "свежий чат"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Delete(chat.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	const expiredID = "aaaaaaaaaaaaaaaa"
+	path := filepath.Join(d.trashDir(), expiredID+".json")
+	expiredAt := d.now().Add(-trashKeep - time.Hour)
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// A nonempty directory at the record path makes removal fail on all supported OSes.
+	if err := os.WriteFile(filepath.Join(path, "synthetic"), []byte("private fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, expiredAt, expiredAt); err != nil {
+		t.Fatal(err)
+	}
+	restoreErr := d.Restore(expiredID)
+	if restoreErr == nil || !strings.Contains(restoreErr.Error(), "не удалось удалить") || strings.Contains(restoreErr.Error(), "private fixture") {
+		t.Fatalf("restore expired record = %v", restoreErr)
+	}
+	trash, err := d.Trash()
+	if err != nil || len(trash) != 2 || trash[0].ID != chat.ID || trash[1].ID != expiredID || trash[1].Title != "" {
+		t.Fatalf("trash after failed cleanup = %+v, %v", trash, err)
+	}
+	if err := os.Rename(path, filepath.Join(t.TempDir(), "blocked")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("private fixture"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, expiredAt, expiredAt); err != nil {
+		t.Fatal(err)
+	}
+	trash, err = d.Trash()
+	if err != nil || len(trash) != 1 || trash[0].ID != chat.ID {
+		t.Fatalf("trash after retry = %+v, %v", trash, err)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("expired record still on disk: %v", err)
 	}
 }
