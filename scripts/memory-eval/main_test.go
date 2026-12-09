@@ -115,7 +115,7 @@ func TestPairedEvaluation(t *testing.T) {
 		}
 		reply := fmt.Sprintf(`{"choices":[{"message":{"content":%q}}],"usage":{"prompt_tokens":%d,"completion_tokens":7}}`, content, 100+calls)
 		if trial.Case.ID == "missing" && trial.Variant == noMemory {
-			reply = fmt.Sprintf(`{"choices":[{"message":{"content":%q}}]}`, content)
+			reply = fmt.Sprintf(`{"choices":[{"message":{"content":%q}}],"usage":{"prompt_tokens":99}}`, content)
 		}
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(reply))}, nil
 	})}
@@ -187,6 +187,34 @@ func TestGrade(t *testing.T) {
 			}
 			if (row.ResponseError != "") != (tc.abstained == nil) {
 				t.Errorf("unexpected response error: %q", row.ResponseError)
+			}
+		})
+	}
+}
+
+func TestGradeUsesOnlySuppliedEvidence(t *testing.T) {
+	item := evalCase{Gold: modelAnswer{Status: "answered", Answer: "L2", Citations: []string{"current"}}}
+	for _, tc := range []struct {
+		name, raw         string
+		quality, evidence bool
+	}{
+		{"warranted abstention", `{"status":"insufficient","answer":"","citations":[]}`, false, true},
+		{"unverifiable guess", `{"status":"answered","answer":"L2","citations":["current"]}`, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := grade(item, tc.raw, nil)
+			data, err := json.Marshal(row)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got struct {
+				Evidence *bool `json:"evidence_passed"`
+			}
+			if err := json.Unmarshal(data, &got); err != nil {
+				t.Fatal(err)
+			}
+			if row.Quality != tc.quality || got.Evidence == nil || *got.Evidence != tc.evidence {
+				t.Fatalf("quality and evidence must be separate: %s", data)
 			}
 		})
 	}
