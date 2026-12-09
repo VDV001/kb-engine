@@ -204,11 +204,14 @@ func TestServeFromStoreCatalogFreshness(t *testing.T) {
 		t.Fatal(err)
 	}
 	const key = "kb/_data/catalog.json"
+	var etag string
 	put := func(data string) {
 		t.Helper()
-		if _, err := store.Put(ctx, key, []byte(data), ""); err != nil {
+		next, err := store.Put(ctx, key, []byte(data), etag)
+		if err != nil {
 			t.Fatal(err)
 		}
+		etag = next
 	}
 	put(`{"entries":[]}`)
 	flaky := &flakyCatalogStore{Store: store}
@@ -262,7 +265,7 @@ func TestServeFromStoreCatalogFreshness(t *testing.T) {
 	flaky.readErr = errors.New("synthetic S3 503")
 	check("1", "1", "2", false)
 	flaky.readErr = nil
-	put(`{"entries":[],"metadata":{}}`)
+	put(`{"entries": []}`)
 	check("1", "0", "2", true) // new 200
 	put(`{"entries":[`)
 	check("0", "0", "2", false)

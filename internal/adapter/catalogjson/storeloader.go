@@ -37,6 +37,10 @@ type StoreLoader struct {
 	etag     string
 	cat      *domain.Catalog
 	inflight *loadCall
+
+	degraded      bool
+	lastConfirmed time.Time
+	staleReads    uint64
 }
 
 // loadCall is one read in flight that later callers wait for.
@@ -62,10 +66,7 @@ func NewStoreLoader(ctx context.Context, store blob.Store, key string) *StoreLoa
 // прежняя копия: иначе правка, сломавшая каталог, выглядела бы как правка,
 // которая не дошла. Сбой связи с бакетом (сеть, 5xx, токен) при уже
 // разобранном каталоге отдает его: витрина с диска такого сбоя не знала.
-//
-// ponytail: отдача прежней копии при сбое бакета нигде не видна. Потолок —
-// долгий сбой выглядит как «база не менялась». Путь апгрейда — счетчик в
-// /metrics и строка в журнале при первом сбое после успеха.
+
 func (l *StoreLoader) Load() (*domain.Catalog, error) {
 	l.mu.Lock()
 	if c := l.inflight; c != nil {
@@ -78,35 +79,50 @@ func (l *StoreLoader) Load() (*domain.Catalog, error) {
 	etag, cached := l.etag, l.cat
 	l.mu.Unlock()
 
-	cat, newETag, err := l.read(etag, cached)
+	cat, newETag, stale, err := l.read(etag, cached)
 
 	l.mu.Lock()
 	if err == nil {
 		l.etag, l.cat = newETag, cat
 	}
-	l.inflight = nil
-	l.mu.Unlock()
+	l.degraded = stale
+	switch {
+	case stale:
+		l.staleReads++
+	case err == nil:
+		l.lastConfirmed = time.Now()
+	}
 	c.cat, c.err = cat, err
+	l.inflight = nil
 	close(c.done)
+	l.mu.Unlock()
 	return cat, err
 }
 
+// Freshness reports the latest read outcome, when the catalog was last
+// validated by storage, and how many actual reads fell back to a stale copy.
+func (l *StoreLoader) Freshness() (degraded bool, lastConfirmed time.Time, staleReads uint64) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.degraded, l.lastConfirmed, l.staleReads
+}
+
 // read does one conditional GET against the version etag.
-func (l *StoreLoader) read(etag string, cached *domain.Catalog) (*domain.Catalog, string, error) {
+func (l *StoreLoader) read(etag string, cached *domain.Catalog) (*domain.Catalog, string, bool, error) {
 	ctx, cancel := context.WithTimeout(l.ctx, storeLoadTimeout)
 	defer cancel()
 	o, err := l.store.GetIfChanged(ctx, l.key, etag)
 	switch {
 	case errors.Is(err, blob.ErrNotModified) && cached != nil:
-		return cached, etag, nil
+		return cached, etag, false, nil
 	case err != nil && cached != nil && !errors.Is(err, blob.ErrNotFound):
-		return cached, etag, nil
+		return cached, etag, true, nil
 	case err != nil:
-		return nil, "", fmt.Errorf("load catalog %s: %w", l.key, err)
+		return nil, "", false, fmt.Errorf("load catalog %s: %w", l.key, err)
 	}
 	cat, err := Decode(bytes.NewReader(o.Data))
 	if err != nil {
-		return nil, "", fmt.Errorf("catalog %s: %w", l.key, err)
+		return nil, "", false, fmt.Errorf("catalog %s: %w", l.key, err)
 	}
-	return cat, o.ETag, nil
+	return cat, o.ETag, false, nil
 }

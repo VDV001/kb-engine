@@ -149,11 +149,19 @@ func routeOf(r *http.Request) string {
 	return pattern
 }
 
+// CatalogFreshness reads the store-backed catalog metrics without fetching data.
+type CatalogFreshness func() (degraded bool, lastConfirmed time.Time, staleReads uint64)
+
+// WithCatalogFreshness enables storage freshness metrics for the catalog.
+func WithCatalogFreshness(freshness CatalogFreshness) Option {
+	return func(o *options) { o.catalogFreshness = freshness }
+}
+
 // handleMetrics печатает экспозицию. Каталог читается на каждый опрос, а не
 // кэшируется: одно чтение стоит десятки миллисекунд, а опрос идет раз в
 // несколько секунд — зато число всегда настоящее, а не то, каким было при
 // старте.
-func handleMetrics(m *metrics, q Querier, engine EngineInfo) http.HandlerFunc {
+func handleMetrics(m *metrics, q Querier, engine EngineInfo, freshness CatalogFreshness) http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
 		// Версия формата в Content-Type: без нее Prometheus разбирает ответ по
 		// умолчанию, и смена формата однажды пройдет молча.
@@ -164,6 +172,9 @@ func handleMetrics(m *metrics, q Querier, engine EngineInfo) http.HandlerFunc {
 		fmt.Fprintf(w, "kbengine_build_info{version=%q,commit=%q} 1\n", engine.Version, engine.Commit)
 
 		writeCatalogMetrics(w, q)
+		if freshness != nil {
+			writeCatalogFreshness(w, freshness)
+		}
 		m.write(w)
 	}
 }
@@ -193,6 +204,27 @@ func writeCatalogMetrics(w io.Writer, q Querier) {
 	fmt.Fprintf(w, "# HELP kbengine_catalog_unreadable_entries Entries present but rejected by validation.\n")
 	fmt.Fprintf(w, "# TYPE kbengine_catalog_unreadable_entries gauge\n")
 	fmt.Fprintf(w, "kbengine_catalog_unreadable_entries %d\n", len(st.Unreadable))
+}
+
+func writeCatalogFreshness(w io.Writer, freshness CatalogFreshness) {
+	degraded, lastConfirmed, staleReads := freshness()
+	degradedValue := 0
+	if degraded {
+		degradedValue = 1
+	}
+	var timestamp int64
+	if !lastConfirmed.IsZero() {
+		timestamp = lastConfirmed.Unix()
+	}
+	fmt.Fprintln(w, "# HELP kbengine_catalog_degraded Whether the most recent storage read served a stale catalog.")
+	fmt.Fprintln(w, "# TYPE kbengine_catalog_degraded gauge")
+	fmt.Fprintf(w, "kbengine_catalog_degraded %d\n", degradedValue)
+	fmt.Fprintln(w, "# HELP kbengine_catalog_last_confirmed_timestamp_seconds Unix time of last catalog validation, or 0 before validation.")
+	fmt.Fprintln(w, "# TYPE kbengine_catalog_last_confirmed_timestamp_seconds gauge")
+	fmt.Fprintf(w, "kbengine_catalog_last_confirmed_timestamp_seconds %d\n", timestamp)
+	fmt.Fprintln(w, "# HELP kbengine_catalog_stale_reads_total Storage reads that fell back to a stale catalog.")
+	fmt.Fprintln(w, "# TYPE kbengine_catalog_stale_reads_total counter")
+	fmt.Fprintf(w, "kbengine_catalog_stale_reads_total %d\n", staleReads)
 }
 
 func (m *metrics) write(w io.Writer) {

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/blob"
@@ -107,6 +107,19 @@ func TestStoreLoaderMissingCatalogIsAnError(t *testing.T) {
 	}
 }
 
+func TestStoreLoaderFailedFirstReadIsNotAStaleFallback(t *testing.T) {
+	transient := errors.New("synthetic S3 503")
+	store := &flakyStore{Store: newCountingStore(t)}
+	store.err.Store(&transient)
+	loader := catalogjson.NewStoreLoader(t.Context(), store, catalogKey)
+	if got, err := loader.Load(); got != nil || !errors.Is(err, transient) {
+		t.Fatalf("first read: catalog=%v err=%v", got, err)
+	}
+	if degraded, confirmed, staleReads := loader.Freshness(); degraded || !confirmed.IsZero() || staleReads != 0 {
+		t.Fatalf("initial failure status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+	}
+}
+
 // Битая новая версия — ошибка, а не тихий показ прежней: иначе правка,
 // сломавшая каталог, выглядела бы как правка, которая не дошла.
 func TestStoreLoaderBrokenNewVersionIsAnError(t *testing.T) {
@@ -190,31 +203,67 @@ func TestStoreLoaderServesTheCachedCatalogOnATransientError(t *testing.T) {
 // Пока условный GET идет, остальные запросы ждут его результат, а не
 // становятся в очередь со своими: шесть вызовов страницы — один GET.
 func TestStoreLoaderSharesOneInFlightRead(t *testing.T) {
-	base := newCountingStore(t)
-	if _, err := base.Put(context.Background(), catalogKey, []byte(catalogOf("A")), ""); err != nil {
-		t.Fatal(err)
-	}
-	g := &gatedStore{Store: base, gate: make(chan struct{})}
-	l := catalogjson.NewStoreLoader(context.Background(), g, catalogKey)
-	const n = 16
-	var entered atomic.Int64
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() {
-			entered.Add(1)
-			if c, err := l.Load(); err != nil || c.Len() != 1 {
-				t.Errorf("Load: %v", err)
-			}
+	for _, scenario := range []struct {
+		name     string
+		failRead bool
+	}{
+		{name: "fresh"},
+		{name: "stale", failRead: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				base := newCountingStore(t)
+				if _, err := base.Put(t.Context(), catalogKey, []byte(catalogOf("A")), ""); err != nil {
+					t.Fatal(err)
+				}
+				upstream := &flakyStore{Store: base}
+				g := &gatedStore{Store: upstream}
+				l := catalogjson.NewStoreLoader(t.Context(), g, catalogKey)
+				if scenario.failRead {
+					if _, err := l.Load(); err != nil {
+						t.Fatal(err)
+					}
+					transient := errors.New("synthetic S3 503")
+					upstream.err.Store(&transient)
+					g.calls.Store(0)
+				}
+				_, lastConfirmed, _ := l.Freshness()
+				g.gate = make(chan struct{})
+				const n = 16
+				var wg sync.WaitGroup
+				for range n {
+					wg.Go(func() {
+						if c, err := l.Load(); err != nil || c.Len() != 1 {
+							t.Errorf("Load: %v", err)
+						}
+					})
+				}
+				synctest.Wait()
+				close(g.gate)
+				wg.Wait()
+				if c := g.calls.Load(); c != 1 {
+					t.Fatalf("%d reads for %d concurrent loads, want 1", c, n)
+				}
+				degraded, confirmed, staleReads := l.Freshness()
+				if scenario.failRead && (!degraded || confirmed != lastConfirmed || staleReads != 1) {
+					t.Fatalf("stale status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+				}
+				if !scenario.failRead && (degraded || confirmed.IsZero() || staleReads != 0) {
+					t.Fatalf("fresh status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+				}
+				if scenario.failRead {
+					upstream.err.Store(nil)
+					time.Sleep(time.Second) // advances the synctest clock
+					if _, err := l.Load(); err != nil {
+						t.Fatal(err)
+					}
+					degraded, confirmed, staleReads = l.Freshness()
+					if degraded || !confirmed.After(lastConfirmed) || staleReads != 1 {
+						t.Fatalf("recovered status: degraded=%t, confirmed=%v, staleReads=%d", degraded, confirmed, staleReads)
+					}
+				}
+			})
 		})
-	}
-	for entered.Load() < n {
-		runtime.Gosched()
-	}
-	time.Sleep(50 * time.Millisecond) // все вошли в Load и ждут
-	close(g.gate)
-	wg.Wait()
-	if c := g.calls.Load(); c != 1 {
-		t.Fatalf("%d reads for %d concurrent loads, want 1", c, n)
 	}
 }
 
@@ -227,6 +276,8 @@ type gatedStore struct {
 
 func (g *gatedStore) GetIfChanged(ctx context.Context, key, etag string) (blob.Object, error) {
 	g.calls.Add(1)
-	<-g.gate
+	if g.gate != nil {
+		<-g.gate
+	}
 	return g.Store.GetIfChanged(ctx, key, etag)
 }
