@@ -267,6 +267,25 @@ func TestFindFallbackStatus823(t *testing.T) {
 	}
 }
 
+func TestFindReportsVectorDimensionMismatch(t *testing.T) {
+	_, svc := newFind(t, finNote())
+	indexEmbed := scriptedEmbedder{byText: map[string]search.Vector{"budget-rules": {1, 0}}}
+	if _, err := svc.WithEmbedder(indexEmbed, "same-model").BuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	queryEmbed := scriptedEmbedder{byText: map[string]search.Vector{"бюджет": {1, 0, 0}}}
+	got, err := svc.WithEmbedder(queryEmbed, "same-model").Find("бюджет", memory.FindOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Via != "text" || len(got.Hits) != 1 || got.Status.FallbackReason != memory.FallbackModelMismatch {
+		t.Fatalf("index dims=2, query dims=3: got via=%s, status=%+v, hits=%d", got.Via, got.Status, len(got.Hits))
+	}
+	if _, err := svc.WithEmbedder(queryEmbed, "same-model").Find("бюджет", memory.FindOptions{Mode: memory.ModeVector}); !errors.Is(err, search.ErrNoSemanticLayer) {
+		t.Fatalf("forced vector mode returned %v, want ErrNoSemanticLayer", err)
+	}
+}
+
 func TestBuildIndex_reusesUnchangedAndEmbedsChanged(t *testing.T) {
 	emb := &fakeEmbedder{}
 	st, svc := newFind(t, finNote(), docNote())

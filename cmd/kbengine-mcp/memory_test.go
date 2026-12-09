@@ -31,6 +31,7 @@ func TestMemoryFindStatus823(t *testing.T) {
 	}{
 		{name: "no index", query: "бюджет", wantVia: "text", wantReason: "no_index", wantName: "budget"},
 		{name: "model mismatch", model: "another-model", query: "бюджет", wantVia: "text", wantReason: "model_mismatch", wantName: "budget"},
+		{name: "dimension mismatch", model: memorydir.EmbedModel, embedding: "[1,0,0]", query: "бюджет", wantVia: "text", wantReason: "model_mismatch", wantName: "budget"},
 		{name: "embedder failure", model: memorydir.EmbedModel, query: "бюджет", wantVia: "text", wantReason: "embedder_failure", wantName: "budget"},
 		{name: "below threshold", model: memorydir.EmbedModel, embedding: "[0,1]", query: "бюджет", wantVia: "text", wantReason: "threshold", wantName: "budget", wantMissing: 1},
 		{name: "empty after fallback", model: memorydir.EmbedModel, embedding: "[0,1]", query: "галактика", wantVia: "text", wantReason: "threshold", wantMissing: 1},
