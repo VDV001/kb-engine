@@ -224,6 +224,9 @@ const (
 	KindStep = "step"
 	// KindAccepted — окно взяло вопрос в работу (#646): телефон пишет «компьютер принял».
 	KindAccepted = "accepted"
+	// Interrupted and unconfirmed report recoverable local execution outcomes.
+	KindInterrupted = "interrupted"
+	KindUnconfirmed = "unconfirmed"
 	// KindDesk — телефон спрашивает состояние окна, окно отвечает им (#647, Desk).
 	KindDesk = "desk"
 	// DeskUnsupported — код отказа на desk (Text у KindError): окно собрано без
@@ -392,6 +395,17 @@ type Outgoing struct {
 	Sealed []byte `json:"sealed"`
 }
 
+// PendingExecution identifies the one paid request the relay is processing.
+// No question, file or answer is needed to report its outcome after a restart.
+// ponytail: one pending record per mailbox because the worker runs turns serially.
+// Parallel execution would require a pending record keyed by request identity.
+type PendingExecution struct {
+	Chat    string `json:"chat"`
+	Counter string `json:"counter"`
+	Sender  string `json:"sender"`
+	Granted bool   `json:"granted,omitempty"`
+}
+
 // State is what the relay remembers between ticks.
 type State struct {
 	After       int64             `json:"after"`        // последний разобранный номер ящика
@@ -399,6 +413,7 @@ type State struct {
 	Seen        map[string]uint64 `json:"seen"`         // чат|сторона|отправитель → последний счетчик
 	Chats       map[string]string `json:"chats"`        // чат ящика → чат окна
 	Outbox      []Outgoing        `json:"outbox"`
+	Pending     PendingExecution  `json:"pending,omitzero"`
 	KeyID       string            `json:"key_id"` // ключ, под который заведено состояние
 	Start       time.Time         `json:"start"`  // вопросы старше — не отвечаются
 	// Старое окно видело v2, но не исполняло. Перечитываем живой журнал
@@ -591,6 +606,9 @@ func (r Relay) start(ctx context.Context) (State, error) {
 	if err != nil {
 		return st, err
 	}
+	if err := r.recoverExecution(&st); err != nil {
+		return st, err
+	}
 	if err := r.offer(&st); err != nil {
 		return st, err
 	}
@@ -702,7 +720,7 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	if !ok {
 		return false, nil // запишется концом страницы
 	}
-	granted, err := r.claim(ctx, m.Seq, req)
+	granted, err := r.claim(ctx, st, m, req)
 	if !granted || err != nil {
 		return false, err
 	}
@@ -713,37 +731,80 @@ func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	if r.requestCounter != "" {
 		r.post(ctx, st, m.Chat, r.execution(Payload{Kind: KindAccepted}))
 	}
-	reply := r.execution(r.replyTo(ctx, st, m.Chat, req.Payload))
-	reply.Text = trim(reply.Text, r.MaxText)
-	st.DeskCounter++
-	// Push — итогу хода модели, и отказу модели тоже; тишина и отказ голоса —
-	// не ход (ревью #660): расслышанное есть только у хода.
-	asked := req.Kind == KindQuestion || req.Kind == KindVoice && reply.Heard != ""
-	out := Outgoing{Chat: m.Chat, Counter: st.DeskCounter, Payload: reply, Notify: asked}
-	if out.Sealed, err = r.sealFitting(&out); err != nil {
+	if err := r.finishRequest(ctx, st, m.Chat, req.Payload); err != nil {
 		return false, err
-	}
-	st.Outbox = append(st.Outbox, out)
-	if err := r.Store.Save(*st); err != nil {
-		return false, fmt.Errorf("mailrelay: state: %w", err)
 	}
 	return true, r.flush(ctx, st)
 }
 
-// claim reserves requests that may start a paid model or transcription call.
-func (r *Relay) claim(ctx context.Context, seq int64, req phoneRequest) (bool, error) {
+func (r Relay) finishRequest(ctx context.Context, st *State, chat string, req Payload) error {
+	reply := r.execution(r.replyTo(ctx, st, chat, req))
+	// The worker is stopping. Leave a failed paid turn for interrupted recovery,
+	// but still preserve a completed answer even if cancellation arrived late.
+	if st.Pending.Granted && reply.Kind == KindError && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	reply.Text = trim(reply.Text, r.MaxText)
+	// Push — итогу хода модели, и отказу модели тоже; тишина и отказ голоса —
+	// не ход (ревью #660): расслышанное есть только у хода.
+	asked := req.Kind == KindQuestion || req.Kind == KindVoice && reply.Heard != ""
+	if err := r.queueReply(st, chat, reply, asked); err != nil {
+		return err
+	}
+	// The final reply and clearing the intent must be one durable write.
+	st.Pending = PendingExecution{}
+	if err := r.Store.Save(*st); err != nil {
+		return fmt.Errorf("mailrelay: state: %w", err)
+	}
+	return nil
+}
+
+// claim reserves paid work only after the request and its cursor are durable.
+// If the claim outcome is unclear, recovery reports it without trying again.
+func (r *Relay) claim(ctx context.Context, st *State, m Message, req phoneRequest) (bool, error) {
 	if req.Kind != KindQuestion && req.Kind != KindVoice {
 		return true, nil
 	}
-	granted, err := r.Box.Claim(ctx, seq)
+	st.Pending = PendingExecution{
+		Chat: m.Chat, Counter: strconv.FormatUint(req.counter, 10), Sender: req.sender,
+	}
+	if err := r.Store.Save(*st); err != nil {
+		return false, fmt.Errorf("mailrelay: state: %w", err)
+	}
+	granted, err := r.Box.Claim(ctx, m.Seq)
 	if err != nil {
 		return false, fmt.Errorf("mailrelay: claim: %w", err)
 	}
-	if granted && req.versioned && r.Executor != "" {
-		r.requestCounter = strconv.FormatUint(req.counter, 10)
-		r.requestSender = req.sender
+	if !granted {
+		st.Pending = PendingExecution{} // another executor may answer; save at the end of the page
+		return false, nil
 	}
-	return granted, nil
+	st.Pending.Granted = true
+	if req.versioned && r.Executor != "" {
+		r.requestCounter = st.Pending.Counter
+		r.requestSender = st.Pending.Sender
+	}
+	return true, nil
+}
+
+func (r Relay) recoverExecution(st *State) error {
+	pending := st.Pending
+	if pending.Chat == "" {
+		return nil
+	}
+	kind := KindUnconfirmed
+	if pending.Granted {
+		kind = KindInterrupted
+	}
+	reply := Payload{Kind: kind, Request: pending.Counter, RequestSender: pending.Sender, Executor: r.Executor}
+	if err := r.queueReply(st, pending.Chat, reply, false); err != nil {
+		return err
+	}
+	st.Pending = PendingExecution{}
+	if err := r.Store.Save(*st); err != nil {
+		return fmt.Errorf("mailrelay: state: %w", err)
+	}
+	return nil
 }
 
 func (r Relay) replyTo(ctx context.Context, st *State, chat string, req Payload) Payload {
@@ -1383,14 +1444,20 @@ func forgetChat(st *State, chat string) {
 
 // queueDesk seals p from the window into chat's outbox.
 func (r Relay) queueDesk(st *State, chat string, p Payload) {
+	if err := r.queueReply(st, chat, p, false); err != nil {
+		r.logf("mailrelay: %s: %v", p.Kind, err)
+	}
+}
+
+func (r Relay) queueReply(st *State, chat string, p Payload, notify bool) error {
 	st.DeskCounter++
-	out := Outgoing{Chat: chat, Counter: st.DeskCounter, Payload: p}
+	out := Outgoing{Chat: chat, Counter: st.DeskCounter, Payload: p, Notify: notify}
 	var err error
 	if out.Sealed, err = r.sealFitting(&out); err != nil {
-		r.logf("mailrelay: %s: %v", p.Kind, err)
-		return
+		return err
 	}
 	st.Outbox = append(st.Outbox, out)
+	return nil
 }
 
 // pendingTitle puts the phone's early title on the window's new chat.
