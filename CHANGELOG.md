@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Панель Grafana «Ошибки в секунду» показывает ответы 4xx и 5xx отдельно по маршруту и коду (#811).
+
 ## [0.51.5] — 2026-12-09
 
 ### Fixed
