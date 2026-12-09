@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- После смены регистрации арендатора обработчик каталога загружает новый снимок (#817).
+
 ## [0.51.5] — 2026-12-09
 
 ### Fixed
