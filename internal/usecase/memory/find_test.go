@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"encoding/json/v2"
 	"errors"
 	"regexp"
 	"strings"
@@ -205,6 +206,75 @@ func TestFind_noticeAboutNotesWithoutVectors(t *testing.T) {
 	res, _ := svc.Find("сколько денег уходит", memory.FindOptions{})
 	if !strings.Contains(res.Notice, "1 запис") || !strings.Contains(res.Notice, "memory index") {
 		t.Errorf("Notice = %q", res.Notice)
+	}
+}
+
+func TestFindVectorState823(t *testing.T) {
+	st, svc := newFind(t, finNote())
+	svc = svc.WithEmbedder(&fakeEmbedder{}, "bge-m3")
+	if _, err := svc.BuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	st.texts[0].Note.Digest = "new-digest"
+	st.texts = append(st.texts, docNote())
+
+	res, err := svc.Find("сколько денег уходит", memory.FindOptions{Mode: memory.ModeVector})
+	if err != nil || res.Via != "vector" || strings.Join(names(res.Hits), ",") != "budget-rules" {
+		t.Fatalf("устаревший вектор должен остаться доступен: res=%+v err=%v", res, err)
+	}
+	for _, want := range []string{"1 запись без вектора", "1 запись с устаревшим вектором"} {
+		if !strings.Contains(res.Notice, want) {
+			t.Errorf("Notice = %q, want %q", res.Notice, want)
+		}
+	}
+}
+
+func TestFindFallbackStatus823(t *testing.T) {
+	for _, tt := range []struct {
+		name, model, query, reason string
+		mode                       memory.FindMode
+		embedderDown, empty        bool
+	}{
+		{name: "no index", query: "бюджет", reason: "no_index"},
+		{name: "model mismatch", model: "other", query: "бюджет", reason: "model_mismatch"},
+		{name: "embedder failure", model: "bge-m3", query: "бюджет", reason: "embedder_failure", embedderDown: true},
+		{name: "threshold", model: "bge-m3", query: "PROD-0079", reason: "threshold"},
+		{name: "empty fallback", model: "bge-m3", query: "галактика", reason: "threshold", empty: true},
+		{name: "explicit text", query: "бюджет", mode: memory.ModeText},
+		{name: "explicit vector empty", model: "bge-m3", query: "галактика", mode: memory.ModeVector, empty: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, svc := newFind(t, finNote(), docNote())
+			embed := &fakeEmbedder{}
+			if tt.model != "" {
+				if _, err := svc.WithEmbedder(embed, tt.model).BuildIndex(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.embedderDown {
+				embed.down = errors.New("synthetic provider failure")
+			}
+			res, err := svc.WithEmbedder(embed, "bge-m3").Find(tt.query, memory.FindOptions{Mode: tt.mode})
+			if err != nil || (len(res.Hits) == 0) != tt.empty {
+				t.Fatalf("res=%+v, err=%v", res, err)
+			}
+			raw, err := json.Marshal(res)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var observed struct {
+				Status *struct {
+					FallbackReason string
+					Empty          bool
+				}
+			}
+			if err := json.Unmarshal(raw, &observed); err != nil {
+				t.Fatal(err)
+			}
+			if observed.Status == nil || observed.Status.FallbackReason != tt.reason || observed.Status.Empty != tt.empty {
+				t.Errorf("want reason %q, empty %v in %s", tt.reason, tt.empty, raw)
+			}
+		})
 	}
 }
 
