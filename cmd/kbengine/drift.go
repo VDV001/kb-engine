@@ -48,6 +48,7 @@ func runDrift(args []string, stdout, stderr io.Writer) int {
 	svc := drift.NewService(catalogjson.FileLoader{Path: *catalogPath}, linkcheck.New(*timeout, *delay))
 	svc.Limit = *limit
 	rep, err := svc.Scan(ctx, time.Now())
+	stop() // gathered results may be written; a later interrupt can stop lock waiting
 	if err != nil {
 		fmt.Fprintf(stderr, "drift: %v\n", err)
 		return 1

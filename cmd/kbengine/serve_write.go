@@ -15,13 +15,18 @@ import (
 	"github.com/daniil/kb-engine/internal/usecase/ingest"
 )
 
+// catalogUpdater applies an edit to the latest document atomically.
+type catalogUpdater interface {
+	Update(ctx context.Context, change func([]byte) ([]byte, error)) error
+}
+
 // storeCatalogWriter is the API's write path for a catalog in a blob store.
 // Правила те же, что у kbengine add и set: параметры собирает artefactParams,
 // номер и дедуп дает ingest.Plan, правку — catalogjson.SetFieldsDoc. Разница
 // только в том, куда пишется документ: StoreWriter перечитывает каталог при
 // конфликте и планирует заново, поэтому одновременные add не делят номер.
 type storeCatalogWriter struct {
-	w   catalogjson.StoreWriter
+	w   catalogUpdater
 	now func() time.Time
 }
 

@@ -119,7 +119,7 @@ func checkDriftURL(raw json.RawMessage, checked string) error {
 	if err := json.Unmarshal(raw, &current); err != nil {
 		return err
 	}
-	if strings.TrimSpace(current.URL) != checked {
+	if strings.TrimSpace(current.URL) != strings.TrimSpace(checked) {
 		return fmt.Errorf("URL changed since scan; repeat the check before writing")
 	}
 	return nil
