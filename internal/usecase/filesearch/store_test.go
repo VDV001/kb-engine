@@ -50,8 +50,9 @@ func (s countingSource) ReadText(path string) (string, error) {
 func (s countingSource) Check(string) error { return nil }
 
 type memStore struct {
-	snap  *filesearch.Snapshot
-	saves int
+	snap     *filesearch.Snapshot
+	saves    int
+	failSave bool
 }
 
 func (m *memStore) Load() (filesearch.Snapshot, bool, error) {
@@ -62,6 +63,9 @@ func (m *memStore) Load() (filesearch.Snapshot, bool, error) {
 }
 
 func (m *memStore) Save(s filesearch.Snapshot) error {
+	if m.failSave {
+		return errors.New("synthetic snapshot write failure")
+	}
 	m.snap = &s
 	m.saves++
 	return nil
@@ -372,4 +376,84 @@ type walkCounting struct {
 func (s walkCounting) Walk(ctx context.Context, fn func(domain.FileDoc) error) error {
 	*s.walks++
 	return s.countingSource.Walk(ctx, fn)
+}
+
+func TestService_RebuildsLegacyUnicodeSnapshot(t *testing.T) {
+	const decomposed = "е\u0308лка"
+	const legacyRules = "634d5b077f5ff9f9"
+	text := "Первая строка\nИскомая " + decomposed + " в тексте"
+	files := map[string]file{
+		"/w/a.md":               {text, t0},
+		"/w/b.md":               {"ёлка", t0},
+		"/w/invoice20261103.md": {"елка", t0},
+		"/w/z.md":               {"элка", t0},
+	}
+	for _, legacy := range []bool{false, true} {
+		name := "fresh"
+		if legacy {
+			name = "legacy"
+		}
+		t.Run(name, func(t *testing.T) {
+			store := &memStore{}
+			if legacy {
+				store.snap = &filesearch.Snapshot{
+					Version: filesearch.SnapshotVersion, Rules: legacyRules,
+					BuiltSec: t0.Add(time.Hour).Unix(),
+					Docs:     []filesearch.DocRecord{{Path: "/w/a.md", Size: int64(len(text)), ModSec: t0.Unix()}},
+					Terms:    []string{"лка"}, Postings: [][]filesearch.Posting{{{Doc: 0, TF: 1}}},
+				}
+			}
+			reads := 0
+			svc := filesearch.NewService(countingSource{files: files, reads: &reads}, filesearch.WithStore(store))
+			stats, err := svc.Build(t.Context())
+			if err != nil || stats.Reused != 0 || reads != len(files) || store.saves != 1 {
+				t.Fatalf("build = %+v, err=%v, reads=%d saves=%d", stats, err, reads, store.saves)
+			}
+			for _, query := range []string{"ёлка", decomposed} {
+				hits, err := svc.Search(query, 10)
+				got := make(map[string]string, len(hits))
+				for _, hit := range hits {
+					got[hit.Doc.Path()] = hit.Snippet
+				}
+				want := map[string]string{
+					"/w/a.md":               "Искомая " + decomposed + " в тексте",
+					"/w/b.md":               "ёлка",
+					"/w/invoice20261103.md": "елка",
+				}
+				if err != nil || !reflect.DeepEqual(got, want) {
+					t.Fatalf("search %q = %q, %v", query, got, err)
+				}
+			}
+			hits, err := svc.Search("invoice20261103", 10)
+			if err != nil || len(hits) != 1 || hits[0].Doc.Path() != "/w/invoice20261103.md" {
+				t.Fatalf("ASCII identifier = %+v, %v", hits, err)
+			}
+		})
+	}
+}
+
+func TestService_RetriesSavingRebuiltSnapshot(t *testing.T) {
+	const path = "/w/a.md"
+	const legacyRules = "634d5b077f5ff9f9"
+	store := &memStore{
+		snap:     &filesearch.Snapshot{Version: filesearch.SnapshotVersion, Rules: legacyRules},
+		failSave: true,
+	}
+	reads := 0
+	src := countingSource{files: map[string]file{path: {"е\u0308лка", t0}}, reads: &reads}
+	svc := filesearch.NewService(src, filesearch.WithStore(store))
+	if _, err := svc.Build(t.Context()); !errors.Is(err, filesearch.ErrSaveFailed) {
+		t.Fatalf("first build = %v, want ErrSaveFailed", err)
+	}
+	if hits, err := svc.Search("ёлка", 1); err != nil || len(hits) != 1 {
+		t.Fatalf("index in memory: hits=%v, err=%v", hits, err)
+	}
+	store.failSave = false
+	stats, err := svc.Build(t.Context())
+	if err != nil || stats.Reused != 1 || store.saves != 1 || store.snap.Rules == legacyRules {
+		t.Fatalf("retry: stats=%+v, saves=%d, rules=%q, err=%v", stats, store.saves, store.snap.Rules, err)
+	}
+	if _, err := svc.Build(t.Context()); err != nil || store.saves != 1 {
+		t.Fatalf("unchanged rebuild: saves=%d, err=%v", store.saves, err)
+	}
 }

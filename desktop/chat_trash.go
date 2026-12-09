@@ -17,6 +17,8 @@ import (
 // trashKeep — сколько удаленный чат лежит в корзине.
 const trashKeep = 7 * 24 * time.Hour
 
+var errTrashCleanupFailed = errors.New("не удалось удалить просроченный чат")
+
 func (d *chatDesk) trashDir() string { return filepath.Join(d.dir, ".trash") }
 
 // toTrash moves chat file p to the trash; время удаления — mtime файла.
@@ -62,6 +64,9 @@ func (d *chatDesk) Trash() ([]chatSummary, error) {
 	for _, f := range files {
 		id := strings.TrimSuffix(filepath.Base(f), ".json")
 		if _, err := d.trashed(id); err != nil {
+			if errors.Is(err, errTrashCleanupFailed) {
+				out = append(out, chatSummary{ID: id, CleanupFailed: true})
+			}
 			continue // испорченный или просроченный не прячет остальные
 		}
 		rec, err := d.loadFrom(f, id)
@@ -107,7 +112,9 @@ func (d *chatDesk) trashed(id string) (string, error) {
 		return "", err
 	}
 	if d.now().Sub(info.ModTime()) > trashKeep {
-		_ = os.Remove(f)
+		if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return "", errTrashCleanupFailed
+		}
 		return "", errors.New("чат пролежал в корзине больше недели и стерт")
 	}
 	return f, nil

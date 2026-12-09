@@ -22,9 +22,10 @@ var ErrBadSnapshot = errors.New("bad index snapshot")
 // хранит основы, а не текст: собранный другими правилами, он не совпадет с
 // основами запроса, и слова молча перестанут находиться (ревью #374). Поэтому
 // формат версионируется отдельно (SnapshotVersion), а правила — отпечатком,
-// который меняется сам, стоит поправить окончания или пороги.
+// который меняется с окончаниями и порогами. При смене токенизации
+// обновляй её идентификатор в отпечатке.
 var rules = func() string {
-	sum := sha256.Sum256(fmt.Appendf(nil, "%s|%d|%d|%d|%d",
+	sum := sha256.Sum256(fmt.Appendf(nil, "nfc|%s|%d|%d|%d|%d",
 		strings.Join(russianEndings, ","), minStemRunes, minTokenRunes, idMixedRunes, idMaxRunes))
 	return hex.EncodeToString(sum[:8])
 }()

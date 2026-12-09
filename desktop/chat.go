@@ -132,9 +132,10 @@ type chatDoc struct {
 
 // chatSummary is one line of the history list.
 type chatSummary struct {
-	ID      string    `json:"id"`
-	Title   string    `json:"title"`
-	Updated time.Time `json:"updated"`
+	ID            string    `json:"id"`
+	Title         string    `json:"title"`
+	Updated       time.Time `json:"updated"`
+	CleanupFailed bool      `json:"cleanupFailed,omitempty"`
 }
 
 // chatSettingsView is what the page sees: без ключа, только признак.
