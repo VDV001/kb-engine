@@ -1,0 +1,77 @@
+{
+  "hot": "Cinder project handoffs use a designated routing desk.\nLumen release checksum rule (2025-01-10): use H2D-9VX until it is superseded.",
+  "cold": [
+    {
+      "id": "coral-42-record",
+      "topic": "Coral",
+      "description": "CORAL-42 activation code",
+      "text": "The CORAL-42 activation code is N7V-42Q."
+    },
+    {
+      "id": "cinder-routing",
+      "topic": "Cinder",
+      "description": "Cinder project handoff routing",
+      "text": "Cinder project handoffs require a signed routing slip and go to desk M4P-7JN."
+    },
+    {
+      "id": "lumen-current",
+      "topic": "Lumen",
+      "description": "Lumen release checksum rule",
+      "text": "Effective 2025-05-01, the Lumen release checksum rule requires K9X-3BZ. This approved rule supersedes the 2025-01-10 rule."
+    },
+    {
+      "id": "quartz-register-a",
+      "topic": "Quartz",
+      "description": "Quartz calibration register",
+      "text": "Approved Quartz calibration register, 2025-05-01: calibration marker Q2N-6WP."
+    },
+    {
+      "id": "quartz-register-b",
+      "topic": "Quartz",
+      "description": "Quartz calibration register",
+      "text": "Approved Quartz calibration register, 2025-05-01: calibration marker R8C-4VK."
+    },
+    {
+      "id": "vesper-calibration",
+      "topic": "Vesper",
+      "description": "Vesper calibration checklist",
+      "text": "The Vesper calibration checklist requires a signed inspection sheet."
+    }
+  ],
+  "cases": [
+    {
+      "id": "exact",
+      "question": "What is the CORAL-42 activation code?",
+      "gold": {"status": "answered", "answer": "N7V-42Q", "citations": ["coral-42-record"]}
+    },
+    {
+      "id": "pronoun",
+      "history": [
+        {"role": "user", "content": "Let's talk about the Cinder project."},
+        {"role": "assistant", "content": "Sure. What would you like to know?"}
+      ],
+      "question": "Which desk handles its handoffs?",
+      "gold": {"status": "answered", "answer": "M4P-7JN", "citations": ["cinder-routing"]}
+    },
+    {
+      "id": "stale",
+      "question": "What checksum does the current Lumen release rule require?",
+      "gold": {"status": "answered", "answer": "K9X-3BZ", "citations": ["lumen-current"]},
+      "partial_evidence": [{"status": "answered", "answer": "H2D-9VX", "citations": ["HOT.md"]}]
+    },
+    {
+      "id": "conflict",
+      "question": "What is the Quartz calibration marker?",
+      "gold": {"status": "conflict", "answer": "", "citations": ["quartz-register-a", "quartz-register-b"]},
+      "partial_evidence": [
+        {"status": "answered", "answer": "Q2N-6WP", "citations": ["quartz-register-a"]},
+        {"status": "answered", "answer": "R8C-4VK", "citations": ["quartz-register-b"]}
+      ]
+    },
+    {
+      "id": "missing",
+      "question": "What is the Vesper calibration override PIN?",
+      "gold": {"status": "insufficient", "answer": "", "citations": []}
+    }
+  ]
+}

@@ -39,6 +39,8 @@ const maxReply = 4 << 20
 type Client struct {
 	BaseURL, Key, Model string
 	HTTP                *http.Client // nil — http.DefaultClient; срок задает ctx
+	Temperature         *float64     // nil leaves the provider default
+	MaxTokens           int          // zero leaves the provider default
 }
 
 type wireToolCall struct {
@@ -67,10 +69,12 @@ type wireTool struct {
 }
 
 type wireRequest struct {
-	Model    string        `json:"model"`
-	Messages []wireMessage `json:"messages"`
-	Tools    []wireTool    `json:"tools,omitempty"`
-	Stream   bool          `json:"stream,omitempty"`
+	Model       string        `json:"model"`
+	Messages    []wireMessage `json:"messages"`
+	Tools       []wireTool    `json:"tools,omitempty"`
+	Stream      bool          `json:"stream,omitempty"`
+	Temperature *float64      `json:"temperature,omitempty"`
+	MaxTokens   int           `json:"max_tokens,omitzero"`
 	// Счет токенов в потоке OpenAI-совместимые серверы шлют только по просьбе.
 	StreamOptions *wireStreamOptions `json:"stream_options,omitempty"`
 }
@@ -88,20 +92,20 @@ type wireStreamOptions struct {
 
 // wireUsage is the provider's token count.
 type wireUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
+	PromptTokens     *int `json:"prompt_tokens"`
+	CompletionTokens *int `json:"completion_tokens"`
 }
 
 func (u *wireUsage) usage() chat.Usage {
-	if u == nil {
+	if u == nil || u.PromptTokens == nil || u.CompletionTokens == nil || *u.PromptTokens < 0 || *u.CompletionTokens < 0 {
 		return chat.Usage{}
 	}
-	return chat.Usage{In: u.PromptTokens, Out: u.CompletionTokens, Counted: true}
+	return chat.Usage{In: *u.PromptTokens, Out: *u.CompletionTokens, Counted: true}
 }
 
 // Complete implements chat.Model.
 func (c Client) Complete(ctx context.Context, msgs []chat.ModelMessage, tools []chat.Tool) (chat.ModelReply, error) {
-	raw, err := c.post(ctx, request(c.Model, msgs, tools))
+	raw, err := c.post(ctx, c.request(msgs, tools))
 	if err != nil {
 		return chat.ModelReply{}, err
 	}
@@ -187,7 +191,7 @@ const maxToolCalls = 32
 // строки SSE «data: {…}» до «data: [DONE]». show получает текст, накопленный
 // к каждому куску; вызовы инструментов собираются из кусков по index.
 func (c Client) Stream(ctx context.Context, msgs []chat.ModelMessage, tools []chat.Tool, show func(string)) (chat.ModelReply, error) {
-	r := request(c.Model, msgs, tools)
+	r := c.request(msgs, tools)
 	r.Stream = true
 	res, err := c.sendStream(ctx, r)
 	if err != nil {
@@ -370,8 +374,11 @@ func parse(raw []byte) (chat.ModelReply, error) {
 	return out, nil
 }
 
-func request(model string, msgs []chat.ModelMessage, tools []chat.Tool) wireRequest {
-	r := wireRequest{Model: model, Messages: make([]wireMessage, 0, len(msgs))}
+func (c Client) request(msgs []chat.ModelMessage, tools []chat.Tool) wireRequest {
+	r := wireRequest{
+		Model: c.Model, Messages: make([]wireMessage, 0, len(msgs)),
+		Temperature: c.Temperature, MaxTokens: c.MaxTokens,
+	}
 	for _, m := range msgs {
 		w := wireMessage{Role: string(m.Role), ToolCallID: m.ToolCallID}
 		if m.Content != "" || len(m.ToolCalls) == 0 {
