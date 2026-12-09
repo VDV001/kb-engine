@@ -117,7 +117,10 @@ def snapshot(context):
         "pods": [{
             "name": pod["metadata"]["name"],
             "uid": pod["metadata"]["uid"],
-            "ready": any(c["type"] == "Ready" and c["status"] == "True" for c in pod["status"].get("conditions", [])),
+            "ready": not pod["metadata"].get("deletionTimestamp") and any(
+                c["type"] == "Ready" and c["status"] == "True"
+                for c in pod["status"].get("conditions", [])
+            ),
         } for pod in pods["items"]],
     }
 
@@ -133,6 +136,12 @@ def setup(context, report):
     report["before"] = snapshot(context)
     if report["before"]["ready"] != 2 or report["before"]["available"] != 2:
         raise RuntimeError("two replicas must be ready before the measurement")
+    # Start sampling only after kube-proxy has published the Service route.
+    deadline = monotonic() + 15
+    while probe() != "ok":
+        if monotonic() >= deadline:
+            raise RuntimeError("NodePort did not serve the synthetic catalog before the measurement")
+        sleep(0.5)
 
 
 def rollouts(context, report, boundaries):

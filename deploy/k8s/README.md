@@ -122,10 +122,37 @@ authenticated API and metrics responses.
 Not checked by CI, and not claimed anywhere:
 
 - **Ingress and HPA** — no controller, no metrics-server (see above).
-- **Behaviour under load.** kind on a CI runner says nothing about production
-  traffic, and neither do these manifests.
+- **Production traffic and multi-node availability.** The rollout probe below
+  runs on one kind node with a synthetic catalog and a bounded request rate.
 - **Multi-node scheduling, PodDisruptionBudget, network policy.** Single-node
   cluster; none of it is exercised.
 - **Real cloud storage.** The S3 check uses an in-cluster gateway. For catalogs
   larger than the ConfigMap ceiling of 1 MiB, the Helm chart supports
   `catalog.source=s3`.
+
+## Rollout under client traffic
+
+The CI job samples `/api/stats` through the Service's NodePort before, during
+and after restarting a two-replica synthetic deployment. It requires both
+original Pods to be replaced. In a separate phase it recreates the Pods with
+a broken readiness route and requires client-visible failures while no replica
+is available. The test uses a dedicated namespace in a disposable kind cluster.
+
+To repeat on a machine with Docker, kind and kubectl, run from the repository
+root. Use a fresh cluster with the local port mapping before loading the image.
+
+```sh
+docker build -t kbengine:ci .
+kind create cluster --name kbengine-rollout --config deploy/k8s/test/kind-rollout.yaml
+kind load docker-image kbengine:ci --name kbengine-rollout
+python3 -B deploy/k8s/test/rollout_load.py --context kind-kbengine-rollout --report rollout.json
+```
+
+The JSON report records Deployment and Pod state, phase duration, target and
+achieved request rates, outcomes including timeouts and missed generator slots,
+and p95 latency of successful requests. The client opens a new HTTP connection
+for each request, aims for 5 requests per second, allows 8 concurrent requests,
+uses a one-second socket timeout and requires at least 80% of the target rate.
+CI gives the step eight minutes. A passing run reports zero failed samples in
+the healthy phases at this load. The negative phase is expected to fail the
+client requests; discard the test cluster after the exercise.

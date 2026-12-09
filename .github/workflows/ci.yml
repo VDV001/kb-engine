@@ -643,6 +643,7 @@ jobs:
         uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           cluster_name: ${{ env.CLUSTER }}
+          config: deploy/k8s/test/kind-rollout.yaml
 
       # The cluster pulls by name, and `kbengine:ci` exists only in the runner's
       # docker daemon. Without this the pod sits in ImagePullBackOff.
@@ -886,3 +887,21 @@ jobs:
             wait "$forward" || true
             trap - EXIT
           done
+
+      - name: Measure Service availability during rollout
+        timeout-minutes: 8
+        run: |
+          python3 -B -m unittest discover -s deploy/k8s/test -p 'test_rollout_load.py'
+          report="$RUNNER_TEMP/kbengine-rollout.json"
+          rc=0
+          python3 -B deploy/k8s/test/rollout_load.py --context "kind-$CLUSTER" --report "$report" || rc=$?
+          if test -s "$report"; then
+            {
+              echo '## Kind Service rollout under load'
+              echo
+              echo '```json'
+              cat "$report"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$rc"
