@@ -85,3 +85,47 @@ func TestRetrievalEvalControls(t *testing.T) {
 		}
 	}
 }
+
+func TestRetrievalEvaluation(t *testing.T) {
+	f := newRetrievalFixture(t)
+	totals := make(map[retrievalMode]evalMetrics, len(retrievalModes))
+	for _, q := range f.cases {
+		t.Logf("%s %q relevant=%v id_control=%t", q.name, q.query, q.relevant, q.idControl)
+		for _, mode := range retrievalModes {
+			got, err := f.retrieve(q, mode)
+			if err != nil {
+				t.Fatalf("%s/%s: %v", q.name, mode, err)
+			}
+			t.Logf("  %s top%d=%v", mode, recallCutoff, got[:min(recallCutoff, len(got))])
+			if !q.idControl {
+				m := totals[mode]
+				m.add(got, q.relevant)
+				totals[mode] = m
+			}
+		}
+	}
+	for _, mode := range retrievalModes {
+		m := totals[mode]
+		s := m.summary()
+		t.Logf("%s Recall@1=%.4f Recall@3=%.4f MRR@3=%.4f false-results@3=%d/%d (%.4f) false-answers=%d/%d (%.4f) answerable=%d",
+			mode, s.recall1, s.recall3, s.mrr3, m.falseResults, m.returned, s.falseResults3,
+			m.falseAnswers, m.unanswered, s.falseAnswers, m.answerable)
+	}
+}
+
+func BenchmarkRetrievalEvaluation(b *testing.B) {
+	f := newRetrievalFixture(b)
+	for _, mode := range retrievalModes {
+		b.Run(string(mode), func(b *testing.B) {
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				q := f.cases[i%len(f.cases)]
+				if _, err := f.retrieve(q, mode); err != nil {
+					b.Fatalf("%s: %v", q.name, err)
+				}
+				i++
+			}
+		})
+	}
+}
