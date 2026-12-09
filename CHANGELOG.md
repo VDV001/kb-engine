@@ -22,6 +22,7 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 ### Added
 
 - `kbengine-mcp --runlog-metadata-only` сохраняет метаданные вызовов без аргументов (#819).
+- CI на LocalStack проверяет восстановление конкретной версии каталога и чтение восстановленных данных через KB (#812).
 
 ## [0.51.5] — 2026-12-09
 
