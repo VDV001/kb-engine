@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 
@@ -228,6 +229,13 @@ func writeAtomic(root *os.Root, path string, data []byte) error {
 	}
 	if err := dirRoot.Rename(tmpName, filepath.Base(path)); err != nil {
 		return err
+	}
+	// ponytail: Windows FlushFileBuffers requires write access, which the
+	// directory handle from Root.Open does not have. The file is synced above;
+	// persisting the rename across power loss needs a Windows-specific solution
+	// that also preserves handle-relative path confinement.
+	if runtime.GOOS == "windows" {
+		return nil
 	}
 	// Sync каталога: без него после сбоя питания rename мог не дойти до
 	// диска, и подтвержденная запись вернулась бы к старой версии.

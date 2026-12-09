@@ -1,13 +1,169 @@
 package filebackup_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/filebackup"
 )
+
+func TestSnapshot_rotationKeepsNewestAcrossBurstWithinOneSecond(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document.json")
+	for i := range 24 {
+		write(t, path, fmt.Sprintf("revision %02d", i))
+		if err := filebackup.Snapshot(path, at(0), 10); err != nil {
+			t.Fatalf("snapshot %d: %v", i, err)
+		}
+	}
+
+	var got []string
+	for _, file := range backupsOf(t, path) {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, string(content))
+	}
+	slices.Sort(got)
+	var want []string
+	for i := 14; i < 24; i++ {
+		want = append(want, fmt.Sprintf("revision %02d", i))
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("retained revisions = %q, want %q", got, want)
+	}
+}
+
+func TestSnapshot_rotationDoesNotMatchSiblingPrefix(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "document.json")
+	sibling := filepath.Join(dir, "document.archive.json")
+	write(t, sibling, "archive revision")
+	if err := filebackup.Snapshot(sibling, at(0), 1); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "document revision")
+	if err := filebackup.Snapshot(path, at(0), 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := filebackup.Snapshot(path, at(1), 1); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(backupsOf(t, sibling)); got != 1 {
+		t.Fatalf("archive retained %d copies, want 1", got)
+	}
+	latest := filepath.Join(dir, filebackup.DirName, "document.2026-07-30T12-00-01Z.json")
+	if _, err := os.Stat(latest); err != nil {
+		t.Fatalf("latest document backup: %v", err)
+	}
+}
+
+func TestSnapshot_preservesOccupiedNameAndStillRotates(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "document.json")
+	backupDir := filepath.Join(dir, filebackup.DirName)
+	occupied := filepath.Join(backupDir, "document.2026-07-30T12-00-00Z.json")
+	if err := os.MkdirAll(occupied, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(occupied, "foreign.txt"), "keep this")
+	write(t, path, "before")
+	if err := filebackup.Snapshot(path, at(0), 1); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "after")
+	if err := filebackup.Snapshot(path, at(0), 1); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := os.Stat(filepath.Join(backupDir, "document.2026-07-30T12-00-00Z~1.json")); !os.IsNotExist(err) {
+		t.Errorf("older snapshot should be pruned, stat error: %v", err)
+	}
+	for path, want := range map[string]string{
+		filepath.Join(occupied, "foreign.txt"):                           "keep this",
+		filepath.Join(backupDir, "document.2026-07-30T12-00-00Z~2.json"): "after",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != want {
+			t.Errorf("%s = %q, %v, want %q", filepath.Base(path), got, err, want)
+		}
+	}
+}
+
+func TestSnapshot_concurrentRotationKeepsRequestedCount(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "document.json")
+	write(t, path, "original")
+	const writers = 8
+
+	var ready, done sync.WaitGroup
+	ready.Add(writers)
+	results := make(chan error, writers)
+	for range writers {
+		done.Go(func() {
+			results <- filebackup.Snapshot(path, func() time.Time {
+				ready.Done()
+				ready.Wait()
+				return at(0)()
+			}, 3)
+		})
+	}
+	done.Wait()
+	close(results)
+	for err := range results {
+		if err != nil {
+			t.Errorf("snapshot: %v", err)
+		}
+	}
+	if got := len(backupsOf(t, path)); got != 3 {
+		t.Errorf("retained %d snapshots, want 3", got)
+	}
+}
+
+func TestSnapshot_failedCopyDoesNotDisplaceEarlierBackup(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "document.json")
+	write(t, path, "first")
+	if err := filebackup.Snapshot(path, at(0), 2); err != nil {
+		t.Fatal(err)
+	}
+	saved := filepath.Join(dir, "saved.json")
+	if err := os.Rename(path, saved); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := filebackup.Snapshot(path, at(1), 2); err == nil {
+		t.Fatal("copying a directory unexpectedly succeeded")
+	}
+	if err := os.Rename(path, filepath.Join(dir, "directory")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(saved, path); err != nil {
+		t.Fatal(err)
+	}
+	write(t, path, "second")
+	if err := filebackup.Snapshot(path, at(2), 2); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, name := range backupsOf(t, path) {
+		raw, err := os.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, string(raw))
+	}
+	if want := []string{"first", "second"}; !slices.Equal(got, want) {
+		t.Errorf("retained %q, want %q", got, want)
+	}
+}
 
 func write(t *testing.T, path, content string) {
 	t.Helper()
@@ -165,6 +321,10 @@ func TestSnapshot_copyIsExactAndPrivate(t *testing.T) {
 	}
 	if string(got) != content {
 		t.Errorf("backup holds %q, want %q", got, content)
+	}
+	// Windows FileInfo does not expose a POSIX permission mask.
+	if runtime.GOOS == "windows" {
+		return
 	}
 	info, err := os.Stat(found[0])
 	if err != nil {

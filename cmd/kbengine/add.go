@@ -5,11 +5,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/botinbox"
 	"github.com/daniil/kb-engine/internal/adapter/catalogjson"
+	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/ingest"
 )
@@ -62,12 +64,6 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	cat, err := catalogjson.Load(*catalogPath)
-	if err != nil {
-		fmt.Fprintf(stderr, "add: %v\n", err)
-		return 1
-	}
-
 	// Планировщик выбирается тем, чем запись опознается: файлом или адресом.
 	// Дедуп у них разный, и подменить один другим значило бы пропустить повтор.
 	plan := ingest.PlanArtefacts
@@ -76,7 +72,26 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		plan = ingest.Plan
 		identity = *url
 	}
-	added, rep, err := plan(cat, []domain.EntryParams{params}, time.Now())
+	var added []domain.Entry
+	var rep ingest.Report
+	// Назначение ID и дедуп должны видеть все записи предыдущего add.
+	// ponytail: общая граница только для add на Unix и Windows. Пока
+	// set, inbox и миграции пишут отдельно, нужен общий дисковый Update (#815).
+	err = withLocalCatalogPath(*catalogPath, func(path string) error {
+		cat, err := catalogjson.Load(path)
+		if err != nil {
+			return err
+		}
+		added, rep, err = plan(cat, []domain.EntryParams{params}, time.Now())
+		if err != nil || len(added) == 0 {
+			return err
+		}
+		return catalogjson.AppendEntries(path, added)
+	})
+	if rep.CategoriesUnchecked {
+		// Правило 11: инструмент обязан называть, чего он НЕ проверил.
+		fmt.Fprintln(stdout, "add: категорию не проверял — каталог не объявляет ни одной в meta.categories")
+	}
 	if err != nil {
 		if undeclared, ok := errors.AsType[*ingest.UndeclaredCategoryError](err); ok {
 			fmt.Fprintf(stderr, "add: %v\n", categoryRefusal(undeclared))
@@ -85,22 +100,24 @@ func runAdd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "add: %v\n", err)
 		return 1
 	}
-	if rep.CategoriesUnchecked {
-		// Правило 11: инструмент обязан называть, чего он НЕ проверил.
-		fmt.Fprintln(stdout, "add: категорию не проверял — каталог не объявляет ни одной в meta.categories")
-	}
 	if rep.Added == 0 {
 		// Not an error and not a success: the entry is already in the catalog,
 		// and saying so beats both a silent zero and a failure exit code.
 		fmt.Fprintf(stdout, "add: %s is already in the catalog — nothing added\n", identity)
 		return 0
 	}
-	if err := catalogjson.AppendEntries(*catalogPath, added); err != nil {
-		fmt.Fprintf(stderr, "add: %v\n", err)
-		return 1
-	}
 	fmt.Fprintf(stdout, "added id=%d %q\n", added[0].ID(), added[0].Title())
 	return 0
+}
+
+// withLocalCatalogPath uses the same target for the lock and the atomic rename.
+// A link to the catalog is preserved while its target is updated.
+func withLocalCatalogPath(path string, write func(string) error) error {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return err
+	}
+	return filelock.With(target, func() error { return write(target) })
 }
 
 // categoryRefusal turns the use case's refusal into a sentence that says what to

@@ -109,7 +109,7 @@
       "layer": "commands",
       "kind": "service",
       "sources": [
-        "cmd/kbengine/add.go:33"
+        "cmd/kbengine/add.go:35"
       ]
     },
     {
@@ -489,7 +489,7 @@
       "layer": "adapters",
       "kind": "service",
       "sources": [
-        "internal/adapter/filebackup/filebackup.go:37"
+        "internal/adapter/filebackup/filebackup.go:49"
       ]
     },
     {
@@ -1416,8 +1416,8 @@
           "from": "ad-financejsonl",
           "to": "ad-filebackup",
           "call": "filebackup.Snapshot(path, now, backupsKept)",
-          "detail": "internal/adapter/financejsonl/store.go:218 — копия кладется в поддиректорию .backup рядом с файлом (filebackup.DirName), глубина ограничена backupsKept; отсутствие исходника не ошибка. Проверено рантаймом: после трех записей в .backup лежат три снимка — internal/adapter/filebackup/filebackup.go:37",
-          "source": "internal/adapter/filebackup/filebackup.go:37",
+          "detail": "internal/adapter/financejsonl/store.go:218 — копия кладется в поддиректорию .backup рядом с файлом (filebackup.DirName), глубина ограничена backupsKept; отсутствие исходника не ошибка. Проверено рантаймом: после трех записей в .backup лежат три снимка — internal/adapter/filebackup/filebackup.go:49",
+          "source": "internal/adapter/filebackup/filebackup.go:49",
           "unverified": false
         },
         {
@@ -1806,8 +1806,8 @@
           "from": "owner",
           "to": "cmd-add",
           "call": "kbengine add --catalog … --file … --title …",
-          "detail": "cmd/kbengine/add.go:33; запись без файла отвергается — до этой команды движок умел добавлять только бот-инбокс, и три стандарта существовали файлами, отсутствуя в каталоге",
-          "source": "cmd/kbengine/add.go:33",
+          "detail": "cmd/kbengine/add.go:35; запись без файла отвергается — до этой команды движок умел добавлять только бот-инбокс, и три стандарта существовали файлами, отсутствуя в каталоге",
+          "source": "cmd/kbengine/add.go:35",
           "unverified": false,
           "symbol": "runAdd"
         },
@@ -1816,8 +1816,8 @@
           "from": "cmd-add",
           "to": "dom-entry",
           "call": "artefactParams — конструкторы домена",
-          "detail": "cmd/kbengine/add.go:55 — artefactParams строит поля через конструкторы домена ДО того, как каталог прочитан: негодная категория, вердикт или lifecycle останавливают команду раньше чтения файла. Существование файла проверяется еще раньше — checkArtefactExists (add.go:203), и только когда файл дан: у чужой статьи идентичность адрес",
-          "source": "cmd/kbengine/add.go:55",
+          "detail": "cmd/kbengine/add.go:57 — artefactParams строит поля через конструкторы домена ДО того, как каталог прочитан: негодная категория, вердикт или lifecycle останавливают команду раньше чтения файла. Существование файла проверяется еще раньше — checkArtefactExists (add.go:203), и только когда файл дан: у чужой статьи идентичность адрес",
+          "source": "cmd/kbengine/add.go:57",
           "unverified": false,
           "symbol": "artefactParams"
         },
@@ -1826,7 +1826,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.Load(catalogPath)",
-          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:353",
+          "detail": "cmd/kbengine/add.go:81 — internal/adapter/catalogjson/catalog.go:384. Команда читает каталог под тем же замком, который удерживает при планировании и записи.",
           "source": "internal/adapter/catalogjson/catalog.go:384",
           "unverified": false
         },
@@ -1835,7 +1835,7 @@
           "from": "cmd-add",
           "to": "uc-ingest",
           "call": "ingest.PlanArtefacts(cat, params, time.Now())",
-          "detail": "cmd/kbengine/add.go:79 строит план и отчет: планировщик выбирается идентичностью записи (файл → PlanArtefacts, адрес → Plan), дедуп происходит здесь, а не при записи — internal/usecase/ingest/artefact.go:20",
+          "detail": "cmd/kbengine/add.go:85 строит план и отчет: планировщик выбирается идентичностью записи (файл → PlanArtefacts, адрес → Plan), дедуп происходит здесь, а не при записи — internal/usecase/ingest/artefact.go:20",
           "source": "internal/usecase/ingest/artefact.go:20",
           "unverified": false
         },
@@ -1853,7 +1853,7 @@
           "from": "cmd-add",
           "to": "ad-catalogjson",
           "call": "catalogjson.AppendEntries(catalogPath, added)",
-          "detail": "cmd/kbengine/add.go:115; функция раньше не писала file и version — у бот-инбокса их нет, поэтому дефект жил незамеченным и сломал дедуп на первом же прогоне add — internal/adapter/catalogjson/write.go:56",
+          "detail": "cmd/kbengine/add.go:89 — internal/adapter/catalogjson/write.go:56. Команда удерживает замок от чтения и планирования до AppendEntries, которое пишет в тот же файл. Обновление сохраняет поля file и version и делает снимок до замены каталога",
           "source": "internal/adapter/catalogjson/write.go:56",
           "unverified": false
         }
@@ -3546,8 +3546,8 @@
           "to": "f-catalog",
           "call": "копия рядом, глубина 10",
           "symbol": "prune",
-          "source": "internal/adapter/filebackup/filebackup.go:120",
-          "detail": "internal/adapter/filebackup/filebackup.go:120 — та же глубина, что у журнала и книги; старые снимки чистятся тем же проходом"
+          "source": "internal/adapter/filebackup/filebackup.go:204",
+          "detail": "internal/adapter/filebackup/filebackup.go:204 — ротация хранит последние десять снимков этого файла; внутри секунды номер сравнивается как число"
         }
       ]
     },
