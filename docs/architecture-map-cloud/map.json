@@ -842,8 +842,8 @@
      "from": "srv-metrics",
      "to": "prometheus",
      "call": "kbengine_catalog_entries доезжает в хранилище",
-     "detail": "internal/adapter/httpapi/metrics.go:182 печатает число записей. Каталог читается на КАЖДЫЙ опрос, а не кэшируется: одно чтение стоит десятки миллисекунд, опрос идет раз в несколько секунд — зато число всегда настоящее, а не то, каким было при старте",
-     "source": "internal/adapter/httpapi/metrics.go:191",
+     "detail": "internal/adapter/httpapi/metrics.go:214 печатает число записей. Каждый опрос запрашивает каталог у загрузчика. При сбое объектного хранилища загрузчик может вернуть последний подтвержденный снимок. Его состояние и время последнего подтверждения публикуются в том же ответе",
+     "source": "internal/adapter/httpapi/metrics.go:214",
      "symbol": "kbengine_catalog_entries",
      "unverified": false
     },

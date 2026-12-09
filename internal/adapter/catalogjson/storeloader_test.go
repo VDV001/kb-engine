@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/blob"
@@ -107,6 +107,20 @@ func TestStoreLoaderMissingCatalogIsAnError(t *testing.T) {
 	}
 }
 
+func TestStoreLoaderFailedFirstReadIsNotAStaleFallback(t *testing.T) {
+	transient := errors.New("synthetic S3 503")
+	store := &flakyStore{Store: newCountingStore(t)}
+	store.err.Store(&transient)
+	loader := catalogjson.NewStoreLoader(t.Context(), store, catalogKey)
+	got, state, err := loader.LoadWithFreshness()
+	if got != nil || !errors.Is(err, transient) {
+		t.Fatalf("first read: catalog=%v err=%v", got, err)
+	}
+	if state != (catalogjson.Freshness{}) {
+		t.Fatalf("initial failure status: %+v", state)
+	}
+}
+
 // Битая новая версия — ошибка, а не тихий показ прежней: иначе правка,
 // сломавшая каталог, выглядела бы как правка, которая не дошла.
 func TestStoreLoaderBrokenNewVersionIsAnError(t *testing.T) {
@@ -190,31 +204,69 @@ func TestStoreLoaderServesTheCachedCatalogOnATransientError(t *testing.T) {
 // Пока условный GET идет, остальные запросы ждут его результат, а не
 // становятся в очередь со своими: шесть вызовов страницы — один GET.
 func TestStoreLoaderSharesOneInFlightRead(t *testing.T) {
-	base := newCountingStore(t)
-	if _, err := base.Put(context.Background(), catalogKey, []byte(catalogOf("A")), ""); err != nil {
-		t.Fatal(err)
-	}
-	g := &gatedStore{Store: base, gate: make(chan struct{})}
-	l := catalogjson.NewStoreLoader(context.Background(), g, catalogKey)
-	const n = 16
-	var entered atomic.Int64
-	var wg sync.WaitGroup
-	for range n {
-		wg.Go(func() {
-			entered.Add(1)
-			if c, err := l.Load(); err != nil || c.Len() != 1 {
-				t.Errorf("Load: %v", err)
-			}
+	for _, scenario := range []struct {
+		name     string
+		failRead bool
+	}{
+		{name: "fresh"},
+		{name: "stale", failRead: true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				base := newCountingStore(t)
+				if _, err := base.Put(t.Context(), catalogKey, []byte(catalogOf("A")), ""); err != nil {
+					t.Fatal(err)
+				}
+				upstream := &flakyStore{Store: base}
+				g := &gatedStore{Store: upstream}
+				l := catalogjson.NewStoreLoader(t.Context(), g, catalogKey)
+				var lastConfirmed time.Time
+				if scenario.failRead {
+					_, state, err := l.LoadWithFreshness()
+					if err != nil {
+						t.Fatal(err)
+					}
+					lastConfirmed = state.LastConfirmed
+					transient := errors.New("synthetic S3 503")
+					upstream.err.Store(&transient)
+					g.calls.Store(0)
+				}
+				g.gate = make(chan struct{})
+				const n = 16
+				var wg sync.WaitGroup
+				for range n {
+					wg.Go(func() {
+						c, state, err := l.LoadWithFreshness()
+						if err != nil || c.Len() != 1 {
+							t.Errorf("LoadWithFreshness: %v", err)
+						}
+						if scenario.failRead && (!state.Degraded || state.LastConfirmed != lastConfirmed || state.StaleReads != 1) {
+							t.Errorf("stale status: %+v", state)
+						}
+						if !scenario.failRead && (state.Degraded || state.LastConfirmed.IsZero() || state.StaleReads != 0) {
+							t.Errorf("fresh status: %+v", state)
+						}
+					})
+				}
+				synctest.Wait()
+				close(g.gate)
+				wg.Wait()
+				if c := g.calls.Load(); c != 1 {
+					t.Fatalf("%d reads for %d concurrent loads, want 1", c, n)
+				}
+				if scenario.failRead {
+					upstream.err.Store(nil)
+					time.Sleep(time.Second) // advances the synctest clock
+					_, state, err := l.LoadWithFreshness()
+					if err != nil {
+						t.Fatal(err)
+					}
+					if state.Degraded || !state.LastConfirmed.After(lastConfirmed) || state.StaleReads != 1 {
+						t.Fatalf("recovered status: %+v", state)
+					}
+				}
+			})
 		})
-	}
-	for entered.Load() < n {
-		runtime.Gosched()
-	}
-	time.Sleep(50 * time.Millisecond) // все вошли в Load и ждут
-	close(g.gate)
-	wg.Wait()
-	if c := g.calls.Load(); c != 1 {
-		t.Fatalf("%d reads for %d concurrent loads, want 1", c, n)
 	}
 }
 
@@ -227,6 +279,8 @@ type gatedStore struct {
 
 func (g *gatedStore) GetIfChanged(ctx context.Context, key, etag string) (blob.Object, error) {
 	g.calls.Add(1)
-	<-g.gate
+	if g.gate != nil {
+		<-g.gate
+	}
 	return g.Store.GetIfChanged(ctx, key, etag)
 }

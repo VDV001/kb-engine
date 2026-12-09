@@ -3433,8 +3433,8 @@
           "to": "uc-query",
           "call": "writeCatalogMetrics(w, q)",
           "symbol": "writeCatalogMetrics",
-          "source": "internal/adapter/httpapi/metrics.go:166",
-          "detail": "internal/adapter/httpapi/metrics.go:166 отдает размер каталога и число нечитаемых записей; catalog_readable — отдельная метрика, а не молчание"
+          "source": "internal/adapter/httpapi/metrics.go:188",
+          "detail": "internal/adapter/httpapi/metrics.go:188 отдает размер каталога и число нечитаемых записей; catalog_readable — отдельная метрика, а не молчание"
         },
         {
           "n": 5,
@@ -3442,8 +3442,8 @@
           "to": "ext-scraper",
           "call": "текст в формате Prometheus",
           "symbol": "handleMetrics",
-          "source": "internal/adapter/httpapi/metrics.go:156",
-          "detail": "internal/adapter/httpapi/metrics.go:147 — версия сборки, счетчик по маршруту и коду, гистограмма длительности"
+          "source": "internal/adapter/httpapi/metrics.go:173",
+          "detail": "internal/adapter/httpapi/metrics.go:173 — версия сборки, счетчик по маршруту и коду, гистограмма длительности"
         }
       ]
     },
@@ -4383,8 +4383,8 @@
           "from": "adp-httpapi-portrait",
           "to": "f-portrait-bucket",
           "call": "Put с ifMatch",
-          "detail": "cmd/kbengine/serve_store.go:179 — Чужая версия — blob.ErrConflict и 412",
-          "source": "cmd/kbengine/serve_store.go:179",
+          "detail": "cmd/kbengine/serve_store.go:195 — Чужая версия — blob.ErrConflict и 412",
+          "source": "cmd/kbengine/serve_store.go:195",
           "symbol": "Put",
           "unverified": false
         },

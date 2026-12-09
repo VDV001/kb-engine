@@ -3,14 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/daniil/kb-engine/internal/adapter/blob"
 	"github.com/daniil/kb-engine/internal/adapter/blob/blobfs"
 )
 
@@ -179,5 +182,145 @@ func TestFileTokenRereadsAChangedFile(t *testing.T) {
 	}
 	if _, err := src.Token(context.Background()); err == nil {
 		t.Fatal("a token file readable by others was accepted")
+	}
+}
+
+type flakyCatalogStore struct {
+	blob.Store
+	readErr error
+}
+
+func (s *flakyCatalogStore) GetIfChanged(ctx context.Context, key, etag string) (blob.Object, error) {
+	if s.readErr != nil {
+		return blob.Object{}, s.readErr
+	}
+	return s.Store.GetIfChanged(ctx, key, etag)
+}
+
+func TestServeFromStoreCatalogFreshness(t *testing.T) {
+	ctx := t.Context()
+	store, err := blobfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "kb/_data/catalog.json"
+	var etag string
+	put := func(data string) {
+		t.Helper()
+		next, err := store.Put(ctx, key, []byte(data), etag)
+		if err != nil {
+			t.Fatal(err)
+		}
+		etag = next
+	}
+	put(`{"entries":[]}`)
+	flaky := &flakyCatalogStore{Store: store}
+	src, err := storeCatalogSource(ctx, flaky, key, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := buildServeHandlerFrom(src, "", "", "", "", "", "", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lastConfirmed int64
+	check := func(readable, degraded, stale string, confirmed bool) {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, http.MethodGet, "/metrics", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("metrics status = %d", rec.Code)
+		}
+		metrics := make(map[string]string)
+		for line := range strings.SplitSeq(rec.Body.String(), "\n") {
+			name, value, ok := strings.Cut(line, " ")
+			if ok && strings.HasPrefix(name, "kbengine_catalog_") {
+				metrics[name] = value
+			}
+		}
+		for name, want := range map[string]string{
+			"kbengine_catalog_readable":          readable,
+			"kbengine_catalog_degraded":          degraded,
+			"kbengine_catalog_stale_reads_total": stale,
+		} {
+			if got := metrics[name]; got != want {
+				t.Errorf("%s = %q, want %q", name, got, want)
+			}
+		}
+		timestamp, err := strconv.ParseInt(metrics["kbengine_catalog_last_confirmed_timestamp_seconds"], 10, 64)
+		if err != nil || timestamp <= 0 {
+			t.Fatalf("invalid confirmation timestamp: %q", metrics["kbengine_catalog_last_confirmed_timestamp_seconds"])
+		}
+		if !confirmed && timestamp != lastConfirmed || confirmed && timestamp < lastConfirmed {
+			t.Errorf("last confirmation = %d, previous = %d, read confirmed = %t", timestamp, lastConfirmed, confirmed)
+		}
+		lastConfirmed = timestamp
+	}
+
+	check("1", "0", "0", true)
+	flaky.readErr = errors.New("synthetic S3 503")
+	check("1", "1", "1", false)
+	flaky.readErr = nil
+	check("1", "0", "1", true) // conditional 304
+	flaky.readErr = errors.New("synthetic S3 503")
+	check("1", "1", "2", false)
+	flaky.readErr = nil
+	put(`{"entries": []}`)
+	check("1", "0", "2", true) // new 200
+	put(`{"entries":[`)
+	check("0", "0", "2", false)
+	flaky.readErr = blob.ErrNotFound
+	check("0", "0", "2", false)
+}
+
+type catalogScrapeRecorder struct {
+	*httptest.ResponseRecorder
+	onReadable func()
+}
+
+func (w *catalogScrapeRecorder) Write(p []byte) (int, error) {
+	if string(p) == "kbengine_catalog_readable 1\n" && w.onReadable != nil {
+		f := w.onReadable
+		w.onReadable = nil
+		f()
+	}
+	return w.ResponseRecorder.Write(p)
+}
+
+func TestCatalogScrapeKeepsItsReadOutcome(t *testing.T) {
+	ctx := t.Context()
+	base, err := blobfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "kb/_data/catalog.json"
+	if _, err := base.Put(ctx, key, []byte(`{"entries":[]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	upstream := &flakyCatalogStore{Store: base}
+	src, err := storeCatalogSource(ctx, upstream, key, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h, err := buildServeHandlerFrom(src, "", "", "", "", "", "", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	upstream.readErr = errors.New("synthetic S3 503")
+	w := &catalogScrapeRecorder{ResponseRecorder: httptest.NewRecorder(), onReadable: func() {
+		upstream.readErr = nil
+		if _, err := src.loader.Load(); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	h.ServeHTTP(w, httptest.NewRequestWithContext(ctx, http.MethodGet, "/metrics", nil))
+	body := w.Body.String()
+	if !strings.Contains(body, "kbengine_catalog_degraded 1\n") {
+		for line := range strings.SplitSeq(body, "\n") {
+			if strings.HasPrefix(line, "kbengine_catalog_") {
+				t.Log(line)
+			}
+		}
+		t.Fatal("scrape that served stale stats reported the subsequent 304")
 	}
 }
