@@ -8,13 +8,13 @@ const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('
 
 function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null, reserve = vi.fn(async value => ({
   '101,15': '50.58', '1 000,01 ₽': '500.01', '130': '65', '0': '0',
-})[value] ?? '')) {
+})[value] ?? ''), saveCost = vi.fn(async () => {})) {
   document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
-  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', handoff + '\n' + calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1)
+  const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', 'shSaveCost', handoff + '\n' + calculator + '\nreturn shUnitEconomicsCard')
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1, saveCost)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -27,7 +27,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const submit = () => select('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  return { calculate, edit, product, render, select, shop, submit }
+  return { calculate, edit, product, render, saveCost, select, shop, submit }
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
@@ -83,6 +83,62 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(source('commission')).toBe('Вручную')
     expect(render().elements.commission.value).toBe('0')
     expect(source('commission')).toBe('Вручную')
+  })
+
+  it('пустая правка не скрывает сохранённую себестоимость и сохраняет ручной ноль', () => {
+    const { edit, product, render, select, shop } = setup()
+    shop.v.source = 'ozon'
+    render()
+    edit('cost', '')
+    const cost = select('[name="cost"]')
+    expect(cost.value).toBe('')
+    cost.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(cost.value).toBe('350')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toBe('Локальная себестоимость DVK')
+
+    edit('cost', '0')
+    product.money.unitCost = 400
+    expect(render().elements.cost.value).toBe('0')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toBe('Вручную')
+
+    edit('cost', ' ')
+    product.money.unitCost = 450
+    expect(render().elements.cost.value).toBe('450')
+  })
+
+  it('сохраняет вручную введённую себестоимость без повторной записи автоподстановки', async () => {
+    const { edit, render, saveCost, select, shop } = setup()
+    shop.v.source = 'ozon'
+    render()
+    edit('cost', '')
+    select('[name="cost"]').dispatchEvent(new Event('change', { bubbles: true }))
+    expect(select('[name="cost"]').value).toBe('350')
+    expect(select('[data-sh-unit-save-cost]').disabled).toBe(true)
+    select('[data-sh-unit-save-cost]').click()
+    expect(saveCost).not.toHaveBeenCalled()
+
+    edit('cost', '0')
+    expect(select('[data-sh-unit-save-cost]').disabled).toBe(false)
+    select('[data-sh-unit-save-cost]').click()
+    expect(saveCost).toHaveBeenCalledWith('ozon:test', 'a', '0', expect.any(Function))
+    await Promise.resolve()
+  })
+
+  it('не подставляет себестоимость в активное пустое поле после фонового ответа', async () => {
+    let finish
+    const reserve = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const { edit, render, select } = setup(undefined, null, reserve)
+    render()
+    edit('logistics', '200')
+    const cost = select('[name="cost"]')
+    cost.focus()
+    edit('cost', '')
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    finish('100')
+    await vi.waitFor(() => expect(select('[name="returns"]').value).toBe('100'))
+    expect(cost.value).toBe('')
+    cost.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(cost.value).toBe('350')
   })
 
   it('считает резерв от текущей прямой логистики и оставляет факт возвратов справкой', async () => {

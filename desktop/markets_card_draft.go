@@ -87,16 +87,7 @@ func (a *App) MarketsDraftResearch(sku, niche, query string) (marketDraftResearc
 			return markets.DraftResearchSource{}, err
 		}
 		mcp := mpstats.MCP{URL: a.settings.mcpBase(), Token: client.Token}
-		return markets.DraftResearchSource{
-			Card: func(ctx context.Context, id int64) (markets.DraftReference, error) {
-				card, err := a.settings.mpstatsCard(ctx, mcp, connID, id, false)
-				return markets.DraftReference{Title: card.Name, Niche: card.Niche, Brand: card.Brand,
-					Seller: card.Seller, Photos: card.Photos}, err
-			},
-			NicheProducts: func(ctx context.Context, path string) ([]markets.NicheProduct, error) {
-				return a.settings.readNicheProducts(ctx, mcp, connID, path, false)
-			},
-		}, nil
+		return a.settings.draftResearchSource(mcp, connID), nil
 	})
 	result := marketDraftResearch{Niche: research.Niche, Note: research.Note}
 	if research.Items != nil {
@@ -107,4 +98,25 @@ func (a *App) MarketsDraftResearch(sku, niche, query string) (marketDraftResearc
 		}
 	}
 	return result, err
+}
+
+// draftResearchSource keeps the desktop reader behind the use case's source contract.
+func (f *folderSettings) draftResearchSource(mcp mpstats.MCP, connID string) markets.DraftResearchSource {
+	return markets.DraftResearchSource{
+		Card: func(ctx context.Context, id int64) (markets.DraftReference, error) {
+			card, cached := f.cachedMPStatsCard(connID, id)
+			if !cached {
+				var err error
+				card, err = mcp.Card(ctx, id)
+				if err != nil {
+					return markets.DraftReference{}, errors.New(mpstatsMessage(err))
+				}
+			}
+			return markets.DraftReference{Title: card.Name, Niche: card.Niche, Brand: card.Brand,
+				Seller: card.Seller, Photos: card.Photos}, nil
+		},
+		NicheProducts: func(ctx context.Context, path string) ([]markets.NicheProduct, error) {
+			return f.readNicheProducts(ctx, mcp, connID, path, false)
+		},
+	}
 }

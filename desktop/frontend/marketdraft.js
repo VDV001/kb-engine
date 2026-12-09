@@ -10,7 +10,7 @@ function draftAnalogFacts(analog) {
   return [
     ["Бренд", analog.brand], ["Продавец", analog.seller], ["Ниша MPStats", analog.niche],
     ["Цена", analog.price > 0 ? `${analog.price.toLocaleString("ru-RU")} ₽` : ""],
-    ["Фото", Number.isInteger(analog.photos) ? String(analog.photos) : ""],
+    ["Фото", Number.isInteger(analog.photos) && analog.photos > 0 ? String(analog.photos) : ""],
   ].filter(([, value]) => value).map(([label, value]) => `${label}: ${value}`).join(" · ");
 }
 
@@ -27,7 +27,7 @@ function draftAnalogData(item, niche, previous = {}) {
     seller: clean(item.seller) || previous.seller || "",
     niche: clean(niche) || previous.niche || "",
     price: Number.isFinite(item.price) && item.price > 0 ? item.price : previous.price,
-    photos: Number.isInteger(item.photos) && item.photos >= 0 ? item.photos : previous.photos,
+    photos: Number.isInteger(item.photos) && item.photos > 0 ? item.photos : previous.photos,
   };
 }
 
@@ -140,8 +140,19 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       link.dataset.openUrl = ozonCardURL(analog.sku);
       link.textContent = analog.title;
       const facts = draftAnalogFacts(analog);
-      item.append(link, ` · SKU: ${analog.sku} · ${facts ? "MPStats · " + facts : "Сохранена ссылка. Можно дополнить данными из поиска аналогов."}`);
+      item.dataset.draftAnalogSku = analog.sku;
+      const detail = analog.source === "ozon" ? "Сохранена ссылка." : facts ? "MPStats · " + facts : "Данные из MPStats.";
+      item.append(link, ` · SKU: ${analog.sku} · ${detail}`);
       if (analog.note) item.append(` · ${analog.note}`);
+      if (analog.source === "ozon") {
+        const lookup = doc.createElement("button");
+        lookup.type = "button";
+        lookup.className = "btn";
+        lookup.dataset.draftAnalogLookup = "";
+        lookup.textContent = "Найти данные в MPStats";
+        lookup.addEventListener("click", () => lookupSavedAnalog(analog.sku));
+        item.append(lookup);
+      }
       return item;
     });
     savedAnalogsList.replaceChildren(...rows);
@@ -234,15 +245,18 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   });
   importPreview.querySelector("#mk-draft-import-cancel").addEventListener("click", closeImportPreview);
 
-  confirmImport.addEventListener("click", () => {
+  confirmImport.addEventListener("click", async () => {
     if (!importPreview.open || !pendingSKU) return;
-    const next = draftUpsertAnalog(sources, { sku: pendingSKU, source: "ozon" });
-    if (next === sources) {
-      previewStatus.textContent = `Ozon SKU ${pendingSKU} уже есть в источниках.`;
-      confirmImport.disabled = true;
-    } else if (applySources(next, { status: previewStatus, persist: true })) {
-      closeImportPreview();
-      onImported?.();
+    const sku = pendingSKU;
+    const next = draftUpsertAnalog(sources, { sku, source: "ozon" });
+    const added = next !== sources;
+    if (added && !applySources(next, { status: previewStatus, persist: true })) return;
+    closeImportPreview();
+    const seq = importSeq;
+    const isCurrent = () => seq === importSeq;
+    if (await onImported?.(added, isCurrent) && isCurrent()) {
+      const saved = savedAnalogsList.querySelector(`[data-draft-analog-sku="${sku}"]`);
+      (saved?.querySelector("[data-draft-analog-lookup]") || saved?.querySelector(".lnk"))?.focus();
     }
   });
 
@@ -345,9 +359,9 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     save();
   });
 
-  function showResearch(rows, niche = "") {
+  function showResearch(rows) {
     analogs.replaceChildren();
-    for (const item of rows) {
+    for (const { item, niche } of rows) {
       const analog = draftAnalogData(item, niche);
       if (!analog) continue;
       const li = document.createElement("li"), link = document.createElement("button"), facts = document.createElement("small"), keep = document.createElement("button");
@@ -377,8 +391,9 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   const nichePicker = research.elements.nicheChoice;
   const nicheInput = research.elements.niche;
   const nicheSuggestions = find("#mk-draft-niche-paths");
-  let nichePaths = [];
+  let nichePaths, nichesPending;
   function renderNiches() {
+    if (!nichePaths) return;
     const query = nicheInput.value.trim().toLocaleLowerCase("ru");
     const words = query.split(/\s+/).filter(Boolean);
     const matches = nichePaths.filter(path => words.every(word => path.toLocaleLowerCase("ru").includes(word)));
@@ -387,24 +402,55 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     nichePicker.disabled = !matches.length;
     if (matches.includes(nicheInput.value)) nichePicker.value = nicheInput.value;
   }
+  function loadDraftNiches() {
+    if (nichePaths || nichesPending) return;
+    const note = find("#mk-draft-niches-note");
+    nichesPending = loadNiches().then(paths => {
+      nichePaths = paths;
+      nicheSuggestions.replaceChildren(...paths.map(path => new Option(path)));
+      renderNiches();
+      note.hidden = true;
+    }, () => {
+      note.textContent = "Список ниш сейчас недоступен. Можно указать путь вручную или искать по SKU аналога.";
+      note.hidden = false;
+    }).finally(() => { nichesPending = null; });
+  }
+  nicheInput.addEventListener("focus", loadDraftNiches);
+  nichePicker.addEventListener("focus", loadDraftNiches);
   nichePicker.addEventListener("change", () => {
     if (!nichePicker.value) return;
     nicheInput.value = nichePicker.value;
     nicheInput.dispatchEvent(new Event("input", { bubbles: true }));
   });
-  research.addEventListener("input", (event) => {
-    if (event.target === nichePicker) return;
-    if (event.target === nicheInput) renderNiches();
+  function resetResearch() {
     researchSeq++;
     researchBusy = false;
     research.querySelector('[type="submit"]').disabled = false;
     analogs.replaceChildren();
     researchStatus.textContent = "";
+  }
+  function lookupSavedAnalog(sku) {
+    const reference = research.elements.reference;
+    if (researchBusy && reference.value === sku && !nicheInput.value && !research.elements.query.value) return;
+    reference.value = sku;
+    nicheInput.value = research.elements.query.value = "";
+    renderNiches();
+    resetResearch();
+    reference.focus();
+    research.requestSubmit();
+  }
+  research.addEventListener("input", (event) => {
+    if (event.target === nichePicker) return;
+    if (event.target === nicheInput) renderNiches();
+    resetResearch();
   });
   research.addEventListener("submit", async (event) => {
     event.preventDefault();
     const app = native();
-    if (!app?.MarketsDraftResearch) return;
+    if (!app?.MarketsDraftResearch) {
+      researchStatus.textContent = "Поиск MPStats доступен в окне приложения.";
+      return;
+    }
     const reference = value(research, "reference"), sku = reference ? referenceSKU(reference) : "";
     const niche = value(research, "niche"), query = value(research, "query");
     if (reference && !sku) { researchStatus.textContent = "Укажите SKU или полную ссылку на товар ozon.ru."; return; }
@@ -413,24 +459,31 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     researchBusy = button.disabled = true;
     const request = JSON.stringify([sku, niche, query]);
     const previous = researchAccepted?.request === request ? researchAccepted : null;
-    showResearch(previous?.rows || [], previous?.niche);
+    showResearch(previous?.rows || []);
     researchStatus.textContent = "Читаю данные MPStats…";
     try {
       const result = await app.MarketsDraftResearch(sku, niche, query);
       if (seq !== researchSeq) return;
-      const fresh = Array.isArray(result?.items) ? result.items : [];
-      const combined = new Map(fresh.map(item => [item.sku, item]));
+      const currentNiche = result.niche || "";
+      const fresh = (Array.isArray(result.items) ? result.items : []).filter(item => {
+        const analog = draftAnalogData(item, currentNiche);
+        return analog && (analog.title !== `Ozon SKU ${analog.sku}` || draftAnalogFacts(analog));
+      });
+      const combined = new Map(fresh.map(item => [item.sku, { item, niche: currentNiche }]));
       if (result.note) {
-        for (const item of previous?.rows || []) {
-          if (!combined.has(item.sku)) combined.set(item.sku, item);
+        for (const row of previous?.rows || []) {
+          if (!combined.has(row.item.sku) && (!currentNiche || row.niche === currentNiche)) {
+            combined.set(row.item.sku, row);
+          }
         }
       }
       const rows = [...combined.values()].slice(0, 12);
-      researchAccepted = { request, rows, niche: result.niche || previous?.niche || "" };
-      showResearch(rows, researchAccepted.niche);
+      researchAccepted = { request, rows };
+      showResearch(rows);
       researchStatus.textContent = rows.length
         ? `Ниша: ${result.niche || "не указана"}. Показано ${rows.length}.${result.note ? " " + result.note : ""}${rows.length > fresh.length ? " Часть прежних результатов сохранена." : ""}`
-        : "В выборке товаров ниши совпадений нет. Попробуйте убрать часть слов.";
+        : (sku ? `MPStats не вернул сведения по SKU ${sku}.` : "В выборке товаров ниши совпадений нет. Попробуйте убрать часть слов.")
+          + (result.note ? " " + result.note : "");
     } catch (error) {
       if (seq !== researchSeq) return;
       const reason = error instanceof Error ? error.message : String(error);
@@ -440,21 +493,10 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
 
   return {
     previewAnalog,
-    async open() {
+    async open({ deferNiches = false } = {}) {
       const seq = ++openSeq;
       const app = native();
-      const nicheNote = find("#mk-draft-niches-note");
-      void loadNiches().then(paths => {
-        if (seq !== openSeq) return;
-        nichePaths = paths;
-        nicheSuggestions.replaceChildren(...paths.map(path => new Option(path)));
-        renderNiches();
-        nicheNote.hidden = true;
-      }, () => {
-        if (seq !== openSeq) return;
-        nicheNote.textContent = "Список ниш сейчас недоступен. Можно указать путь вручную или искать по SKU аналога.";
-        nicheNote.hidden = false;
-      });
+      if (!deferNiches) loadDraftNiches();
       const rows = app?.Connections ? await cabinets() : [];
       if (seq !== openSeq) return;
       const select = own.elements.cabinet, selected = select.value;
