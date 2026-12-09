@@ -40,14 +40,25 @@ def summarize(samples, duration):
     }
 
 
+def summarize_window(samples, start, finish):
+    observed = [(at, outcome, ms) for at, outcome, ms in samples if start <= at < finish]
+    report = summarize([(outcome, ms) for _, outcome, ms in observed], finish - start)
+    report["completed_in_window"] = dict(Counter(
+        outcome for at, outcome, ms in observed if ms is not None and at + ms / 1000 <= finish
+    ))
+    return report
+
+
 def phase_problem(phase, report):
     outcomes = report["outcomes"]
     if outcomes.get("generator_drop") or report["achieved_rps"] < 0.8 * RPS:
         return "generator missed its request-rate budget"
-    if phase == "replacement" and report["requests"] < 2:
-        return "too few requests observed during replacement"
+    completed = report.get("completed_in_window", {})
+    if phase == "replacement" and completed.get("ok", 0) < 2:
+        return "too few successful requests completed during replacement"
     if phase in ("negative", "negative_without_endpoints"):
-        failures = sum(outcomes.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
+        observed = completed if phase == "negative_without_endpoints" else outcomes
+        failures = sum(observed.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
         return None if failures >= 2 else "negative control did not observe a service outage"
     if outcomes.get("ok", 0) != report["requests"]:
         return "service errors during the healthy rollout"
@@ -148,28 +159,35 @@ def setup(context, report):
         sleep(0.5)
 
 
+def replacement_state(old, generation, state):
+    if state["observed_generation"] <= generation:
+        return "pending"
+    new_pods = [pod for pod in state["pods"] if pod["uid"] not in old]
+    if sum(pod["ready"] for pod in new_pods) == 2:
+        return "ready" if state["available"] == 2 else "settling"
+    return "replacing" if new_pods else "pending"
+
+
 def observe_replacement(context, baseline, snapshots):
     old = {pod["uid"] for pod in baseline["pods"] if pod["ready"]}
     deadline = monotonic() + ROLLOUT_TIMEOUT
     first_active = last_active = None
+    observing = False
     while monotonic() < deadline:
         state = snapshot(context)
         at = monotonic()
-        if state["observed_generation"] > baseline["generation"]:
-            new_pods = [pod for pod in state["pods"] if pod["uid"] not in old]
-            ready = sum(pod["ready"] for pod in new_pods)
-            if ready == 2 and state["available"] == 2:
-                if len(old) != 2 or first_active is None or last_active <= first_active:
-                    raise RuntimeError("no observable window with the two original pods being replaced")
-                return first_active, last_active
-            if new_pods:
-                if first_active is None:
-                    first_active = at
-                    snapshots["replacement_first"] = state
-                last_active = at
-                snapshots["replacement_last"] = state
-            else:
-                first_active = last_active = None
+        stage = replacement_state(old, baseline["generation"], state)
+        if stage == "ready":
+            if len(old) != 2 or first_active is None or last_active <= first_active:
+                raise RuntimeError("no observable window with the two original pods being replaced")
+            return first_active, last_active
+        if stage == "replacing":
+            if not observing:
+                first_active = at
+                snapshots["replacement_first"] = state
+            last_active = at
+            snapshots["replacement_last"] = state
+        observing = stage == "replacing"
         sleep(OBSERVATION_PERIOD)
     raise RuntimeError("timed out while observing the two-pod replacement")
 
@@ -258,10 +276,7 @@ def measure(context, report):
             for name, (start, finish) in windows.items()
         }
         for name, (start, finish) in (phases | windows).items():
-            report["phases"][name] = summarize(
-                [(outcome, ms) for at, outcome, ms in samples if start <= at < finish],
-                finish - start,
-            )
+            report["phases"][name] = summarize_window(samples, start, finish)
 
     for name, summary in report["phases"].items():
         problem = phase_problem(name, summary)
