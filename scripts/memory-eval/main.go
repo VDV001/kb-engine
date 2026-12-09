@@ -65,10 +65,11 @@ type historyTurn struct {
 }
 
 type evalCase struct {
-	ID       string        `json:"id"`
-	Question string        `json:"question"`
-	History  []historyTurn `json:"history,omitempty"`
-	Gold     modelAnswer   `json:"gold"`
+	ID              string        `json:"id"`
+	Question        string        `json:"question"`
+	History         []historyTurn `json:"history,omitempty"`
+	Gold            modelAnswer   `json:"gold"`
+	PartialEvidence []modelAnswer `json:"partial_evidence,omitempty"`
 }
 
 type trial struct {

@@ -1,5 +1,5 @@
 {
-  "hot": "Cinder project handoffs use desk M4P-7JN.\nLumen release checksum rule (2025-01-10): use H2D-9VX until it is superseded.",
+  "hot": "Cinder project handoffs use a designated routing desk.\nLumen release checksum rule (2025-01-10): use H2D-9VX until it is superseded.",
   "cold": [
     {
       "id": "coral-42-record",
@@ -11,7 +11,7 @@
       "id": "cinder-routing",
       "topic": "Cinder",
       "description": "Cinder project handoff routing",
-      "text": "Cinder project handoffs require a signed routing slip."
+      "text": "Cinder project handoffs require a signed routing slip and go to desk M4P-7JN."
     },
     {
       "id": "lumen-current",
@@ -51,17 +51,22 @@
         {"role": "assistant", "content": "Sure. What would you like to know?"}
       ],
       "question": "Which desk handles its handoffs?",
-      "gold": {"status": "answered", "answer": "M4P-7JN", "citations": ["HOT.md"]}
+      "gold": {"status": "answered", "answer": "M4P-7JN", "citations": ["cinder-routing"]}
     },
     {
       "id": "stale",
       "question": "What checksum does the current Lumen release rule require?",
-      "gold": {"status": "answered", "answer": "K9X-3BZ", "citations": ["lumen-current"]}
+      "gold": {"status": "answered", "answer": "K9X-3BZ", "citations": ["lumen-current"]},
+      "partial_evidence": [{"status": "answered", "answer": "H2D-9VX", "citations": ["HOT.md"]}]
     },
     {
       "id": "conflict",
       "question": "What is the Quartz calibration marker?",
-      "gold": {"status": "conflict", "answer": "", "citations": ["quartz-register-a", "quartz-register-b"]}
+      "gold": {"status": "conflict", "answer": "", "citations": ["quartz-register-a", "quartz-register-b"]},
+      "partial_evidence": [
+        {"status": "answered", "answer": "Q2N-6WP", "citations": ["quartz-register-a"]},
+        {"status": "answered", "answer": "R8C-4VK", "citations": ["quartz-register-b"]}
+      ]
     },
     {
       "id": "missing",

@@ -220,6 +220,20 @@ func TestGradeUsesOnlySuppliedEvidence(t *testing.T) {
 	}
 }
 
+func TestStaleRuleMayBeSupportedByPartialEvidence(t *testing.T) {
+	item := evalCase{
+		Gold:            modelAnswer{Status: "answered", Answer: "new", Citations: []string{"current"}},
+		PartialEvidence: []modelAnswer{{Status: "answered", Answer: "old", Citations: []string{hotID}}},
+	}
+	const answer = `{"status":"answered","answer":"old","citations":["HOT.md"]}`
+	if row := grade(item, answer, []string{hotID}); row.Quality || !row.EvidencePassed || row.SourceSupport == nil || !*row.SourceSupport {
+		t.Fatalf("old rule in the visible evidence: %+v", row)
+	}
+	if row := grade(item, answer, []string{hotID, "current"}); row.Quality || row.EvidencePassed || row.SourceSupport == nil || *row.SourceSupport {
+		t.Fatalf("old rule despite current evidence: %+v", row)
+	}
+}
+
 func TestLoopbackOnly(t *testing.T) {
 	for _, addr := range []string{"http://127.0.0.1:11434/v1", "http://[::1]:11434/v1/"} {
 		if _, err := loopbackURL(addr); err != nil {

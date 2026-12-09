@@ -92,15 +92,15 @@ type wireStreamOptions struct {
 
 // wireUsage is the provider's token count.
 type wireUsage struct {
-	PromptTokens     int `json:"prompt_tokens"`
-	CompletionTokens int `json:"completion_tokens"`
+	PromptTokens     *int `json:"prompt_tokens"`
+	CompletionTokens *int `json:"completion_tokens"`
 }
 
 func (u *wireUsage) usage() chat.Usage {
-	if u == nil {
+	if u == nil || u.PromptTokens == nil || u.CompletionTokens == nil || *u.PromptTokens < 0 || *u.CompletionTokens < 0 {
 		return chat.Usage{}
 	}
-	return chat.Usage{In: u.PromptTokens, Out: u.CompletionTokens, Counted: true}
+	return chat.Usage{In: *u.PromptTokens, Out: *u.CompletionTokens, Counted: true}
 }
 
 // Complete implements chat.Model.

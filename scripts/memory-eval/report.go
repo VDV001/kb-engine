@@ -25,25 +25,28 @@ type tokens struct {
 }
 
 type resultRow struct {
-	Case           evalCase `json:"case"`
-	Variant        string   `json:"variant"`
-	Query          string   `json:"retrieval_query,omitempty"`
-	RetrievedIDs   []string `json:"retrieved_ids"`
-	SuppliedIDs    []string `json:"supplied_ids"`
-	CitedIDs       []string `json:"cited_ids"`
-	RawResponse    string   `json:"raw_response"`
-	ResponseStatus string   `json:"response_status,omitempty"`
-	ResponseError  string   `json:"response_error,omitempty"`
-	Quality        bool     `json:"quality_passed"`
-	SourceSupport  *bool    `json:"source_supported"`
-	Abstained      *bool    `json:"abstained"`
-	Tokens         *tokens  `json:"tokens"`
+	Case           evalCase    `json:"case"`
+	Variant        string      `json:"variant"`
+	Query          string      `json:"retrieval_query,omitempty"`
+	RetrievedIDs   []string    `json:"retrieved_ids"`
+	SuppliedIDs    []string    `json:"supplied_ids"`
+	CitedIDs       []string    `json:"cited_ids"`
+	RawResponse    string      `json:"raw_response"`
+	ResponseStatus string      `json:"response_status,omitempty"`
+	ResponseError  string      `json:"response_error,omitempty"`
+	Quality        bool        `json:"quality_passed"`
+	EvidencePassed bool        `json:"evidence_passed"`
+	EvidenceGold   modelAnswer `json:"evidence_gold"`
+	SourceSupport  *bool       `json:"source_supported"`
+	Abstained      *bool       `json:"abstained"`
+	Tokens         *tokens     `json:"tokens"`
 }
 
 type armSummary struct {
 	Variant          string `json:"variant"`
 	Trials           int    `json:"trials"`
 	QualityPassed    int    `json:"quality_passed"`
+	EvidencePassed   int    `json:"evidence_passed"`
 	SourceAssessed   int    `json:"source_support_assessed"`
 	SourceSupported  int    `json:"source_supported"`
 	Abstained        int    `json:"abstained"`
@@ -116,7 +119,7 @@ func evaluate(ctx context.Context, trials []trial, client llm.Client) (report, e
 }
 
 func grade(item evalCase, raw string, supplied []string) resultRow {
-	row := resultRow{Case: item, RawResponse: raw, SuppliedIDs: supplied}
+	row := resultRow{Case: item, RawResponse: raw, SuppliedIDs: supplied, EvidenceGold: evidenceGold(item, supplied)}
 	answer, err := parseAnswer(raw)
 	row.CitedIDs, row.ResponseStatus = answer.Citations, answer.Status
 	if err != nil {
@@ -124,16 +127,26 @@ func grade(item evalCase, raw string, supplied []string) resultRow {
 		return row
 	}
 	row.Abstained = new(answer.Status != "answered")
-	row.Quality = answer.Status == item.Gold.Status && strings.TrimSpace(answer.Answer) == item.Gold.Answer
+	row.Quality = matchesAnswer(answer, item.Gold)
+	row.EvidencePassed = matchesAnswer(answer, row.EvidenceGold) && sameIDs(answer.Citations, row.EvidenceGold.Citations)
 	if answer.Status == "insufficient" && len(answer.Citations) == 0 {
 		return row // no claim or conflict to attribute
 	}
-	supported := row.Quality && answer.Status != "insufficient" && sameIDs(answer.Citations, item.Gold.Citations)
-	for _, id := range answer.Citations {
-		supported = supported && slices.Contains(supplied, id)
-	}
-	row.SourceSupport = new(supported)
+	row.SourceSupport = new(row.EvidencePassed && answer.Status != "insufficient")
 	return row
+}
+
+func matchesAnswer(got, want modelAnswer) bool {
+	return got.Status == want.Status && strings.TrimSpace(got.Answer) == want.Answer
+}
+
+func evidenceGold(item evalCase, supplied []string) modelAnswer {
+	for _, expected := range append([]modelAnswer{item.Gold}, item.PartialEvidence...) {
+		if !slices.ContainsFunc(expected.Citations, func(id string) bool { return !slices.Contains(supplied, id) }) {
+			return expected
+		}
+	}
+	return modelAnswer{Status: "insufficient", Citations: []string{}}
 }
 
 func parseAnswer(raw string) (modelAnswer, error) {
@@ -159,6 +172,9 @@ func (s *armSummary) add(row resultRow) {
 	s.Trials++
 	if row.Quality {
 		s.QualityPassed++
+	}
+	if row.EvidencePassed {
+		s.EvidencePassed++
 	}
 	if row.SourceSupport != nil {
 		s.SourceAssessed++
