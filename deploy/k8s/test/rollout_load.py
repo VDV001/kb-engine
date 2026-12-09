@@ -56,8 +56,8 @@ def phase_problem(phase, report):
     completed = report.get("completed_in_window", {})
     if phase == "replacement":
         return None if completed.get("ok", 0) >= 2 else "too few successful requests completed during replacement"
-    if phase == "rolling":
-        return None if outcomes.get("ok", 0) >= 2 else "too few successful requests during the rollout"
+    if phase in ("rolling", "after"):
+        return None if outcomes.get("ok", 0) >= 2 else "too few successful requests"
     if phase in ("negative", "negative_without_endpoints"):
         observed = completed if phase == "negative_without_endpoints" else outcomes
         failures = sum(observed.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
@@ -293,6 +293,8 @@ def measure(context, report):
             report["phases"][name] = summarize_window(samples, start, finish)
         if "rolling" in phases:
             report["rollout_availability"] = rollout_verdict(samples, *phases["rolling"], origin)
+        if "after" in phases:
+            report["post_rollout_availability"] = rollout_verdict(samples, *phases["after"], origin)
 
     for name, summary in report["phases"].items():
         problem = phase_problem(name, summary)
