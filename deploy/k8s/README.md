@@ -156,6 +156,9 @@ counts only requests both started and completed inside the respective window.
 The client opens a new HTTP connection
 for each request, aims for 5 requests per second, allows 8 concurrent requests,
 uses a one-second socket timeout and requires at least 80% of the target rate.
-CI gives the step eight minutes. A passing run reports zero failed samples in
-the healthy phases at this load. The negative phase is expected to fail the
-client requests; discard the test cluster after the exercise.
+CI gives the step eight minutes. The baseline and post-rollout phases must have
+zero failed requests. During rollout there must be successful requests inside
+the observed replacement window; any failures and their timestamps are reported
+with `uninterrupted_in_sample=false`. That field describes this sample at this
+load. The negative phase must produce client failures while the Service lacks
+ready endpoints. Discard the test cluster after the exercise.

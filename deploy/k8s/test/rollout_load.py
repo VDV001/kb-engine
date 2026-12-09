@@ -54,8 +54,10 @@ def phase_problem(phase, report):
     if outcomes.get("generator_drop") or report["achieved_rps"] < 0.8 * RPS:
         return "generator missed its request-rate budget"
     completed = report.get("completed_in_window", {})
-    if phase == "replacement" and completed.get("ok", 0) < 2:
-        return "too few successful requests completed during replacement"
+    if phase == "replacement":
+        return None if completed.get("ok", 0) >= 2 else "too few successful requests completed during replacement"
+    if phase == "rolling":
+        return None if outcomes.get("ok", 0) >= 2 else "too few successful requests during the rollout"
     if phase in ("negative", "negative_without_endpoints"):
         observed = completed if phase == "negative_without_endpoints" else outcomes
         failures = sum(observed.get(name, 0) for name in ("http_error", "timeout", "transport_error"))
@@ -63,6 +65,18 @@ def phase_problem(phase, report):
     if outcomes.get("ok", 0) != report["requests"]:
         return "service errors during the healthy rollout"
     return None
+
+
+def rollout_verdict(samples, start, finish, origin):
+    window = [(at, outcome, ms) for at, outcome, ms in samples if start <= at < finish]
+    return {
+        "uninterrupted_in_sample": bool(window) and all(outcome == "ok" for _, outcome, _ in window),
+        "failures": [
+            {"started_s": round(at - origin, 3), "elapsed_ms": round(ms, 3), "outcome": outcome}
+            for at, outcome, ms in window
+            if outcome not in ("ok", "generator_drop")
+        ],
+    }
 
 
 def probe():
@@ -277,6 +291,8 @@ def measure(context, report):
         }
         for name, (start, finish) in (phases | windows).items():
             report["phases"][name] = summarize_window(samples, start, finish)
+        if "rolling" in phases:
+            report["rollout_availability"] = rollout_verdict(samples, *phases["rolling"], origin)
 
     for name, summary in report["phases"].items():
         problem = phase_problem(name, summary)
