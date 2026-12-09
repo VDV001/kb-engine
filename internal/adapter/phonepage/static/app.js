@@ -6,7 +6,7 @@
 // outputs/2026-11-15_dvk-devices-mockup.html (решения владельца 15.11).
 //
 import { importKey, seal, open, sealFile, openFile } from "./crypto.js";
-import { repair, historyGap, recordHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
+import { repair, historyGap, queueHistoryGap, take, mergeCounter, b64, unb64, searchChat, asleep, single, rebinds, pushView, sameKey, nextTheme, themeColor, waitView, ctxView, asked, posted, deciding, hideFact, deskChat, choiceView, setPick, pickToSend, wavOf, voiceLimit, hearNote, attachRefusal, forget } from "./state.js";
 import { bindChoicePanel } from "./choicepanel.js";
 import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound.js";
 
@@ -679,25 +679,20 @@ const flush = single(() => sendLocked(async () => {
   }
 }));
 
-function confirmHistoryGap(state, first) {
-  const key = "mail-history-gap";
-  // ponytail: как у исходящих, вкладки сериализуются при наличии Web Locks.
-  // Для старых браузеров строгую дедупликацию даст одна транзакция IndexedDB.
-  return recordHistoryGap(first, {
-    lock: locked,
-    read: async () => {
-      const stored = await load("state");
-      if (st !== state || !currentPair(state, stored)) return null;
-      const marker = await load(key);
-      const reported = marker?.keyId && sameKey(marker.keyId, state.pair.keyId) ? marker.through : 0;
-      return Math.max(state.after, stored.after, reported);
-    },
-    commit: async (through) => {
-      if (st !== state) return false;
-      await save(key, { keyId: state.pair.keyId, through });
-      return st === state;
-    },
-  });
+async function confirmHistoryGap(state, first) {
+  let result;
+  try {
+    await kv("readwrite", (store) => {
+      result = queueHistoryGap(store, first, state.pair.keyId, (stored) => {
+        if (st !== state || !currentPair(state, stored)) return null;
+        return Math.max(state.after, stored.after);
+      });
+    });
+  } catch {
+    // Failure to store a warning must not stop processing the received page.
+    return null;
+  }
+  return st === state ? result() : null;
 }
 
 function unauth() {

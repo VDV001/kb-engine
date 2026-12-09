@@ -30,14 +30,21 @@ export function historyGap(after, first) {
   return { from: after + 1, to: first - 1 };
 }
 
-// Commit the warning before showing it. The marker survives cursor rollback
-// and does not change which messages the device still needs to read.
-export function recordHistoryGap(first, { lock, read, commit }) {
-  return lock(async () => {
-    const after = await read();
-    const gap = historyGap(after, first);
-    return gap && await commit(gap.to) ? gap : null;
-  });
+// Schedule both reads and the marker write in one IndexedDB transaction.
+// The returned reader is used only after the transaction commits.
+export function queueHistoryGap(store, first, keyId, activeCursor) {
+  const key = "mail-history-gap";
+  const state = store.get("state"), marker = store.get(key);
+  let gap = null;
+  marker.onsuccess = () => {
+    const after = activeCursor(state.result);
+    if (!Number.isSafeInteger(after) || after <= 0) return;
+    const previous = marker.result;
+    const reported = previous?.keyId && sameKey(previous.keyId, keyId) ? previous.through : 0;
+    gap = historyGap(Math.max(after, reported), first);
+    if (gap) store.put({ keyId, through: gap.to }, key);
+  };
+  return () => gap;
 }
 
 // take applies one message of the mailbox; o — открытое (null — чужое,
