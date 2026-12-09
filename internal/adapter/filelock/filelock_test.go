@@ -5,6 +5,8 @@ package filelock
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -76,5 +78,74 @@ func TestWithContext_CancelIsNotBusy(t *testing.T) {
 	})
 	if errors.Is(err, ErrBusy) || !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled без ErrBusy", err)
+	}
+}
+
+func TestWithProcessHelper(t *testing.T) {
+	if os.Getenv("KB_FILELOCK_PROCESS_HELPER") != "1" {
+		return
+	}
+	if err := With(os.Getenv("KB_FILELOCK_TARGET"), func() error {
+		if err := os.WriteFile(os.Getenv("KB_FILELOCK_READY"), nil, 0o600); err != nil {
+			return err
+		}
+		time.Sleep(time.Hour)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWithReleasedAfterProcessExit(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "catalog.json")
+	ready := filepath.Join(dir, "ready")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	bin, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := exec.CommandContext(ctx, bin, "-test.run=^TestWithProcessHelper$")
+	child.Env = append(os.Environ(), "KB_FILELOCK_PROCESS_HELPER=1",
+		"KB_FILELOCK_TARGET="+path, "KB_FILELOCK_READY="+ready)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	stopped := false
+	t.Cleanup(func() {
+		if !stopped {
+			_ = child.Process.Kill()
+			_ = child.Wait()
+		}
+	})
+	for {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal("child never acquired the lock")
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	wait, release := context.WithTimeout(ctx, 50*time.Millisecond)
+	err = WithContext(wait, path, func() error {
+		t.Error("parent acquired the live child's lock")
+		return nil
+	})
+	release()
+	if !errors.Is(err, ErrBusy) {
+		t.Fatalf("while child is live: %v, want ErrBusy", err)
+	}
+	if err := child.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	if err := child.Wait(); err == nil {
+		t.Fatal("child exited normally")
+	}
+	stopped = true
+	if err := WithContext(ctx, path, func() error { return nil }); err != nil {
+		t.Fatalf("dead child did not release the lock: %v", err)
 	}
 }

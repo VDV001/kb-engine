@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"reflect"
 	"slices"
 
@@ -98,15 +97,13 @@ func SetFields(path string, ids []int, ch Changes) (int, error) {
 	if err := ch.validate(ids); err != nil {
 		return 0, err
 	}
-	raw, err := os.ReadFile(path)
+	var updated int
+	err := UpdateLocal(path, func(raw []byte) ([]byte, error) {
+		doc, n, err := SetFieldsDoc(raw, ids, ch)
+		updated = n
+		return doc, err
+	})
 	if err != nil {
-		return 0, fmt.Errorf("read catalog: %w", err)
-	}
-	doc, updated, err := SetFieldsDoc(raw, ids, ch)
-	if err != nil {
-		return 0, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
 		return 0, err
 	}
 	return updated, nil
@@ -219,14 +216,6 @@ func (c Changes) validateLocations() error {
 		}
 	}
 	return nil
-}
-
-func readEntries(path string) ([]member, []json.RawMessage, error) {
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return nil, nil, fmt.Errorf("read catalog: %w", err)
-	}
-	return parseEntries(raw)
 }
 
 // parseEntries splits a catalog document into its top-level members and the

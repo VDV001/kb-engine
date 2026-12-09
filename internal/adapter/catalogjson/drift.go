@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -13,6 +14,8 @@ type DriftRecord struct {
 	EntryID   int
 	CheckedAt time.Time
 	Code      int
+	// CheckedURL rejects a result for an address changed since the scan.
+	CheckedURL string
 	// NewURL is where a redirect points. Written only by ApplyDriftWithURLs.
 	NewURL string
 }
@@ -74,38 +77,52 @@ func applyDrift(path string, records []DriftRecord, withURLs bool) (int, error) 
 		return 0, nil
 	}
 
-	members, entries, err := readEntries(path)
-	if err != nil {
-		return 0, err
-	}
-
-	byID := make(map[int]DriftRecord, len(records))
-	for _, r := range records {
-		byID[r.EntryID] = r
-	}
-
-	updated, err := editMatchingEntries(entries, byID, withURLs)
-	if err != nil {
-		return 0, err
-	}
-
-	if len(byID) > 0 {
-		missing := make([]int, 0, len(byID))
-		for id := range byID {
-			missing = append(missing, id)
+	updated, err := planLocal(path, true, func(raw []byte) (int, []byte, error) {
+		members, entries, err := parseEntries(raw)
+		if err != nil {
+			return 0, nil, err
 		}
-		slices.Sort(missing)
-		return 0, fmt.Errorf("no entry with id %v — nothing was written", missing)
-	}
 
-	doc, err := assemble(members, entries)
+		byID := make(map[int]DriftRecord, len(records))
+		for _, r := range records {
+			byID[r.EntryID] = r
+		}
+
+		updated, err := editMatchingEntries(entries, byID, withURLs)
+		if err != nil {
+			return 0, nil, err
+		}
+
+		if len(byID) > 0 {
+			missing := make([]int, 0, len(byID))
+			for id := range byID {
+				missing = append(missing, id)
+			}
+			slices.Sort(missing)
+			return 0, nil, fmt.Errorf("no entry with id %v — nothing was written", missing)
+		}
+
+		doc, err := assemble(members, entries)
+		return updated, doc, err
+	})
 	if err != nil {
-		return 0, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
 		return 0, err
 	}
 	return updated, nil
+}
+
+func checkDriftURL(raw json.RawMessage, checked string) error {
+	if checked == "" {
+		return nil
+	}
+	var current struct{ URL string }
+	if err := json.Unmarshal(raw, &current); err != nil {
+		return err
+	}
+	if strings.TrimSpace(current.URL) != checked {
+		return fmt.Errorf("URL changed since scan; repeat the check before writing")
+	}
+	return nil
 }
 
 // applyDriftToEntry returns the edited entry and whether it differs from the
@@ -115,6 +132,9 @@ func applyDrift(path string, records []DriftRecord, withURLs bool) (int, error) 
 func applyDriftToEntry(raw json.RawMessage, rec DriftRecord, withURLs bool) (json.RawMessage, bool, error) {
 	members, err := readTopLevel(raw)
 	if err != nil {
+		return nil, false, err
+	}
+	if err := checkDriftURL(raw, rec.CheckedURL); err != nil {
 		return nil, false, err
 	}
 	before, err := assembleObject(members)

@@ -68,33 +68,29 @@ func readHabrID(raw json.RawMessage) (id int, wasString, present bool) {
 // верно, и молча выбрав одно, он стер бы решение человека. Такие записи только
 // называются.
 func MigrateHabrIDs(path string, apply bool) (HabrIDPlan, error) {
-	members, entries, err := readEntries(path)
-	if err != nil {
-		return HabrIDPlan{}, err
-	}
-
-	var plan HabrIDPlan
-	for i, raw := range entries {
-		edited, changed, err := fillHabrID(raw, &plan)
+	return planLocal(path, apply, func(raw []byte) (HabrIDPlan, []byte, error) {
+		members, entries, err := parseEntries(raw)
 		if err != nil {
-			return HabrIDPlan{}, err
+			return HabrIDPlan{}, nil, err
 		}
-		if changed {
-			entries[i] = edited
-		}
-	}
 
-	if !apply || (len(plan.Filled) == 0 && len(plan.Normalized) == 0) {
-		return plan, nil
-	}
-	doc, err := assemble(members, entries)
-	if err != nil {
-		return plan, err
-	}
-	if err := writeFileAtomic(path, doc); err != nil {
-		return plan, err
-	}
-	return plan, nil
+		var plan HabrIDPlan
+		for i, raw := range entries {
+			edited, changed, err := fillHabrID(raw, &plan)
+			if err != nil {
+				return HabrIDPlan{}, nil, err
+			}
+			if changed {
+				entries[i] = edited
+			}
+		}
+
+		if !apply || (len(plan.Filled) == 0 && len(plan.Normalized) == 0) {
+			return plan, nil, nil
+		}
+		doc, err := assemble(members, entries)
+		return plan, doc, err
+	})
 }
 
 // fillHabrID решает судьбу одной записи и возвращает ее обновленной, когда

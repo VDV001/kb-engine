@@ -76,7 +76,7 @@ func recordDrift(rep drift.Report, catalogPath string, updateURLs bool, stdout, 
 	records := make([]catalogjson.DriftRecord, 0, len(rep.Results))
 	for _, r := range rep.Results {
 		records = append(records, catalogjson.DriftRecord{
-			EntryID: r.EntryID, CheckedAt: r.CheckedAt, Code: r.Code, NewURL: r.Location,
+			EntryID: r.EntryID, CheckedAt: r.CheckedAt, Code: r.Code, CheckedURL: r.URL, NewURL: r.Location,
 		})
 	}
 	write := catalogjson.ApplyDrift

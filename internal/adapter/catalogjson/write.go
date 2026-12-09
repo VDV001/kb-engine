@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/filebackup"
+	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
@@ -55,15 +56,57 @@ type member struct {
 // encoded — so the lossy projection in toLegacy (which only models the fields
 // the domain knows) is never applied to data loaded from disk.
 func AppendEntries(path string, entries []domain.Entry) error {
-	raw, err := os.ReadFile(path)
+	return UpdateLocal(path, func(raw []byte) ([]byte, error) {
+		return AppendEntriesDoc(raw, entries)
+	})
+}
+
+// UpdateLocal reads and replaces a catalog under its cross-process lock.
+// A nil result leaves the catalog and snapshots untouched. The callback must
+// derive its changes from the supplied document and must not lock it again.
+func UpdateLocal(path string, change func(raw []byte) ([]byte, error)) error {
+	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
 		return fmt.Errorf("read catalog: %w", err)
 	}
-	doc, err := AppendEntriesDoc(raw, entries)
+	return filelock.With(target, func() error {
+		raw, err := readLocalDocument(target)
+		if err != nil {
+			return err
+		}
+		doc, err := change(raw)
+		if err != nil || doc == nil {
+			return err
+		}
+		return writeFileAtomic(target, doc)
+	})
+}
+
+func readLocalDocument(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, fmt.Errorf("read catalog: %w", err)
 	}
-	return writeFileAtomic(path, doc)
+	return raw, nil
+}
+
+// planLocal keeps dry runs read-only and starts an applied plan inside UpdateLocal.
+func planLocal[T any](path string, apply bool, plan func([]byte) (T, []byte, error)) (T, error) {
+	var result T
+	if !apply {
+		raw, err := readLocalDocument(path)
+		if err != nil {
+			return result, err
+		}
+		result, _, err = plan(raw)
+		return result, err
+	}
+	err := UpdateLocal(path, func(raw []byte) ([]byte, error) {
+		rep, doc, err := plan(raw)
+		result = rep
+		return doc, err
+	})
+	return result, err
 }
 
 // AppendEntriesDoc is AppendEntries on the catalog document itself, без файла:

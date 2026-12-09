@@ -238,7 +238,7 @@ func TestMigrateWriteups_reusesRegisteredFile(t *testing.T) {
 	if !strings.Contains(out.String(), "существующая запись id=3") || !strings.Contains(out.String(), "notes/shared.md") {
 		t.Errorf("dry-run did not show the registered owner: %s", out.String())
 	}
-	assertMigrationDidNotWrite(t, path, before)
+	assertMigrationDidNotWrite(t, path, before, false)
 
 	args = append(args, "--apply")
 	if code := run(args, &out, &errb); code != 0 {
@@ -301,7 +301,7 @@ func TestMigrateWriteups_refusesAmbiguousOwnersBeforeWriting(t *testing.T) {
 			if !strings.Contains(errb.String(), `"notes/shared.md": ID [3 4]`) {
 				t.Errorf("owners missing from stderr: %q", errb.String())
 			}
-			assertMigrationDidNotWrite(t, path, before)
+			assertMigrationDidNotWrite(t, path, before, mode == "apply")
 		})
 	}
 }
@@ -329,7 +329,7 @@ func TestMigrateWriteups_refusesUnusableOwnerIDs(t *testing.T) {
 				if code := run(args, &out, &errb); code != 1 || !strings.Contains(errb.String(), "notes/shared.md") {
 					t.Errorf("apply=%v: exit = %d, want named conflict, stdout=%q stderr=%q", apply, code, out.String(), errb.String())
 				}
-				assertMigrationDidNotWrite(t, path, before)
+				assertMigrationDidNotWrite(t, path, before, apply)
 			}
 		})
 	}

@@ -32,7 +32,8 @@ func TestCatalogProcessHelper(t *testing.T) {
 
 type catalogProcess struct {
 	out  bytes.Buffer
-	done chan error
+	done chan struct{}
+	err  error
 }
 
 func launchCatalogProcess(t *testing.T, ctx context.Context, args ...string) *catalogProcess {
@@ -42,21 +43,27 @@ func launchCatalogProcess(t *testing.T, ctx context.Context, args ...string) *ca
 		t.Fatal(err)
 	}
 	ready := filepath.Join(t.TempDir(), "ready")
-	p := &catalogProcess{done: make(chan error, 1)}
+	p := &catalogProcess{done: make(chan struct{})}
 	cmd := exec.CommandContext(ctx, bin, append([]string{"-test.run=^TestCatalogProcessHelper$", "--", ready}, args...)...)
 	cmd.Env = append(os.Environ(), "KB_CATALOG_PROCESS_HELPER=1")
 	cmd.Stdout, cmd.Stderr = &p.out, &p.out
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	go func() { p.done <- cmd.Wait(); close(p.done) }()
+	go func() {
+		p.err = cmd.Wait()
+		close(p.done)
+	}()
 	for {
 		if _, err := os.Stat(ready); err == nil {
 			return p
 		}
 		select {
-		case err := <-p.done:
-			t.Fatalf("catalog child failed before ready: %v\n%s", err, &p.out)
+		case <-p.done:
+			if _, err := os.Stat(ready); err == nil {
+				return p // a short command may finish before the parent sees the marker
+			}
+			t.Fatalf("catalog child failed before ready: %v\n%s", p.err, &p.out)
 		case <-ctx.Done():
 			t.Fatal(ctx.Err())
 		case <-time.After(5 * time.Millisecond):
@@ -97,8 +104,8 @@ func TestCatalogWritersShareLockAcrossProcesses(t *testing.T) {
 		}
 		for _, w := range writers {
 			select {
-			case err := <-w.proc.done:
-				t.Errorf("%s completed while another process held the catalog lock: %v\n%s", w.args[0], err, &w.proc.out)
+			case <-w.proc.done:
+				t.Errorf("%s completed while another process held the catalog lock: %v\n%s", w.args[0], w.proc.err, &w.proc.out)
 			default:
 			}
 		}
@@ -107,8 +114,9 @@ func TestCatalogWritersShareLockAcrossProcesses(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, w := range writers {
-		if err := <-w.proc.done; err != nil {
-			t.Fatalf("%s: %v\n%s", w.args[0], err, &w.proc.out)
+		<-w.proc.done
+		if w.proc.err != nil {
+			t.Fatalf("%s: %v\n%s", w.args[0], w.proc.err, &w.proc.out)
 		}
 	}
 	raw, err := os.ReadFile(path)
@@ -148,16 +156,18 @@ func TestCatalogMigrationReportsConflictAcrossProcesses(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 	add := launchCatalogProcess(t, ctx, "add", "--catalog", path, "--category", "golang", "--title", "Existing destination", "--url", "https://example.org/old")
-	if err := <-add.done; err != nil {
-		t.Fatalf("add: %v\n%s", err, &add.out)
+	<-add.done
+	if add.err != nil {
+		t.Fatalf("add: %v\n%s", add.err, &add.out)
 	}
 	before, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	migrate := launchCatalogProcess(t, ctx, "migrate", "urls", "--catalog", path, "--apply")
-	if err := <-migrate.done; err == nil || !strings.Contains(migrate.out.String(), "https://example.org/old") {
-		t.Fatalf("migration did not report conflict: %v\n%s", err, &migrate.out)
+	<-migrate.done
+	if migrate.err == nil || !strings.Contains(migrate.out.String(), "https://example.org/old") {
+		t.Fatalf("migration did not report conflict: %v\n%s", migrate.err, &migrate.out)
 	}
 	after, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(after, before) {

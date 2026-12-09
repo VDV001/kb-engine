@@ -189,7 +189,7 @@
       "layer": "commands",
       "kind": "service",
       "sources": [
-        "cmd/kbengine/inbox.go:21"
+        "cmd/kbengine/inbox.go:23"
       ]
     },
     {
@@ -1852,9 +1852,9 @@
           "n": 6,
           "from": "cmd-add",
           "to": "ad-catalogjson",
-          "call": "catalogjson.AppendEntries(catalogPath, added)",
-          "detail": "cmd/kbengine/add.go:89 — internal/adapter/catalogjson/write.go:56. Команда удерживает замок от чтения и планирования до AppendEntries, которое пишет в тот же файл. Обновление сохраняет поля file и version и делает снимок до замены каталога",
-          "source": "internal/adapter/catalogjson/write.go:56",
+          "call": "catalogjson.UpdateLocal(catalogPath, change)",
+          "detail": "cmd/kbengine/add.go:77 передаёт планировщик в internal/adapter/catalogjson/write.go:67. Замок удерживается от чтения до атомарной замены. AppendEntriesDoc сохраняет поля file и version",
+          "source": "internal/adapter/catalogjson/write.go:67",
           "unverified": false
         }
       ],
@@ -1880,8 +1880,8 @@
           "from": "owner",
           "to": "cmd-inbox",
           "call": "kbengine inbox --catalog … ",
-          "detail": "cmd/kbengine/inbox.go:21",
-          "source": "cmd/kbengine/inbox.go:21",
+          "detail": "cmd/kbengine/inbox.go:23",
+          "source": "cmd/kbengine/inbox.go:23",
           "unverified": false
         },
         {
@@ -1889,8 +1889,8 @@
           "from": "cmd-inbox",
           "to": "ad-botinbox",
           "call": "botinbox.DecodeArticles(f) → botinbox.MapArticle(a, now)",
-          "detail": "cmd/kbengine/inbox.go:122 и :88; habr_id берется из адреса, включая форму specials/N",
-          "source": "cmd/kbengine/inbox.go:88",
+          "detail": "cmd/kbengine/inbox.go:126 и :85; habr_id берется из адреса, включая форму specials/N",
+          "source": "cmd/kbengine/inbox.go:85",
           "unverified": false
         },
         {
@@ -1907,9 +1907,9 @@
           "n": 5,
           "from": "cmd-inbox",
           "to": "f-catalog",
-          "call": "catalogjson.AppendEntries",
-          "detail": "cmd/kbengine/inbox.go:104; записи помечаются source bot-inbox — internal/adapter/catalogjson/write.go:56",
-          "source": "internal/adapter/catalogjson/write.go:56",
+          "call": "catalogjson.UpdateLocal → AppendEntriesDoc",
+          "detail": "cmd/kbengine/inbox.go:107 планирует под общим замком каталога; internal/adapter/catalogjson/write.go:114 добавляет записи с source bot-inbox",
+          "source": "internal/adapter/catalogjson/write.go:114",
           "unverified": false
         }
       ],
@@ -2035,7 +2035,7 @@
           "to": "ad-catalogjson",
           "call": "catalogjson.ApplyDrift / ApplyDriftWithURLs",
           "detail": "cmd/kbengine/drift.go:58-60 — второй вариант заменяет адрес каноническим из редиректа и работает только вместе с --apply",
-          "source": "internal/adapter/catalogjson/drift.go:29",
+          "source": "internal/adapter/catalogjson/drift.go:33",
           "unverified": false
         }
       ],
@@ -2186,7 +2186,7 @@
           "to": "f-catalog",
           "call": "запись записей категории writeups + related_ids",
           "detail": "статьи ссылаются на разбор через related_ids; заголовок берется из первой строки файла — и в docs/ это оказался заголовок САМОЙ статьи, из-за чего шесть записей получили чужое имя (поймал дедуп на живой базе, а не тест)",
-          "source": "internal/adapter/catalogjson/write.go:56",
+          "source": "internal/adapter/catalogjson/write.go:58",
           "unverified": true,
           "why": "связь «статья → разбор» проверена на живых данных, но не по коду записи"
         }
@@ -3528,8 +3528,8 @@
           "to": "ad-catalogjson",
           "call": "AppendEntries / SetFields",
           "symbol": "AppendEntries",
-          "source": "internal/adapter/catalogjson/write.go:57",
-          "detail": "internal/adapter/catalogjson/write.go:57 — запись идет по членам объекта в порядке файла, чтобы диff оставался читаемым"
+          "source": "internal/adapter/catalogjson/write.go:58",
+          "detail": "internal/adapter/catalogjson/write.go:58 — запись идет по членам объекта в порядке файла, чтобы диff оставался читаемым"
         },
         {
           "n": 3,
@@ -3537,8 +3537,8 @@
           "to": "ad-filebackup",
           "call": "filebackup.Snapshot(path, time.Now, backupsKept)",
           "symbol": "Snapshot",
-          "source": "internal/adapter/catalogjson/write.go:308",
-          "detail": "internal/adapter/catalogjson/write.go:308 — снимок стоит в writeFileAtomic, а не в семи вызывающих: защита, размноженная по вызовам, однажды не доедет до нового писателя. Атомарность бережет от обрывка файла, но не от неверного содержимого, записанного целиком и успешно — а set --related заменяет список связей, а не дополняет"
+          "source": "internal/adapter/catalogjson/write.go:351",
+          "detail": "internal/adapter/catalogjson/write.go:351 — снимок стоит в writeFileAtomic, а не в семи вызывающих: защита, размноженная по вызовам, однажды не доедет до нового писателя. Атомарность бережет от обрывка файла, но не от неверного содержимого, записанного целиком и успешно — а set --related заменяет список связей, а не дополняет"
         },
         {
           "n": 4,
