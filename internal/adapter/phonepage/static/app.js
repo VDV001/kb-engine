@@ -479,7 +479,7 @@ function paintChat(c, follow) {
   const dictationStatus = executionText(c.listeningRequest?.execution);
   if (dictationStatus) {
     const li = document.createElement("li");
-    li.className = "error";
+    li.className = "error dictation-outcome";
     li.textContent = "Диктовка · " + dictationStatus;
     items.push(li);
   }
