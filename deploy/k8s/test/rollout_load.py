@@ -209,9 +209,9 @@ def observe_replacement(context, baseline, snapshots):
 def ready_endpoints(context):
     raw = kubectl(context, "get", "endpointslices", "-l", "kubernetes.io/service-name=kbengine", "-o", "json").stdout
     return sum(
-        endpoint.get("conditions", {}).get("ready") is not False
-        for item in json.loads(raw)["items"]
-        for endpoint in item["endpoints"]
+        (endpoint.get("conditions") or {}).get("ready") is not False
+        for item in json.loads(raw).get("items") or ()
+        for endpoint in item.get("endpoints") or ()
     )
 
 
