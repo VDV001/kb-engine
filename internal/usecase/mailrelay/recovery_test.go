@@ -96,6 +96,35 @@ func TestRelayReportsInterruptedAcceptedRequest(t *testing.T) {
 	}
 }
 
+type cancellingAsker struct{ cancel context.CancelFunc }
+
+func (a cancellingAsker) Ask(ctx context.Context, _, _ string) (string, string, error) {
+	a.cancel()
+	return "", "", ctx.Err()
+}
+
+func TestRelayReportsInterruptionAfterCancelledTurn(t *testing.T) {
+	b := newRecoveryBox()
+	recoveryQuestion(b, 7)
+	s := &store{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	if err := recoveryRelay(b, cancellingAsker{cancel}, s).Tick(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled tick = %v", err)
+	}
+	if got := payloads(t, &b.box); len(got) != 1 || got[0].Kind != mailrelay.KindAccepted {
+		t.Fatalf("responses before recovery = %+v", got)
+	}
+	a := &asker{}
+	if err := recoveryRelay(b, a, s).Tick(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	got := payloads(t, &b.box)
+	if len(got) != 2 || got[1].Kind != "interrupted" || len(a.asked) != 0 || b.claims != 1 {
+		t.Fatalf("recovered responses=%+v, claims=%d model=%v", got, b.claims, a.asked)
+	}
+}
+
 func TestRelayResendsDurableAnswerAfterLostPostResponse(t *testing.T) {
 	b := newRecoveryBox()
 	recoveryQuestion(b, 7)
