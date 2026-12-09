@@ -37,9 +37,12 @@ func runMigrateWriteups(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 
-	if len(plan.Created) == 0 {
+	if plan.Moved == 0 {
 		fmt.Fprintln(stdout, "migrate writeups: нечего переносить")
 		return 0
+	}
+	for _, w := range plan.Reused {
+		fmt.Fprintf(stdout, "  = существующая запись id=%d ← %d запис(ей)  %s\n", w.ID, w.Count, w.File)
 	}
 	if !*apply {
 		fmt.Fprintf(stdout, "migrate writeups: %d запис(ей) переедут с file на ссылку, разборов станет записями — %d (файл не тронут, для записи добавьте --apply)\n",

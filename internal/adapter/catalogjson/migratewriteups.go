@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/daniil/kb-engine/internal/domain"
 )
 
 // WriteupMigration is what MigrateWriteups would do, or did.
@@ -15,11 +17,13 @@ type WriteupMigration struct {
 	// Created is one entry per write-up file, in the order the files first
 	// appear in the catalog.
 	Created []WriteupEntry
+	// Reused lists existing owners of files referred to by migrating articles.
+	Reused []WriteupEntry
 	// Moved counts the articles that gave up their file for a link.
 	Moved int
 }
 
-// WriteupEntry names one write-up that became an entry of its own.
+// WriteupEntry names one write-up owned by a catalog entry.
 type WriteupEntry struct {
 	ID    int
 	File  string
@@ -43,7 +47,7 @@ const writeupCategory = "writeups"
 // a write-up whose path was already sitting on the articles that cite it.
 //
 // After this migration the file member means exactly one thing. Each write-up
-// becomes an entry that owns its file; every article that used to carry that
+// either reuses the existing owner of its file or gets a new entry; every article that used to carry that
 // path now links to that entry through related_ids and carries no file at all.
 //
 // An entry is moved only when it has an address of its own (a url) and is not in
@@ -58,32 +62,26 @@ func MigrateWriteups(path string, titleOf func(file string) string, now func() t
 		return WriteupMigration{}, err
 	}
 
-	movers, order, byFile, maxID, err := planWriteups(entries)
+	inputs, err := collectWriteups(entries)
 	if err != nil {
 		return WriteupMigration{}, err
 	}
-	if len(order) == 0 {
+	if len(inputs.order) == 0 {
 		return WriteupMigration{}, nil
 	}
 
-	plan := WriteupMigration{Moved: len(movers)}
-	newID := make(map[string]int, len(order))
-	nextID := maxID + 1
-	for _, file := range order {
-		plan.Created = append(plan.Created, WriteupEntry{
-			ID: nextID, File: file, Title: titleOf(file), Count: byFile[file],
-		})
-		newID[file] = nextID
-		nextID++
+	plan, destinations, err := planWriteupDestinations(inputs, titleOf)
+	if err != nil {
+		return WriteupMigration{}, err
 	}
 	if !apply {
 		return plan, nil
 	}
 
-	for i, m := range movers {
-		edited, err := detachWriteup(entries[m.index], newID[m.file])
+	for _, m := range inputs.movers {
+		edited, err := detachWriteup(entries[m.index], destinations[m.file])
 		if err != nil {
-			return WriteupMigration{}, fmt.Errorf("entry %d: %w", movers[i].id, err)
+			return WriteupMigration{}, fmt.Errorf("entry %d: %w", m.id, err)
 		}
 		entries[m.index] = edited
 	}
@@ -105,6 +103,35 @@ func MigrateWriteups(path string, titleOf func(file string) string, now func() t
 	return plan, nil
 }
 
+// planWriteupDestinations resolves each referenced file before editing any row.
+func planWriteupDestinations(inputs writeupInputs, titleOf func(string) string) (WriteupMigration, map[string]int, error) {
+	plan := WriteupMigration{Moved: len(inputs.movers)}
+	destinations := make(map[string]int, len(inputs.order))
+	nextID := inputs.maxID + 1
+	for _, file := range inputs.order {
+		owners := inputs.owners[file]
+		count := inputs.count[file]
+		switch len(owners) {
+		case 0:
+			plan.Created = append(plan.Created, WriteupEntry{
+				ID: nextID, File: file, Title: titleOf(file), Count: count,
+			})
+			destinations[file] = nextID
+			nextID++
+		case 1:
+			ownerID := owners[0]
+			if ownerID <= 0 || inputs.idCount[ownerID] != 1 {
+				return WriteupMigration{}, nil, fmt.Errorf("владелец файла %q не имеет уникального положительного ID: %d", file, ownerID)
+			}
+			plan.Reused = append(plan.Reused, WriteupEntry{ID: ownerID, File: file, Count: count})
+			destinations[file] = ownerID
+		default:
+			return WriteupMigration{}, nil, fmt.Errorf("неоднозначный владелец файла %q: ID %v", file, owners)
+		}
+	}
+	return plan, destinations, nil
+}
+
 // mover is one article whose file is a pointer to notes rather than identity.
 type mover struct {
 	index int
@@ -112,14 +139,23 @@ type mover struct {
 	file  string
 }
 
-// planWriteups finds the articles to move, the write-up files in first-seen
-// order, how many articles cite each, and the highest id in use.
-func planWriteups(entries []json.RawMessage) ([]mover, []string, map[string]int, int, error) {
-	var movers []mover
-	var order []string
-	byFile := map[string]int{}
-	maxID := 0
+type writeupInputs struct {
+	movers  []mover
+	order   []string
+	count   map[string]int
+	owners  map[string][]int
+	idCount map[int]int
+	maxID   int
+}
 
+// collectWriteups scans both notes references and actual owners before choosing
+// destinations. Order is the first occurrence of each referenced path.
+func collectWriteups(entries []json.RawMessage) (writeupInputs, error) {
+	inputs := writeupInputs{
+		count:   make(map[string]int),
+		owners:  make(map[string][]int),
+		idCount: make(map[int]int),
+	}
 	for i, raw := range entries {
 		var e struct {
 			ID       int    `json:"id"`
@@ -128,19 +164,30 @@ func planWriteups(entries []json.RawMessage) ([]mover, []string, map[string]int,
 			File     string `json:"file"`
 		}
 		if err := json.Unmarshal(raw, &e); err != nil {
-			return nil, nil, nil, 0, fmt.Errorf("parse entry %d: %w", i, err)
+			return writeupInputs{}, fmt.Errorf("parse entry %d: %w", i, err)
 		}
-		maxID = max(maxID, e.ID)
-		if e.File == "" || e.URL == "" || isOwnerCategory(e.Category) || isRescuedCopy(e.ID, e.File) {
+		inputs.maxID = max(inputs.maxID, e.ID)
+		inputs.idCount[e.ID]++
+		file := strings.TrimSpace(e.File)
+		if file == "" {
 			continue
 		}
-		movers = append(movers, mover{index: i, id: e.ID, file: e.File})
-		if byFile[e.File] == 0 {
-			order = append(order, e.File)
+		// ponytail: compare valid paths as add does. Repair of invalid legacy
+		// paths is a separate migration; retain their spelling for matching.
+		if notes, err := domain.NewNotesPath(file); err == nil {
+			file = notes.String()
 		}
-		byFile[e.File]++
+		if e.URL == "" || isOwnerCategory(e.Category) || isRescuedCopy(e.ID, file) {
+			inputs.owners[file] = append(inputs.owners[file], e.ID)
+			continue
+		}
+		inputs.movers = append(inputs.movers, mover{index: i, id: e.ID, file: file})
+		if inputs.count[file] == 0 {
+			inputs.order = append(inputs.order, file)
+		}
+		inputs.count[file]++
 	}
-	return movers, order, byFile, maxID, nil
+	return inputs, nil
 }
 
 // isRescuedCopy reports the third meaning the file member turned out to carry,

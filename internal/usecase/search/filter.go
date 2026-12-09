@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
@@ -27,7 +29,7 @@ func Filter(entries []domain.Entry, query string) []domain.Entry {
 // Разделено, потому что словарь необязателен: без него поиск обязан работать
 // подстрокой, транслитерацией и опечатками, а слой перевода честно отсутствует.
 func FilterWith(entries []domain.Entry, query string, m Matcher) []domain.Entry {
-	words := strings.Fields(strings.ToLower(query))
+	words := strings.Fields(query)
 	if len(words) == 0 {
 		return entries
 	}
@@ -72,7 +74,7 @@ func rank(found []domain.Entry, query string, m Matcher) []domain.Entry {
 		all[i].e = e
 		for _, w := range Explain(e, query, m) {
 			v := fieldWeight[w.Field]
-			if w.How == HowExact && strings.EqualFold(w.Hit, w.Word) {
+			if w.How == HowExact && strings.EqualFold(norm.NFC.String(w.Hit), w.Word) {
 				v *= 2
 			}
 			all[i].s += v
@@ -86,10 +88,10 @@ func rank(found []domain.Entry, query string, m Matcher) []domain.Entry {
 }
 
 func matchesAll(e domain.Entry, words []string, m Matcher) bool {
-	haystack := searchable(e)
+	haystack := normalizeMatchText(searchable(e))
 	// Запрос целиком отдается сравнению первым: словарь переводит фразами
 	// («сборка мусора»), а по словам такая пара не переводится вовсе.
-	if len(words) > 1 && !strings.HasPrefix(words[0], "#") && m.Matches(haystack, strings.Join(words, " ")) {
+	if len(words) > 1 && !strings.HasPrefix(words[0], "#") && m.matchesFolded(haystack, normalizeMatchText(strings.Join(words, " "))) {
 		return true
 	}
 	for _, w := range words {
@@ -99,7 +101,7 @@ func matchesAll(e domain.Entry, words []string, m Matcher) bool {
 			}
 			continue
 		}
-		if !m.Matches(haystack, w) {
+		if !m.matchesFolded(haystack, normalizeMatchText(w)) {
 			return false
 		}
 	}
@@ -125,7 +127,7 @@ func searchable(e domain.Entry) string {
 			b.WriteByte(' ') // и между пустыми полями: склейка Explain та же
 		}
 		first = false
-		b.WriteString(strings.ToLower(t))
+		b.WriteString(t)
 	})
 	return b.String()
 }
