@@ -27,6 +27,8 @@ class RolloutLoadTest(unittest.TestCase):
         measured = summarize([("ok", 5)] * 4 + [("timeout", 1000)], 1)
         self.assertIsNone(phase_problem("rolling", measured))
         self.assertIsNotNone(phase_problem("before", measured))
+        self.assertIsNone(phase_problem("after", measured))
+        self.assertIsNotNone(phase_problem("after", summarize([("timeout", 1000)] * 5, 1)))
         self.assertIsNotNone(phase_problem("rolling", summarize([("timeout", 1000)] * 5, 1)))
         self.assertIsNotNone(phase_problem("rolling", summarize([], 1)))
 
