@@ -94,3 +94,73 @@ it('загружает ниши и копирует сохранённый ан�
     localStorage.clear()
   }
 })
+
+it('ищет SKU из сохранённой ссылки и дополняет её только по подтверждению', async () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const surface = new DOMParser().parseFromString(html, 'text/html')
+  const root = surface.querySelector('#mk-draft')
+  const preview = surface.querySelector('#mk-draft-import-preview')
+  document.body.replaceChildren(root, preview)
+  root.hidden = false
+  preview.showModal = () => { preview.open = true }
+  preview.close = () => { preview.open = false }
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  const lookup = vi.fn()
+    .mockResolvedValueOnce({ items: [{ sku: '42', title: '', photos: 0 }] })
+    .mockResolvedValueOnce({
+      niche: 'Ниша А',
+      items: [{ sku: '42', title: 'Найденный аналог', brand: 'Бренд', price: 500, photos: 0 }, { sku: '43', title: 'Прежний аналог' }],
+    })
+    .mockResolvedValueOnce({ note: 'Частичный ответ.', items: [{ sku: '42', title: 'Без ниши' }] })
+    .mockResolvedValueOnce({ niche: 'Ниша Б', note: 'Частичный ответ.', items: [{ sku: '42', title: 'Другая ниша' }] })
+  const onImported = vi.fn(() => true)
+  const readDraft = () => JSON.parse(localStorage.getItem('ozon-card-draft-v1'))
+  try {
+    localStorage.setItem('ozon-card-draft-v1', JSON.stringify({ title: 'Мой товар', references: 'Ручной источник' }))
+    const controller = init(root, () => ({ MarketsDraftResearch: lookup }), vi.fn(), vi.fn(), onImported)
+    const research = root.querySelector('#mk-draft-research')
+    research.elements.niche.value = 'Прежняя ниша'
+    research.elements.query.value = 'Чужой товар'
+    controller.previewAnalog('42')
+    expect(readDraft().references).toBe('Ручной источник')
+    preview.querySelector('#mk-draft-import-confirm').click()
+    expect(readDraft().references).toContain('Аналог Ozon')
+    expect(readDraft().references).not.toContain('Бренд')
+    expect(lookup).not.toHaveBeenCalled()
+    expect(onImported).toHaveBeenCalledOnce()
+
+    const saved = root.querySelector('#mk-draft-saved-analogs')
+    const lookupButton = [...saved.querySelectorAll('button')].find(button => button.textContent === 'Найти данные в MPStats')
+    expect(lookupButton).toBeDefined()
+    lookupButton.click()
+    await vi.waitFor(() => expect(research.querySelector('[role=status]').textContent).toContain('MPStats не вернул сведения по SKU 42'))
+    expect(research.querySelector('#mk-draft-analogs button.btn')).toBeNull()
+    expect(readDraft().references).toContain('Аналог Ozon')
+    lookupButton.click()
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs button.btn')).not.toBeNull())
+    expect(lookup.mock.calls).toEqual([['42', '', ''], ['42', '', '']])
+    expect(readDraft().references).not.toContain('Найденный аналог')
+
+    research.querySelector('#mk-draft-analogs button.btn').click()
+    expect(readDraft().references).toMatch(/Найденный аналог.*Бренд.*500 ₽/)
+    expect(readDraft().references).not.toContain('Фото: 0')
+    expect(readDraft().references).toContain('Ручной источник')
+    expect(readDraft().title).toBe('Мой товар')
+    expect(readDraft().sources.filter(row => row.analog)).toHaveLength(1)
+
+    const [, previous] = [...research.querySelectorAll('#mk-draft-analogs li')]
+    expect(previous.textContent).toContain('Ниша А')
+    const submit = research.querySelector('[type=submit]')
+    submit.click()
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs li').textContent).toContain('Без ниши'))
+    const [fresh, retained] = [...research.querySelectorAll('#mk-draft-analogs li')]
+    expect(fresh.textContent).not.toContain('Ниша А')
+    expect(retained.textContent).toContain('Ниша А')
+
+    submit.click()
+    await vi.waitFor(() => expect(research.querySelector('#mk-draft-analogs li').textContent).toContain('Другая ниша'))
+    expect(research.querySelector('#mk-draft-analogs').textContent).not.toContain('Прежний аналог')
+  } finally {
+    localStorage.clear()
+  }
+})

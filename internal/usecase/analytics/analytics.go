@@ -26,24 +26,27 @@ type CategorySize struct {
 
 // GrowthByWeek buckets entries by creation date into the last `weeks` weeks,
 // returned oldest-first. Entries without a creation date, or older than the
-// window, are ignored. The label is the bucket's start date as DD.MM.
+// window, or in the future, are ignored. The label is the bucket's start date as DD.MM.
 func GrowthByWeek(c *domain.Catalog, now time.Time, weeks int) []WeekCount {
+	const daysPerWeek = 7
+	const secondsPerDay = 24 * 60 * 60
+	today := domain.DayOf(now)
 	buckets := make([]int, weeks)
 	for _, e := range c.Entries() {
 		created := e.DateCreated()
 		if created == nil {
 			continue
 		}
-		days := int(now.Sub(*created).Hours() / 24)
-		if days < 0 || days >= weeks*7 {
+		days := (today.Unix() - domain.DayOf(*created).Unix()) / secondsPerDay
+		if days < 0 || days >= int64(weeks)*daysPerWeek {
 			continue
 		}
-		buckets[days/7]++
+		buckets[days/daysPerWeek]++
 	}
 
 	out := make([]WeekCount, 0, weeks)
 	for i := weeks - 1; i >= 0; i-- {
-		start := now.AddDate(0, 0, -(i+1)*7)
+		start := today.AddDate(0, 0, 1-(i+1)*daysPerWeek)
 		out = append(out, WeekCount{Week: start.Format("02.01"), Count: buckets[i]})
 	}
 	return out

@@ -121,3 +121,62 @@ func TestFilter_ranksByWhereTheWordIs(t *testing.T) {
 		}
 	}
 }
+
+func TestFilterCanonicalUnicode(t *testing.T) {
+	matcher := search.New(nil)
+	for _, tc := range []struct {
+		name  string
+		title string
+		query string
+		hit   string
+	}{
+		{"short composed query", "Е\u0308лка", "ёл", "Е\u0308лка"},
+		{"short decomposed query", "Ёлка", "е\u0308л", "Ёлка"},
+		{"preserve ё and е folding", "Ёлка", "ел", "Ёлка"},
+		{"decomposed filename", "вложение cafe\u0301.pdf", "café.pdf", "cafe\u0301.pdf"},
+		{"composed filename", "вложение café.pdf", "cafe\u0301.pdf", "café.pdf"},
+		{"canonical before lowercase", "I\u0307T", "İT", "I\u0307T"},
+		{"different letters", "Ёлка", "ял", ""},
+		{"mark left after NFC keeps the boundary", "ego z\u20ddGO", "go", "GO"},
+		{"short word boundary", "Оре\u0308л", "ёл", ""},
+		{"preserve ASCII identifiers", "svc foo_bar-123", "foo_bar-123", "foo_bar-123"},
+		{"keep compatibility characters distinct", "Version ①", "1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := entry(t, 1, tc.title)
+			found := search.FilterWith([]domain.Entry{e}, tc.query, matcher)
+			why := search.Explain(e, tc.query, matcher)
+			if tc.hit == "" {
+				if len(found) != 0 || len(why) != 0 {
+					t.Fatalf("unexpected match %q in %q, explanation = %+v", tc.query, tc.title, why)
+				}
+				return
+			}
+			if len(found) != 1 {
+				t.Fatalf("no match for %q in %q, explanation = %+v", tc.query, tc.title, why)
+			}
+			if len(why) != 1 || why[0].Field != search.FieldTitle || why[0].How != search.HowExact || why[0].Hit != tc.hit {
+				t.Errorf("Explain = %+v, want exact title hit %q", why, tc.hit)
+			}
+		})
+	}
+}
+
+func TestFilterCanonicalUnicodeRanksSpellingsEqually(t *testing.T) {
+	for _, tc := range []struct {
+		first, second, query string
+	}{
+		{"cafe\u0301", "café", "café"},
+		{"cafe\u0301", "café", "cafe\u0301"},
+		{"a\u0315\u0301", "á\u0315", "á"},
+	} {
+		entries := []domain.Entry{entry(t, 1, tc.first), entry(t, 2, tc.second)}
+		var ids []int
+		for _, e := range search.Filter(entries, tc.query) {
+			ids = append(ids, e.ID())
+		}
+		if !slices.Equal(ids, []int{1, 2}) {
+			t.Errorf("search for %q in %q and %q: rank %v, want [1 2]", tc.query, tc.first, tc.second, ids)
+		}
+	}
+}

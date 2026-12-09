@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +19,7 @@ func mixedVersionCatalog(t *testing.T) string {
 	path := filepath.Join(dir, "catalog.json")
 	doc := `{"entries":[
 {"id":1,"title":"Someone else's article","url":"","category":"ai-agents-tools","status":"keep","lifecycle":"active","version":1},
-{"id":2,"title":"Another one","url":"","category":"ai-agents-tools","status":"keep","lifecycle":"active","version":"1.0"},
+{"id":2,"title":"Another one","url":"","category":"ai-agents-tools","status":"keep","lifecycle":"active","version":"1.0","revision":null},
 {"id":3,"title":"A standard","url":"","category":"standards","status":"keep","lifecycle":"active","file":"standards/x/v1.md","version":"1.5.1"},
 {"id":4,"title":"No version at all","url":"","category":"ai-agents-tools","status":"keep","lifecycle":"active"}
 ]}`
@@ -166,5 +167,60 @@ func TestMigrateVersions_refusesToGuessSemverForOwnArtefact(t *testing.T) {
 	}
 	if !strings.Contains(errb.String(), "579") {
 		t.Errorf("stderr %q does not name the entry it cannot decide", errb.String())
+	}
+}
+
+func TestMigrateVersions_refusesMixedLegacyVersionAndRevision(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		revision string
+		want     string
+	}{
+		{name: "different revisions", revision: `7`, want: "revision=7"},
+		{name: "same revision in both fields", revision: `"1"`, want: "revision=1"},
+		{name: "revision followed by null", revision: `7,"revision":null`, want: "revision=7"},
+		{name: "revision followed by whitespace", revision: `7,"revision":" "`, want: "revision=7"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "catalog.json")
+			before := fmt.Appendf(nil, `{"entries":[
+{"id":1,"title":"Legacy only","category":"golang","version":2},
+{"id":2,"title":"Mixed values","category":"golang","version":"1.0","revision":%s}
+]}`, tc.revision)
+			if err := os.WriteFile(path, before, 0o600); err != nil {
+				t.Fatalf("write catalog: %v", err)
+			}
+			for _, mode := range []struct {
+				name  string
+				flags []string
+			}{
+				{name: "dry run"},
+				{name: "apply", flags: []string{"--apply"}},
+			} {
+				t.Run(mode.name, func(t *testing.T) {
+					args := append([]string{"migrate", "versions", "--catalog", path}, mode.flags...)
+					var stdout, stderr bytes.Buffer
+					if code := run(args, &stdout, &stderr); code != 1 {
+						t.Errorf("exit = %d, want refusal; stdout = %q, stderr = %q", code, &stdout, &stderr)
+					}
+					for _, want := range []string{"id=2", `version="1.0"`, tc.want} {
+						if !strings.Contains(stderr.String(), want) {
+							t.Errorf("stderr = %q, missing %q", &stderr, want)
+						}
+					}
+					after, err := os.ReadFile(path)
+					if err != nil {
+						t.Fatalf("read catalog: %v", err)
+					}
+					if !bytes.Equal(after, before) {
+						t.Error("refused migration changed the catalog")
+					}
+					if _, err := os.Stat(filepath.Join(dir, ".backup")); !os.IsNotExist(err) {
+						t.Errorf("unexpected backup after refusal: %v", err)
+					}
+				})
+			}
+		})
 	}
 }

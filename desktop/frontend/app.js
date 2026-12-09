@@ -3757,7 +3757,7 @@ $("#module-list").addEventListener("click", (e) => {
     refreshTabs();
   });
 });
-if (native()) native().Modules().then((m) => { state.modules = m || []; refreshTabs(); }).catch(() => {});
+const initialModules = native()?.Modules().then((m) => { state.modules = m || []; refreshTabs(); }).catch(() => {});
 
 // --- Проблемы (кнопка «подробнее» в строке статуса, #456) --------------------
 state.problems = null; // null — окно еще не ответило (или это браузер без окна)
@@ -7526,7 +7526,7 @@ const MARKET_PANES = {
   wb: ["wb", "wb-orders", "wb-stocks"],
 };
 const marketSection = new Map();
-function mkTab(id, target) {
+function mkTab(id, target, { deferDraftNiches = false } = {}) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
   if (!market) return;
   marketSection.set(market, id);
@@ -7542,7 +7542,7 @@ function mkTab(id, target) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(); else if (id === "draft") marketDraft.open(); else if (market === "yandex") {
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
@@ -9496,13 +9496,21 @@ function shUnitReturnReserve(state, logistics) {
   return state.reserve.value;
 }
 
+const shUnitSavedCost = (p) => p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "";
+const shUnitCostDraft = (state) => state.overrides.cost?.trim() || "";
+
+function shUnitUpdateCostSave(form, state) {
+  const button = form.querySelector("[data-sh-unit-save-cost]");
+  if (button) button.disabled = !!state.costSaving || !shUnitCostDraft(state);
+}
+
 function shUnitValues(p, state, cpc) {
   const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
   const fields = {
     ...actual,
     ...(cpc && state.adsRevision === adsReportRevision ? { advertising: cpc } : {}),
     price: sh.v.source === "ozon" ? state.sellerPrice ?? "" : p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
-    cost: p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "",
+    cost: shUnitSavedCost(p),
     ...state.overrides,
   };
   if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(state, fields.logistics ?? "");
@@ -9552,7 +9560,7 @@ function shUnitEconomicsCard(p) {
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
         <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending || shUnitReserveBlocked(state) ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
-        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost>Сохранить себестоимость в DVK</button>` : ""}
+        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost${state.costSaving || !shUnitCostDraft(state) ? " disabled" : ""}>Сохранить себестоимость в DVK</button>` : ""}
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
       </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(answer?.text || "")}</output>
@@ -9574,11 +9582,14 @@ function shUnitClearAnswer(form, state) {
 
 function shUnitRefreshFields(form, p, state, skip = "") {
   const { fields, sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
+  const cost = form.elements.cost;
+  const editingBlankCost = form.ownerDocument.activeElement === cost && !cost.value.trim();
   for (const [name] of shUnitFields) {
-    if (name !== skip) form.elements[name].value = fields[name] ?? "";
+    if (name !== skip && !(name === "cost" && editingBlankCost)) form.elements[name].value = fields[name] ?? "";
     form.querySelector(`[data-sh-unit-source="${name}"]`).textContent = sources[name];
   }
   shUnitClearAnswer(form, state);
+  shUnitUpdateCostSave(form, state);
   form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending || shUnitReserveBlocked(state);
 }
 
@@ -9643,12 +9654,17 @@ $("#mk-shop").addEventListener("click", (e) => {
     return;
   }
   if (button.hasAttribute("data-sh-unit-save-cost")) {
-    const raw = form.elements.cost.value.trim();
-    if (!raw) return void mkErr("Укажите себестоимость, которую хотите сохранить.");
-    button.disabled = true;
+    const raw = shUnitCostDraft(state);
+    if (!raw || state.costSaving) return;
+    state.costSaving = true;
+    shUnitUpdateCostSave(form, state);
     void shSaveCost(sh.v.path, p.article, raw, () => {
-      if (state.overrides.cost?.trim() === raw) delete state.overrides.cost;
-    }).finally(() => { button.disabled = false; });
+      if (shUnitCostDraft(state) === raw) delete state.overrides.cost;
+    }).finally(() => {
+      state.costSaving = false;
+      const current = $("#sh-card form[data-sh-unit]");
+      if (current?.dataset.shUnit === form.dataset.shUnit) shUnitUpdateCostSave(current, state);
+    });
     return;
   }
   if (button.hasAttribute("data-sh-unit-excel")) {
@@ -9680,8 +9696,20 @@ $("#mk-shop").addEventListener("input", (e) => {
     } catch { /* значение остаётся в открытом сценарии */ }
     return;
   }
-  state.overrides[e.target.name] = e.target.value;
-  shUnitRefreshFields(form, p, state, e.target.name);
+  const { name, value } = e.target;
+  if (name === "cost" && !value.trim()) delete state.overrides.cost;
+  else state.overrides[name] = value;
+  shUnitRefreshFields(form, p, state, name);
+});
+
+$("#mk-shop").addEventListener("change", (e) => {
+  const input = e.target.closest('form[data-sh-unit] input[name="cost"]');
+  const form = input?.form, p = sh.v?.products[sh.sel];
+  if (!form || !p || input.value.trim()) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (!state) return;
+  input.value = shUnitSavedCost(p);
+  shUnitRefreshFields(form, p, state);
 });
 
 $("#mk-shop").addEventListener("submit", async (e) => {
@@ -10494,6 +10522,19 @@ $("#ym-shop").addEventListener("change", () => {
 });
 
 const marketAttention = initMarketAttention($("#mk-attention"), native, mkTab);
-const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths,
-  () => toast("Аналог добавлен", " · в источники черновика Ozon"));
+const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths, async (added, isCurrent) => {
+  const startingTab = state.tab;
+  await initialModules;
+  if (!isCurrent() || state.tab !== startingTab) return false;
+  const canOpen = moduleKeys().includes("module:markets");
+  const title = added ? "Ссылка сохранена" : "Аналог уже в источниках";
+  if (!canOpen) {
+    toast(title, " · включите «Маркеты», чтобы открыть черновик Ozon");
+    return false;
+  }
+  if (state.tab !== "module:markets") pickTab("module:markets");
+  if ($("#mk-draft").hidden) mkTab("draft", undefined, { deferDraftNiches: true });
+  toast(title, " · в источниках черновика Ozon");
+  return true;
+});
 watchOzonAnalogPreviews(native(), window.runtime, marketDraft.previewAnalog);

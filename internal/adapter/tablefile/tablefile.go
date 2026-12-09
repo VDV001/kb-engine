@@ -81,16 +81,14 @@ func readCSV(path string, withLines bool) ([][]string, []int, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	sep := delimiter(b)
 	b = bytes.TrimPrefix(b, []byte("\xef\xbb\xbf"))
 	if !utf8.Valid(b) {
 		if b, err = charmap.Windows1251.NewDecoder().Bytes(b); err != nil {
 			return nil, nil, err
 		}
 	}
-	r := csv.NewReader(bytes.NewReader(b))
-	r.Comma = delimiter(b)
-	r.FieldsPerRecord = -1 // у строк итога и заголовка отчета колонок меньше
-	r.LazyQuotes = true
+	r := csvReader(bytes.NewReader(b), sep)
 	if !withLines {
 		rows, err := r.ReadAll()
 		return rows, nil, err
@@ -111,32 +109,63 @@ func readCSV(path string, withLines bool) ([][]string, []int, error) {
 	}
 }
 
-// sniffLines — сколько строк сверху смотреть, решая разделитель: над таблицей
-// бывает название отчета без разделителей (живая проверка #580).
-const sniffLines = 10
+const (
+	sniffRecords = 10
+	sniffBytes   = 64 << 10
+)
 
-// delimiter picks the separator by the first lines: табуляция, точка с
-// запятой, иначе запятая. Запятая в тексте не решает: она есть и в названиях.
+// delimiter compares multi-column records in a bounded sample.
+// Строгий разбор пробного диалекта не считывает разделители внутри кавычек;
+// пролог без колонок не учитывается, строки разной ширины разрешены.
+// ponytail: одна таблица в первых 64 КиБ и 10 записях. Для неоднозначной
+// выгрузки с несколькими таблицами понадобится явный выбор диалекта.
 func delimiter(b []byte) rune {
-	var tab, semi bool
-	for i, line := range bytes.SplitN(b, []byte("\n"), sniffLines+1) {
-		if i == sniffLines {
-			break
-		}
-		tab = tab || bytes.ContainsRune(line, '\t')
-		semi = semi || bytes.ContainsRune(line, ';')
+	// Sample the original bytes in both readers, before Windows-1251 decoding.
+	sample := bytes.TrimPrefix(b[:min(len(b), sniffBytes)], []byte("\xef\xbb\xbf"))
+	strictSep, strictRows := detectDelimiter(sample, false)
+	if strictRows > 1 {
+		return strictSep
 	}
-	switch {
-	case tab:
-		return '\t'
-	case semi:
-		return ';'
+	// Один многоколоночный пролог не перевешивает старую выгрузку
+	// с кавычками в незаключенных полях.
+	if lazySep, lazyRows := detectDelimiter(sample, true); lazyRows > strictRows {
+		return lazySep
 	}
-	return ','
+	return strictSep
 }
 
-// sniffBytes — сколько байт сверху пробовать на кодировку и разделитель.
-const sniffBytes = 64 << 10
+func detectDelimiter(sample []byte, lazyQuotes bool) (rune, int) {
+	best, bestRows := ',', 0
+	// Keep the legacy separator order when candidates have equal support.
+	for _, sep := range []rune{'\t', ';', ','} {
+		r := csv.NewReader(bytes.NewReader(sample))
+		r.Comma, r.FieldsPerRecord, r.LazyQuotes = sep, -1, lazyQuotes
+		rows := 0
+		for range sniffRecords {
+			record, err := r.Read()
+			// After a parse error the next physical line can still belong to
+			// the broken record, and must not count as another record.
+			if err != nil {
+				break
+			}
+			if len(record) > 1 {
+				rows++
+			}
+		}
+		if rows > bestRows {
+			best, bestRows = sep, rows
+		}
+	}
+	return best, bestRows
+}
+
+func csvReader(source io.Reader, sep rune) *csv.Reader {
+	r := csv.NewReader(source)
+	r.Comma = sep
+	r.FieldsPerRecord = -1 // у строк итога и заголовка отчета колонок меньше
+	r.LazyQuotes = true
+	return r
+}
 
 // Rows streams a csv row by row without the MaxBytes limit: выгрузка MPStats
 // «Товары категории» весит 650-800 МБ (живая проверка #580). Кодировку и
@@ -159,6 +188,7 @@ func Rows(path string) iter.Seq2[[]string, error] {
 			yield(nil, err)
 			return
 		}
+		sep := delimiter(head)
 		if bom := []byte("\xef\xbb\xbf"); bytes.HasPrefix(head, bom) {
 			_, _ = br.Discard(len(bom)) // в буфере: Discard не читает файл и не падает
 			head = head[len(bom):]
@@ -167,10 +197,7 @@ func Rows(path string) iter.Seq2[[]string, error] {
 		if !utf8Head(head) {
 			src = charmap.Windows1251.NewDecoder().Reader(br)
 		}
-		r := csv.NewReader(src)
-		r.Comma = delimiter(head)
-		r.FieldsPerRecord = -1
-		r.LazyQuotes = true
+		r := csvReader(src, sep)
 		for {
 			row, err := r.Read()
 			if errors.Is(err, io.EOF) {

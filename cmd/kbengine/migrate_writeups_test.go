@@ -218,3 +218,119 @@ func hasRelated(entry map[string]any, want int) bool {
 	}
 	return false
 }
+
+func TestMigrateWriteups_reusesRegisteredFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "catalog.json")
+	before := []byte(`{"entries":[
+{"id":1,"title":"Article A","url":"https://example.com/a","file":" notes/shared.md ","related_ids":[3,4],"extra":{"retained":true}},
+{"id":2,"title":"Article B","url":"https://example.com/b","file":"./notes/./shared.md","related_ids":[4]},
+{"id":3,"title":"Existing write-up","category":"writeups","file":"notes/shared.md"},
+{"id":4,"title":12345}
+]}`)
+	if err := os.WriteFile(path, before, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var out, errb bytes.Buffer
+	args := []string{"migrate", "writeups", "--catalog", path}
+	if code := run(args, &out, &errb); code != 0 {
+		t.Fatalf("dry-run exit = %d, stderr = %q", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "существующая запись id=3") || !strings.Contains(out.String(), "notes/shared.md") {
+		t.Errorf("dry-run did not show the registered owner: %s", out.String())
+	}
+	assertMigrationDidNotWrite(t, path, before)
+
+	args = append(args, "--apply")
+	if code := run(args, &out, &errb); code != 0 {
+		t.Fatalf("apply exit = %d, stderr = %q", code, errb.String())
+	}
+	entries := entriesByID(t, path)
+	if len(entries) != 4 {
+		t.Fatalf("registered owner was duplicated: %d entries, want 4", len(entries))
+	}
+	if entries[3]["file"] != "notes/shared.md" || entries[3]["title"] != "Existing write-up" {
+		t.Errorf("owner changed: %v", entries[3])
+	}
+	for _, id := range []int{1, 2} {
+		got := entries[id]
+		related, _ := got["related_ids"].([]any)
+		if _, hasFile := got["file"]; hasFile || !hasRelated(got, 3) || !hasRelated(got, 4) || len(related) != 2 {
+			t.Errorf("entry %d has wrong file or relationships: %v", id, got)
+		}
+	}
+	if extra, _ := entries[1]["extra"].(map[string]any); extra["retained"] != true {
+		t.Errorf("unknown field was lost: %v", entries[1])
+	}
+	first, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code := run(args, &out, &errb); code != 0 {
+		t.Fatalf("second apply exit = %d, stderr = %q", code, errb.String())
+	}
+	second, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, second) {
+		t.Error("second apply changed the catalog")
+	}
+}
+
+func TestMigrateWriteups_refusesAmbiguousOwnersBeforeWriting(t *testing.T) {
+	for _, mode := range []string{"dry-run", "apply"} {
+		t.Run(mode, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "catalog.json")
+			before := []byte(`{"entries":[
+{"id":1,"url":"https://example.com/a","file":"notes/other.md"},
+{"id":2,"url":"https://example.com/b","file":"notes/shared.md"},
+{"id":3,"category":"writeups","file":"notes/shared.md"},
+{"id":4,"category":"standards","file":" notes/./shared.md "}
+]}`)
+			if err := os.WriteFile(path, before, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"migrate", "writeups", "--catalog", path}
+			if mode == "apply" {
+				args = append(args, "--apply")
+			}
+			var out, errb bytes.Buffer
+			if code := run(args, &out, &errb); code != 1 {
+				t.Errorf("exit = %d, want 1; stdout %q, stderr %q", code, out.String(), errb.String())
+			}
+			if !strings.Contains(errb.String(), `"notes/shared.md": ID [3 4]`) {
+				t.Errorf("owners missing from stderr: %q", errb.String())
+			}
+			assertMigrationDidNotWrite(t, path, before)
+		})
+	}
+}
+
+func TestMigrateWriteups_refusesUnusableOwnerIDs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		entries string
+	}{
+		{"missing", `{"category":"writeups","file":"notes/shared.md"}`},
+		{"duplicate", `{"id":3,"category":"writeups","file":"notes/shared.md"},{"id":3,"title":"Another record"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, apply := range []bool{false, true} {
+				path := filepath.Join(t.TempDir(), "catalog.json")
+				before := []byte(`{"entries":[{"id":7,"url":"https://example.com/a","file":"notes/shared.md"},` + tc.entries + `]}`)
+				if err := os.WriteFile(path, before, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				args := []string{"migrate", "writeups", "--catalog", path}
+				if apply {
+					args = append(args, "--apply")
+				}
+				var out, errb bytes.Buffer
+				if code := run(args, &out, &errb); code != 1 || !strings.Contains(errb.String(), "notes/shared.md") {
+					t.Errorf("apply=%v: exit = %d, want named conflict, stdout=%q stderr=%q", apply, code, out.String(), errb.String())
+				}
+				assertMigrationDidNotWrite(t, path, before)
+			}
+		})
+	}
+}

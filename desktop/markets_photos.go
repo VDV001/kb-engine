@@ -108,10 +108,15 @@ func (f *folderSettings) photosCheck(ctx context.Context, hc *http.Client, base,
 
 // mpstatsCard — карточка товара в MPStats: из памяти «Названия», иначе один запрос.
 func (f *folderSettings) mpstatsCard(ctx context.Context, m mpstats.MCP, connID string, id int64, fresh bool) (mpstats.Card, error) {
-	if cp, ok := f.cardParts.get(connID+"|"+strconv.FormatInt(id, 10), time.Now()); ok && !fresh {
-		return cp.card, nil
+	if card, ok := f.cachedMPStatsCard(connID, id); ok && !fresh {
+		return card, nil
 	}
 	return readTitleCard(ctx, m, id)
+}
+
+func (f *folderSettings) cachedMPStatsCard(connID string, id int64) (mpstats.Card, bool) {
+	part, ok := f.cardParts.get(connID+"|"+strconv.FormatInt(id, 10), time.Now())
+	return part.card, ok
 }
 
 // readNicheProducts — товары ниши из памяти или одним запросом.

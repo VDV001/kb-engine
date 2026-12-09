@@ -40,6 +40,48 @@ func TestRowsWithMoneyFillsUnitExpensesOnlyForCompletePeriods(t *testing.T) {
 	}
 }
 
+func TestOzonShopShowsSavedCostsForPaddedArticles(t *testing.T) {
+	settings, _, _ := newServerSettings(t)
+	cabinet, err := settings.AddOzon("Fixture", "42", "fake-key", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.SetCost(cabinet.ID, "  article-11  ", "125,50"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := settings.SetCost(cabinet.ID, "article-22", "260"); err != nil {
+		t.Fatal(err)
+	}
+
+	at := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
+	load := shopLoad{
+		Name: "Fixture", From: at, To: at, Now: at,
+		Stock: []markets.OzonStock{
+			{SKU: "11", Article: "  article-11  ", Name: "Item with accruals", Qty: 1},
+			{SKU: "22", Article: "\u00a0article-22 ", Name: "Item without accruals", Qty: 1},
+		},
+		Acc: []markets.OzonAccrual{
+			{SKU: "11", Kind: markets.AccrualSale, Qty: 1, Amount: domain.NewMoney(30000)},
+		},
+	}
+	view, err := settings.shopFor(cabinet.ID, load, at, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(view.Products) != 2 {
+		t.Fatalf("got %d products, want 2", len(view.Products))
+	}
+	wantCosts := map[string]float64{"11": 125.50, "22": 260}
+	for _, product := range view.Products {
+		if product.Money == nil || !product.Money.HasCost || product.Money.UnitCost != wantCosts[product.SKU] {
+			t.Errorf("SKU %s saved cost = %+v, want %.2f", product.SKU, product.Money, wantCosts[product.SKU])
+		}
+		if want := "article-" + product.SKU; product.Article != want {
+			t.Errorf("article = %q, want %q for cost actions", product.Article, want)
+		}
+	}
+}
+
 // Себестоимость (#580): файлом или вводом, по артикулу, у каждого кабинета своя;
 // «Магазин» кабинета считает на счет и прибыль товара до рекламы.
 func TestMarketsCosts(t *testing.T) {

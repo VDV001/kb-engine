@@ -10,9 +10,8 @@ import (
 )
 
 // VersionMigration is what MigrateVersions would do, or did. Moved lists the
-// entries whose legacy version became a revision; Undecidable lists own
-// artefacts whose version is a bare number that cannot be widened to a semver
-// without guessing.
+// entries whose legacy version became a revision; Undecidable lists entries
+// whose version or revision requires an explicit decision before writing.
 type VersionMigration struct {
 	Moved       []int
 	Undecidable []VersionConflict
@@ -156,7 +155,25 @@ func decideVersion(raw json.RawMessage, id int) (versionDecision, error) {
 			Because: "свой артефакт с голым числом — семвер нельзя достроить догадкой",
 		}}, nil
 	}
-	return versionDecision{revision: n}, nil
+	return decideLegacyRevision(raw, id, s, head.Title, n)
+}
+
+func decideLegacyRevision(raw json.RawMessage, id int, version, title string, number int) (versionDecision, error) {
+	// Decode the entire object into the same field type as the reader. A
+	// repeated null or blank revision must not hide a preceding value.
+	var existing struct {
+		Revision flexInt `json:"revision"`
+	}
+	if err := json.Unmarshal(raw, &existing); err != nil {
+		return versionDecision{}, fmt.Errorf("cannot migrate version %q with invalid revision: %w", version, err)
+	}
+	if revision := existing.Revision; revision.set {
+		return versionDecision{conflict: &VersionConflict{
+			ID: id, Stored: version, Title: title,
+			Because: fmt.Sprintf("уже задано revision=%d — одновременно хранить старую версию и редакцию нельзя", revision.value),
+		}}, nil
+	}
+	return versionDecision{revision: number}, nil
 }
 
 // moveVersionToRevision drops the version member and writes revision in its
