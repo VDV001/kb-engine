@@ -35,23 +35,25 @@ func (a memoryAgent) exists() error {
 	return err
 }
 
-func (a memoryAgent) Find(query string, limit int) ([]mcpserver.MemoryHit, string, error) {
+func (a memoryAgent) Find(query string, limit int) (mcpserver.MemoryFindResult, error) {
 	if err := a.exists(); err != nil {
-		return nil, "", err
+		return mcpserver.MemoryFindResult{}, err
 	}
 	svc, err := a.service()
 	if err != nil {
-		return nil, "", err
+		return mcpserver.MemoryFindResult{}, err
 	}
 	res, err := svc.Find(query, memory.FindOptions{Limit: limit})
 	if err != nil {
-		return nil, "", err
+		return mcpserver.MemoryFindResult{}, err
 	}
 	out := make([]mcpserver.MemoryHit, 0, len(res.Hits))
 	for _, h := range res.Hits {
-		out = append(out, mcpserver.MemoryHit{Name: h.Note.Name, Topic: h.Note.Topic, Description: h.Note.Description, Score: h.Score})
+		out = append(out, mcpserver.MemoryHit{
+			Name: h.Note.Name, Topic: h.Note.Topic, Description: h.Note.Description, Score: h.Score, StaleVector: h.StaleVector,
+		})
 	}
-	return out, res.Via, nil
+	return mcpserver.MemoryFindResult{Hits: out, Via: res.Via, Status: res.Status}, nil
 }
 
 // Trust: режим по здоровью памяти. Здоровье читает те же файлы, что окно и терминал.

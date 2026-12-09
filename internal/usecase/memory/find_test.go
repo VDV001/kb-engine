@@ -208,6 +208,84 @@ func TestFind_noticeAboutNotesWithoutVectors(t *testing.T) {
 	}
 }
 
+func TestFindVectorState823(t *testing.T) {
+	st, svc := newFind(t, finNote())
+	svc = svc.WithEmbedder(&fakeEmbedder{}, "bge-m3")
+	if _, err := svc.BuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	st.texts[0].Note.Digest = "new-digest"
+	st.texts = append(st.texts, docNote())
+
+	res, err := svc.Find("сколько денег уходит", memory.FindOptions{Mode: memory.ModeVector})
+	if err != nil || res.Via != "vector" || strings.Join(names(res.Hits), ",") != "budget-rules" {
+		t.Fatalf("устаревший вектор должен остаться доступен: res=%+v err=%v", res, err)
+	}
+	if res.Status.MissingVectors != 1 || res.Status.StaleVectors != 1 || !res.Hits[0].StaleVector {
+		t.Errorf("состояние векторов не передано в результат: %+v", res)
+	}
+	for _, want := range []string{"1 запись без вектора", "1 запись с устаревшим вектором"} {
+		if !strings.Contains(res.Notice, want) {
+			t.Errorf("Notice = %q, want %q", res.Notice, want)
+		}
+	}
+}
+
+func TestFindFallbackStatus823(t *testing.T) {
+	for _, tt := range []struct {
+		name, model, query, reason string
+		mode                       memory.FindMode
+		embedderDown, empty        bool
+	}{
+		{name: "no index", query: "бюджет", reason: "no_index"},
+		{name: "model mismatch", model: "other", query: "бюджет", reason: "model_mismatch"},
+		{name: "embedder failure", model: "bge-m3", query: "бюджет", reason: "embedder_failure", embedderDown: true},
+		{name: "threshold", model: "bge-m3", query: "PROD-0079", reason: "threshold"},
+		{name: "empty fallback", model: "bge-m3", query: "галактика", reason: "threshold", empty: true},
+		{name: "explicit text", query: "бюджет", mode: memory.ModeText},
+		{name: "explicit vector empty", model: "bge-m3", query: "галактика", mode: memory.ModeVector, empty: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, svc := newFind(t, finNote(), docNote())
+			embed := &fakeEmbedder{}
+			if tt.model != "" {
+				if _, err := svc.WithEmbedder(embed, tt.model).BuildIndex(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.embedderDown {
+				embed.down = errors.New("synthetic provider failure")
+			}
+			res, err := svc.WithEmbedder(embed, "bge-m3").Find(tt.query, memory.FindOptions{Mode: tt.mode})
+			if err != nil || (len(res.Hits) == 0) != tt.empty {
+				t.Fatalf("res=%+v, err=%v", res, err)
+			}
+			if string(res.Status.FallbackReason) != tt.reason || res.Status.Empty != tt.empty {
+				t.Errorf("status = %+v, want reason %q, empty %v", res.Status, tt.reason, tt.empty)
+			}
+		})
+	}
+}
+
+func TestFindReportsVectorDimensionMismatch(t *testing.T) {
+	_, svc := newFind(t, finNote())
+	indexEmbed := scriptedEmbedder{byText: map[string]search.Vector{"budget-rules": {1, 0}}}
+	if _, err := svc.WithEmbedder(indexEmbed, "same-model").BuildIndex(); err != nil {
+		t.Fatal(err)
+	}
+	queryEmbed := scriptedEmbedder{byText: map[string]search.Vector{"бюджет": {1, 0, 0}}}
+	got, err := svc.WithEmbedder(queryEmbed, "same-model").Find("бюджет", memory.FindOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Via != "text" || len(got.Hits) != 1 || got.Status.FallbackReason != memory.FallbackModelMismatch {
+		t.Fatalf("index dims=2, query dims=3: got via=%s, status=%+v, hits=%d", got.Via, got.Status, len(got.Hits))
+	}
+	if _, err := svc.WithEmbedder(queryEmbed, "same-model").Find("бюджет", memory.FindOptions{Mode: memory.ModeVector}); !errors.Is(err, search.ErrNoSemanticLayer) {
+		t.Fatalf("forced vector mode returned %v, want ErrNoSemanticLayer", err)
+	}
+}
+
 func TestBuildIndex_reusesUnchangedAndEmbedsChanged(t *testing.T) {
 	emb := &fakeEmbedder{}
 	st, svc := newFind(t, finNote(), docNote())

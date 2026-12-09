@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -302,6 +303,40 @@ func TestMemory_indexThenFindByMeaning(t *testing.T) {
 	if code, out, _ := runMem(t, "check", dir); code != 0 {
 		t.Errorf("после index check красный: %d %q", code, out)
 	}
+}
+
+func TestMemoryFindStaleVector823(t *testing.T) {
+	dir := seedForFind(t)
+	previous := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = previous })
+	http.DefaultTransport = memoryVectorTransport{}
+	if code, out, stderr := runMem(t, "index", dir); code != 0 {
+		t.Fatalf("index: %d %q %s", code, out, stderr)
+	}
+	file := filepath.Join(dir, "cold", "budget-rules.md")
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, append(raw, []byte("\nНовые условия.\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := runMem(t, "find", "--q", "сколько денег уходит", dir)
+	if code != 0 {
+		t.Fatalf("find: %d %q %s", code, out, stderr)
+	}
+	if !strings.Contains(out, "vector\t1.000\tbudget-rules\tфинансы\tбюджет и деньги по месяцам\n") ||
+		!strings.Contains(out, "⚠️ budget-rules: результат по устаревшему вектору\n") ||
+		strings.Contains(out, "⚠️ doctor:") {
+		t.Errorf("неверная пометка результата по старому вектору: %q", out)
+	}
+}
+
+type memoryVectorTransport struct{}
+
+func (memoryVectorTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	_ = r.Body.Close()
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"embedding":[1,0]}`))}, nil
 }
 
 // Служба эмбеддингов недоступна: поиск не молчит и не падает.
