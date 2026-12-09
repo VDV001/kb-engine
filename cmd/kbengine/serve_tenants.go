@@ -98,7 +98,7 @@ func tenantsHandler(ctx context.Context, store blob.Store, stderr io.Writer, opt
 		reg:       userauth.NewRegistry(ctx, store),
 		scopes:    scopes,
 		phones:    phones,
-		handlers:  map[domain.UserID]http.Handler{},
+		handlers:  map[domain.UserID]*tenantHandler{},
 		limits:    map[mailKey]*rate.Limiter{},
 		fileBytes: map[domain.UserID]*rate.Limiter{},
 		phonePage: phonepage.Handler(),
@@ -149,7 +149,12 @@ type tenants struct {
 	now       func() time.Time                // часы предела; тест их подменяет
 
 	mu       gosync.Mutex
-	handlers map[domain.UserID]http.Handler
+	handlers map[domain.UserID]*tenantHandler
+}
+
+type tenantHandler struct {
+	credential [sha256.Size]byte
+	handler    http.Handler
 }
 
 func (t *tenants) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -169,7 +174,7 @@ func (t *tenants) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if tok, ok := httpapi.RequestToken(r); ok {
 		if id, ok := t.reg.Lookup(tok); ok {
-			t.serveBase(w, r, id)
+			t.serveBase(w, r, id, sha256.Sum256([]byte(tok)))
 			return
 		}
 	}
@@ -189,6 +194,10 @@ func (t *tenants) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = io.WriteString(w, "ready\n")
 		return
 	}
+	refuseTenantAuthentication(w)
+}
+
+func refuseTenantAuthentication(w http.ResponseWriter) {
 	w.Header().Set("WWW-Authenticate", `Bearer realm="kbengine"`)
 	http.Error(w, "bearer token required", http.StatusUnauthorized)
 }
@@ -223,8 +232,7 @@ func (t *tenants) serveMail(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	w.Header().Set("WWW-Authenticate", `Bearer realm="kbengine"`)
-	http.Error(w, "bearer token required", http.StatusUnauthorized)
+	refuseTenantAuthentication(w)
 }
 
 // Предел частоты ящика на токен (у каждого телефона свой) и вид запроса:
@@ -363,7 +371,10 @@ func (t *tenants) allowFileBytes(id domain.UserID, n int) (time.Duration, bool) 
 	return 0, true
 }
 
-// handlerFor returns the person's handler, building it on first use. Сборка
+var errTenantRegistrationChanged = errors.New("tenant registration changed")
+
+// handlerFor returns the current registration's handler. A new credential
+// starts with a fresh handler even if the name was used before. Сборка
 // (чтение каталога из хранилища) идет вне замка: медленная или сломанная база
 // одного человека не держит запросы остальных. Ошибка не запоминается —
 // следующий запрос попробует снова.
@@ -376,28 +387,45 @@ func (t *tenants) allowFileBytes(id domain.UserID, n int) (time.Duration, bool) 
 // до перезапуска. Войти по отозванному токену нельзя (его не пускает реестр).
 // Потолок — память на каталог каждого, кто входил. Путь апгрейда — выгрузка по
 // давности использования.
-func (t *tenants) handlerFor(id domain.UserID) (http.Handler, error) {
+func (t *tenants) handlerFor(id domain.UserID, credential [sha256.Size]byte) (http.Handler, error) {
 	t.mu.Lock()
-	h, ok := t.handlers[id]
-	t.mu.Unlock()
-	if ok {
-		return h, nil
+	if !t.reg.IsCurrent(id, credential) {
+		t.mu.Unlock()
+		return nil, errTenantRegistrationChanged
 	}
+	slot := t.handlers[id]
+	if slot == nil || slot.credential != credential {
+		slot = &tenantHandler{credential: credential}
+		t.handlers[id] = slot
+	}
+	cached := slot.handler
+	t.mu.Unlock()
+	if cached != nil {
+		return cached, nil
+	}
+	built, err := t.buildTenantHandler(id)
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	// The registration may have changed while storage was being read.
+	if t.handlers[id] != slot || !t.reg.IsCurrent(id, credential) {
+		return nil, errTenantRegistrationChanged
+	}
+	if slot.handler != nil {
+		return slot.handler, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	slot.handler = built
+	return built, nil
+}
+
+func (t *tenants) buildTenantHandler(id domain.UserID) (http.Handler, error) {
 	src, err := storeCatalogSource(t.ctx, t.store, userauth.CatalogKey(id), t.stderr)
 	if err != nil {
 		return nil, err
 	}
-	built, err := buildServeHandlerFrom(src, "", "", "", "", "", "", "", "", nil)
-	if err != nil {
-		return nil, err
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if h, ok := t.handlers[id]; ok {
-		return h, nil
-	}
-	t.handlers[id] = built
-	return built, nil
+	return buildServeHandlerFrom(src, "", "", "", "", "", "", "", "", nil)
 }
 
 // openTenantStore opens --tenants: s3://бакет или каталог на диске (локальная
@@ -644,14 +672,18 @@ func webURL(s string) bool {
 
 // serveBase serves a request of a known person from their own base: сначала
 // область (read не пишет, append только добавляет), потом обработчик базы.
-func (t *tenants) serveBase(w http.ResponseWriter, r *http.Request, id domain.UserID) {
+func (t *tenants) serveBase(w http.ResponseWriter, r *http.Request, id domain.UserID, credential [sha256.Size]byte) {
 	if t.refuseWrite(w, r, id) {
 		return
 	}
 	if t.guardAppend(w, r, id) {
 		return
 	}
-	h, err := t.handlerFor(id)
+	h, err := t.handlerFor(id, credential)
+	if errors.Is(err, errTenantRegistrationChanged) {
+		refuseTenantAuthentication(w)
+		return
+	}
 	if err != nil {
 		// Причина — в журнал сервера, а не в ответ: в ней ключ хранилища.
 		fmt.Fprintf(t.stderr, "serve: base of %s: %v\n", id, err)
