@@ -36,6 +36,10 @@ async function scenario(browser, width) {
         writeText: async (text) => { window.profitabilityPrompt = text; },
       } });
       let delayed = false;
+      const reportWithModelUnits = () => ({ ...savedReport, rows: [
+        { ...savedReport.rows[0], soldUnits: 20, modelSoldUnits: 12, sales: '2600.00', spend: '600.00', modelAttributed: true },
+        { ...savedReport.rows[1], soldUnits: 5, sales: '900.00', spend: '200.00' },
+      ] });
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }),
         Tabs: async () => [],
@@ -53,13 +57,10 @@ async function scenario(browser, width) {
         ServerStates: async () => [],
         Connections: async () => [{ kind: 'ozon-ads', enabled: true, name: 'Тестовый кабинет', id: 'fixture' }],
         MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания CPC' }],
-        MarketsOzonAdsLast: async () => null,
+        MarketsOzonAdsLast: async () => window.useKnownModelUnits ? reportWithModelUnits() : null,
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
-          if (window.useKnownModelUnits) return { ...savedReport, rows: [
-            { ...savedReport.rows[0], soldUnits: 20, modelSoldUnits: 12, sales: '2600.00', spend: '600.00', modelAttributed: true },
-            { ...savedReport.rows[1], soldUnits: 5, sales: '900.00', spend: '200.00' },
-          ] };
+          if (window.useKnownModelUnits) return reportWithModelUnits();
           if (window.useModelAttribution) return { ...savedReport, rows: [
             { ...savedReport.rows[0], soldUnits: 1, sales: '64.00', actualDrr: 62.5, modelAttributed: true },
           ] };
@@ -377,6 +378,12 @@ async function scenario(browser, width) {
     assert.match(await page.evaluate(() => window.profitabilityPrompt), /750,00 ₽/);
     assert.ok(await profitability.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     if (output) await profitability.screenshot({ path: join(output, `ozon-ads-model-profit-${width}.png`) });
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    await page.getByRole('tab', { name: 'Реклама', exact: true }).click();
+    await expect(modelCost).toHaveValue('900');
+    await expect(cost).toHaveValue('100');
+    await profitSKU.selectOption('102');
+    await expect(cost).toHaveValue('50');
     await page.evaluate(() => { window.useKnownModelUnits = false; });
     await page.evaluate(() => { window.useModelAttribution = true; });
     await page.locator('#ads-load').click();

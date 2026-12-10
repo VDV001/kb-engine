@@ -131,3 +131,26 @@ func TestOzonAdsSavesModelUnitBreakdown(t *testing.T) {
 		t.Fatalf("report rows = %s", data)
 	}
 }
+
+func TestOzonAdsDoesNotRestoreUnprovenModelRevenue(t *testing.T) {
+	t.Parallel()
+	settings, _, _ := newSourcesSettings(t)
+	const id = "ozads-legacy-model-revenue"
+	view := adsReportView{Rows: []adsProduct{
+		{SKU: "101", ModelAttributed: true, ModelSoldUnits: new(uint64(12)), SoldUnits: new(uint64(20)), Sales: "1100.00", Spend: "600.00", ActualDRR: new(float64(54.55))},
+		{SKU: "102", ModelAttributed: true, Sales: "1200.00", Spend: "200.00"},
+	}}
+	if err := settings.saveAdsReport(id, view); err != nil {
+		t.Fatal(err)
+	}
+	cached, err := settings.lastAdsReport(id)
+	if err != nil || cached == nil || len(cached.Rows) != 2 {
+		t.Fatalf("cached report = %+v, err = %v", cached, err)
+	}
+	if row := cached.Rows[0]; row.Sales != "" || row.ActualDRR != nil || row.SoldUnits == nil || *row.SoldUnits != 20 {
+		t.Fatalf("cached row with unproven combined revenue: %+v", row)
+	}
+	if row := cached.Rows[1]; row.Sales != "1200.00" || row.SoldUnits != nil {
+		t.Fatalf("legacy row without combined units: %+v", row)
+	}
+}

@@ -516,11 +516,15 @@ async function verifyUnitCostTransfer(browser, width, scheme) {
     await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
     const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
     const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
+    await ads.click();
+    await expect(page.locator('#ads-rows')).toContainText('300');
     await shop.click();
     await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
     await page.locator('.sh-unit > summary').click();
     const form = page.locator('form[data-sh-unit]');
     await expect(form.locator('[name="price"]')).toHaveValue('875,00');
+    await form.getByRole('button', { name: /Взять ДРР кампании/ }).click();
+    await expect(form.locator('[name="advertising"]')).toHaveValue('10');
     await form.getByRole('button', { name: 'Рассчитать', exact: true }).click();
     await expect(form.locator('output')).toContainText('390,00');
 
