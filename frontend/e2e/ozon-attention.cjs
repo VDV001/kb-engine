@@ -109,6 +109,22 @@ async function scenario(browser, width) {
     const markets = page.getByRole('button', { name: 'Маркеты', exact: true }).first();
     if (!await markets.isVisible()) await page.locator('.hdr-more-btn').click();
     await markets.click();
+    await page.evaluate(() => {
+      localStorage.setItem('dvk.markets.shop', 'ozon:store');
+      window.deferShopRead = true;
+    });
+    const shopTab = page.getByRole('tab', { name: 'Магазин', exact: true });
+    await shopTab.click();
+    await expect.poll(() => page.evaluate(() => typeof window.finishShopRead)).toBe('function');
+    await shopTab.click();
+    await page.evaluate(() => {
+      window.deferShopRead = false;
+      window.finishShopRead(true);
+    });
+    const shopGrid = page.locator('#sh-grid');
+    await expect(shopGrid).toBeVisible();
+    await expect(shopGrid).toContainText('Товар из исходного снимка');
+
     const tab = page.getByRole('tab', { name: 'Что проверить сегодня' });
     await tab.click();
     const panel = page.locator('#mk-attention');
@@ -212,7 +228,6 @@ async function scenario(browser, width) {
     await tab.click();
     const openStock = panel.getByRole('button', { name: 'Открыть товар' });
     await openStock.click();
-    const shopGrid = page.locator('#sh-grid');
     await expect(shopGrid).toBeVisible();
     await expect(page.locator('#sh-q')).toHaveValue('202');
     await expect(shopGrid).toContainText('Товар из исходного снимка');
