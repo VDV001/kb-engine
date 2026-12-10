@@ -145,8 +145,16 @@ async function scenario(browser, width, wire) {
     await appearanceTheme.selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
-    await closeAppearance.click();
-    if (width < 900) await chatRow.click();
+    if (width < 900) {
+      await closeAppearance.click();
+      await chatRow.click();
+    } else {
+      await page.mouse.click(panel.x + 8, panel.y + 8);
+      await expect(appearance).toBeVisible();
+      await page.mouse.click(panel.x - 12, panel.y + 24);
+      await expect(appearance).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Оформление', exact: true })).toBeFocused();
+    }
     await expect(outgoing).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-answer-dark-${width}.png`) });
     const selectedMarker = () => chatRow.evaluate(row => getComputedStyle(row, '::before').backgroundImage);
