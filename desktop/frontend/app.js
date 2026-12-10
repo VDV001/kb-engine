@@ -511,6 +511,11 @@ function tabTip(t) {
 }
 // Полоса вкладок строится заново при смене набора; подчеркивание остается.
 // Полоса и выдача заново: набор вкладок или список источников сменился.
+let navigationVersion = 0;
+function setCurrentTab(key) {
+  ++navigationVersion;
+  state.tab = key;
+}
 function refreshTabs() { renderTabs(); render(); }
 // Шапка (решение владельца 07.11, прототип outputs/2026-11-07_dvk-header-variants.html):
 // по умолчанию вариант 1 — наверху Поиск и модули со значками, вкладки поиска
@@ -551,7 +556,7 @@ function renderTabs() {
   $("#app").dataset.hdr = L.mode;
   bar.dataset.lbl = L.labels;
   document.body.dataset.ink = L.ink;
-  if (!tabKeys().includes(state.tab)) state.tab = "all";
+  if (!tabKeys().includes(state.tab)) setCurrentTab("all");
   if (!tabKeys().includes(state.searchTab) || moduleOf(state.searchTab)) state.searchTab = "all";
   const btn = (key, name, tip, icon) => {
     const b = document.createElement("button");
@@ -609,11 +614,9 @@ function renderTabs() {
   nav.after(more);
   fitBar();
 }
-let navigationVersion = 0;
 const pickTab = (key) => {
-  ++navigationVersion;
   closeHdrPop();
-  state.tab = key === "search" ? state.searchTab : key;
+  setCurrentTab(key === "search" ? state.searchTab : key);
   state.sel = 0;
   render();
 };
@@ -1179,7 +1182,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Tab") {
     e.preventDefault();
     const order = tabKeys(), k = order.indexOf(state.tab);
-    state.tab = order[(k + (e.shiftKey ? order.length - 1 : 1)) % order.length];
+    setCurrentTab(order[(k + (e.shiftKey ? order.length - 1 : 1)) % order.length]);
     state.sel = 0;
     render();
   }
@@ -3545,7 +3548,7 @@ async function startLocalFinances(choose) {
     if (choose) {
       await native().UseLocalFinances();
       state.modules = withModule("finances", { enabled: true, server: MANAGED_FINANCES });
-      state.tab = "module:finances";
+      setCurrentTab("module:finances");
       closeSettings();
     } else {
       await native().EnsureLocalFinances();
@@ -3789,7 +3792,7 @@ $("#module-list").addEventListener("click", (e) => {
   if (!b || !native()) return;
   const id = b.dataset.module, on = !state.modules.some((x) => x.id === id && x.enabled);
   state.modules = withModule(id, { enabled: on }); // выбор сервера и порядок вкладок остаются
-  if (!on && moduleOf(state.tab) === id) state.tab = "all"; // выключенный модуль не остается открытым
+  if (!on && moduleOf(state.tab) === id) setCurrentTab("all"); // выключенный модуль не остается открытым
   renderModules();
   refreshTabs();
   toast(MODULES[id].name, on ? " · вкладка рядом с поиском" : " · выключен, данные на сервере не тронуты", null, on ? "info" : "off");
