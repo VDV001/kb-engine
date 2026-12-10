@@ -1311,20 +1311,32 @@ const authorInput = $("appearance-author");
 function paintAppearance() {
   const options = appearance.get();
   paletteInput.value = options.palette;
-  frameInput.checked = options.frame;
-  selectionInput.checked = options.selection;
-  authorInput.checked = options.author;
+  const active = appearance.accents();
+  frameInput.checked = active.frame;
+  selectionInput.checked = active.selection;
+  authorInput.checked = active.author;
+  for (const button of $("appearance-presets").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.appearancePreset === options.mode));
+  }
 }
 function saveAppearance() {
-  appearance.set({ palette: paletteInput.value, frame: frameInput.checked,
+  appearance.set({ ...appearance.get(), mode: "mine", frame: frameInput.checked,
     selection: selectionInput.checked, author: authorInput.checked });
+  paintAppearance();
 }
 $("show-appearance").addEventListener("click", () => {
   paintAppearance();
   appearanceDialog.showModal();
 });
 $("appearance-theme").addEventListener("change", (event) => setTheme(event.target.value));
-for (const input of [paletteInput, frameInput, selectionInput, authorInput]) {
+$("appearance-presets").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-appearance-preset]");
+  if (!button) return;
+  appearance.set({ ...appearance.get(), mode: button.dataset.appearancePreset });
+  paintAppearance();
+});
+paletteInput.addEventListener("change", () => appearance.set({ ...appearance.get(), palette: paletteInput.value }));
+for (const input of [frameInput, selectionInput, authorInput]) {
   input.addEventListener("change", saveAppearance);
 }
 $("appearance-reset").addEventListener("click", () => {

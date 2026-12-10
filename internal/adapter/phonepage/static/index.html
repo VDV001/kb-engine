@@ -152,41 +152,59 @@
 <dialog class="appearance" id="appearance" aria-labelledby="appearance-title">
   <form class="appearance-head" method="dialog">
     <h2 id="appearance-title">Оформление</h2>
-    <button type="submit" class="btn">Готово</button>
+    <button type="submit" class="appearance-close" aria-label="Закрыть оформление">×</button>
   </form>
-  <ul class="msgs appearance-preview" aria-hidden="true">
-    <li class="me">Ваше сообщение</li>
-    <li class="desk"><span class="meta answer-meta"><span class="chip executor-chip">Компьютер</span></span></li>
-  </ul>
-  <div class="appearance-row">
-    <label for="appearance-theme">Тема</label>
-    <select id="appearance-theme">
-      <option value="system">Как в системе</option>
-      <option value="light">Светлая</option>
-      <option value="dark">Тёмная</option>
-    </select>
+  <div class="appearance-body">
+    <p class="muted">Акценты меняются сразу. «Все» и «Ничего» сохраняют твой выбор.</p>
+    <div class="appearance-presets" id="appearance-presets" role="group" aria-label="Наборы акцентов">
+      <button type="button" class="btn" data-appearance-preset="mine" aria-pressed="true">Твой выбор</button>
+      <button type="button" class="btn" data-appearance-preset="all" aria-pressed="false">Все</button>
+      <button type="button" class="btn" data-appearance-preset="none" aria-pressed="false">Ничего</button>
+    </div>
+    <ul class="appearance-accents">
+      <li><label class="appearance-accent">
+        <span id="appearance-frame-name">Мои сообщения</span>
+        <small id="appearance-frame-hint">Рамка вокруг отправленных сообщений</small>
+        <input type="checkbox" role="switch" id="appearance-frame" aria-labelledby="appearance-frame-name" aria-describedby="appearance-frame-hint">
+        <span class="appearance-toggle" aria-hidden="true"></span>
+      </label></li>
+      <li><label class="appearance-accent">
+        <span id="appearance-selection-name">Активный чат</span>
+        <small id="appearance-selection-hint">Полоса слева от чата в списке</small>
+        <input type="checkbox" role="switch" id="appearance-selection" aria-labelledby="appearance-selection-name" aria-describedby="appearance-selection-hint">
+        <span class="appearance-toggle" aria-hidden="true"></span>
+      </label></li>
+      <li><label class="appearance-accent">
+        <span id="appearance-author-name">Автор ответа</span>
+        <small id="appearance-author-hint">Чип с именем компьютера под ответом</small>
+        <input type="checkbox" role="switch" id="appearance-author" aria-labelledby="appearance-author-name" aria-describedby="appearance-author-hint">
+        <span class="appearance-toggle" aria-hidden="true"></span>
+      </label></li>
+    </ul>
+    <h3>Тема и палитра</h3>
+    <div class="appearance-fields">
+      <div class="appearance-row">
+        <label for="appearance-theme">Тема</label>
+        <select id="appearance-theme">
+          <option value="system">Как в системе</option>
+          <option value="light">Светлая</option>
+          <option value="dark">Тёмная</option>
+        </select>
+      </div>
+      <div class="appearance-row">
+        <label for="appearance-palette">Палитра градиента</label>
+        <div class="appearance-palette">
+          <span class="appearance-swatch" aria-hidden="true"></span>
+          <select id="appearance-palette">
+            <option value="cool">Холодная</option>
+            <option value="warm">Тёплая</option>
+            <option value="spectrum">Спектр DVK</option>
+          </select>
+        </div>
+      </div>
+    </div>
+    <button type="button" class="appearance-reset" id="appearance-reset">Сбросить оформление</button>
   </div>
-  <div class="appearance-row">
-    <label for="appearance-palette">Палитра градиента</label>
-    <select id="appearance-palette">
-      <option value="cool">Холодная</option>
-      <option value="warm">Тёплая</option>
-      <option value="spectrum">Спектр DVK</option>
-    </select>
-  </div>
-  <label class="appearance-row">Градиент рамки сообщения
-    <input type="checkbox" role="switch" id="appearance-frame">
-    <span class="appearance-toggle" aria-hidden="true"></span>
-  </label>
-  <label class="appearance-row">Градиент маркера активного чата
-    <input type="checkbox" role="switch" id="appearance-selection">
-    <span class="appearance-toggle" aria-hidden="true"></span>
-  </label>
-  <label class="appearance-row">Чип автора ответа
-    <input type="checkbox" role="switch" id="appearance-author">
-    <span class="appearance-toggle" aria-hidden="true"></span>
-  </label>
-  <button type="button" class="btn appearance-reset" id="appearance-reset">Сбросить оформление</button>
 </dialog>
 
 <p class="toast" id="note" role="status" hidden></p>
