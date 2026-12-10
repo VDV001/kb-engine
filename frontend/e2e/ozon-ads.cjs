@@ -56,6 +56,10 @@ async function scenario(browser, width) {
         MarketsOzonAdsLast: async () => null,
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
+          if (window.useKnownModelUnits) return { ...savedReport, rows: [
+            { ...savedReport.rows[0], soldUnits: 20, modelSoldUnits: 12, sales: '2600.00', spend: '600.00', modelAttributed: true },
+            { ...savedReport.rows[1], soldUnits: 5, sales: '900.00', spend: '200.00' },
+          ] };
           if (window.useModelAttribution) return { ...savedReport, rows: [
             { ...savedReport.rows[0], soldUnits: 1, sales: '64.00', actualDrr: 62.5, modelAttributed: true },
           ] };
@@ -94,6 +98,20 @@ async function scenario(browser, width) {
           window.adsProfitabilityCalls.push([rows, sku]);
           const selected = rows.find((row) => row.sku === sku);
           const product = { outcome: 'insufficient', spend: selected.spend, sales: selected.sales };
+          if (window.useKnownModelUnits) {
+            const campaign = { outcome: 'insufficient', spend: '800.00', sales: '3500.00' };
+            if (selected.costPerUnit !== '100' || selected.modelCosts !== '900') {
+              product.missing = selected.costPerUnit ? 'model_cost' : 'cost';
+              return { product, campaign: { ...campaign, missing: product.missing } };
+            }
+            const complete = rows[1].costPerUnit === '50';
+            return {
+              product: { ...product, outcome: 'recoups', contributionBeforeAds: '900.00', profitAfterAds: '300.00' },
+              campaign: complete
+                ? { ...campaign, outcome: 'recoups', contributionBeforeAds: '1550.00', profitAfterAds: '750.00' }
+                : { ...campaign, missing: 'cost' },
+            };
+          }
           if (selected.soldUnits == null) product.missing = 'attribution';
           else if (!selected.costPerUnit) product.missing = 'cost';
           else {
@@ -326,13 +344,48 @@ async function scenario(browser, width) {
     if (output) await bidAdvice.screenshot({ path: join(output, `ozon-ads-bid-advice-${width}.png`) });
     await cost.fill('201');
     await expect(bidAdvice).toBeHidden();
+    await page.locator('#ads-q').fill('');
+    await page.evaluate(() => { window.useKnownModelUnits = true; });
+    await page.locator('#ads-load').click();
+    await expect(profitability.locator('#ads-profit-basis')).toContainText('моделей 12 шт.');
+    const modelCost = profitability.getByLabel('Затраты на проданные модели, ₽ всего');
+    await expect(modelCost).toBeVisible();
+    await cost.fill('100');
+    await calculateProfit.click();
+    await expect(productProfit).toContainText('Укажите сумму затрат на проданные модели');
+    await modelCost.fill('900');
+    await calculateProfit.click();
+    await expect(productProfit).toContainText('300,00 ₽');
+    await expect(campaignProfit).toContainText('Недостаточно данных');
+    const profitSKU = profitability.getByRole('combobox', { name: 'SKU для расчета' });
+    await profitSKU.selectOption('102');
+    await expect(modelCost).toBeHidden();
+    await cost.fill('50');
+    await profitSKU.selectOption('101');
+    await expect(modelCost).toHaveValue('900');
+    await expect(cost).toHaveValue('100');
+    await calculateProfit.click();
+    await expect(campaignProfit).toContainText('750,00 ₽');
+    const [modelInput, secondInput] = await page.evaluate(() => window.adsProfitabilityCalls.at(-1)[0]);
+    assert.equal(modelInput.soldUnits, 20);
+    assert.equal(modelInput.modelSoldUnits, 12);
+    assert.equal(modelInput.modelAttributed, true);
+    assert.equal(modelInput.modelCosts, '900');
+    assert.equal(secondInput.costPerUnit, '50');
+    await copyProfit.click();
+    assert.match(await page.evaluate(() => window.profitabilityPrompt), /Кампания 42.*2026-11-02.*2026-11-03/);
+    assert.match(await page.evaluate(() => window.profitabilityPrompt), /750,00 ₽/);
+    assert.ok(await profitability.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (output) await profitability.screenshot({ path: join(output, `ozon-ads-model-profit-${width}.png`) });
+    await page.evaluate(() => { window.useKnownModelUnits = false; });
     await page.evaluate(() => { window.useModelAttribution = true; });
     await page.locator('#ads-load').click();
     await expect(page.locator('#ads-bid-note')).toContainText('включают продажи моделей товара');
     await expect(page.locator('#ads-rows tr')).toHaveCount(1);
     await expect(page.locator('#ads-rows tr td').nth(8)).toHaveText('1');
     await expect(page.locator('#ads-rows tr td').nth(10)).toHaveText('64,00');
-    await cost.fill('10');
+    await expect(modelCost).toBeHidden();
+    await expect(cost).toBeHidden();
     await calculateProfit.click();
     await expect.poll(() => page.evaluate(() => window.adsProfitabilityCalls.at(-1)?.[0]?.[0]?.soldUnits)).toBeNull();
     await page.evaluate(() => { window.useModelAttribution = false; });
