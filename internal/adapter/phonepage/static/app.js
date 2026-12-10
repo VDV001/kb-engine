@@ -13,6 +13,8 @@ import { stageUpload, refreshUpload, uploadNext, finishUpload } from "./outbound
 const POLL_MS = 10_000; // решение 15.11: короткий опрос раз в 10 с
 const UNAUTH_MS = 60_000; // 401: реже, но не сдаемся — сервер мог ошибиться ненадолго
 const ONLINE_MS = 10 * 60_000; // последний ответ окна моложе — «на связи»
+const LINK_CHECK_MS = 30_000;
+const LINK_CHECK_PREFIX = "desk-link-";
 const MAX_QUEUED_MEDIA = 32 * (1 << 20);
 const API = "../api/mail"; // относительно /m/: работает и под префиксом пути kb-сервера
 const OZON_COMMAND_CHAT = "ozon-summary-command-v1";
@@ -50,6 +52,7 @@ const sendLocked = (fn) => (navigator.locks ? navigator.locks.request("dvk-phone
 let st = null; // { pair, sender, counter, after, seen, chats, outbox, lastDesk, search, doc }
 const ui = { tab: "list", view: "", chat: "", kind: "", memEdit: "", memDraft: null }; // view: chat | doc | desk | ""
 let timer = 0;
+let linkCheck = null;
 
 const currentPair = (state, stored) => stored?.pair?.token === state.pair.token && sameKey(stored.pair.keyId, state.pair.keyId);
 const sameItem = (a, b) => a?.chat === b.chat && (b.counter ? a.counter === b.counter : a.sealed === b.sealed);
@@ -249,11 +252,12 @@ function paintList() {
   }));
 }
 
-function when(t) {
+function when(t, withTime = false) {
   if (!t) return "";
   const d = new Date(t), now = new Date();
   if (d.toDateString() === now.toDateString()) return hhmm(t);
-  return d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  const date = d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit" });
+  return withTime ? date + " " + hhmm(t) : date;
 }
 
 // kindOf — группа строки выдачи для чипов: записи базы и файлы.
@@ -552,7 +556,7 @@ function paintDesk() {
     pc.setAttribute("aria-label", offline ? "Компьютер: телефон без сети" : "Компьютер");
   }
   $("desk-main").hidden = ui.view === "desk";
-  $("kv-link").textContent = offline ? "телефон без сети" : since ? "не отвечает с " + hhmm(since) : last ? "последний ответ " + when(last) + " " + hhmm(last) : "ответов еще не было";
+  $("kv-link").textContent = offline ? "телефон без сети" : since ? "не отвечает с " + hhmm(since) : last ? "последний ответ " + when(last, true) : "ответов еще не было";
   $("kv-link").className = offline || since ? "off" : connected ? "ok" : "";
   $("kv-server").textContent = location.host;
   $("kv-key").textContent = "id " + hex(st.pair.keyId).slice(0, 8) + " · только здесь и на компьютере";
@@ -766,6 +770,14 @@ const poll = single(async () => {
         let o = null;
         try { o = await open(state.pair, m.chat, m.from, unb64(m.sealed)); } catch { /* чужое или поддельное */ }
         if (st !== state) return;
+        if (m.chat.startsWith(LINK_CHECK_PREFIX)) {
+          state.after = Math.max(state.after, m.seq);
+          if (o && m.from === "desk" && m.chat === linkCheck?.chat) {
+            state.lastDesk = Math.max(state.lastDesk || 0, Date.parse(m.at) || Date.now());
+            finishLinkCheck("Компьютер ответил. Связь работает.");
+          }
+          continue;
+        }
         if (m.chat === OZON_RESULT_CHAT) showOzonReceipt(state, m, o);
         if (take(state, m, o)) changed = true;
       }
@@ -912,11 +924,32 @@ for (const id of ["desk", "desk-main"]) {
     show(false);
   });
 }
+function finishLinkCheck(message) {
+  clearTimeout(linkCheck?.timer);
+  linkCheck = null;
+  $("check-link").disabled = false;
+  $("check-link-status").textContent = message;
+}
+
 $("check-link").addEventListener("click", async () => {
-  const button = $("check-link");
-  button.disabled = true;
-  try { await poll(); }
-  finally { button.disabled = false; }
+  if (!navigator.onLine) {
+    finishLinkCheck("Телефон без сети. Подключитесь к интернету и повторите проверку.");
+    return;
+  }
+  $("check-link").disabled = true;
+  $("check-link-status").textContent = "Ждём ответ от компьютера…";
+  // Свой чат проверки связывает ответ с этим нажатием, даже если старый ответ пришёл поздно.
+  const chat = LINK_CHECK_PREFIX + hex(crypto.getRandomValues(new Uint8Array(16)));
+  const expiresAt = Date.now() + LINK_CHECK_MS;
+  const check = linkCheck = { chat, timer: setTimeout(() => {
+    finishLinkCheck("Компьютер не ответил за 30 секунд. Проверьте, открыт ли DVK.");
+  }, LINK_CHECK_MS) };
+  try {
+    await enqueue(chat, { kind: "desk", text: "state" }, null, { expiresAt });
+    if (linkCheck === check) await poll();
+  } catch {
+    if (linkCheck === check) finishLinkCheck("Не удалось отправить проверку. Попробуйте ещё раз.");
+  }
 });
 
 // --- голос (#648) -----------------------------------------------------------
@@ -1258,6 +1291,7 @@ $("unpair").addEventListener("click", async () => {
   }
   clearTimeout(timer);
   const token = st?.pair.token;
+  finishLinkCheck("");
   st = null;
   await locked(() => kv("readwrite", (s) => s.clear()));
   // Отвязка локальна. Подписку сбрасываем по возможности, не оставляя ключ

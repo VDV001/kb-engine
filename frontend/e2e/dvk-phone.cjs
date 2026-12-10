@@ -27,6 +27,7 @@ async function scenario(browser, width, wire) {
     const rows = [];
     const errors = [];
     const questions = [];
+    const linkChecks = [];
     page.on('pageerror', err => errors.push(err.message));
 
     async function deskMessage(chat, payload, sealWith = key) {
@@ -57,6 +58,10 @@ async function scenario(browser, width, wire) {
         assert.ok(!req.postData().includes(question));
         const decoded = await wire.open(key, chat, 'phone', Uint8Array.from(Buffer.from(body.sealed, 'base64')));
         const payload = JSON.parse(dec.decode(decoded.plain));
+        if (chat.startsWith('desk-link-')) {
+          assert.deepEqual(payload, { kind: 'desk', text: 'state' });
+          linkChecks.push(chat);
+        }
         if (payload.kind === 'question-v2') {
           assert.equal(payload.text, question);
           const seq = rows.length + 1;
@@ -220,8 +225,35 @@ async function scenario(browser, width, wire) {
     const longChip = messages.locator('.executor-chip').getByText(longExecutor, { exact: true });
     await expect(longChip).toBeVisible();
     await expect.poll(() => longChip.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
+    await page.locator(width < 900 ? '#desk-main' : '#desk').click();
+    const checkLink = page.getByRole('button', { name: 'Проверить связь' });
+    const linkStatus = page.locator('#check-link-status');
+    await page.clock.install();
+    await checkLink.click();
+    await expect(linkStatus).toHaveText('Ждём ответ от компьютера…');
+    await expect(checkLink).toBeDisabled();
+    await expect.poll(() => linkChecks.length).toBe(1);
+    await deskMessage(linkChecks[0], { kind: 'desk' }, wrongKey);
+    await deskMessage('desk-link-unrelated', { kind: 'desk' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(linkStatus).toHaveText('Ждём ответ от компьютера…');
+    await deskMessage(linkChecks[0], { kind: 'desk' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(linkStatus).toHaveText('Компьютер ответил. Связь работает.');
+    await expect(checkLink).toBeEnabled();
+
+    await checkLink.click();
+    await expect.poll(() => linkChecks.length).toBe(2);
+    assert.notEqual(linkChecks[1], linkChecks[0]);
+    await deskMessage(linkChecks[0], { kind: 'desk' });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(linkStatus).toHaveText('Ждём ответ от компьютера…');
+    await page.clock.fastForward(30_000);
+    await expect(linkStatus).toHaveText('Компьютер не ответил за 30 секунд. Проверьте, открыт ли DVK.');
+    await expect(checkLink).toBeEnabled();
+    assert.equal(questions.length, 2);
     assert.deepEqual(errors, []);
-    console.log(`DVK phone ${width}px: pairing, encrypted send, progress, answer and reload — OK`);
+    console.log(`DVK phone ${width}px: pairing, encrypted chat and connection check — OK`);
   } finally {
     await context.close();
   }
