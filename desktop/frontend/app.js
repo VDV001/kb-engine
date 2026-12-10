@@ -9401,6 +9401,14 @@ function shUnitCPC(p, report) {
   const ratio = Number(row.spend) / p.money.sales * 100;
   return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
 }
+function shUnitAdsSource(report) {
+  const account = $("#ads-cab").selectedOptions[0];
+  const campaign = [...$("#ads-campaign").options].find(option => option.value === report.campaign);
+  const accountSource = account ? `Кабинет «${account.textContent}» (${account.value}) · ` : "";
+  const campaignSource = campaign?.textContent && campaign.textContent !== report.campaign ? ` «${campaign.textContent}»` : "";
+  return `${accountSource}Кампания${campaignSource} (#${report.campaign})`;
+}
+
 function shUnitResult(result) {
   if (!result) return "";
   const roi = result.roi ? `${shUnitDecimal(result.roi)} %` : `— (${result.roiUnavailable || "нет данных"})`;
@@ -9509,9 +9517,10 @@ function shUnitUpdateCostSave(form, state) {
 
 function shUnitValues(p, state, cpc) {
   const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
+  const selectedAds = cpc && state.adsSelection?.revision === adsReportRevision ? state.adsSelection : null;
   const fields = {
     ...actual,
-    ...(cpc && state.adsRevision === adsReportRevision ? { advertising: cpc } : {}),
+    ...(selectedAds ? { advertising: cpc } : {}),
     price: sh.v.source === "ozon" ? state.sellerPrice ?? "" : p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
     cost: shUnitSavedCost(p),
     ...state.overrides,
@@ -9526,7 +9535,7 @@ function shUnitValues(p, state, cpc) {
     else if (!fields[name]) sources[name] = "Нет данных";
     else if (name === "price") sources[name] = sh.v.source === "ozon" ? "Цены на товары · Ozon Seller" : "Средняя цена заказов за период";
     else if (name === "cost") sources[name] = "Локальная себестоимость DVK";
-    else if (name === "advertising" && cpc && state.adsRevision === adsReportRevision) sources[name] = "Выбранная кампания CPC";
+    else if (name === "advertising" && selectedAds) sources[name] = selectedAds.source;
     else sources[name] = "Начисления Ozon за период";
   }
   return { fields, sources, actualReturns };
@@ -9542,7 +9551,7 @@ function shUnitEconomicsCard(p) {
   const { fields, sources, actualReturns } = shUnitValues(p, state, cpc);
   const answer = shUnitCurrentAnswer(state, fields, shUnitProduct(p), sources);
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`);
+    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${esc(sources[name])}</small></div>`);
   const siteSKU = sh.v.source === "ozon" && /^\d{1,18}$/.test(p.sku) ? ozonCardSKU(ozonCardURL(p.sku)) : "";
   let sitePrice = state.sitePrice;
   if (sitePrice === undefined && siteSKU) {
@@ -9676,11 +9685,11 @@ $("#mk-shop").addEventListener("click", (e) => {
   }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
-    state.adsRevision = null;
+    state.adsSelection = null;
   } else {
     if (!shUnitCPC(p, adsReport)) return;
-    // Черновик хранит только номер отчета. Предыдущие строки CPC освобождаются при загрузке нового отчета.
-    state.adsRevision = adsReportRevision;
+    // Черновик хранит основание расчёта, предыдущие строки CPC не удерживаются.
+    state.adsSelection = { revision: adsReportRevision, source: shUnitAdsSource(adsReport) };
     delete state.overrides.advertising;
   }
   shUnitRefreshFields(form, p, state);
