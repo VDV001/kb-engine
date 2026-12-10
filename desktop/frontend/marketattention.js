@@ -130,15 +130,25 @@ const initMarketAttention = (() => {
     const form = root.querySelector("#attention-form");
     const submit = form.querySelector("button[type=submit]");
     const items = root.querySelector("#attention-items");
+    const filters = [[shop, "shopId"], [ads, "adsId"]];
+    const selectionKey = "dvk.markets.ozon.attention";
+    const chosen = {};
+    const initialChoice = {};
     let request = 0;
     const openTelegram = initTelegram(root, native);
 
-    function fill(select, connections) {
-      const previous = select.value;
-      const initial = select.options.length === 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem(selectionKey));
+      for (const [, key] of filters) {
+        if (typeof saved?.[key] === "string") chosen[key] = saved[key];
+      }
+    } catch { /* выбор останется доступен в текущем окне */ }
+
+    function fill(select, connections, key) {
+      if (select.options.length === 0) initialChoice[key] = connections.length === 1 ? connections[0].id : "";
       select.replaceChildren(new Option("Не выбран", ""), ...connections.map((row) => new Option(row.name, row.id)));
-      if (connections.some((row) => row.id === previous)) select.value = previous;
-      else if (initial && connections.length === 1) select.value = connections[0].id;
+      const id = chosen[key] ?? initialChoice[key];
+      select.value = connections.some((row) => row.id === id) ? id : "";
     }
 
     function sourceStatus(label, select, state, incomplete, error) {
@@ -206,7 +216,13 @@ const initMarketAttention = (() => {
       event.preventDefault();
       void (shop.disabled ? open() : refresh());
     });
-    for (const select of [shop, ads]) select.addEventListener("change", () => void refresh());
+    for (const [select, key] of filters) {
+      select.addEventListener("change", () => {
+        chosen[key] = select.value;
+        try { localStorage.setItem(selectionKey, JSON.stringify(chosen)); } catch { /* только до закрытия окна */ }
+        void refresh();
+      });
+    }
 
     async function open(summary) {
       const seq = ++request;
@@ -222,8 +238,8 @@ const initMarketAttention = (() => {
       try {
         const rows = (await app.Connections()).filter((row) => row.enabled);
         if (seq !== request) return;
-        fill(shop, rows.filter((row) => row.kind === "ozon"));
-        fill(ads, rows.filter((row) => row.kind === "ozon-ads"));
+        fill(shop, rows.filter((row) => row.kind === "ozon"), "shopId");
+        fill(ads, rows.filter((row) => row.kind === "ozon-ads"), "adsId");
         shop.disabled = ads.disabled = submit.disabled = false;
         void openTelegram(rows);
         if (summary) {
