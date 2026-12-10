@@ -314,7 +314,10 @@ func TestTenantsServeAssetLinks(t *testing.T) {
 func TestMailPhoneVisitAndName(t *testing.T) {
 	f := newTenants(t)
 	dev, phone := addPhone(t, f, f.tokA)
-	quiet, _ := addPhone(t, f, f.tokA)
+	quiet, quietToken := addPhone(t, f, f.tokA)
+	if rec := do(f.h, http.MethodHead, "/api/mail", "", quietToken); rec.Code != http.StatusNoContent {
+		t.Fatalf("phone preflight: %d", rec.Code)
+	}
 	req := httptest.NewRequest(http.MethodGet, "/api/mail?after=0", nil)
 	req.Header.Set("Authorization", "Bearer "+phone)
 	req.Header.Set("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) Safari/604.1")

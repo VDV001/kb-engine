@@ -107,9 +107,10 @@ type folderSettings struct {
 	// mailHTTP и qr — ящик телефонов на kb-сервере и рисование QR
 	// (mailphones.go); nil — настоящие: клиент kbserver (срок задает контекст
 	// mailTimeout) и CoreImage.
-	mailHTTP *http.Client
-	qr       func(text string) ([]byte, error)
-	mailMu   sync.Mutex // привязка и отвязка по одной: ключ чата рождается один
+	mailHTTP   *http.Client
+	qr         func(text string) ([]byte, error)
+	mailMu     sync.Mutex           // привязка и отвязка по одной: ключ чата рождается один
+	phoneLinks map[string]phoneLink // ссылки открытых QR, под mailMu
 	// mailGen растет при каждой привязке, отвязке и удалении ключа чата:
 	// работник ящика перечитывает Связку только тогда (mailworker.go).
 	mailGen atomic.Uint64

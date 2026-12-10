@@ -55,11 +55,13 @@ async function scenario(browser, width) {
         UpdateState: async () => ({}),
         IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
         ServerStates: async () => [],
-        Connections: async () => [{ kind: 'ozon-ads', enabled: true, name: 'Тестовый кабинет', id: 'fixture' }],
-        MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания CPC' }],
+        Connections: async () => [{ kind: 'ozon-ads', enabled: true, name: 'Тестовый кабинет', id: 'fixture' }, { kind: 'ozon-ads', enabled: true, name: 'Другой кабинет', id: 'second' }],
+        MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания CPC' }, { id: '43', title: 'Другая кампания CPC' }],
         MarketsOzonAdsLast: async () => window.useKnownModelUnits ? reportWithModelUnits() : null,
         MarketsOzonAdsReport: async (...args) => {
           window.adsCalls.push(args);
+          if (args[1] === '43') throw new Error('Ozon Реклама: строка рекламного отчёта Ozon 4: неверный SKU');
+          if (window.deferAdsReport) return new Promise(resolve => { window.resumeAdsReport = () => resolve(savedReport); });
           if (window.useKnownModelUnits) return reportWithModelUnits();
           if (window.useModelAttribution) return { ...savedReport, rows: [
             { ...savedReport.rows[0], soldUnits: 1, sales: '64.00', actualDrr: 62.5, modelAttributed: true },
@@ -410,8 +412,29 @@ async function scenario(browser, width) {
     await expect(page.locator('#ads-rows tr')).toHaveCount(1);
     await expect(page.locator('#ads-rows tr td').nth(10)).toHaveText('—');
     await expect(page.locator('#ads-rows tr td').nth(11)).toHaveText('62,5 %');
+    const campaign = page.locator('#ads-campaign');
+    await expect(page.locator('#ads-summary')).toContainText('Кампания CPC');
+    await campaign.selectOption('43');
+    await expect(page.locator('#ads-summary')).toBeHidden();
+    await expect(page.locator('#ads-result')).toBeHidden();
+    await page.locator('#ads-load').click();
+    await expect(page.locator('#ads-note')).toContainText('строка рекламного отчёта Ozon 4: неверный SKU');
+    await expect(page.locator('#ads-summary')).toBeHidden();
+    await expect(page.locator('#ads-result')).toBeHidden();
+    await campaign.selectOption('42');
+    await page.evaluate(() => { window.deferAdsReport = true; });
+    await page.locator('#ads-load').click();
+    await expect.poll(() => page.evaluate(() => !!window.resumeAdsReport)).toBe(true);
+    await campaign.selectOption('43');
+    await page.locator('#ads-cab').selectOption('second');
+    await page.locator('#ads-cab').selectOption('fixture');
+    await expect(campaign).toHaveValue('43');
+    await page.evaluate(() => window.resumeAdsReport());
+    await expect(page.locator('#ads-load')).toBeEnabled();
+    await expect(campaign).toHaveValue('43');
+    await expect(page.locator('#ads-summary')).toBeHidden();
     assert.deepEqual(errors, []);
-    console.log(`Chromium desktop ${width}px: CPC statistics, profitability, bids, target DRR, history and appearance — OK`);
+    console.log(`Chromium desktop ${width}px: report loading, failure and late response under another selection — OK`);
   } finally {
     await page.close();
   }

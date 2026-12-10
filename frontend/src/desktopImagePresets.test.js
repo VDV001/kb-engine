@@ -7,12 +7,13 @@ async function settings(saved) {
   const html = readFileSync('../desktop/frontend/index.html', 'utf8')
   document.body.innerHTML = new DOMParser().parseFromString(html, 'text/html').querySelector('#chat-model').outerHTML
   const $ = selector => document.querySelector(selector)
+  const toast = vi.fn()
   const backend = { ImageSettings: async () => saved, SetImageSettings: vi.fn(), SetChatSettings: vi.fn() }
   const source = app.slice(app.indexOf('$("#chat-model").addEventListener("submit"'), app.indexOf('// --- Портрет «Что DVK помнит обо мне»'))
   const eye = app.slice(app.indexOf('function setEye('), app.indexOf('async function loadChatSettings('))
   const load = new Function('$', 'native', 'toast', 'errText', 'chatState', 'loadChatSettings', 'renderChat', eye + source + '\nreturn loadImageSettings')
-  await load($, () => backend, () => {}, String, { settings: {} }, async () => {}, () => {})()
-  return { $, backend }
+  await load($, () => backend, toast, String, { settings: {} }, async () => {}, () => {})()
+  return { $, backend, toast }
 }
 
 it('заполняет адрес и модель без сохранения и просит ключ при выборе другого шлюза', async () => {
@@ -103,6 +104,43 @@ it('разделяет модели на два аккордеона в одно
   expect(doc.querySelector('#img-key').form).toBe(form)
   expect(form.querySelectorAll('button[type="submit"]')).toHaveLength(1)
   expect(doc.querySelector('#img-save')).toBeNull()
+})
+
+it('просит ключ OpenRouter вместо сообщения об успешном сохранении без ключа', async () => {
+  const { $, backend, toast } = await settings({ url: '', model: '', hasKey: false })
+  const preset = $('#img-preset')
+  preset.value = 'openrouter-2'
+  preset.dispatchEvent(new Event('change'))
+  $('#img-key').value = '  '
+  $('#chat-model').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect($('#img-note').textContent).toContain('API-ключ OpenRouter'))
+  expect($('#img-note').textContent).toContain('MPStats')
+  expect(backend.SetImageSettings).not.toHaveBeenCalled()
+  expect(toast).not.toHaveBeenCalled()
+  expect(preset.value).toBe('openrouter-2')
+  preset.value = 'vercel-2'
+  preset.dispatchEvent(new Event('change'))
+  expect($('#img-note').textContent).toContain('API-ключ Vercel AI Gateway')
+})
+
+it('показывает недостающий ключ у уже сохранённого пресета', async () => {
+  const { $ } = await settings({
+    url: 'https://ai-gateway.vercel.sh/v1', model: 'google/gemini-3-pro-image', hasKey: false,
+  })
+  expect($('#img-note').textContent).toContain('API-ключ Vercel AI Gateway')
+})
+
+it('сохраняет новую модель на том же шлюзе с сохранённым ключом', async () => {
+  const { $, backend } = await settings({
+    url: 'https://openrouter.ai/api/v1', model: 'google/gemini-3-pro-image', hasKey: true,
+  })
+  const preset = $('#img-preset')
+  preset.value = 'openrouter-2'
+  preset.dispatchEvent(new Event('change'))
+  $('#chat-model').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(backend.SetImageSettings).toHaveBeenCalledWith(
+    'https://openrouter.ai/api/v1', 'google/gemini-3.1-flash-image', '',
+  ))
 })
 
 it('по общей кнопке записывает изменённые настройки изображений без записи настроек чата', async () => {

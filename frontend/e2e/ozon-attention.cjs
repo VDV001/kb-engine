@@ -96,7 +96,7 @@ async function scenario(browser, width) {
             window.failCampaignList = false;
             throw new Error('Тестовый сбой списка кампаний');
           }
-          return [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
+          return window.missingOriginalCampaign ? [{ id: '99', title: 'Новая кампания' }] : [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
         },
         MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
         MarketsOzonLast: async (id) => {
@@ -251,6 +251,14 @@ async function scenario(browser, width) {
     await expect(page.locator('#ads-q')).toHaveValue('101');
     await page.evaluate(() => window.finishNewReport());
     await expect(page.locator('#ads-campaign')).toHaveValue('42');
+
+    await page.evaluate(() => { window.missingOriginalCampaign = true; });
+    await tab.click();
+    await openReport.click();
+    await expect(page.locator('#ads-campaign')).toHaveValue('42');
+    await expect(page.locator('#ads-summary')).toBeVisible();
+    await expect(page.locator('#ads-load')).toBeDisabled();
+    await page.evaluate(() => { window.missingOriginalCampaign = false; });
 
     await page.evaluate(() => { window.failCampaignList = true; });
     await tab.click();

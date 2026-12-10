@@ -93,6 +93,7 @@ async function scenario(browser, width, wire) {
         pushTests++;
         return route.fulfill({ json: { sent: pushSubscribed } });
       }
+      if (req.method() === 'HEAD' && url.pathname === '/api/mail') return route.fulfill({ status: 204 });
       if (req.method() === 'GET' && url.pathname === '/api/mail') {
         return route.fulfill({ json: { first: rows[0]?.seq ?? 0, more: false, messages: rows.filter(row => row.seq > Number(url.searchParams.get('after'))) } });
       }
@@ -315,6 +316,16 @@ async function scenario(browser, width, wire) {
     await expect(pushStatus).toHaveText('Выключены');
     assert.equal(pushSubscribed, false);
 
+    await page.getByText('Обновить привязку', { exact: true }).click();
+    await page.getByLabel('Ссылка привязки').fill(home + '#pair=synthetic-replacement-token.' + wrongKeyText);
+    await page.getByRole('button', { name: 'Подключить по ссылке' }).click();
+    const activeRebind = page.getByRole('dialog', { name: 'Обновить привязку?' });
+    await expect(activeRebind).toBeVisible();
+    if (screenshots) await activeRebind.screenshot({ path: join(screenshots, `phone-rebind-${width}.png`) });
+    await activeRebind.getByRole('button', { name: 'Оставить текущую' }).click();
+    await expect(activeRebind).toBeHidden();
+    await expect(page.locator('#shell')).toBeVisible();
+
     const pairing = page.getByRole('heading', { name: 'Подключите телефон к DVK' });
     const linkField = page.getByLabel('Ссылка привязки');
     const submitPairLink = page.getByRole('button', { name: 'Подключить по ссылке' });
@@ -368,13 +379,25 @@ async function scenario(browser, width, wire) {
     await addOutboxItem({ chat: 'pending', counter: '1', sealed: 'pending', drop: true });
     const previousPair = await readPhoneStore('state');
     assert.ok(previousPair.outbox.some(item => item.chat === 'pending'));
-    page.once('dialog', dialog => dialog.accept());
+    const rebind = page.getByRole('dialog', { name: 'Обновить привязку?' });
     await linkField.fill(home + '#pair=synthetic-rejected-token.' + wrongKeyText);
     await submitPairLink.click();
+    await expect(rebind.getByRole('button', { name: 'Оставить текущую' })).toBeFocused();
+    await rebind.getByRole('button', { name: 'Оставить текущую' }).click();
+    await expect(rebind).toBeHidden();
+    assert.equal((await readPhoneStore('state')).pair.token, previousPair.pair.token);
+    await linkField.fill(home + '#pair=synthetic-rejected-token.' + wrongKeyText);
+    await submitPairLink.click();
+    await rebind.getByRole('button', { name: 'Подключить', exact: true }).click();
     await expect(page.locator('#pair-form-status')).toContainText('Ссылка привязки больше не действует');
     assert.equal((await readPhoneStore('state')).pair.token, previousPair.pair.token);
     assert.deepEqual((await readPhoneStore('state')).outbox, previousPair.outbox);
-    await linkField.fill(home + '#pair=' + allowedPhoneToken + '.' + keyText);
+    const copiedLink = home + '#pair=' + allowedPhoneToken + '.' + keyText;
+    await page.evaluate(value => Object.defineProperty(navigator, 'clipboard', {
+      value: { readText: async () => value }, configurable: true,
+    }), copiedLink);
+    await page.getByRole('button', { name: 'Вставить ссылку' }).click();
+    await expect(linkField).toHaveValue(copiedLink);
     await submitPairLink.click();
     await expect(pairing).toBeHidden();
     await expect(linkField).toHaveValue('');

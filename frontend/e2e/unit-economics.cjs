@@ -728,6 +728,7 @@ async function run(browser, width, scheme) {
     await loadPrice.click();
     await expect(priceStatus).toContainText('Оставлена последняя полученная цена');
     await expect(field('price')).toHaveValue('875,00');
+    await expect(source('price')).toHaveText('Последняя полученная цена · Ozon Seller');
     await expect(connection).toBeVisible();
     await connection.click();
     await expect(page.getByRole('heading', { name: 'Подключения', exact: true })).toBeVisible();
@@ -775,6 +776,7 @@ async function run(browser, width, scheme) {
     await form.getByRole('button', { name: 'Сбросить ручные правки' }).click();
     await expect(field('price')).toHaveValue('880,00');
     await expect(form.getByLabel('Цена на сайте, ₽')).toHaveValue('799,50');
+    await expect(source('price')).toHaveText('Цены на товары · Ozon Seller');
     await expect(field('commission')).toHaveValue('15');
     await expect(field('acquiring')).toHaveValue('0');
     await expect(source('acquiring')).toHaveText('Начисления Ozon за период');
@@ -816,6 +818,8 @@ async function run(browser, width, scheme) {
     const table = page.locator('#sh-results');
     await table.getByRole('row', { name: /Тестовый комплект/ }).locator('td').first().click();
     await page.locator('.sh-unit > summary').click();
+    await expect(field('cost')).toHaveValue('');
+    await expect(source('cost')).toHaveText('Введите себестоимость и сохраните её в DVK');
     await expect(excel).toBeDisabled();
     await table.getByRole('row', { name: /Тестовый товар/ }).locator('td').first().click();
     await expect(excel).toBeEnabled();

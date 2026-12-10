@@ -1,0 +1,80 @@
+const assert = require('node:assert/strict');
+const { join, resolve } = require('node:path');
+const { chromium } = require('playwright');
+const { expect } = require('playwright/test');
+
+const origin = 'https://desktop.dvk.test';
+const root = resolve(__dirname, '../../desktop/frontend');
+
+async function scenario(width) {
+  const browser = await chromium.launch({
+    executablePath: process.env.DVK_CHROMIUM_BIN,
+    args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
+  });
+  try {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.addInitScript(() => {
+      let issued = false;
+      window.phoneLinkCopies = [];
+      window.phoneLinkDiscarded = [];
+      window.go = { main: { App: {
+        Sources: async () => ({ sources: [], exclude: [] }), Tabs: async () => [], Modules: async () => [],
+        Accents: async () => ({ off: [] }), UpdateState: async () => ({}), ServerStates: async () => [],
+        IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
+        Connections: async () => [{ id: 'test-server', kind: 'kbserver', name: 'Тестовый сервер', ok: true, enabled: true, status: 'на связи', detail: 'тестовое подключение', section: 'sources', usedBy: [] }],
+        MailPhones: async () => issued ? [{ device: 'test-phone', name: 'iPhone', at: '10.12.2026 23:01', seen: '', seenUnknown: !!window.phoneSeenUnknown }] : [],
+        MailPairPhone: async () => {
+          issued = true;
+          return { device: 'test-phone', qr: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jMioAAAAASUVORK5CYII=' };
+        },
+        MailCopyPhoneLink: async (...args) => { window.phoneLinkCopies.push(args); },
+        MailDiscardPhoneLink: async (...args) => { window.phoneLinkDiscarded.push(args); },
+      } } };
+    });
+    await page.route('**/*', route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith('/api/')) return route.fulfill({ json: { indexed: 0, skipped: 0, hits: [], sources: [] } });
+      return route.fulfill({ path: join(root, url.pathname === '/' ? 'index.html' : url.pathname) });
+    });
+    await page.goto(origin);
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    await page.locator('#settings [data-go="conn"]').click();
+    await page.locator('[data-conn-phones="test-server"]').click({ timeout: 6000 });
+    await expect(page.getByText('Привязанных телефонов нет.', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Подключить телефон', exact: true }).click();
+    const row = page.locator('.conn-phone-list li');
+    await expect(row).toContainText('ожидает первого входа');
+    await expect(row).toContainText('код создан');
+    await expect(row).not.toContainText('привязан');
+    const copy = page.getByRole('button', { name: 'Скопировать ссылку привязки' });
+    if (process.env.DVK_PHONE_SCREENSHOTS) await page.locator('.conn-phones').screenshot({
+      path: join(process.env.DVK_PHONE_SCREENSHOTS, `desktop-pair-${width}.png`),
+    });
+    await copy.click();
+    assert.deepEqual(await page.evaluate(() => window.phoneLinkCopies), [['test-server', 'test-phone']]);
+    await expect(page.getByText('Ссылка привязки скопирована', { exact: true })).toBeVisible();
+    assert.ok(await page.locator('.conn-qr img').evaluate(image => image.getBoundingClientRect().right <= image.closest('.conn-qr').getBoundingClientRect().right));
+    await page.getByRole('button', { name: 'Скрыть код' }).click();
+    await expect(copy).toBeHidden();
+    assert.deepEqual(await page.evaluate(() => window.phoneLinkDiscarded), [['test-server', 'test-phone']]);
+    await page.clock.install();
+    await page.evaluate(() => { window.phoneSeenUnknown = true; });
+    await page.getByRole('button', { name: 'Подключить телефон', exact: true }).click();
+    await expect(copy).toBeVisible();
+    await page.clock.fastForward(3_500);
+    await expect(page.getByText('Первый вход пока не подтверждён.', { exact: false })).toBeVisible();
+    await page.clock.fastForward(10 * 60_000);
+    await expect(copy).toBeHidden();
+    assert.deepEqual(errors, []);
+    console.log(`DVK pairing ${width}px: waiting status, native copy and QR disposal — OK`);
+  } finally {
+    await browser.close();
+  }
+}
+
+(async () => {
+  for (const width of [390, 1280]) await scenario(width);
+})().catch(error => { console.error(error); process.exitCode = 1; });

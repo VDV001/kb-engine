@@ -20,14 +20,22 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<dialog id="ozon-handoff" aria-labelledby="ozon-handoff-title" aria-describedby="ozon-handoff-text">
+<dialog class="phone-dialog" id="ozon-handoff" aria-labelledby="ozon-handoff-title" aria-describedby="ozon-handoff-text">
   <h2 id="ozon-handoff-title">Передать сводку Ozon в DVK</h2>
   <p id="ozon-handoff-text">Откроем исходную сводку в привязанном окне DVK.</p>
   <p id="ozon-handoff-error" role="alert" hidden></p>
-  <div class="ozon-handoff-actions">
+  <div class="phone-dialog-actions">
     <button type="button" class="btn" id="ozon-handoff-cancel" autofocus>Отмена</button>
     <button type="button" class="btn primary" id="ozon-handoff-send">Передать в DVK</button>
   </div>
+</dialog>
+<dialog class="phone-dialog" id="pair-confirm" aria-labelledby="pair-confirm-title" aria-describedby="pair-confirm-text">
+  <h2 id="pair-confirm-title">Обновить привязку?</h2>
+  <p id="pair-confirm-text">Ссылка содержит другой ключ чата. После подключения новые вопросы будут отправляться по новой привязке.</p>
+  <form method="dialog" class="phone-dialog-actions">
+    <button type="submit" class="btn" value="cancel" autofocus>Оставить текущую</button>
+    <button type="submit" class="btn primary" value="pair">Подключить</button>
+  </form>
 </dialog>
 <!-- Знак DVK (desktop/frontend/index.html): мозг заливкой спектра окна. -->
 <svg width="0" height="0" class="defs" aria-hidden="true">
@@ -52,13 +60,18 @@
     <li>В карточке «Телефоны» нажмите «Подключить телефон»</li>
     <li>Наведите на код камеру телефона: страница откроется и привяжется сама</li>
   </ol>
+  <div id="pair-start-slot">
   <form id="pair-form" class="pair-form" aria-label="Подключение по ссылке">
     <label for="pair-link">Ссылка привязки</label>
-    <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" required></span>
-    <p class="muted">Если камера открывает Safari, скопируйте ссылку из QR-кода и вставьте сюда, в DVK с экрана «Домой».</p>
-    <button type="submit" class="btn" id="pair-submit">Подключить по ссылке</button>
+    <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="pair-link-help" required></span>
+    <p id="pair-link-help" class="muted">В окне DVK нажмите «Скопировать ссылку привязки» рядом с QR. Для push на iPhone вставьте ссылку в DVK, открытый с экрана «Домой».</p>
+    <div class="pair-actions">
+      <button type="button" class="btn" id="pair-paste">Вставить ссылку</button>
+      <button type="submit" class="btn primary" id="pair-submit">Подключить по ссылке</button>
+    </div>
     <p id="pair-form-status" role="status"></p>
   </form>
+  </div>
   <p class="note">Ключ переписки остается на телефоне и компьютере. Сервер хранит только шифротекст.</p>
 </section>
 
@@ -168,6 +181,10 @@
         </div>
         <p id="push-result" role="status"></p>
       </section>
+      <details class="card pair-active" id="pair-active">
+        <summary>Обновить привязку</summary>
+        <div id="pair-active-slot"></div>
+      </details>
       <button type="button" class="btn bad wide" id="unpair">Забыть привязку на этом телефоне</button>
       <p class="muted">Отвязать телефон насовсем — в окне DVK: Настройки → Подключения → kb-сервер → «Телефоны».</p>
     </section>

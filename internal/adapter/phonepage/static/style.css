@@ -84,15 +84,15 @@ button { font: inherit; color: inherit; }
 .btn { min-height: 44px; padding: 0 16px; border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); background: var(--z-bg); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .btn.primary { background: var(--z-accent); border-color: var(--z-accent); color: var(--z-accent-ink); font-weight: 700; }
 .btn.wide { width: 100%; }
-#ozon-handoff {
+.phone-dialog {
   width: min(28rem, calc(100% - 32px)); padding: 20px;
   border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
   background: var(--z-bg-2); color: var(--z-ink);
 }
-#ozon-handoff::backdrop { background: rgb(0 0 0 / .6); }
-#ozon-handoff h2 { margin: 0; font-size: 17px; }
+.phone-dialog::backdrop { background: rgb(0 0 0 / .6); }
+.phone-dialog h2 { margin: 0; font-size: 17px; }
 #ozon-handoff-error { color: var(--z-bad); }
-.ozon-handoff-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.phone-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .btn.bad { color: var(--z-bad); border-color: color-mix(in srgb, var(--z-bad) 50%, transparent); }
 .btn:disabled { opacity: .5; }
 
@@ -111,6 +111,10 @@ button { font: inherit; color: inherit; }
 /* Состояние доступа и действия уведомлений на телефоне */
 .pair-state { margin: 0; padding: 10px 12px; border: 1px dashed var(--z-warn); border-radius: var(--z-radius); color: var(--z-warn); }
 .pair-form { display: grid; gap: 8px; }
+.pair-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-actions .btn { flex: 1 1 auto; }
+.pair-active summary { min-height: 44px; align-content: center; cursor: pointer; }
+.pair-active .pair-form { margin-top: 8px; }
 .pair-form p, .push-card p { margin: 0; }
 #pair-form-status { color: var(--z-bad); }
 #pair-form-status:empty, #push-text:empty, #push-result:empty { display: none; }

@@ -1827,19 +1827,19 @@ function phonesPanel(id) {
       ? `<button class="btn primary conn-phone-btn" type="button"${off} data-phone-rename-save="${esc(id)}" ${dev}${mkTip("Сохранить", "имя запишется на kb-сервер; следующие входы телефона его не перепишут")}>Сохранить</button><button class="btn conn-phone-btn" type="button"${off} data-phone-rename-cancel="${esc(id)}"${mkTip("Отмена", "оставить прежнее имя")}>Отмена</button>`
       : `${x.seenUnknown ? "" : `<button class="btn conn-phone-btn" type="button"${off} data-phone-rename="${esc(id)}" ${dev}${mkTip("Переименовать", "имя хранится на kb-сервере и видно в окнах с этим токеном; входы телефона его не перепишут")}>Переименовать</button>`}<button class="btn conn-phone-off" type="button"${off} data-phone-revoke="${esc(id)}" ${dev}${mkTip("Отвязать", "токен телефона перестанет открывать ящик сразу; отвязан последний — ключ чата сотрется, следующий телефон получит новый")}>Отвязать</button>`;
     // Части строки не рвутся внутри («16.11.2026 12:01» целиком), перенос — между ними.
-    const seen = x.seen ? "заходил " + x.seen : x.seenUnknown ? "вход неизвестен" : "ждет первого входа";
-    const meta = [seen, "привязан " + x.at].map((t) => `<span>${esc(t)}</span>`).join(" · ");
-    const metaTip = x.seen ? mkTip("Последний вход", "когда телефон в последний раз открывал чат; сервер отмечает вход не чаще раза в 5 минут. «Привязан» — когда показали QR-код")
+    const seen = x.seen ? "заходил " + x.seen : x.seenUnknown ? "вход неизвестен" : "ожидает первого входа";
+    const meta = [seen, "код создан " + x.at].map((t) => `<span>${esc(t)}</span>`).join(" · ");
+    const metaTip = x.seen ? mkTip("Последний вход", "когда телефон в последний раз открывал чат; сервер отмечает вход не чаще раза в 5 минут")
       : x.seenUnknown ? mkTip("Вход неизвестен", "kb-сервер старой версии или не прочитал записи о входах: телефон может работать — проверьте чат на нем. Имя и вход появятся после обновления сервера")
       : mkTip("Ждет первого входа", "QR-код показан, но телефон по нему еще не открыл чат. Не пригодился — «Отвязать»");
     return `<li><div class="conn-phone-who">${name}<small${metaTip}>${meta}</small></div><div class="conn-phone-acts">${acts}</div></li>`;
   }).join("");
   return `<div class="conn-phones">
-    <p class="d">Чат с телефона: телефон пишет, задачу делает этот компьютер, переписка шифруется — ключ знают только окно и телефоны. Привязка — QR-кодом: камера телефона открывает страницу DVK, и она привязывается сама; окно увидит вход и скроет код.</p>
-    <p class="d">Новые чаты окна видны и на телефоне — со всей историей, продолжать можно оттуда. На телефоне — 50 последних чатов окна: более старый уходит с телефона, в окне остается. Чаты окна, начатые до этой версии, на телефон не уходят.</p>
-    ${p.err ? `<p class="conn-check bad" role="status">✕ ${esc(p.err)}</p>` : ""}${p.done ? `<p class="conn-check ok" role="status">${esc(p.done)}</p>` : ""}${p.busy ? `<p class="conn-check" role="status">${esc(p.busy)}</p>` : ""}
+    <p class="d">Телефон отправляет вопросы, а компьютер отвечает. Переписка зашифрована.</p>
+    <details class="conn-phone-help"><summary>Какие чаты видны на телефоне</summary><p class="d">На телефоне доступны 50 последних чатов окна. Старые чаты остаются на компьютере, в том числе начатые до появления синхронизации.</p></details>
+    ${p.err ? `<p class="conn-check bad" role="status">✕ ${esc(p.err)}</p>` : ""}${p.done ? `<p class="conn-check${p.confirmed ? " ok" : ""}" role="status">${esc(p.done)}</p>` : ""}${p.busy ? `<p class="conn-check" role="status">${esc(p.busy)}</p>` : ""}
     ${p.list ? (rows ? `<ul class="conn-phone-list">${rows}</ul>` : `<p class="d">Привязанных телефонов нет.</p>`) : ""}
-    ${p.qr ? `<div class="conn-qr"><img src="${esc(p.qr)}" alt="QR-код привязки телефона"><p class="d">Наведите камеру телефона. В коде ключ чата: не показывайте его посторонним и скройте, когда телефон привязан.</p><button class="btn" type="button"${off} data-phone-qr-hide="${esc(id)}">Скрыть код</button></div>` : ""}
+    ${p.qr ? `<div class="conn-qr"><img src="${esc(p.qr)}" alt="QR-код привязки телефона"><p class="d">Отсканируйте QR. Для уведомлений на iPhone скопируйте ссылку и вставьте её в DVK с экрана «Домой».</p><div class="conn-phone-acts">${native()?.MailCopyPhoneLink && p.qrDevice ? `<button class="btn" type="button"${off} data-phone-link-copy="${esc(id)}">Скопировать ссылку привязки</button>` : ""}<button class="btn" type="button"${off} data-phone-qr-hide="${esc(id)}">Скрыть код</button></div></div>` : ""}
     <div class="mk-cn-acts"><button class="btn primary" type="button"${off} data-phone-pair="${esc(id)}">Подключить телефон</button><button class="btn" type="button"${off} data-phones-close="${esc(id)}">Свернуть</button></div>
   </div>`;
 }
@@ -1849,12 +1849,19 @@ function phonesPanel(id) {
 // Молча окно не бросает: за 10 минут входа нет — код скрывается; сервер не
 // прочитал входы — окно говорит, что скрыть код надо самому (ревью #652).
 const PAIR_WATCH_MS = 3000, PAIR_WATCH_MAX_MS = 10 * 60_000;
+function hidePhoneCode(id) {
+  const panel = connPhones[id];
+  if (!panel?.qrDevice) return;
+  native()?.MailDiscardPhoneLink?.(id, panel.qrDevice)?.catch(() => {});
+  Object.assign(panel, { qr: "", qrDevice: "", waitFor: "" });
+}
 function watchPairing(id, device, started) {
   setTimeout(async () => {
     const still = () => connPhones[id]?.qr && connPhones[id].waitFor === device;
     if (!still()) return;
     if (Date.now() - started > PAIR_WATCH_MAX_MS) {
-      Object.assign(connPhones[id], { qr: "", waitFor: "", done: "Код скрыт: за 10 минут телефон не вошел. Привязка ждет в списке — отвяжите ее, если код не пригодился" });
+      hidePhoneCode(id);
+      connPhones[id].done = "Код скрыт: за 10 минут телефон не вошёл. Запись ожидает входа в списке.";
       return renderConnections();
     }
     let list = null;
@@ -1862,15 +1869,21 @@ function watchPairing(id, device, started) {
     if (!still()) return;
     const row = list?.find((x) => x.device === device);
     if (list && !row) { // отвязали в другом окне или users revoke: ждать нечего, код не нужен (ревью #652)
-      Object.assign(connPhones[id], { list, qr: "", waitFor: "", done: "Код скрыт: эту привязку отвязали, пока код был на экране" });
+      hidePhoneCode(id);
+      Object.assign(connPhones[id], { list, done: "Код скрыт: доступ по нему отозван." });
       return renderConnections();
     }
     if (row?.seenUnknown) {
-      Object.assign(connPhones[id], { list, waitFor: "", done: "Окно не видит входа телефона: kb-сервер старой версии или не прочитал входы. Скройте код сами, когда телефон откроет чат" });
-      return renderConnections();
+      const panel = connPhones[id];
+      if (!panel.seenUnknown) {
+        Object.assign(panel, { list, seenUnknown: true, done: "Первый вход пока не подтверждён. Скрыть код можно вручную." });
+        renderConnections();
+      }
+      return watchPairing(id, device, started);
     }
     if (!row?.seen) return watchPairing(id, device, started);
-    Object.assign(connPhones[id], { list, qr: "", waitFor: "", done: "✓ Телефон привязан: " + (row.name || row.device) });
+    hidePhoneCode(id);
+    Object.assign(connPhones[id], { list, confirmed: true, done: "✓ Телефон подключился: " + (row.name || row.device) });
     renderConnections();
   }, PAIR_WATCH_MS);
 }
@@ -1981,13 +1994,18 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (ph) {
     const id = ph.dataset.connPhones;
     hideTip();
-    if (connPhones[id]) { delete connPhones[id]; return renderConnections(); }
+    if (connPhones[id]) { hidePhoneCode(id); delete connPhones[id]; return renderConnections(); }
     connPhones[id] = { busy: "читаю список телефонов…" };
     renderConnections();
     return loadPhones(id);
   }
   const close = e.target.closest("[data-phones-close]");
-  if (close) { delete connPhones[close.dataset.phonesClose]; return renderConnections(); }
+  if (close) {
+    const id = close.dataset.phonesClose;
+    hidePhoneCode(id);
+    delete connPhones[id];
+    return renderConnections();
+  }
   const ren = e.target.closest("[data-phone-rename]");
   if (ren) {
     hideTip();
@@ -1999,16 +2017,32 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (save) return savePhoneName(save.dataset.phoneRenameSave, save.dataset.device);
   const cancel = e.target.closest("[data-phone-rename-cancel]");
   if (cancel) { Object.assign(connPhones[cancel.dataset.phoneRenameCancel], { renaming: "", nameDraft: null }); return renderConnections(); }
+  const copy = e.target.closest("[data-phone-link-copy]");
+  if (copy) {
+    const id = copy.dataset.phoneLinkCopy, device = connPhones[id]?.qrDevice;
+    if (!device) return;
+    copy.disabled = true;
+    try {
+      await native().MailCopyPhoneLink(id, device);
+      toast("Ссылка привязки скопирована", " · вставьте её в DVK на телефоне");
+    } catch (error) {
+      toast("Ссылка не скопирована", " · " + errText(error), null, "bad");
+    } finally {
+      copy.disabled = false;
+    }
+    return;
+  }
   const hide = e.target.closest("[data-phone-qr-hide]");
-  if (hide) { connPhones[hide.dataset.phoneQrHide].qr = ""; return renderConnections(); }
+  if (hide) { hidePhoneCode(hide.dataset.phoneQrHide); return renderConnections(); }
   const pair = e.target.closest("[data-phone-pair]");
   if (pair) {
     const id = pair.dataset.phonePair;
-    connPhones[id] = { ...connPhones[id], busy: "привязываю телефон…", err: "", qr: "", done: "", waitFor: "" };
+    hidePhoneCode(id);
+    connPhones[id] = { ...connPhones[id], busy: "создаю код подключения…", err: "", done: "", confirmed: false, seenUnknown: false };
     renderConnections();
     let qr = "", device = "", fail = "";
     try { ({ qr, device } = await native().MailPairPhone(id)); } catch (err) { fail = errText(err); }
-    if (connPhones[id]) Object.assign(connPhones[id], { qr, err: fail, waitFor: device });
+    if (connPhones[id]) Object.assign(connPhones[id], { qr, qrDevice: device, err: fail, waitFor: device });
     if (qr && device) watchPairing(id, device, Date.now());
     return loadPhones(id);
   }
@@ -5294,7 +5328,7 @@ $("#chat-model").addEventListener("submit", async (e) => {
     contextWindow: parseInt($("#chat-ctx-win").value, 10) || 0,
   };
   const chatKey = $("#chat-key").value;
-  const imageURL = $("#img-url").value.trim(), imageModel = $("#img-name").value.trim(), imageKey = $("#img-key").value;
+  const imageURL = $("#img-url").value.trim(), imageModel = $("#img-name").value.trim(), imageKey = $("#img-key").value.trim();
   const chatChanged = chatKey || Object.entries(chat).some(([field, value]) =>
     value !== (saved[field] ?? (field === "contextWindow" ? 0 : "")));
   const imageChanged = !$("#img-model").hidden && (imageKey ||
@@ -5316,6 +5350,13 @@ $("#chat-model").addEventListener("submit", async (e) => {
     }
     if (imageChanged) {
       scope = "Модель изображений";
+      if (imageURL && imageModel && !imageKey && !hasImageKeyFor(imageURL)) {
+        $("#img-note").dataset.missingKey = "true";
+        $("#img-note").textContent = missingImageKey(imageURL);
+        note.textContent = chatSaved ? "Модель чата сохранена. Добавьте ключ для модели изображений." : "Добавьте ключ для модели изображений.";
+        $("#img-key").focus();
+        return;
+      }
       await native().SetImageSettings(imageURL, imageModel, imageKey);
       $("#img-note").textContent = "";
       await loadImageSettings();
@@ -5351,6 +5392,17 @@ imageExportPreference.addEventListener("change", () => {
 function imageGatewayHost(address) {
   try { return new URL(address).host; } catch { return ""; }
 }
+function hasImageKeyFor(address) {
+  const host = imageGatewayHost(address);
+  return savedImageSettings.hasKey && !!host && host === imageGatewayHost(savedImageSettings.url);
+}
+function missingImageKey(address) {
+  switch (imageGatewayHost(address)) {
+    case "openrouter.ai": return "Введите API-ключ OpenRouter. Для генерации через MPStats используйте ИИ Студию MPStats.";
+    case "ai-gateway.vercel.sh": return "Введите API-ключ Vercel AI Gateway. Для генерации через MPStats используйте ИИ Студию MPStats.";
+    default: return "Введите API-ключ выбранного шлюза изображений.";
+  }
+}
 function syncImagePreset() {
   const url = $("#img-url").value.trim().replace(/\/+$/, "");
   const host = imageGatewayHost(url);
@@ -5363,8 +5415,10 @@ function syncImagePreset() {
   const preset = $("#img-preset");
   const option = Array.from(preset.options).find(({ dataset }) => dataset.url === url && dataset.model === model);
   preset.value = option?.value || "";
-  $("#img-key-saved").hidden = !savedImageSettings.hasKey || !host ||
-    host !== imageGatewayHost(savedImageSettings.url);
+  $("#img-key-saved").hidden = !hasImageKeyFor(url);
+  const note = $("#img-note");
+  if (note.dataset.missingKey === "true") note.textContent = url && model && !hasImageKeyFor(url)
+    ? missingImageKey(url) : "";
 }
 $("#img-preset").addEventListener("change", ({ target }) => {
   const { url, model } = target.selectedOptions[0]?.dataset || {};
@@ -5394,7 +5448,9 @@ async function loadImageSettings({ form = true } = {}) {
   shImg.model = v.model || "";
   if (!form) return;
   $("#img-url").value = v.url || ""; $("#img-name").value = v.model || ""; $("#img-key").value = "";
-  $("#img-note").textContent = "";
+  const note = $("#img-note");
+  note.dataset.missingKey = String(!!(v.url && v.model && !v.hasKey));
+  note.textContent = note.dataset.missingKey === "true" ? missingImageKey(v.url) : "";
   maskKey("img-key");
   savedImageSettings = v;
   syncImagePreset();
@@ -7651,7 +7707,10 @@ $("#markets-view").addEventListener("click", (e) => {
 });
 // «Маркеты → Реклама»: окно показывает последний отчёт кабинета и выбранный период.
 let adsSeq = 0, adsReport = null, adsReportRevision = 0, adsScenarioSeq = 0;
-const adsPending = new Map();
+const adsPending = new Map(), adsSelections = new Map();
+const adsLoadHint = "Загрузите статистику для выбранной кампании и периода.";
+const adsWindow = () => ({ campaign: $("#ads-campaign").value, from: $("#ads-from").value, to: $("#ads-to").value });
+const adsSameWindow = (a, b) => !!a && a.campaign === b.campaign && a.from === b.from && a.to === b.to;
 const adsStamp = (value) => new Date(value).toLocaleString("ru-RU", { dateStyle: "short", timeStyle: "short" });
 const adsDecimal = (value) => value == null || value === "" ? "—" : String(value).replace(".", ",");
 const adsCount = (value) => value == null ? "—" : fmt(value);
@@ -8070,7 +8129,9 @@ async function adsSelectCabinet(target, pinnedReport) {
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
   // An alert points to the saved observation, even while another report is loading.
   const app = native(), sourceWindow = target?.window;
-  const pending = sourceWindow ? undefined : adsPending.get(id);
+  const beforeLoad = sourceWindow ? null : adsSelections.get(id);
+  const inFlight = adsPending.get(id);
+  const pending = !sourceWindow && inFlight && (!beforeLoad || adsSameWindow(inFlight.window, beforeLoad)) ? inFlight.promise : undefined;
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const savedRequest = pinnedReport ?? app.MarketsOzonAdsLast(id);
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
@@ -8079,7 +8140,19 @@ async function adsSelectCabinet(target, pinnedReport) {
   const candidate = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
   const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
     candidate.from === sourceWindow.from && candidate.to === sourceWindow.to && candidate.loadedAt === sourceWindow.loadedAt;
-  const report = sourceWindow && !sourceMatches ? null : candidate;
+  // Пока список кампаний пуст, человек всё равно может изменить даты.
+  const latest = sourceWindow ? null : adsSelections.get(id);
+  const selection = latest && { ...latest, campaign: latest.campaign || beforeLoad?.campaign || campaigns.value };
+  if (selection && selection.campaign !== latest.campaign) adsSelections.set(id, selection);
+  const listed = id => [...campaigns.options].some(option => option.value === id);
+  if (selection && listed(selection.campaign)) campaigns.value = selection.campaign;
+  if (sourceMatches && !listed(candidate.campaign)) {
+    const historical = new Option(`Кампания ${candidate.campaign} · сохранённый отчёт`, candidate.campaign);
+    historical.disabled = true;
+    campaigns.add(historical);
+  }
+  const report = sourceWindow ? (sourceMatches ? candidate : null)
+    : ((!campaigns.options.length || listed(candidate?.campaign)) && (!selection || adsSameWindow(candidate, selection)) ? candidate : null);
   if (report) {
     if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
     $("#ads-from").value = report.from;
@@ -8089,8 +8162,8 @@ async function adsSelectCabinet(target, pinnedReport) {
   } else {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
     const yesterday = new Date(Date.parse(today) - 86400000);
-    $("#ads-to").value = yesterday.toISOString().slice(0, 10);
-    $("#ads-from").value = new Date(yesterday.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+    $("#ads-to").value = selection?.to || yesterday.toISOString().slice(0, 10);
+    $("#ads-from").value = selection?.from || new Date(yesterday.getTime() - 6 * 86400000).toISOString().slice(0, 10);
   }
   if (list.status === "rejected") {
     note.textContent = errText(list.reason);
@@ -8100,31 +8173,51 @@ async function adsSelectCabinet(target, pinnedReport) {
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
   else if (sourceWindow && !sourceMatches) note.textContent = "Исходный отчёт CPC уже заменён или недоступен. Проверьте отклонения ещё раз.";
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
-  $("#ads-load").disabled = !campaigns.value;
+  $("#ads-load").disabled = !campaigns.value || campaigns.selectedOptions[0]?.disabled || adsPending.has(id);
 }
 
 $("#ads-cab").addEventListener("change", () => void adsSelectCabinet());
+for (const selector of ["#ads-campaign", "#ads-from", "#ads-to"]) {
+  $(selector).addEventListener("change", () => {
+    const id = $("#ads-cab").value;
+    if (id) adsSelections.set(id, adsWindow());
+    const selected = $("#ads-campaign").selectedOptions[0];
+    $("#ads-load").disabled = !selected || selected.disabled || adsPending.has(id);
+    if (adsSameWindow(adsReport, adsWindow())) return;
+    if (adsReport) adsRenderReport(null);
+    $("#ads-note").textContent = adsPending.has($("#ads-cab").value)
+      ? "Предыдущий запрос ещё выполняется." : adsLoadHint;
+  });
+}
 $("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const id = $("#ads-cab").value, button = $("#ads-load"), note = $("#ads-note");
   if (button.disabled || adsPending.has(id)) return;
-  const seq = ++adsSeq, app = native();
+  const seq = ++adsSeq, app = native(), selected = adsWindow();
+  adsSelections.set(id, selected);
+  if (adsReport && !adsSameWindow(adsReport, selected)) adsRenderReport(null);
   button.disabled = true;
   note.textContent = "Ozon готовит отчет…";
   try {
-    const pending = app.MarketsOzonAdsReport(id, $("#ads-campaign").value, $("#ads-from").value, $("#ads-to").value);
-    adsPending.set(id, pending);
+    const pending = app.MarketsOzonAdsReport(id, selected.campaign, selected.from, selected.to);
+    adsPending.set(id, { window: selected, promise: pending });
     const report = await pending;
     if (seq !== adsSeq) return;
+    if (!adsSameWindow(selected, adsWindow())) {
+      note.textContent = adsLoadHint;
+      return;
+    }
+    if (!adsSameWindow(report, selected)) throw new Error("Получен отчёт за другую кампанию или период. Повторите загрузку.");
     $("#ads-q").value = "";
     adsRenderReport(report);
     note.textContent = report.rows?.length ? "" : "За этот период нет статистики по товарам.";
   } catch (err) {
-    if (seq === adsSeq) note.textContent = errText(err);
+    if (seq === adsSeq) note.textContent = adsSameWindow(selected, adsWindow()) ? errText(err) : adsLoadHint;
   } finally {
     adsPending.delete(id);
-    if (seq === adsSeq) button.disabled = false;
+    const option = $("#ads-campaign").selectedOptions[0];
+    if (id === $("#ads-cab").value && option && !option.disabled) button.disabled = false;
   }
 });
 
@@ -9753,6 +9846,12 @@ function shUnitUpdateCostSave(form, state) {
   if (button) button.disabled = !!state.costSaving || !shUnitCostDraft(state);
 }
 
+function shUnitSellerPriceSource(state) {
+  if (Object.hasOwn(state.overrides, "price")) return "Вручную";
+  if (!state.sellerPrice) return "Нет данных";
+  return state.sellerPriceFailed ? "Последняя полученная цена · Ozon Seller" : "Цены на товары · Ozon Seller";
+}
+
 function shUnitValues(p, state, cpc) {
   const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
   const selectedAds = cpc && state.adsSelection?.revision === adsReportRevision ? state.adsSelection : null;
@@ -9770,8 +9869,11 @@ function shUnitValues(p, state, cpc) {
     else if (name === "returns") sources[name] = fields.returns ? "50% от логистики"
       : state.reserve?.pending ? "Рассчитываю резерв…" : state.reserve?.failed ? "Введите резерв вручную" : "Укажите логистику";
     else if (name === "tax") sources[name] = "Вручную";
+    else if (name === "price" && sh.v.source === "ozon") sources[name] = shUnitSellerPriceSource(state);
+    else if (name === "cost" && !fields[name]) sources[name] = sh.v.source === "ozon" && p.article
+      ? "Введите себестоимость и сохраните её в DVK" : "Введите себестоимость вручную";
     else if (!fields[name]) sources[name] = "Нет данных";
-    else if (name === "price") sources[name] = sh.v.source === "ozon" ? "Цены на товары · Ozon Seller" : "Средняя цена заказов за период";
+    else if (name === "price") sources[name] = "Средняя цена заказов за период";
     else if (name === "cost") sources[name] = "Локальная себестоимость DVK";
     else if (name === "advertising" && selectedAds) sources[name] = selectedAds.source;
     else sources[name] = "Начисления Ozon за период";
@@ -9852,6 +9954,7 @@ async function shUnitLoadSellerPrice(form, product, state) {
     const current = $("#sh-card form[data-sh-unit]");
     if (!current || current.dataset.shUnit !== key || !current.querySelector("[data-sh-unit-seller-price]")) return null;
     current.querySelector("[data-sh-unit-price-status]").textContent = state.sellerPriceNote;
+    current.querySelector('[data-sh-unit-source="price"]').textContent = shUnitSellerPriceSource(state);
     current.querySelector("[data-sh-unit-seller-price]").disabled = state.sellerPricePending;
     current.querySelector("[data-sh-unit-price-connection]").hidden = !state.sellerPriceFailed;
     return current;
