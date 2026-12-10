@@ -9084,7 +9084,7 @@ function shOwnCard(t, sku) {
     `<textarea class="sh-info-prompt" data-sh-own-prompt aria-label="Задание для своей модели" rows="4" placeholder="Что нарисовать: фон, 3–4 преимущества товара крупным текстом">${esc(t.ownPrompt ?? t.prompt ?? "")}</textarea>` +
     `<button class="btn mk-main" type="button" data-sh-own="gen" data-sku="${sku}"${t.ownBusy || empty ? " disabled" : ""}${mkTip("Нарисовать своей моделью", "платно: спишется по Вашему ключу, цену кадра назначает шлюз и окно ее заранее не знает; итог виден в «Статистике»; главное фото карточки уйдет модели как образец")}>${t.ownBusy ? "Рисую…" : "Нарисовать своей моделью"}</button>` +
     (t.ownErr ? `<div class="note">${esc(t.ownErr)}</div>` : "") +
-    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><label class="sh-image-format">Формат файла<select class="mk-sel" data-sh-own-export${t.ownExportFormat ? " data-export-override" : ""}><option value="original"${exportFormat !== "ozon" ? " selected" : ""}>Оригинал</option><option value="ozon"${exportFormat === "ozon" ? " selected" : ""}>3:4 с белыми полями</option></select></label><button class="btn" type="button" data-sh-own="save" data-sku="${sku}">Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
+    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><label class="sh-image-format">Формат файла<select class="mk-sel" data-sh-own-export${t.ownExportFormat ? " data-export-override" : ""}><option value="original"${exportFormat !== "ozon" ? " selected" : ""}>Оригинал</option><option value="ozon"${exportFormat === "ozon" ? " selected" : ""}>3:4 с белыми полями</option></select></label><button class="btn" type="button" data-sh-own="save" data-sku="${sku}"${t.ownSaving ? " disabled" : ""}>Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
 }
 function shOwnImageStatus(event) {
   const img = event.target;
@@ -9157,23 +9157,35 @@ document.addEventListener("click", async (e) => {
     }
     return;
   }
-  const t = shInfo.get(shInfoKey(p)) || {};
-  shInfo.set(shInfoKey(p), t);
+  const key = shInfoKey(p);
+  const t = shInfo.get(key) || {};
+  shInfo.set(key, t);
   if (b.dataset.shOwn === "save") {
+    if (t.ownSaving || !t.own) return;
     const preview = b.closest("figure");
     const useOzonFormat = preview.querySelector("[data-sh-own-export]").value === "ozon";
-    const source = t.own.data;
+    const result = t.own;
     const restoreFocus = document.activeElement === b;
+    t.ownSaving = true;
     b.disabled = true;
     try {
-      const data = useOzonFormat ? await shOwnOzonFile(preview.querySelector("[data-sh-own-image]"), source) : source;
+      const data = useOzonFormat ? await shOwnOzonFile(preview.querySelector("[data-sh-own-image]"), result.data) : result.data;
       const path = await native().MarketsImageSave(data, sku);
       if (path) toast("Сохранено", " · " + path);
     } catch (err) {
       toast("Не сохранено", " · " + errText(err), null, "bad");
     } finally {
-      b.disabled = false;
-      if (restoreFocus && b.isConnected && document.activeElement === document.body) b.focus({ preventScroll: true });
+      t.ownSaving = false;
+      const active = sh.v?.products?.[sh.sel];
+      if (active && shInfoKey(active) === key) {
+        const current = $("#sh-card [data-sh-own=save]");
+        if (current) {
+          current.disabled = false;
+          if (restoreFocus && t.own === result && !current.closest("[hidden]") && document.activeElement === document.body) {
+            current.focus({ preventScroll: true });
+          }
+        }
+      }
     }
     return;
   }
