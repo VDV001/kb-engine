@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json/v2"
 	"io"
 	"net/http"
@@ -61,6 +62,72 @@ func TestOzonAdsDuplicateClientIDOffersReplacement(t *testing.T) {
 	}
 	if got, err := settings.tokens.Get(connKeyAccount(id)); err != nil || got != "test-secret" || len(settings.snapshot().cfg.Connections) != 1 {
 		t.Fatalf("duplicate altered the original connection: %v", err)
+	}
+}
+
+func TestOzonAdsReplacesCredentialsOnDisabledCabinet(t *testing.T) {
+	t.Parallel()
+	settings, _, _ := newSourcesSettings(t)
+	const id = "ozads-disabled"
+	addAdsTestConnection(t, settings, id)
+	if err := settings.tokens.Delete(connKeyAccount(id)); err != nil {
+		t.Fatal(err)
+	}
+	if err := newGoogleDesk(settings).SetEnabled(id, false); err != nil {
+		t.Fatal(err)
+	}
+	row, err := settings.replaceOzonAdsSecret(t.Context(), adsCredentialsEndpoint(t), id, "new-secret")
+	if err != nil || row.Enabled || row.OK || row.Status != "выключено" {
+		t.Fatalf("restoring the missing key changed the disabled cabinet: %+v, err = %v", row, err)
+	}
+	if got, err := settings.tokens.Get(connKeyAccount(id)); err != nil || got != "new-secret" {
+		t.Fatalf("the verified secret was not kept: %v", err)
+	}
+}
+
+func TestOzonAdsReplacesCredentialsOnlyIfPriorKeyMatches(t *testing.T) {
+	t.Parallel()
+	settings, _, _ := newSourcesSettings(t)
+	const id = "ozads-concurrent"
+	addAdsTestConnection(t, settings, id)
+	endpoint := adsCredentialsEndpoint(t)
+	transport := endpoint.HTTP.Transport
+	checked := make(chan struct{})
+	changed := make(chan struct{})
+	endpoint.HTTP.Transport = ozonAdsTestTransport(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path == "/api/client/campaign" {
+			close(checked)
+			select {
+			case <-changed:
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			}
+		}
+		return transport.RoundTrip(req)
+	})
+	result := make(chan error, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	go func() {
+		_, err := settings.replaceOzonAdsSecret(ctx, endpoint, id, "new-secret")
+		result <- err
+	}()
+	select {
+	case <-checked:
+	case err := <-result:
+		t.Fatalf("replacement did not reach campaign validation: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if err := settings.tokens.Set(connKeyAccount(id), "newer-secret"); err != nil {
+		t.Fatal(err)
+	}
+	close(changed)
+	if err := <-result; err == nil || !strings.Contains(err.Error(), "изменилось при проверке") {
+		t.Fatalf("expected rejection of a stale replacement, got %v", err)
+	}
+	if got, err := settings.tokens.Get(connKeyAccount(id)); err != nil || got != "newer-secret" {
+		t.Fatalf("a stale replacement changed the newer credential: %v", err)
 	}
 }
 

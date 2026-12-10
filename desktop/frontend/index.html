@@ -886,11 +886,15 @@
         <p class="muted" id="conn-o-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-ozon-ads" hidden>
-        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
-        <label>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
-        <label>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
+        <p class="muted" data-conn-ads-add>Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
+        <p class="muted" id="conn-ads-replace-note" hidden></p>
+        <label data-conn-ads-add>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
+        <label data-conn-ads-add>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
         <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>
-        <button class="btn primary" type="submit">Проверить и добавить</button>
+        <div class="mk-cn-acts">
+          <button class="btn primary" type="submit">Проверить и добавить</button>
+          <button class="btn" id="conn-ads-cancel" type="button">Отмена</button>
+        </div>
         <p class="muted" id="conn-ads-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-google" hidden>

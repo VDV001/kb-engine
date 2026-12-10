@@ -269,6 +269,8 @@ func (g *googleDesk) check(ctx context.Context, id string) connCheck {
 func (f *folderSettings) connKey(c desktopconfig.Connection) (key, bad string) {
 	key, err := f.tokens.Get(connKeyAccount(c.ID))
 	switch {
+	case errors.Is(err, keychain.ErrNotFound) && c.Kind == desktopconfig.ConnOzonAds:
+		return "", "ключа нет в Связке ключей — в карточке кабинета нажмите «Заменить ключ»"
 	case errors.Is(err, keychain.ErrNotFound) && c.Kind != desktopconfig.ConnSpeech:
 		return "", "ключа нет в Связке ключей — удалите подключение и добавьте заново"
 	case err != nil && !errors.Is(err, keychain.ErrNotFound):
