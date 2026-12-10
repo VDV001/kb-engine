@@ -14,15 +14,17 @@ try {
 // Apply this device's accent settings before the first paint.
 globalThis.dvkPhoneAppearance = (() => {
   const storageKey = "dvk-phone-appearance";
-  const defaults = Object.freeze({ mode: "mine", palette: "cool", frame: true, selection: false, author: true });
+  const defaults = Object.freeze({ mode: "mine", palette: "cool", frame: true, selection: false, author: true,
+    deskFrame: true, deskAccent: true, deskTone: "normal" });
   const modes = new Set(["mine", "all", "none"]);
   const palettes = new Set(["cool", "warm", "spectrum"]);
+  const tones = new Set(["soft", "normal", "bold"]);
   let settings = defaults;
 
   function accents() {
     if (settings.mode === "mine") return settings;
     const enabled = settings.mode === "all";
-    return { frame: enabled, selection: enabled, author: enabled };
+    return { frame: enabled, selection: enabled, author: enabled, deskFrame: enabled, deskAccent: enabled };
   }
 
   function apply(input) {
@@ -32,6 +34,9 @@ globalThis.dvkPhoneAppearance = (() => {
       frame: typeof input?.frame === "boolean" ? input.frame : defaults.frame,
       selection: typeof input?.selection === "boolean" ? input.selection : defaults.selection,
       author: typeof input?.author === "boolean" ? input.author : defaults.author,
+      deskFrame: typeof input?.deskFrame === "boolean" ? input.deskFrame : defaults.deskFrame,
+      deskAccent: typeof input?.deskAccent === "boolean" ? input.deskAccent : defaults.deskAccent,
+      deskTone: tones.has(input?.deskTone) ? input.deskTone : defaults.deskTone,
     };
     const root = document.documentElement;
     root.dataset.phonePalette = settings.palette;
@@ -39,6 +44,9 @@ globalThis.dvkPhoneAppearance = (() => {
     root.toggleAttribute("data-phone-plain-frame", !active.frame);
     root.toggleAttribute("data-phone-selection", active.selection);
     root.toggleAttribute("data-phone-plain-author", !active.author);
+    root.toggleAttribute("data-phone-desk-frame", active.deskFrame);
+    root.toggleAttribute("data-phone-desk-accent", active.deskAccent);
+    root.dataset.phoneDeskTone = settings.deskTone;
   }
 
   function restore(value) {

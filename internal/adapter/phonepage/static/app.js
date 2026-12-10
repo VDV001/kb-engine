@@ -54,6 +54,7 @@ const ui = { tab: "list", view: "", chat: "", kind: "", memEdit: "", memDraft: n
 let timer = 0;
 let linkCheck = null;
 let pairingRejected = false;
+let pairingAttempt = 0;
 
 const currentPair = (state, stored) => stored?.pair?.token === state.pair.token && sameKey(stored.pair.keyId, state.pair.keyId);
 const sameItem = (a, b) => a?.chat === b.chat && (b.counter ? a.counter === b.counter : a.sealed === b.sealed);
@@ -83,12 +84,11 @@ function savePairRejection(state, rejected) {
 }
 
 // Сохранение экрана не перезаписывает исходящие, которые уже обновила другая вкладка.
-async function persist(pairing = false) {
-  const state = st;
-  if (!state) return;
-  await locked(async () => {
+async function persist(pairing = false, state = st, attempt = pairingAttempt) {
+  if (!state) return false;
+  return locked(async () => {
     const stored = await load("state");
-    if (st !== state || (!pairing && !currentPair(state, stored))) return;
+    if (pairing ? attempt !== pairingAttempt : st !== state || !currentPair(state, stored)) return false;
     if (stored?.pair && sameKey(stored.pair.keyId, state.pair.keyId)) {
       state.counter = mergeCounter(state.counter, stored.counter);
       state.outbox = storedQueue(state, stored);
@@ -101,20 +101,64 @@ async function persist(pairing = false) {
       store.put(serialState(state), "state");
       if (pairing) store.delete(PAIR_REJECTION);
     });
+    return true;
   });
 }
 
 // pairFromFragment takes «#pair=<токен>.<ключ>» and wipes it from the address and history.
 async function pairFromFragment() {
-  const match = pairCode(location.hash);
-  if (!match) return false;
-  history.replaceState(null, "", location.pathname); // ключ не остается в адресе и истории
-  return applyPairing(match);
+  const hash = location.hash;
+  if (!hash.startsWith("#pair=")) return false;
+  const attempt = ++pairingAttempt;
+  history.replaceState(null, "", location.pathname); // очищаем и повреждённые ссылки
+  const match = pairCode(hash);
+  if (!match) {
+    if (pairChoice.open) pairChoice.close();
+    offeredPair = null;
+    throw new Error("Ссылка привязки повреждена. Покажите новый QR-код на компьютере.");
+  }
+  if (isIOS && !standalone()) {
+    offerPairChoice(match, attempt);
+    return false;
+  }
+  return applyPairing(match, attempt);
 }
 
 function pairCode(hash) {
   return /^#pair=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(hash);
 }
+
+// «Камера» открывает ссылку в Safari. До явного выбора QR не меняет привязку.
+const pairChoice = $("pair-choice");
+let offeredPair = null;
+function offerPairChoice(match, attempt) {
+  offeredPair = { match, attempt };
+  $("pair-choice-status").textContent = "";
+  if (!pairChoice.open) pairChoice.showModal();
+}
+pairChoice.addEventListener("close", () => { if (!pairChoice.open) offeredPair = null; });
+$("pair-choice-copy").addEventListener("click", async () => {
+  const choice = offeredPair;
+  if (!choice) return;
+  const status = $("pair-choice-status");
+  try {
+    await navigator.clipboard.writeText(location.origin + location.pathname + choice.match[0]);
+    if (offeredPair === choice) status.textContent = "Ссылка скопирована. Откройте DVK с экрана «Домой» и нажмите «Вставить ссылку». Если DVK уже подключён, сначала откройте «Компьютер» → «Обновить привязку».";
+  } catch {
+    if (offeredPair === choice) status.textContent = "Не удалось скопировать. Используйте кнопку копирования рядом с QR в окне DVK.";
+  }
+});
+$("pair-choice-browser").addEventListener("click", async () => {
+  const choice = offeredPair;
+  if (!choice) return;
+  offeredPair = null;
+  pairChoice.close();
+  try {
+    if (await applyPairing(choice.match, choice.attempt)) { show(true); poll(); pushSync(); }
+  } catch (error) {
+    if (choice.attempt === pairingAttempt) note(error.message);
+  }
+});
 
 function confirmPairing() {
   const dialog = $("pair-confirm");
@@ -126,58 +170,89 @@ function confirmPairing() {
   });
 }
 
-async function applyPairing(match) {
+async function applyPairing(match, attempt) {
   const k = await importKey(match[2]);
   const prev = await load("state");
+  if (attempt !== pairingAttempt) return false;
   // Ссылку с чужим ключом может прислать кто угодно: без «да» привязка прежняя.
   if (rebinds(prev, k.keyId) && !(await confirmPairing())) {
     note("Привязка не изменилась.", false);
     return false;
   }
+  if (attempt !== pairingAttempt) return false;
   await validatePairToken(match[1]);
-  st = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: match[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
-  await persist(true);
+  if (attempt !== pairingAttempt) return false;
+  const next = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: match[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
+  if (!(await persist(true, next, attempt)) || attempt !== pairingAttempt) return false;
+  st = next;
   pushKey = null;
   pairingRejected = false;
   return true;
 }
 
-$("pair-paste").addEventListener("click", async () => {
+let pendingPairInput = null;
+function parsePairLink(raw) {
+  let url;
+  try { url = new URL(raw.trim()); }
+  catch { throw new Error("Вставьте полную ссылку из QR-кода."); }
+  if (url.origin !== location.origin || url.pathname !== location.pathname || url.username || url.password) {
+    throw new Error("Это ссылка другого kb-сервера. Откройте DVK на нужном сервере и попробуйте снова.");
+  }
+  const match = pairCode(url.hash);
+  if (!match) throw new Error("В ссылке нет кода привязки. Скопируйте ссылку из нового QR-кода.");
+  return match;
+}
+function stagePairLink(raw) {
   const field = $("pair-link"), status = $("pair-form-status");
+  field.value = "";
+  pendingPairInput = null;
   try {
-    const text = await navigator.clipboard.readText();
-    if (!text.trim()) throw new Error("Пустой буфер обмена");
-    field.value = text.trim();
+    pendingPairInput = parsePairLink(raw);
+    field.placeholder = "Ссылка готова";
     status.textContent = "";
-  } catch {
-    field.focus();
-    status.textContent = "Нажмите и удерживайте поле, затем выберите «Вставить».";
+  } catch (error) {
+    field.placeholder = "";
+    status.textContent = error.message;
+  }
+}
+$("pair-link").addEventListener("paste", (event) => {
+  if (!event.clipboardData) return;
+  event.preventDefault();
+  stagePairLink(event.clipboardData.getData("text"));
+});
+$("pair-link").addEventListener("input", () => {
+  pendingPairInput = null;
+  $("pair-link").placeholder = "";
+});
+$("pair-paste").addEventListener("click", async () => {
+  try { stagePairLink(await navigator.clipboard.readText()); }
+  catch {
+    $("pair-link").focus();
+    $("pair-form-status").textContent = "Нажмите и удерживайте поле, затем выберите «Вставить».";
   }
 });
 
 $("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const field = $("pair-link"), status = $("pair-form-status"), button = $("pair-submit");
+  const attempt = ++pairingAttempt;
+  const raw = field.value.trim(), pasted = pendingPairInput;
+  field.value = "";
+  field.placeholder = "";
+  pendingPairInput = null;
   status.textContent = "";
   button.disabled = true;
   try {
-    let url;
-    try { url = new URL(field.value.trim()); }
-    catch { throw new Error("Вставьте полную ссылку из QR-кода."); }
-    if (url.origin !== location.origin || url.pathname !== location.pathname || url.username || url.password) {
-      throw new Error("Это ссылка другого kb-сервера. Откройте DVK на нужном сервере и попробуйте снова.");
-    }
-    const match = pairCode(url.hash);
-    if (!match) throw new Error("В ссылке нет кода привязки. Скопируйте ссылку из нового QR-кода.");
-    field.value = "";
-    if (await applyPairing(match)) {
+    const match = raw ? parsePairLink(raw) : pasted;
+    if (!match) throw new Error("Вставьте полную ссылку из QR-кода.");
+    if (await applyPairing(match, attempt)) {
       $("pair-active").open = false;
       show(true);
       poll();
       pushSync();
     }
   } catch (error) {
-    status.textContent = error.message;
+    if (attempt === pairingAttempt) status.textContent = error.message;
   } finally {
     button.disabled = false;
   }
@@ -1489,6 +1564,8 @@ $("unpair").addEventListener("click", async () => {
   }
   clearTimeout(timer);
   const token = st?.pair.token;
+  ++pairingAttempt;
+  pendingPairInput = null;
   finishLinkCheck("");
   st = null;
   await locked(() => kv("readwrite", (s) => s.clear()));
@@ -1554,6 +1631,9 @@ const paletteInput = $("appearance-palette");
 const frameInput = $("appearance-frame");
 const selectionInput = $("appearance-selection");
 const authorInput = $("appearance-author");
+const deskFrameInput = $("appearance-desk-frame");
+const deskAccentInput = $("appearance-desk-accent");
+const deskToneInput = $("appearance-desk-tone");
 
 function paintAppearance() {
   const options = appearance.get();
@@ -1562,13 +1642,17 @@ function paintAppearance() {
   frameInput.checked = active.frame;
   selectionInput.checked = active.selection;
   authorInput.checked = active.author;
+  deskFrameInput.checked = active.deskFrame;
+  deskAccentInput.checked = active.deskAccent;
+  deskToneInput.value = options.deskTone;
   for (const button of $("appearance-presets").querySelectorAll("button")) {
     button.setAttribute("aria-pressed", String(button.dataset.appearancePreset === options.mode));
   }
 }
 function saveAppearance() {
   appearance.set({ ...appearance.get(), mode: "mine", frame: frameInput.checked,
-    selection: selectionInput.checked, author: authorInput.checked });
+    selection: selectionInput.checked, author: authorInput.checked,
+    deskFrame: deskFrameInput.checked, deskAccent: deskAccentInput.checked });
   paintAppearance();
 }
 function clickedAppearanceBackdrop(event) {
@@ -1585,11 +1669,13 @@ appearanceDialog.addEventListener("click", (event) => {
   if (appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
   appearanceBackdropPressed = false;
 });
-$("show-appearance").addEventListener("click", () => {
+function showAppearance() {
   appearanceBackdropPressed = false;
   paintAppearance();
   appearanceDialog.showModal();
-});
+}
+$("show-appearance").addEventListener("click", showAppearance);
+$("desk-appearance").addEventListener("click", showAppearance);
 $("appearance-theme").addEventListener("change", (event) => setTheme(event.target.value));
 $("appearance-presets").addEventListener("click", (event) => {
   const button = event.target.closest("[data-appearance-preset]");
@@ -1598,7 +1684,8 @@ $("appearance-presets").addEventListener("click", (event) => {
   paintAppearance();
 });
 paletteInput.addEventListener("change", () => appearance.set({ ...appearance.get(), palette: paletteInput.value }));
-for (const input of [frameInput, selectionInput, authorInput]) {
+deskToneInput.addEventListener("change", () => appearance.set({ ...appearance.get(), deskTone: deskToneInput.value }));
+for (const input of [frameInput, selectionInput, authorInput, deskFrameInput, deskAccentInput]) {
   input.addEventListener("change", saveAppearance);
 }
 $("appearance-reset").addEventListener("click", () => {
