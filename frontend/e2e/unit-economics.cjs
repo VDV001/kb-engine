@@ -535,6 +535,8 @@ async function verifyUnitCostTransfer(browser, width, scheme) {
     await expect(cost).toHaveValue('222');
     await offer.click();
     await expect(cost).toHaveValue('512,03');
+    await expect(cost).toBeFocused();
+    await expect(offer).toBeHidden();
     await expect(region).toContainText('Из юнит-экономики магазина «Тестовый кабинет»');
     await region.getByRole('button', { name: 'Рассчитать окупаемость' }).click();
     await expect(region).toContainText('175,94 ₽');
@@ -550,6 +552,7 @@ async function verifyUnitCostTransfer(browser, width, scheme) {
     if (output) await region.screenshot({ path: join(output, `cpc-unit-cost-transfer-${width}-${scheme}.png`) });
     await cost.fill('250');
     await expect(region.getByText('Из юнит-экономики магазина «Тестовый кабинет»')).toBeHidden();
+    await expect(offer).toBeVisible();
 
     await shop.click();
     await page.evaluate(() => { window.unitAdFrom = '2026-11-02'; });
