@@ -24,7 +24,9 @@ async function scenario(browser, width, wire) {
     await page.addInitScript(() => {
       let permission = 'default', subscription = null;
       Object.defineProperty(navigator, 'userAgent', { value: 'Synthetic iPhone' });
-      Object.defineProperty(navigator, 'standalone', { value: false, writable: true });
+      Object.defineProperty(navigator, 'onLine', { get: () => localStorage.getItem('test-offline') !== 'yes' });
+      const stuckWorker = localStorage.getItem('test-stuck-worker') === 'yes';
+      Object.defineProperty(navigator, 'standalone', { value: stuckWorker, writable: true });
       Object.defineProperty(window, 'Notification', { value: {
         get permission() { return permission; },
         async requestPermission() { return (permission = 'granted'); },
@@ -42,11 +44,12 @@ async function scenario(browser, width, wire) {
       } };
       Object.defineProperty(navigator, 'serviceWorker', { value: {
         async register() { return registration; },
-        ready: Promise.resolve(registration),
+        ready: stuckWorker ? new Promise(() => {}) : Promise.resolve(registration),
       } });
     });
     const key = await wire.importKey(keyText);
-    const wrongKey = await wire.importKey(Buffer.alloc(32, 21).toString('base64url'));
+    const wrongKeyText = Buffer.alloc(32, 21).toString('base64url');
+    const wrongKey = await wire.importKey(wrongKeyText);
     const deskSender = new Uint8Array(8).fill(3);
     const rows = [];
     const errors = [];
@@ -74,7 +77,7 @@ async function scenario(browser, width, wire) {
       }
       if (!url.pathname.startsWith('/api/mail')) return route.fulfill({ status: 404 });
       const phoneToken = await req.headerValue('X-KB-Token');
-      assert.ok(phoneToken === token || phoneToken === 'synthetic-replacement-token');
+      assert.ok([token, 'synthetic-replacement-token', 'synthetic-rejected-token'].includes(phoneToken));
       if (phoneToken !== allowedPhoneToken) return route.fulfill({ status: 401 });
       if (url.pathname === '/api/mail/push/key') return route.fulfill({ json: { key: 'BAECAw' } });
       if (url.pathname === '/api/mail/push' && req.method() === 'PUT') {
@@ -320,10 +323,25 @@ async function scenario(browser, width, wire) {
     await expect(pairing).toBeVisible();
     await expect(page.locator('#shell')).toBeHidden();
     await expect(page.locator('#pair-state')).toContainText('kb-сервер отклонил доступ');
+    const readPhoneStore = (key) => page.evaluate(key => new Promise((resolve, reject) => {
+      const open = indexedDB.open('dvk-phone', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('kv');
+        const value = tx.objectStore('kv').get(key);
+        tx.oncomplete = () => { db.close(); resolve(value.result); };
+      };
+    }), key);
+    await expect.poll(() => readPhoneStore('pairing-rejected')).toBe(true);
+    await page.evaluate(() => localStorage.setItem('test-offline', 'yes'));
+    await page.reload();
+    await expect(pairing).toBeVisible();
+    await expect(page.locator('#shell')).toBeHidden();
+    await expect(page.locator('#pair-state')).toBeVisible();
+    await page.evaluate(() => localStorage.removeItem('test-offline'));
     allowedPhoneToken = token;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(pairing).toBeHidden();
-    if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
     await expect(chatRow).toBeVisible();
 
     allowedPhoneToken = 'synthetic-replacement-token';
@@ -333,12 +351,46 @@ async function scenario(browser, width, wire) {
     await submitPairLink.click();
     await expect(page.locator('#pair-form-status')).toContainText('другого kb-сервера');
     await expect(pairing).toBeVisible();
+    const addOutboxItem = (item) => page.evaluate(item => new Promise((resolve, reject) => {
+      const open = indexedDB.open('dvk-phone', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result, tx = db.transaction('kv', 'readwrite'), store = tx.objectStore('kv');
+        const value = store.get('state');
+        value.onsuccess = () => {
+          const state = value.result;
+          state.outbox.push(item);
+          store.put(state, 'state');
+        };
+        tx.oncomplete = () => { db.close(); resolve(); };
+      };
+    }), item);
+    await addOutboxItem({ chat: 'pending', counter: '1', sealed: 'pending', drop: true });
+    const previousPair = await readPhoneStore('state');
+    assert.ok(previousPair.outbox.some(item => item.chat === 'pending'));
+    page.once('dialog', dialog => dialog.accept());
+    await linkField.fill(home + '#pair=synthetic-rejected-token.' + wrongKeyText);
+    await submitPairLink.click();
+    await expect(page.locator('#pair-form-status')).toContainText('Ссылка привязки больше не действует');
+    assert.equal((await readPhoneStore('state')).pair.token, previousPair.pair.token);
+    assert.deepEqual((await readPhoneStore('state')).outbox, previousPair.outbox);
     await linkField.fill(home + '#pair=' + allowedPhoneToken + '.' + keyText);
     await submitPairLink.click();
     await expect(pairing).toBeHidden();
     await expect(linkField).toHaveValue('');
     await expect(page).toHaveURL(home);
     assert.equal(questions.length, 2);
+    await addOutboxItem({ chat: 'desk-link-expired', counter: '1', expiresAt: Date.now() - 10_000, sealed: 'expired' });
+    await page.evaluate(() => localStorage.setItem('test-stuck-worker', 'yes'));
+    await page.reload();
+    await expect.poll(async () => (await readPhoneStore('state')).outbox.length).toBe(0);
+    await expect(page.locator('#note')).not.toContainText('Срок передачи сводки');
+    await page.locator('#desk').click();
+    const refreshPush = push.getByRole('button', { name: 'Обновить статус' });
+    await Promise.all([page.waitForResponse(`${origin}/api/mail/push/key`), refreshPush.click()]);
+    await page.clock.runFor(6_000);
+    await expect(pushStatus).toHaveText('Уведомления не готовы');
+    await expect(refreshPush).toBeEnabled();
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: chat, connection check, push settings, denied access and in-app pairing — OK`);
   } finally {

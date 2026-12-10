@@ -60,6 +60,27 @@ const sameItem = (a, b) => a?.chat === b.chat && (b.counter ? a.counter === b.co
 const storedQueue = (state, stored) => (stored.outbox || []).map((item) =>
   state.outbox?.some((old) => old.drop && sameItem(old, item)) ? { ...item, drop: true } : item);
 const serialState = (state) => ({ ...state, counter: state.counter.toString() });
+const PAIR_REJECTION = "pairing-rejected";
+
+async function readPairing() {
+  let state, revoked;
+  await kv("readonly", (store) => {
+    state = store.get("state");
+    revoked = store.get(PAIR_REJECTION);
+  });
+  return { state: state.result, rejected: revoked.result === true };
+}
+
+function savePairRejection(state, rejected) {
+  return kv("readwrite", (store) => {
+    const stored = store.get("state");
+    stored.onsuccess = () => {
+      if (st !== state || !currentPair(state, stored.result)) return;
+      if (rejected) store.put(true, PAIR_REJECTION);
+      else store.delete(PAIR_REJECTION);
+    };
+  });
+}
 
 // Сохранение экрана не перезаписывает исходящие, которые уже обновила другая вкладка.
 async function persist(pairing = false) {
@@ -76,7 +97,10 @@ async function persist(pairing = false) {
         state.outbox = state.outbox.filter(item => item.chat !== OZON_COMMAND_CHAT);
       }
     }
-    await save("state", serialState(state));
+    await kv("readwrite", (store) => {
+      store.put(serialState(state), "state");
+      if (pairing) store.delete(PAIR_REJECTION);
+    });
   });
 }
 
@@ -100,8 +124,10 @@ async function applyPairing(match) {
     note("Привязка не изменилась.", false);
     return false;
   }
+  await validatePairToken(match[1]);
   st = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: match[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
   await persist(true);
+  pushKey = null;
   pairingRejected = false;
   return true;
 }
@@ -137,8 +163,9 @@ async function boot() {
   }
   if (!st) {
     try {
-      const s = await load("state");
-      if (s?.pair) st = { outbox: [], ...s, counter: BigInt(s.counter || "0") };
+      const { state, rejected } = await readPairing();
+      if (state?.pair) st = { outbox: [], ...state, counter: BigInt(state.counter || "0") };
+      pairingRejected = rejected;
     } catch (e) {
       note("Хранилище браузера недоступно: " + e.message);
     }
@@ -158,42 +185,94 @@ const swReady = "serviceWorker" in navigator
     .catch(() => null)
   : null;
 let pushKey = null; // открытый ключ VAPID сервера; "" — на сервере push выключен
+let pushStatusRequest = 0;
+const PHONE_REQUEST_TIMEOUT_MS = 12_000;
+
+async function readyPushWorker() {
+  if (!swReady) return null;
+  let timeout;
+  const deadline = new Promise((resolve) => { timeout = setTimeout(() => resolve(null), 5000); });
+  try { return await Promise.race([swReady, deadline]); }
+  finally { clearTimeout(timeout); }
+}
+
+async function phoneRequest(request) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), PHONE_REQUEST_TIMEOUT_MS);
+  try {
+    return await request(controller.signal);
+  } catch (error) {
+    if (controller.signal.aborted) throw new Error("kb-сервер не ответил вовремя. Попробуйте снова.");
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+function pushAPI(path, init = {}) {
+  return phoneRequest(async (signal) => {
+    const response = await api(API + path, { ...init, signal });
+    const data = response.ok && response.status !== 204 ? await response.json() : null;
+    return { response, data };
+  });
+}
+
+async function validatePairToken(token) {
+  // Запрашиваем только проверку доступа: курсор выше всех номеров, доступных JS.
+  const response = await phoneRequest((signal) => fetch(API + "?after=" + Number.MAX_SAFE_INTEGER, {
+    cache: "no-store", signal, headers: { "X-KB-Token": token },
+  }));
+  if (response.status === 401) throw new Error("Ссылка привязки больше не действует. Покажите новый QR-код на компьютере.");
+  if (!response.ok) throw new Error("Не удалось проверить ссылку: kb-сервер ответил " + response.status + ".");
+}
 
 async function serverPushKey() {
   if (pushKey !== null) return pushKey;
-  const r = await api(API + "/push/key");
-  if (r.status === 404) return (pushKey = "");
-  if (!r.ok) throw new Error("сервер ответил " + r.status);
-  return (pushKey = (await r.json()).key);
+  const state = st;
+  const { response, data } = await pushAPI("/push/key");
+  if (state !== st || pairingRejected) throw new Error("Привязка телефона изменилась.");
+  if (response.status === 404) return (pushKey = "");
+  if (!response.ok) throw new Error("сервер ответил " + response.status);
+  return (pushKey = data.key);
 }
 
 const unb64url = (t) => unb64(t.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (t.length % 4)) % 4));
 
 async function putSubscription(sub) {
   const j = sub.toJSON();
-  const r = await api(API + "/push", { method: "PUT", headers: { "Content-Type": "application/json" },
+  const { response } = await pushAPI("/push", { method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ endpoint: j.endpoint, keys: { p256dh: j.keys.p256dh, auth: j.keys.auth } }) });
-  if (!r.ok) throw new Error("сервер не принял подписку: " + r.status);
+  if (!response.ok) throw new Error("сервер не принял подписку: " + response.status);
 }
 
 // pushSync paints the card and resends a live subscription: адрес подписки
 // браузер может сменить, а сервер узнает новый только от телефона.
 async function pushSync() {
+  const state = st, request = ++pushStatusRequest;
+  const current = () => st === state && !pairingRejected && request === pushStatusRequest;
+  if (!state || pairingRejected) return;
   let view;
   try {
     const key = await serverPushKey(), serverOn = key !== "";
-    const reg = serverOn && "Notification" in window ? await swReady : null;
+    const appMode = standalone();
+    const canStart = serverOn && (!isIOS || appMode) && "Notification" in window && swReady;
+    const reg = canStart ? await readyPushWorker() : null;
     const supported = !!reg?.pushManager && "Notification" in window;
     let sub = supported && reg.active ? await reg.pushManager.getSubscription() : null;
+    if (!current()) return;
     if (sub && !sameKey(sub.options.applicationServerKey, unb64url(key))) {
       await sub.unsubscribe();
       sub = null;
     }
+    if (!current()) return;
     if (sub && Notification.permission === "granted") await putSubscription(sub);
-    view = pushView({ serverOn, supported, ios: isIOS, standalone: standalone(), permission: supported ? Notification.permission : "default", subscribed: !!sub });
+    view = canStart && !reg?.active
+      ? { status: "Уведомления не готовы", text: "Браузер ещё не запустил модуль уведомлений. Обновите статус и попробуйте снова." }
+      : pushView({ serverOn, supported, ios: isIOS, standalone: appMode, permission: supported ? Notification.permission : "default", subscribed: !!sub });
   } catch {
     view = { status: "Статус недоступен", text: "Проверьте связь с kb-сервером и обновите статус." };
   }
+  if (!current()) return;
   const btn = $("push-btn"), enabled = view.action === "off";
   $("push-status").textContent = view.status;
   $("push-status").dataset.state = enabled ? "on" : "";
@@ -222,7 +301,7 @@ $("push-btn").addEventListener("click", async () => {
     if (enabling && (await Notification.requestPermission()) !== "granted") {
       throw new Error("Разрешение не выдано. Проверьте настройки уведомлений телефона.");
     }
-    const reg = await swReady;
+    const reg = await readyPushWorker();
     if (!reg?.active) throw new Error("Модуль уведомлений ещё запускается. Попробуйте снова.");
     if (enabling) {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(await serverPushKey()) });
@@ -230,7 +309,7 @@ $("push-btn").addEventListener("click", async () => {
       pushResult("Отправьте тест, чтобы проверить доставку.");
     } else {
       await (await reg.pushManager.getSubscription())?.unsubscribe();
-      const response = await api(API + "/push", { method: "DELETE" });
+      const { response } = await pushAPI("/push", { method: "DELETE" });
       if (!response.ok) throw new Error("Сервер не подтвердил отключение. Обновите статус и попробуйте снова.");
       pushResult("Уведомления выключены.");
     }
@@ -256,12 +335,11 @@ $("push-test").addEventListener("click", async () => {
   btn.disabled = true;
   pushResult("Отправляем тест на этот телефон…");
   try {
-    const response = await api(API + "/push/test", { method: "POST" });
+    const { response, data } = await pushAPI("/push/test", { method: "POST" });
     if (response.status === 429) throw new Error("Подождите несколько секунд перед повторным тестом.");
     if (response.status === 404) throw new Error("Этот kb-сервер ещё не поддерживает проверку уведомлений.");
     if (!response.ok) throw new Error("Сервер не смог отправить тест. Попробуйте ещё раз.");
-    const { sent } = await response.json();
-    if (!sent) throw new Error("Подписка устарела или отсутствует. Выключите уведомления и включите снова.");
+    if (!data.sent) throw new Error("Подписка устарела или отсутствует. Выключите уведомления и включите снова.");
     pushResult("Тест отправлен. Проверьте, появилось ли уведомление «Проверка уведомлений DVK».");
   } catch (error) {
     pushResult(error.message, true);
@@ -757,9 +835,11 @@ const flush = single(() => sendLocked(async () => {
     const item = state.outbox[0];
     if (item.drop) { await updateHead(item); continue; }
     if (item.expiresAt && Date.now() >= item.expiresAt) {
-      const refusal = "Срок передачи сводки истёк. Откройте ссылку из Telegram снова.";
+      const refusal = item.chat === OZON_COMMAND_CHAT
+        ? "Срок передачи сводки истёк. Откройте ссылку из Telegram снова."
+        : "";
       await updateHead(item, { refusal });
-      note(refusal);
+      if (refusal) note(refusal);
       continue;
     }
     if (item.upload) {
@@ -838,6 +918,8 @@ const poll = single(async () => {
       if (st !== state) return;
       if (pairingRejected) {
         pairingRejected = false;
+        await savePairRejection(state, false).catch(() => {});
+        if (st !== state) return;
         pushSync();
       }
       if ($("note").hasAttribute("data-network")) note("");
@@ -873,6 +955,8 @@ const poll = single(async () => {
       pairingRejected = true;
       finishLinkCheck("");
       note("");
+      show(false);
+      await savePairRejection(state, true).catch(() => {});
     } else {
       note("Нет связи с kb-сервером: " + e.message + ". Повторим через 10 с.", true, true);
     }
@@ -1501,8 +1585,11 @@ addEventListener("storage", (event) => {
 document.addEventListener("visibilitychange", async () => {
   if (document.hidden || !st) return;
   try {
-    const s = await load("state"); // другая вкладка могла писать, пока эта была скрыта
-    if (s?.pair) st = { outbox: [], ...s, counter: mergeCounter(st.counter, s.counter) };
+    const { state, rejected } = await readPairing(); // в другой вкладке могла измениться привязка
+    if (state?.pair) {
+      st = { outbox: [], ...state, counter: mergeCounter(st.counter, state.counter) };
+      pairingRejected = rejected;
+    }
   } catch (e) {
     note("Хранилище браузера недоступно: " + e.message);
   }
