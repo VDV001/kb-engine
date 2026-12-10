@@ -6,7 +6,7 @@ require (
 	github.com/daniil/kb-engine v0.0.0
 	github.com/wailsapp/wails/v2 v2.17.0
 	github.com/xuri/excelize/v2 v2.11.1
-	golang.org/x/sys v0.50.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
