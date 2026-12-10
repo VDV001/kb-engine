@@ -2016,10 +2016,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (ck) {
     const id = ck.dataset.connCheck;
     hideTip();
-    connChecks[id] = { busy: true };
+    const pending = { busy: true };
+    connChecks[id] = pending;
     renderConnections();
     let r;
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
+    if (connChecks[id] !== pending) return;
     connChecks[id] = r;
     toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
     return renderConnections();
@@ -2141,7 +2143,7 @@ function showOzonAdsForm(open, replacement = null) {
   $("#conn-ads-note").textContent = "";
   if (open) {
     focusSoon(replacing ? "#conn-ads-secret" : "#conn-ads-id");
-  } else {
+  } else if (settingsOpen() && panel.dataset.view === "conn") {
     const trigger = previous && $(`[data-conn-ads-replace="${CSS.escape(previous.id)}"]`);
     (trigger || adsCredentialAdd).focus();
   }
@@ -2158,15 +2160,16 @@ adsCredentialForm.addEventListener("submit", async (e) => {
     note.textContent = "Подключения меняются в окне приложения.";
     return;
   }
-  const secretInput = $("#conn-ads-secret");
+  const secretInput = $("#conn-ads-secret"), secretEye = adsCredentialForm.querySelector('[data-eye="conn-ads-secret"]');
   secretInput.readOnly = true;
-  adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = true;
+  secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = true;
   maskConnKeys();
   note.textContent = "Проверяю доступ к Ozon…";
   try {
     const row = replacement
       ? await app.ReplaceOzonAdsSecret(replacement.id, fields.get("secret"))
       : await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
+    if (replacement) delete connChecks[replacement.id];
     adsCredentialForm.reset();
     toast(replacement ? "Ключ заменён" : "Добавлено", ` · «${row.name}»`);
     await renderConnections();
@@ -2176,7 +2179,7 @@ adsCredentialForm.addEventListener("submit", async (e) => {
     note.textContent = errText(err);
   } finally {
     secretInput.readOnly = false;
-    adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = false;
+    secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = false;
   }
 });
 $("#conn-add-google").addEventListener("click", () => {
