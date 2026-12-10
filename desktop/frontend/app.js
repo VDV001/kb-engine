@@ -8440,8 +8440,8 @@ function shRenderCabinets(rows, selected) {
   shImportReportButton();
 }
 async function openShop(target) {
+  const intent = ++shLoad.intent;
   if (target) {
-    ++shLoad.intent;
     shInvalidatePeriod();
     shSetPeriodState("");
     sh.v = null;
@@ -8451,9 +8451,10 @@ async function openShop(target) {
   }
   shRender();
   if (!sh.first && !target) return;
-  sh.first = false;
-  const app = native(), { seq, intent } = shLoad;
-  const current = () => seq === shLoad.seq && intent === shLoad.intent;
+  sh.first = !!target;
+  const app = native(), { seq } = shLoad;
+  const current = () => seq === shLoad.seq && intent === shLoad.intent &&
+    (!target || state.tab === "module:markets" && !$("#mk-shop").hidden);
   let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch { /* нет хранилища */ }
   if (target) p = "ozon:" + target.id;
   if (app?.Connections) {
@@ -8470,6 +8471,7 @@ async function openShop(target) {
     const matches = !target || window && saved?.source === "ozon" && saved.path === target.id &&
       saved.from === window.from && saved.to === window.to && saved.snapshotAt === window.loadedAt;
     if (saved && matches) {
+      sh.first = false;
       sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
       if ([...$("#sh-cab").options].some((o) => o.value === saved.path)) $("#sh-cab").value = saved.path;
@@ -8483,12 +8485,12 @@ async function openShop(target) {
     }
   }
   if (target) {
-    sh.first = true;
     mkErr("Исходный снимок магазина уже заменён или недоступен. Проверьте отклонения ещё раз.");
     return;
   }
   if (p && app?.MarketsShop) await shRead(p);
 }
+$("#sh-cab").addEventListener("change", () => { ++shLoad.intent; });
 // shLastLine — строка «последняя загрузка …» над плитками: что на экране и как обновить.
 function shLastLine() {
   const box = $("#sh-progress");
