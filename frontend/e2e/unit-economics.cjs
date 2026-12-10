@@ -109,10 +109,14 @@ async function open(browser, width, colorScheme) {
         imageSettings = { url, model, hasKey: key === 'only-a-test-key' };
       },
       MarketsPhotos: async () => new Promise(resolve => {
-        window.finishOwnPhotoComparison = () => resolve({ own: [], leaders: [], advice: [], ownCount: 0 });
+        window.finishOwnPhotoComparison = () => {
+          delete window.finishOwnPhotoComparison;
+          resolve({ own: [], leaders: [], advice: [], ownCount: 0 });
+        };
       }),
       MarketsImageSave: async (data, sku) => {
         window.imageSaves.push({ data, sku });
+        if (window.imageSaves.length === 1) await new Promise(resolve => { window.finishOwnSave = resolve; });
         return 'fixture.png';
       },
       MarketsImageGenerate: async (...args) => {
@@ -231,9 +235,16 @@ async function verifyOwnImage(page, width, scheme) {
   const source = await page.getByRole('img', { name: 'инфографика своей моделью' }).getAttribute('src');
   const save = page.getByRole('button', { name: 'Сохранить…', exact: true });
   await expect(exportFormat).toHaveValue('ozon');
+  await page.getByRole('button', { name: 'Сравнить фото с лидерами', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => !!window.finishOwnPhotoComparison)).toBe(true);
   await save.focus();
   await page.keyboard.press('Enter');
-  await expect.poll(() => page.evaluate(() => window.imageSaves.length)).toBe(1);
+  await expect.poll(() => page.evaluate(() => !!window.finishOwnSave)).toBe(true);
+  await page.evaluate(() => window.finishOwnPhotoComparison());
+  await expect(page.getByRole('button', { name: 'Сравнить еще раз', exact: true })).toBeVisible();
+  await expect(save).toBeDisabled();
+  await page.evaluate(() => window.finishOwnSave());
+  await expect(save).toBeEnabled();
   await expect(save).toBeFocused();
   const first = await page.evaluate(async () => {
     const { data, sku } = window.imageSaves[0];
@@ -243,7 +254,7 @@ async function verifyOwnImage(page, width, scheme) {
     return { sku, width: saved.naturalWidth, height: saved.naturalHeight };
   });
   assert.deepEqual(first, { sku: '11', width: 3, height: 4 });
-  await page.getByRole('button', { name: 'Сравнить фото с лидерами', exact: true }).click();
+  await page.getByRole('button', { name: 'Сравнить еще раз', exact: true }).click();
   await expect.poll(() => page.evaluate(() => !!window.finishOwnPhotoComparison)).toBe(true);
   await exportFormat.selectOption('original');
   await page.evaluate(() => window.finishOwnPhotoComparison());
