@@ -27,9 +27,9 @@ type UnitEconomicsInput struct {
 
 // UnitEconomics is a validated estimate of the profit on one completed sale.
 type UnitEconomics struct {
-	price, profit, cost Money
-	fixed               int64
-	rates               [4]int64
+	price, profit, cost, costBeforeAds Money
+	fixed                              int64
+	rates                              [4]int64
 }
 
 // NewUnitEconomics deducts fixed expenses and rounds each percentage expense to
@@ -79,7 +79,10 @@ func NewUnitEconomics(in UnitEconomicsInput) (*UnitEconomics, error) {
 			return nil, err
 		}
 	}
-	return &UnitEconomics{price: in.Price, profit: NewMoney(price - total), cost: in.Cost, fixed: fixed, rates: rates}, nil
+	return &UnitEconomics{
+		price: in.Price, profit: NewMoney(price - total), cost: in.Cost,
+		costBeforeAds: NewMoney(total - roundedUnitFee(price, in.AdvertisingBP)), fixed: fixed, rates: rates,
+	}, nil
 }
 
 func roundedUnitFee(price, rate int64) int64 {
@@ -94,6 +97,10 @@ func UnitReturnReserve(logistics Money) Money {
 
 // Profit returns the net amount left from one sale under the supplied assumptions.
 func (e *UnitEconomics) Profit() Money { return e.profit }
+
+// CostBeforeAds is the validated per-sale cost excluding the calculated ad fee.
+// An advertising report may apply its observed spend separately.
+func (e *UnitEconomics) CostBeforeAds() Money { return e.costBeforeAds }
 
 // Margin returns profit as a percentage of the sale price.
 func (e *UnitEconomics) Margin() float64 {

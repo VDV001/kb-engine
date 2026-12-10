@@ -25,22 +25,24 @@ type adsCampaign struct {
 }
 
 type adsProduct struct {
-	SKU             string   `json:"sku"`
-	Impressions     uint64   `json:"impressions"`
-	Clicks          uint64   `json:"clicks"`
-	CTR             *float64 `json:"ctr,omitzero"`
-	Carts           *uint64  `json:"carts,omitzero"`
-	SoldUnits       *uint64  `json:"soldUnits,omitzero"`
-	Orders          *uint64  `json:"orders,omitzero"`
-	Spend           string   `json:"spend"`
-	Sales           string   `json:"sales,omitempty"`
-	SalesConflict   bool     `json:"salesConflict,omitzero"`
-	ModelAttributed bool     `json:"modelAttributed,omitzero"`
-	ActualDRR       *float64 `json:"actualDrr,omitzero"`
-	OverallDRR      *float64 `json:"overallDrr,omitzero"`
-	AverageCPC      *float64 `json:"averageCpc,omitzero"`
-	CurrentBid      string   `json:"currentBid,omitempty"`
-	CompetitiveBid  string   `json:"competitiveBid,omitempty"`
+	SKU               string   `json:"sku"`
+	Impressions       uint64   `json:"impressions"`
+	Clicks            uint64   `json:"clicks"`
+	CTR               *float64 `json:"ctr,omitzero"`
+	Carts             *uint64  `json:"carts,omitzero"`
+	SoldUnits         *uint64  `json:"soldUnits,omitzero"`
+	Orders            *uint64  `json:"orders,omitzero"`
+	Spend             string   `json:"spend"`
+	Sales             string   `json:"sales,omitempty"`
+	SalesConflict     bool     `json:"salesConflict,omitzero"`
+	ModelAttributed   bool     `json:"modelAttributed,omitzero"`
+	ModelSoldUnits    *uint64  `json:"modelSoldUnits,omitzero"`
+	ModelRevenueKnown bool     `json:"modelRevenueKnown,omitzero"`
+	ActualDRR         *float64 `json:"actualDrr,omitzero"`
+	OverallDRR        *float64 `json:"overallDrr,omitzero"`
+	AverageCPC        *float64 `json:"averageCpc,omitzero"`
+	CurrentBid        string   `json:"currentBid,omitempty"`
+	CompetitiveBid    string   `json:"competitiveBid,omitempty"`
 }
 
 type adsReportView struct {
@@ -385,9 +387,11 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 				Spend:     row.Spend.String(),
 				ActualDRR: row.ReportedDRR, OverallDRR: row.OverallDRR,
 				CurrentBid: bids.Current[row.SKU], CompetitiveBid: bids.Competitive[row.SKU]}
-			product.ModelAttributed = row.ModelSales != nil && !row.ModelSales.IsZero() ||
-				row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 ||
-				row.ModelOrders != nil && *row.ModelOrders > 0
+			product.ModelAttributed = row.HasModelAttribution()
+			if product.ModelAttributed {
+				product.ModelSoldUnits = row.ModelSoldUnits
+				product.ModelRevenueKnown = row.ModelSales != nil
+			}
 			if !row.OrdersUnavailable {
 				product.Orders = new(row.Orders)
 			}
@@ -461,7 +465,13 @@ func (f *folderSettings) lastAdsReport(id string) (*adsReportView, error) {
 		return nil, fmt.Errorf("сохранённый рекламный отчёт не читается: %w", err)
 	}
 	for i := range view.Rows {
-		view.Rows[i].setActuals() // также для снимков до добавления CTR и ДРР
+		row := &view.Rows[i]
+		if row.ModelAttributed && row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 && !row.ModelRevenueKnown && row.Sales != "" {
+			// A cached combined quantity without verified model revenue cannot
+			// be paired with the stored sales amount or its computed DRR.
+			row.Sales, row.ActualDRR = "", nil
+		}
+		row.setActuals() // также для снимков до добавления CTR и ДРР
 	}
 	return &view, nil
 }

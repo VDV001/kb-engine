@@ -28,6 +28,7 @@ type unitEconomicsInput struct {
 
 type unitEconomicsView struct {
 	Profit          string `json:"profit"`
+	CostBeforeAds   string `json:"costBeforeAds"`
 	Margin          string `json:"margin"`
 	ROI             string `json:"roi,omitempty"`
 	ROIUnavailable  string `json:"roiUnavailable,omitempty"`
@@ -133,7 +134,10 @@ func parseUnitEconomics(raw unitEconomicsInput) (domain.UnitEconomicsInput, erro
 }
 
 func viewUnitEconomics(result *domain.UnitEconomics) unitEconomicsView {
-	view := unitEconomicsView{Profit: result.Profit().String(), Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64)}
+	view := unitEconomicsView{
+		Profit: result.Profit().String(), CostBeforeAds: result.CostBeforeAds().String(),
+		Margin: strconv.FormatFloat(result.Margin(), 'f', 2, 64),
+	}
 	if roi, ok := result.ROI(); ok {
 		view.ROI = strconv.FormatFloat(roi, 'f', 2, 64)
 	} else {

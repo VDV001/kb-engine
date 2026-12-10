@@ -2206,6 +2206,7 @@ body:not(.no-mk-ads) :is(.mk-ads-scenario, .mk-ads-history) { border-color: tran
 .ads-profit-results h4, .ads-profit-results p { margin: 0 0 6px; }
 .ads-profit-results dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; margin: 0 0 8px; }
 .ads-profit-results dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+#ads-profit-form label[hidden], #ads-profit-unit-offer[hidden] { display: none; }
 #ads-profit-note { color: var(--z-muted); }
 #ads-profit-copy { justify-self: start; }
 .mk-ads-history > summary { cursor: pointer; color: var(--z-ink); font-size: 14px; }

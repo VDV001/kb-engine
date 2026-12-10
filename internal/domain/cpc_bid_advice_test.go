@@ -14,19 +14,19 @@ func TestCPCAdviceReserveAndObservedVolume(t *testing.T) {
 		name                string
 		profit              CPCProfitResult
 		clicks              uint64
-		current             *Money
+		current             string
 		action              CPCBidAction
 		limit, lower, upper int64
 	}{
-		{"lower", profit, 101, new(NewMoney(2000)), CPCBidLower, 1980, 1386, 1683},
-		{"keep", profit, 101, new(NewMoney(1200)), CPCBidKeep, 1980, 1386, 1683},
-		{"bounded upper is inclusive", profit, 101, new(NewMoney(1683)), CPCBidKeep, 1980, 1386, 1683},
-		{"missing bid", profit, 101, nil, CPCBidMissingBid, 0, 0, 0},
-		{"few clicks", profit, 99, new(NewMoney(1200)), CPCBidLowSample, 0, 0, 0},
-		{"few units", CPCProfitResult{ContributionBeforeAds: profit.ContributionBeforeAds, Limited: true}, 101, new(NewMoney(1200)), CPCBidLowSample, 0, 0, 0},
-		{"missing cost", CPCProfitResult{Missing: CPCMissingCost}, 101, new(NewMoney(1200)), CPCBidMissingEconomics, 0, 0, 0},
-		{"negative margin", CPCProfitResult{ContributionBeforeAds: new(NewMoney(-200))}, 101, new(NewMoney(1200)), CPCBidNoMargin, 0, 0, 0},
-		{"sub-kopek", CPCProfitResult{ContributionBeforeAds: new(NewMoney(100))}, 101, new(NewMoney(1200)), CPCBidNoMargin, 0, 0, 0},
+		{"lower", profit, 101, "20", CPCBidLower, 1980, 1386, 1683},
+		{"keep", profit, 101, "12", CPCBidKeep, 1980, 1386, 1683},
+		{"bounded upper is inclusive", profit, 101, "16.83", CPCBidKeep, 1980, 1386, 1683},
+		{"missing bid", profit, 101, "", CPCBidMissingBid, 0, 0, 0},
+		{"few clicks", profit, 99, "12", CPCBidLowSample, 0, 0, 0},
+		{"few units", CPCProfitResult{ContributionBeforeAds: profit.ContributionBeforeAds, Limited: true}, 101, "12", CPCBidLowSample, 0, 0, 0},
+		{"missing cost", CPCProfitResult{Missing: CPCMissingCost}, 101, "12", CPCBidMissingEconomics, 0, 0, 0},
+		{"negative margin", CPCProfitResult{ContributionBeforeAds: new(NewMoney(-200))}, 101, "12", CPCBidNoMargin, 0, 0, 0},
+		{"sub-kopek", CPCProfitResult{ContributionBeforeAds: new(NewMoney(100))}, 101, "12", CPCBidNoMargin, 0, 0, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

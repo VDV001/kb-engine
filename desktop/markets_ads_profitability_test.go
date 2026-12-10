@@ -47,3 +47,35 @@ func TestMarketsOzonAdsProfitabilityReturnsBidAdviceForSelectedSKU(t *testing.T)
 		t.Fatalf("low sample = %+v, error = %v", got.Bid, err)
 	}
 }
+
+func TestMarketsOzonAdsProfitabilityPreservesFractionalBid(t *testing.T) {
+	for _, tc := range []struct {
+		bid, current string
+		action       domain.CPCBidAction
+	}{
+		{"10.99", "10.99", domain.CPCBidKeep},
+		{"10.9995", "10.9995", domain.CPCBidKeep},
+		{"16.829999", "16.829999", domain.CPCBidKeep},
+		{"16.830000", "16.83", domain.CPCBidKeep},
+		{"16.830001", "16.830001", domain.CPCBidLower},
+		{"0.000001", "0.000001", domain.CPCBidKeep},
+		{"", "", domain.CPCBidMissingBid},
+		{"16.8300001", "", domain.CPCBidMissingBid},
+		{"-0.000001", "", domain.CPCBidMissingBid},
+		{"16.83foo", "", domain.CPCBidMissingBid},
+	} {
+		t.Run(tc.bid, func(t *testing.T) {
+			row := adsProfitabilityInput{
+				SKU: "1200", Spend: "1500", Sales: "6000.11", SoldUnits: new(uint64(20)),
+				CostPerUnit: "200", Clicks: 101, CurrentBid: tc.bid,
+			}
+			got, err := (&App{}).MarketsOzonAdsProfitability([]adsProfitabilityInput{row}, row.SKU)
+			if err != nil || got.Bid.Current != tc.current || got.Bid.Action != tc.action {
+				t.Fatalf("bid = %+v, error = %v", got.Bid, err)
+			}
+			if tc.action != domain.CPCBidMissingBid && got.Bid.BreakEven != "19.80" {
+				t.Fatalf("break-even = %q", got.Bid.BreakEven)
+			}
+		})
+	}
+}
