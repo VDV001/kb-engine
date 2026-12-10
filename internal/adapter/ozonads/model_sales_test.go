@@ -19,7 +19,10 @@ func TestReportDoesNotUseDirectSalesAsCombinedModelRevenue(t *testing.T) {
 		t.Fatalf("direct-only control = %+v", row)
 	}
 	legacy, err := parseCSV([]byte("SKU;Показы;Клики;Расход;Заказы;Выручка, ₽;Заказы модели\n101;300;120;600;8;1100;12\n"))
-	if err != nil || len(legacy) != 1 || !legacy[0].SalesUnavailable {
+	if err != nil || len(legacy) != 1 {
 		t.Fatalf("legacy report with model orders = %+v, err = %v", legacy, err)
+	}
+	if row := legacy[0]; row.SalesUnavailable || row.Sales.Kopecks() != 110000 || row.SoldUnits != nil {
+		t.Fatalf("legacy report must preserve the observed sales amount without supplying model unit counts: %+v", row)
 	}
 }
