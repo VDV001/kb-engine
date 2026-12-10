@@ -279,6 +279,13 @@ button { font: inherit; color: inherit; }
 :root[data-phone-palette="spectrum"] #desk-view { --desk-start: var(--z-sp1); --desk-middle: var(--z-sp4); --desk-end: var(--z-sp6); }
 :root[data-phone-desk-tone="soft"] #desk-view { --desk-strength: 27%; --desk-tint: 6%; }
 :root[data-phone-desk-tone="bold"] #desk-view { --desk-strength: 76%; --desk-tint: 18%; }
+#desk-view .desk-status,
+#desk-view .push-state[data-state="on"] {
+  border: 1px solid color-mix(in srgb, var(--z-ok) 62%, var(--z-rule-2));
+  border-radius: var(--z-radius);
+  color: var(--z-ink-2);
+}
+#desk-view .desk-status { align-self: flex-start; padding: 2px 8px; }
 :root[data-phone-desk-frame] #desk-view > .card {
   border-color: transparent;
   background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, var(--desk-edge) border-box;
@@ -289,8 +296,6 @@ button { font: inherit; color: inherit; }
   background: var(--desk-wash) padding-box, var(--desk-edge) border-box;
 }
 :root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) { color: var(--z-ink); }
-#desk-view .desk-status { align-self: flex-start; }
-:root[data-phone-desk-accent] #desk-view .desk-status { padding: 2px 8px; }
 
 
 .appearance {

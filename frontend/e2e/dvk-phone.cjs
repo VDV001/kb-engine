@@ -239,12 +239,12 @@ async function scenario(browser, width, wire) {
     const own = presets.getByRole('button', { name: /^Твой выбор \(\d+\)$/ });
     const all = presets.getByRole('button', { name: 'Все 5', exact: true });
     const none = presets.getByRole('button', { name: 'Ничего', exact: true });
-    await expect(own).toHaveText('Твой выбор (4)');
+    await expect(own).toHaveText('Твой выбор (2)');
     await all.click();
     await expect(marker).toBeChecked();
-    await expect(own).toHaveText('Твой выбор (4)');
+    await expect(own).toHaveText('Твой выбор (2)');
     await none.click();
-    await expect(own).toHaveText('Твой выбор (4)');
+    await expect(own).toHaveText('Твой выбор (2)');
     await expect(frame).not.toBeChecked();
     await expect(chip).not.toBeChecked();
     await own.click();
@@ -254,7 +254,7 @@ async function scenario(browser, width, wire) {
     await palette.selectOption('warm');
     await expect(appearance.locator('.appearance-swatch')).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
     await marker.check();
-    await expect(own).toHaveText('Твой выбор (5)');
+    await expect(own).toHaveText('Твой выбор (3)');
     await appearanceTheme.selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
@@ -335,7 +335,8 @@ async function scenario(browser, width, wire) {
     await expect.poll(() => longChip.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
     await page.locator(width < 900 ? '#desk-main' : '#desk').click();
     const desk = page.locator('#desk-view');
-    await expect(desk.locator('.card').first()).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+    await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
+    await expect(desk.locator('.desk-status')).toHaveCSS('border-top-style', 'solid');
     if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-default-${width}.png`) });
     await expect(desk.getByRole('button', { name: 'Оформление', exact: true })).toHaveCount(0);
     if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
@@ -343,8 +344,11 @@ async function scenario(browser, width, wire) {
     const deskAppearance = page.getByRole('dialog', { name: 'Оформление' });
     const deskFrame = deskAppearance.getByLabel('Рамки карточек');
     const deskAccent = deskAppearance.getByLabel('Статусы и кнопки');
-    await expect(deskFrame).toBeChecked();
-    await expect(deskAccent).toBeChecked();
+    await expect(deskFrame).not.toBeChecked();
+    await expect(deskAccent).not.toBeChecked();
+    await deskFrame.check();
+    await deskAccent.check();
+    await expect(page.locator('html')).toHaveAttribute('data-phone-desk-frame', '');
     await deskFrame.uncheck();
     await deskAppearance.getByLabel('Яркость акцентов').selectOption('bold');
     await deskAppearance.getByLabel('Палитра градиента').selectOption('warm');
