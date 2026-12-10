@@ -20,7 +20,8 @@ async function open(browser, width, colorScheme) {
     window.unitPendingPeriods = [];
     window.unitPendingCosts = [];
     const savedCosts = new Map([['test-store', 350], ['other-store', 500]]);
-    const seller = { id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon' };
+    const seller = { id: 'test-store', name: 'Тестовый кабинет', enabled: true, kind: 'ozon',
+      own: true, ok: true, status: 'ключ в Связке ключей', detail: 'Client-Id fixture', usedBy: [] };
     const otherSeller = { ...seller, id: 'other-store', name: 'Другой кабинет' };
     const advertiser = { ...seller, id: 'test-ads', name: 'Рекламный кабинет', kind: 'ozon-ads' };
     window.imageRequests = [];
@@ -46,9 +47,14 @@ async function open(browser, width, colorScheme) {
       Modules: async () => [{ id: 'markets', enabled: true }], Accents: async () => accents,
       SetAccents: async next => { accents = next; }, UpdateState: async () => ({}), ServerStates: async () => [],
       IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }), MarketsRead: async () => ({}),
-      Connections: async () => [
-        seller, ...(window.unitExtraCabinet ? [otherSeller] : []), ...(window.unitAdSpend ? [advertiser] : []),
-      ],
+      Connections: async () => {
+        const rows = [seller, ...(window.unitExtraCabinet ? [otherSeller] : []), ...(window.unitAdSpend ? [advertiser] : [])];
+        if (window.unitHoldConnections) {
+          window.unitHoldConnections = false;
+          await new Promise(resolve => { window.finishUnitConnections = resolve; });
+        }
+        return rows;
+      },
       MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания <Зимняя>' }],
       MarketsOzonAdsLast: async () => ({
         campaign: '42', model: 'CPC', from: window.unitAdFrom || '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
@@ -667,6 +673,37 @@ async function verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme) 
   console.log(`${width}px/${scheme}: позднее открытие кэша не заменяет выбранный кабинет — OK`);
 }
 
+async function verifyPriceSettingsFocusAfterRefresh(browser, width, scheme) {
+  const { page } = await open(browser, width, scheme);
+  try {
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await checkShopSplit(page, width, scheme);
+    await page.locator('.sh-unit > summary').click();
+    const form = page.locator('form[data-sh-unit]');
+    const price = form.locator('[name="price"]');
+    await expect(price).toHaveValue('875,00');
+    await price.fill('900');
+    await page.evaluate(() => { window.unitPriceUnavailable = true; });
+    await form.getByRole('button', { name: 'Обновить цену из Ozon' }).click();
+    const connection = form.getByRole('button', { name: 'Открыть подключение Ozon' });
+    await expect(connection).toBeVisible();
+    await page.getByRole('button', { name: 'Сравнить фото с лидерами', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => !!window.finishOwnPhotoComparison)).toBe(true);
+    await connection.click();
+    await expect(page.locator('#conn-list [data-conn-check="test-store"]')).toBeFocused();
+    await page.evaluate(() => window.finishOwnPhotoComparison());
+    await expect(page.getByRole('button', { name: 'Сравнить еще раз', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(connection).toBeFocused();
+    await expect(price).toHaveValue('900');
+    console.log(`${width}px/${scheme}: переход и восстановление фокуса после обновления карточки — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -685,10 +722,41 @@ async function run(browser, width, scheme) {
     assert.deepEqual(await page.evaluate(() => window.unitPriceRequest), ['test-store', 'test-11']);
     const loadPrice = form.getByRole('button', { name: 'Обновить цену из Ozon' });
     const priceStatus = form.locator('[data-sh-unit-price-status]');
-    await page.evaluate(() => { window.unitPriceUnavailable = true; });
+    const connection = form.getByRole('button', { name: 'Открыть подключение Ozon' });
+    await expect(connection).toBeHidden();
+    await page.evaluate(() => { window.unitPriceUnavailable = true; window.unitExtraCabinet = true; });
     await loadPrice.click();
     await expect(priceStatus).toContainText('Оставлена последняя полученная цена');
     await expect(field('price')).toHaveValue('875,00');
+    await expect(connection).toBeVisible();
+    await connection.click();
+    await expect(page.getByRole('heading', { name: 'Подключения', exact: true })).toBeVisible();
+    await expect(page.locator('#conn-list [data-conn-check="test-store"]')).toBeFocused();
+    await expect(page.locator('#conn-list [data-conn-check="other-store"]')).toBeVisible();
+    if (output) await page.screenshot({ path: join(output, `ozon-price-recovery-${width}-${scheme}.png`) });
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(connection).toBeFocused();
+    await expect(field('price')).toHaveValue('875,00');
+    await expect(form.getByLabel('Цена на сайте, ₽')).toHaveValue('799,50');
+    await page.evaluate(() => { window.unitHoldConnections = true; });
+    await connection.click();
+    await expect.poll(() => page.evaluate(() => !!window.finishUnitConnections)).toBe(true);
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(page.getByRole('heading', { name: 'Подключения', exact: true })).toBeHidden();
+    await expect(connection).toBeFocused();
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    await page.locator('#settings [data-go="conn"]').click();
+    const otherCabinet = page.locator('#conn-list [data-conn-check="other-store"]');
+    await expect(otherCabinet).toBeVisible();
+    await otherCabinet.focus();
+    await page.evaluate(async () => {
+      window.finishUnitConnections();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(otherCabinet).toBeFocused();
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await page.evaluate(() => { window.unitExtraCabinet = false; });
     await page.clock.install();
     await page.evaluate(() => { window.unitPriceUnavailable = false; window.unitPriceHangs = true; });
     await loadPrice.click();
@@ -701,6 +769,7 @@ async function run(browser, width, scheme) {
     await page.evaluate(() => { window.unitPriceHangs = false; window.unitFreshPrice = '880.00'; });
     await loadPrice.click();
     await expect(priceStatus).toContainText('880,00 ₽');
+    await expect(connection).toBeHidden();
     await page.evaluate(() => window.finishStaleUnitPrice('100.00'));
     await expect(field('price')).toHaveValue('900');
     await form.getByRole('button', { name: 'Сбросить ручные правки' }).click();
@@ -820,7 +889,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, run]) {
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, verifyPriceSettingsFocusAfterRefresh, run]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {
