@@ -1,11 +1,39 @@
 package main
 
 import (
+	"encoding/json/v2"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/usecase/markets"
 )
+
+func TestAttentionShopViewExposesFullSnapshotTime(t *testing.T) {
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	minute := from.AddDate(0, 0, 10)
+	settings := &folderSettings{path: filepath.Join(t.TempDir(), "config.json")}
+	for _, snapshotAt := range []time.Time{minute.Add(time.Second), minute.Add(45 * time.Second)} {
+		load := shopLoad{From: from, To: from.AddDate(0, 0, 9), At: snapshotAt}
+		view, err := settings.shopFor("test-store", load, lastDays(load), load.To)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			SnapshotAt time.Time `json:"snapshotAt"`
+		}
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		if !wire.SnapshotAt.Equal(snapshotAt) || view.LoadedAt != minute.Format("02.01.2006 15:04") {
+			t.Fatalf("snapshot instant %v, display time %q, want %v", wire.SnapshotAt, view.LoadedAt, snapshotAt)
+		}
+	}
+}
 
 func TestAttentionUsesKnownStockAndLatestCPC(t *testing.T) {
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)

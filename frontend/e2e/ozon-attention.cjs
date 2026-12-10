@@ -18,6 +18,14 @@ async function scenario(browser, width) {
         rows: [{ sku: '101', impressions: 100, clicks: 5, spend: '100.00', orders: 0 }],
       };
       const newer = { ...saved, campaign: '99', rows: [{ ...saved.rows[0], sku: '303' }] };
+      const shopValues = { ordered: 12, orderedSum: 1200, stock: 0, buyout: 1, boughtOut: 12, boughtSum: 1200,
+        delivered: 12, cancel: 0, cancelled: 0, refuse: 0, refused: 0, returned: 0, reviews: 0 };
+      const shopSnapshot = {
+        source: 'ozon', path: 'store', file: 'Тестовый магазин', period: '01.12–06.12', periodDays: 6,
+        from: range.from, to: range.to, windowFrom: range.from, windowTo: range.to,
+        loadedAt: '07.12.2026 10:00', snapshotAt: range.loadedAt, counts: {}, hints: {}, problems: [], total: shopValues,
+        products: [{ ...shopValues, sku: '202', name: 'Товар из исходного снимка', issues: [] }],
+      };
       let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '' };
       let failTelegramRead = true;
       window.telegramTests = 0;
@@ -59,6 +67,10 @@ async function scenario(browser, width) {
           return [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
         },
         MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
+        MarketsOzonLast: async () => window.overwriteShopSnapshot ? {
+          ...shopSnapshot, snapshotAt: '2026-12-07T07:00:30Z',
+          products: [{ ...shopSnapshot.products[0], name: 'Товар из новой загрузки', stock: 9 }],
+        } : shopSnapshot,
         MarketsOzonAdsReport: async () => new Promise(resolve => {
           window.finishNewReport = () => resolve(newer);
         }),
@@ -185,6 +197,21 @@ async function scenario(browser, width) {
     await expect(page.locator('#ads-q')).toHaveValue('');
     await expect(page.locator('#ads-summary')).toBeHidden();
     await expect(reportTable).toBeHidden();
+
+    await tab.click();
+    const openStock = panel.getByRole('button', { name: 'Открыть товар' });
+    await openStock.click();
+    const shopGrid = page.locator('#sh-grid');
+    await expect(shopGrid).toBeVisible();
+    await expect(page.locator('#sh-q')).toHaveValue('202');
+    await expect(shopGrid).toContainText('Товар из исходного снимка');
+
+    await page.evaluate(() => { window.overwriteShopSnapshot = true; });
+    await tab.click();
+    await openStock.click();
+    await expect(page.locator('#mk-err')).toContainText('Исходный снимок магазина уже заменён или недоступен');
+    await expect(shopGrid).toBeHidden();
+    await expect(page.locator('#sh-q')).toHaveValue('');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
