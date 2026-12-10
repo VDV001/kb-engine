@@ -135,6 +135,7 @@ async function scenario(browser, width) {
           return link;
         },
         MarketsOzonTelegramSummary: async (id) => {
+          if (window.deferSummary) await new Promise(resolve => { window.finishSummaryRead = resolve; });
           if (id === nextReference) return { shopId: 'store', items: [
             { kind: 'low_stock', sku: '202', stock: 0, ordersPerDay: 2, window: range },
           ] };
@@ -341,10 +342,25 @@ async function scenario(browser, width) {
     await tab.click();
     await expect(attentionShopChoice).toHaveValue('store');
     await expect(stockSignal).toContainText('Остаток 0 шт.');
-    await page.evaluate(() => window.openPhoneSummaries());
+    await page.evaluate(() => {
+      window.deferSummary = true;
+      window.openPhoneSummaries();
+    });
+    await expect.poll(() => page.evaluate(() => typeof window.finishSummaryRead)).toBe('function');
+    await tab.click();
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
+    await page.evaluate(async () => {
+      window.deferSummary = false;
+      window.finishSummaryRead();
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(attentionShopChoice).toHaveValue('store');
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
+    const nextSummary = page.getByRole('button', { name: 'Следующая сводка из Telegram' });
+    await expect(nextSummary).toBeVisible();
+    await nextSummary.click();
     await expect(stockSignal).toContainText('Остаток 7 шт.');
     await page.evaluate(() => window.offerSecondPhoneSummary());
-    const nextSummary = page.getByRole('button', { name: 'Следующая сводка из Telegram' });
     await expect(nextSummary).toBeVisible();
     await expect(stockSignal).toContainText('Остаток 7 шт.');
     await nextSummary.click();
