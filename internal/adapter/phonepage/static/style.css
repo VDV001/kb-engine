@@ -13,6 +13,7 @@
   --z-accent: #5e8fd0; --z-accent-hi: #8fb2e3; --z-accent-ink: #0b0b0c; --z-accent-wash: #5e8fd024;
   --z-ok: #8fc79a; --z-bad: #d98a8a; --z-warn: #e8b84a; --z-warn-wash: #e8b84a1f;
   --z-sp1: #e8b84a; --z-sp2: #e8925a; --z-sp3: #e07070; --z-sp4: #5e8fd0; --z-sp5: #5fb0d8; --z-sp6: #8fc79a;
+  --z-head: #e8b84a;
   --z-teal: #5fc4b8; --z-violet: #a98fd8;
   --z-dot: rgb(128 128 132 / .40);
   --z-font: "JetBrains Mono", ui-monospace, Menlo, monospace;
@@ -40,7 +41,7 @@
     --z-ink: #17171a; --z-ink-2: #2f2f34; --z-muted: #55555a; --z-faint: #6e6e74;
     --z-rule: #e2e2e5; --z-rule-2: #a8a8ae;
     --z-accent: #2f6fd0; --z-accent-hi: #1f55a8; --z-accent-ink: #fff; --z-accent-wash: #2f6fd01a;
-    --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f;
+    --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f; --z-head: #f0a500;
     --z-dot: rgb(128 128 132 / .30); --appearance-scrim: #ffffff99;
   }
 }
@@ -50,7 +51,7 @@
   --z-ink: #17171a; --z-ink-2: #2f2f34; --z-muted: #55555a; --z-faint: #6e6e74;
   --z-rule: #e2e2e5; --z-rule-2: #a8a8ae;
   --z-accent: #2f6fd0; --z-accent-hi: #1f55a8; --z-accent-ink: #fff; --z-accent-wash: #2f6fd01a;
-  --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f;
+  --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f; --z-head: #f0a500;
   --z-dot: rgb(128 128 132 / .30); --appearance-scrim: #ffffff99;
 }
 
@@ -355,7 +356,7 @@ body[data-view="chat"] .toast { bottom: calc(124px + env(safe-area-inset-bottom)
 
 /* ход модели под «Компьютер отвечает» (#622) */
 /* «Запомнить о Вас?» — как карточка окна (#647). */
-.msgs .mem { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); white-space: normal; }
+.msgs .mem { display: grid; gap: 6px; padding: 10px 12px; border: 1px dashed var(--z-head); border-radius: var(--z-radius); background: var(--z-bg-3); white-space: normal; }
 .msgs .mem textarea { width: 100%; font: inherit; color: var(--z-ink); background: var(--z-bg); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 6px 8px; }
 .msgs .mem .meta { color: var(--z-muted); font-size: 11px; }
 .msgs .mem .bad { color: var(--z-bad); }
