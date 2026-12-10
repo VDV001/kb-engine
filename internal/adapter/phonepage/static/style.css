@@ -174,7 +174,7 @@ button { font: inherit; color: inherit; }
 .msgs .desk { display: flex; flex-direction: column; gap: 8px; }
 .msgs :is(.desk, .error) .meta { display: block; color: var(--z-muted); font-size: 11px; }
 .msgs :is(.desk, .error) .answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.msgs .executor-chip { --c: var(--phone-gradient-start); }
+.msgs .executor-chip { --c: var(--phone-gradient-start); white-space: normal; overflow-wrap: anywhere; overflow: visible; }
 :root[data-phone-plain-author] .msgs .executor-chip { min-height: 0; padding: 0; border: 0; color: var(--z-muted); }
 :root[data-phone-plain-author] .msgs .executor-chip::before { content: none; }
 .msgs .error { color: var(--z-bad); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--z-bad) 50%, transparent); border-radius: var(--z-radius); }
