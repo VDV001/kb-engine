@@ -118,3 +118,19 @@ it('по общей кнопке записывает изменённые на�
   })
   expect(backend.SetChatSettings).not.toHaveBeenCalled()
 })
+it('запоминает формат сохранения независимо от ключа модели', async () => {
+  localStorage.clear()
+  try {
+    const first = await settings({ url: '', hasKey: false })
+    const format = first.$('#img-export-format')
+    expect(format.value).toBe('original')
+    format.value = 'ozon'
+    format.dispatchEvent(new Event('change'))
+    expect(first.backend.SetImageSettings).not.toHaveBeenCalled()
+
+    const reopened = await settings({ url: '', hasKey: false })
+    expect(reopened.$('#img-export-format').value).toBe('ozon')
+  } finally {
+    localStorage.clear()
+  }
+})

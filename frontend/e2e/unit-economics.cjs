@@ -24,6 +24,7 @@ async function open(browser, width, colorScheme) {
     const otherSeller = { ...seller, id: 'other-store', name: 'Другой кабинет' };
     const advertiser = { ...seller, id: 'test-ads', name: 'Рекламный кабинет', kind: 'ozon-ads' };
     window.imageRequests = [];
+    window.imageSaves = [];
     window.imageSettingsReads = 0;
     let imageSettings = { url: '', model: '', hasKey: false };
     const values = { ordered: 3, orderedSum: 3000, buyout: 1, boughtOut: 3, boughtSum: 3000, cancel: 0,
@@ -106,6 +107,10 @@ async function open(browser, width, colorScheme) {
       },
       SetImageSettings: async (url, model, key) => {
         imageSettings = { url, model, hasKey: key === 'only-a-test-key' };
+      },
+      MarketsImageSave: async (data, sku) => {
+        window.imageSaves.push({ data, sku });
+        return 'fixture.png';
       },
       MarketsImageGenerate: async (...args) => {
         window.imageRequests.push(args);
@@ -194,6 +199,9 @@ async function verifyOwnImage(page, width, scheme) {
   await expect.poll(() => page.evaluate(() => window.imageSettingsReads)).toBeGreaterThan(1);
   const provider = page.getByLabel('Модель и шлюз');
   await expect(provider).toBeFocused();
+  const defaultExport = page.getByLabel('Предпочтительный формат инфографики');
+  await expect(defaultExport).toHaveValue('original');
+  await defaultExport.selectOption('ozon');
   const key = page.getByLabel('API-ключ выбранного шлюза');
   await provider.selectOption('openrouter-2');
   await key.fill('only-a-test-key');
@@ -216,6 +224,23 @@ async function verifyOwnImage(page, width, scheme) {
   await expect(page.getByText('1 × 1 px')).toBeVisible();
   await expect(page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.')).toBeVisible();
   assert.deepEqual(await page.evaluate(() => window.imageRequests), [['test-store', '11', 'Тестовое задание без запроса во внешний шлюз']]);
+  const exportFormat = page.getByLabel('Формат файла');
+  const source = await page.getByRole('img', { name: 'инфографика своей моделью' }).getAttribute('src');
+  const save = page.getByRole('button', { name: 'Сохранить…', exact: true });
+  await expect(exportFormat).toHaveValue('ozon');
+  await save.click();
+  const first = await page.evaluate(async () => {
+    const { data, sku } = window.imageSaves[0];
+    const saved = new Image();
+    saved.src = data;
+    await saved.decode();
+    return { sku, width: saved.naturalWidth, height: saved.naturalHeight };
+  });
+  assert.deepEqual(first, { sku: '11', width: 3, height: 4 });
+  await exportFormat.selectOption('original');
+  await save.click();
+  assert.deepEqual(await page.evaluate(() => window.imageSaves[1]), { data: source, sku: '11' });
+  assert.equal(await page.evaluate(() => window.imageRequests.length), 1);
   if (output) {
     await page.getByText('Перед загрузкой в Ozon приведите изображение к пропорции 3:4.').scrollIntoViewIfNeeded();
     await page.screenshot({ path: join(output, `own-image-${width}-${scheme}.png`) });
