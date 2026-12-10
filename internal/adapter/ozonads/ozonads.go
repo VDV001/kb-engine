@@ -61,6 +61,14 @@ type Row struct {
 	ReportedDRR, OverallDRR             *float64
 }
 
+// HasModelAttribution reports whether the report identifies sales or orders
+// attributed to product models in addition to its direct columns.
+func (r Row) HasModelAttribution() bool {
+	return (r.ModelSales != nil && !r.ModelSales.IsZero()) ||
+		(r.ModelSoldUnits != nil && *r.ModelSoldUnits > 0) ||
+		(r.ModelOrders != nil && *r.ModelOrders > 0)
+}
+
 type session struct {
 	base, bearer string
 	http         http.Client

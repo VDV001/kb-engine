@@ -641,6 +641,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
   --g1: var(--z-sp4); --g2: var(--z-sp5); --g3: var(--z-sp6);
   /* Слева внизу, вне панели: не закрывает ее подвал с кнопкой и счетом. */
   position: fixed; z-index: 9; left: 24px; bottom: 24px; transform: translateY(14px);
+  max-inline-size: calc(100% - 48px);
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; font-size: 12px;
   border: 1px solid transparent; border-radius: var(--z-radius);
   background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--g1), var(--g2), var(--g3)) border-box;
@@ -654,6 +655,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
 .toast .glow { width: 7px; height: 7px; border-radius: 50%; flex: none; background: linear-gradient(135deg, var(--g1), var(--g3)); }
 .toast b { color: var(--z-ink); font-weight: 500; }
 .toast span { color: var(--z-muted); }
+.toast-text:not(.clamp-line) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .toast button { background: none; border: 0; color: var(--z-accent-hi); font: 12px var(--z-font); cursor: pointer; padding: 0 2px; }
 .toast .life { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: linear-gradient(90deg, var(--g1), var(--g3)); transform-origin: left; }
 .toast.show .life { animation: life 4s linear forwards; }
@@ -2121,7 +2123,7 @@ body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient
 .sh-unit-site-price { grid-column: 1 / -1; }
 .sh-unit-fields label { flex-direction: column; align-items: stretch; justify-content: space-between; }
 .sh-unit-fields input { box-sizing: border-box; width: 100%; min-width: 0; }
-.sh-unit-source { display: block; margin: -1px 0 9px; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
+.sh-unit-source { display: block; margin: -1px 0 9px; overflow-wrap: anywhere; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
 .sh-unit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sh-unit-fields input:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 1px; }
 .sh-unit-metrics { margin-block-start: 10px; overflow-wrap: anywhere; }
@@ -2204,6 +2206,7 @@ body:not(.no-mk-ads) :is(.mk-ads-scenario, .mk-ads-history) { border-color: tran
 .ads-profit-results h4, .ads-profit-results p { margin: 0 0 6px; }
 .ads-profit-results dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 5px 12px; margin: 0 0 8px; }
 .ads-profit-results dd { margin: 0; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+#ads-profit-form label[hidden], #ads-profit-unit-offer[hidden] { display: none; }
 #ads-profit-note { color: var(--z-muted); }
 #ads-profit-copy { justify-self: start; }
 .mk-ads-history > summary { cursor: pointer; color: var(--z-ink); font-size: 14px; }

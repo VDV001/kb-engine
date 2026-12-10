@@ -1769,8 +1769,9 @@ async function renderConnections(fresh) {
       ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
+    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
     const acts = r.own
-      ? `${chk}${share}${go}`
+      ? `${chk}${share}${go}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
     const ck = connChecks[r.id];
     const ckLine = ck ? `<p class="mk-cn-last conn-check${ck.busy ? "" : ck.ok ? " ok" : " bad"}" role="status">${ck.busy ? "проверяю…" : (ck.ok ? "✓ " : "✕ ") + esc(ck.note)}</p>` : "";
@@ -1952,6 +1953,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   const cab = e.target.closest("[data-conn-shop]");
   if (cab) { hideTip(); return connShop(cab.dataset.connShop); }
   if (e.target.closest("[data-conn-file]")) { hideTip(); connMarkets("niche"); return void $("#mk-open").click(); }
+  const adsReplace = e.target.closest("[data-conn-ads-replace]");
+  if (adsReplace) {
+    hideTip();
+    if (!$("#conn-ozon-ads button[type=submit]").disabled) showOzonAdsForm(true, { id: adsReplace.dataset.connAdsReplace, name });
+    return;
+  }
   const add = e.target.closest("[data-conn-add]");
   if (add) {
     hideTip();
@@ -2009,10 +2016,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (ck) {
     const id = ck.dataset.connCheck;
     hideTip();
-    connChecks[id] = { busy: true };
+    const pending = { busy: true };
+    connChecks[id] = pending;
     renderConnections();
     let r;
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
+    if (connChecks[id] !== pending) return;
     connChecks[id] = r;
     toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
     return renderConnections();
@@ -2113,32 +2122,64 @@ $("#conn-ozon").addEventListener("submit", async (e) => {
   maskConnKeys();
   renderConnections();
 });
-function showOzonAdsForm(open) {
+let adsCredentialEdit = null;
+const adsCredentialForm = $("#conn-ozon-ads"), adsCredentialAdd = $("#conn-add-ozon-ads");
+const adsCredentialSubmit = adsCredentialForm.querySelector("[type=submit]"), adsCredentialCancel = $("#conn-ads-cancel");
+function showOzonAdsForm(open, replacement = null) {
+  if (open && adsCredentialSubmit.disabled) return;
+  const previous = adsCredentialEdit;
+  adsCredentialEdit = replacement;
+  const replacing = !!replacement;
   maskConnKeys();
-  $("#conn-ozon-ads").hidden = !open;
-  $("#conn-add-ozon-ads").setAttribute("aria-expanded", String(open));
-  if (open) focusSoon("#conn-ads-id");
+  adsCredentialForm.reset();
+  adsCredentialForm.hidden = !open;
+  adsCredentialAdd.setAttribute("aria-expanded", String(open && !replacing));
+  for (const input of adsCredentialForm.querySelectorAll("[data-conn-ads-add]")) input.hidden = replacing;
+  $("#conn-ads-id").required = !replacing;
+  const intro = $("#conn-ads-replace-note");
+  intro.hidden = !replacing;
+  intro.textContent = replacing ? `Новый секрет для «${replacement.name}». Выберите тот же аккаунт Performance в Ozon. История и отчёты останутся в этом кабинете.` : "";
+  adsCredentialSubmit.textContent = replacing ? "Проверить и заменить" : "Проверить и добавить";
+  $("#conn-ads-note").textContent = "";
+  if (open) {
+    focusSoon(replacing ? "#conn-ads-secret" : "#conn-ads-id");
+  } else if (settingsOpen() && panel.dataset.view === "conn") {
+    const trigger = previous && $(`[data-conn-ads-replace="${CSS.escape(previous.id)}"]`);
+    (trigger || adsCredentialAdd).focus();
+  }
 }
-$("#conn-add-ozon-ads").addEventListener("click", () => showOzonAdsForm($("#conn-ozon-ads").hidden));
-$("#conn-ozon-ads").addEventListener("submit", async (e) => {
+adsCredentialAdd.addEventListener("click", () => showOzonAdsForm(adsCredentialForm.hidden || !!adsCredentialEdit));
+adsCredentialCancel.addEventListener("click", () => showOzonAdsForm(false));
+$("#conn-ads-secret").addEventListener("input", () => { $("#conn-ads-note").textContent = ""; });
+adsCredentialForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const form = e.currentTarget, fields = new FormData(form), note = $("#conn-ads-note");
+  if (adsCredentialSubmit.disabled) return;
+  const fields = new FormData(adsCredentialForm), note = $("#conn-ads-note"), replacement = adsCredentialEdit;
   const app = native();
-  if (!app?.AddOzonAdsConnection) { note.textContent = "Подключения меняются в окне приложения."; return; }
-  const button = form.querySelector("[type=submit]");
-  button.disabled = true;
+  if (!(replacement ? app?.ReplaceOzonAdsSecret : app?.AddOzonAdsConnection)) {
+    note.textContent = "Подключения меняются в окне приложения.";
+    return;
+  }
+  const secretInput = $("#conn-ads-secret"), secretEye = adsCredentialForm.querySelector('[data-eye="conn-ads-secret"]');
+  secretInput.readOnly = true;
+  secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = true;
   maskConnKeys();
   note.textContent = "Проверяю доступ к Ozon…";
   try {
-    const row = await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
-    form.reset();
-    note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
-    toast("Добавлено", ` · «${row.name}»`);
+    const row = replacement
+      ? await app.ReplaceOzonAdsSecret(replacement.id, fields.get("secret"))
+      : await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
+    if (replacement) delete connChecks[replacement.id];
+    adsCredentialForm.reset();
+    toast(replacement ? "Ключ заменён" : "Добавлено", ` · «${row.name}»`);
     await renderConnections();
+    if (replacement) showOzonAdsForm(false);
+    else note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
   } catch (err) {
     note.textContent = errText(err);
   } finally {
-    button.disabled = false;
+    secretInput.readOnly = false;
+    secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = false;
   }
 });
 $("#conn-add-google").addEventListener("click", () => {
@@ -6851,6 +6892,12 @@ const helpDestinations = new Map([
   ["first-document", ["Перейти к поиску", openHelpSearch]],
   ["files", ["Вернуться к поиску", openHelpSearch]],
   ["ozon-ads", ["Открыть рекламу Ozon", (trigger) => openHelpMarket("ads", trigger)]],
+  ["ozon-attention", ["Открыть «Что проверить сегодня»", (trigger) => openHelpMarket("attention", trigger)]],
+  ["ozon-telegram", ["Открыть настройки сводок Ozon", (trigger) => {
+    openHelpMarket("attention", trigger);
+    if (!$("#mk-attention").hidden) $("#attention-telegram").open = true;
+  }]],
+  ["ozon-card-draft", ["Открыть новую карточку Ozon", (trigger) => openHelpMarket("draft", trigger)]],
   ["unit-economics", ["Открыть магазин Ozon", (trigger) => openHelpMarket("shop", trigger)]],
   ["help-appearance", ["Настроить текст справки", async (trigger) => {
     await openSettings("look", trigger);
@@ -7545,7 +7592,7 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(target); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
@@ -7593,7 +7640,14 @@ let adsHistorySeq = 0;
 function adsRenderReport(report) {
   adsReport = report;
   ++adsReportRevision;
-  adsProfitCosts.clear();
+  if (report) {
+    const snapshot = JSON.stringify([$("#ads-cab").value, report.campaign, report.model, report.from, report.to, report.loadedAt]);
+    if (snapshot !== adsProfitSnapshot) {
+      adsProfitSnapshot = snapshot;
+      adsProfitCosts.clear();
+      adsProfitModelCosts.clear();
+    }
+  }
   adsProfitOptions([]);
   const summary = $("#ads-summary");
   summary.hidden = !report;
@@ -7607,7 +7661,7 @@ function adsRenderReport(report) {
     ...(report.bidsWarnings || []),
     ...(report.historyWarning ? [report.historyWarning] : []),
     ...(report.rows?.some((row) => row.modelAttributed) ?
-      ["Продажи в продвижении включают продажи моделей товара. Для оценки окупаемости этих строк нужна себестоимость проданных моделей."] : []),
+      ["Продажи в продвижении включают продажи моделей товара. Если в отчете указано их количество, внесите расходы на модели отдельной суммой."] : []),
     ...(report.rows?.some((row) => row.salesConflict) ?
       ["В отдельных строках нулевые продажи в продвижении расходятся с ДРР Ozon. Эти суммы исключены из расчётов. Сверьте рекламный отчёт по тому же SKU и периоду."] : []),
   ].join(" ");
@@ -7745,8 +7799,8 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
 
 // ponytail: затраты действуют для открытого отчета. Для сохранения нужна явная
 // связь кабинетов и версионирование периода затрат.
-const adsProfitCosts = new Map();
-let adsProfitSeq = 0, adsProfitPrompt = "";
+const adsProfitCosts = new Map(), adsProfitModelCosts = new Map();
+let adsProfitSeq = 0, adsProfitPrompt = "", adsProfitSnapshot = "";
 
 function adsProfitOptions(rows) {
   const section = $("#ads-profitability"), select = $("#ads-profit-sku"), previous = select.value;
@@ -7766,19 +7820,62 @@ function adsProfitClear() {
   $("#ads-profit-note").hidden = true;
 }
 
+function adsProfitModelUnits(row) {
+  const units = row?.modelSoldUnits;
+  return row?.modelAttributed && Number.isSafeInteger(units) && units > 0 &&
+    Number.isSafeInteger(row.soldUnits) && units <= row.soldUnits ? units : null;
+}
+
+function adsProfitUnitOffer(row) {
+  const report = adsReport, form = $("#sh-card form[data-sh-unit]");
+  if (!form || !row || report?.model !== "CPC" || !report.from || !report.to) return null;
+  const shop = sh.v, product = shop?.products?.[sh.sel];
+  if (shop?.source !== "ozon" || $("#sh-cab")?.value !== shop.path || String(product?.sku ?? "") !== row.sku ||
+      shop.from !== report.from || shop.to !== report.to) return null;
+  const modelUnits = adsProfitModelUnits(row);
+  if (!Number.isSafeInteger(row.soldUnits) || row.soldUnits <= 0 || !(Number(row.sales) > 0) ||
+      (row.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits))) return null;
+  const key = JSON.stringify([shop.path, product.sku, product.article]);
+  if (form.dataset.shUnit !== key) return null;
+  const state = shUnitScenarios.get(key);
+  const answer = state && shUnitFormAnswer(form, product, state, { ignoreAdvertising: true });
+  if (!answer?.calculated || !answer.costBeforeAds || !shop.file) return null;
+  return { value: shUnitDecimal(answer.costBeforeAds), shop: shop.file, price: answer.fields.price };
+}
+
+function adsProfitPaintUnitSource(sku, row) {
+  const cost = adsProfitCosts.get(sku), offer = adsProfitUnitOffer(row);
+  const applied = offer && cost?.shop === offer.shop && cost.value === offer.value && cost.price === offer.price;
+  $("#ads-profit-unit-offer").hidden = !offer || applied;
+  $("#ads-profit-unit-caption").textContent = offer
+    ? `${adsMoney(offer.value)} за штуку из магазина «${offer.shop}» при цене сценария ${adsMoney(offer.price)}. Сверьте магазин с рекламным кабинетом.` : "";
+  const source = $("#ads-profit-unit-source");
+  source.hidden = !cost?.shop;
+  source.textContent = cost?.shop ? `Из юнит-экономики магазина «${cost.shop}». Цена сценария ${adsMoney(cost.price)}.` : "";
+}
+
 function adsProfitSelect() {
   adsProfitClear();
   const sku = $("#ads-profit-sku").value;
-  $("#ads-profit-cost").value = adsProfitCosts.get(sku) || "";
   const row = adsReport?.rows?.find((item) => item.sku === sku);
+  const modelUnits = adsProfitModelUnits(row);
+  $("#ads-profit-cost").value = adsProfitCosts.get(sku)?.value || "";
+  $("#ads-profit-model-cost").value = adsProfitModelCosts.get(sku) || "";
+  $("#ads-profit-cost-label").hidden = !!row?.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits);
+  $("#ads-profit-model-cost-label").hidden = modelUnits === null;
+  adsProfitPaintUnitSource(sku, row);
+  const split = !row?.modelAttributed ? "" : modelUnits === null
+    ? " · Нет разбивки продаж по моделям. Перезагрузите отчет за нужный период."
+    : ` · Прямых продаж ${adsCount(row.soldUnits - modelUnits)} шт., моделей ${adsCount(modelUnits)} шт.`;
   $("#ads-profit-basis").textContent = row
-    ? `SKU ${sku} · ${adsReport.from} — ${adsReport.to} · Продано ${adsCount(row.soldUnits)} шт.`
+    ? `SKU ${sku} · ${adsReport.from} — ${adsReport.to} · Продано ${adsCount(row.soldUnits)} шт.${split}`
     : "";
 }
 
 const adsProfitMoney = (value) => adsMoney(value).replace(/^-/, "−");
 function adsProfitReason(view) {
   if (view.missing === "cost") return "Задайте затраты на одну проданную единицу для каждого SKU с продажами.";
+  if (view.missing === "model_cost") return "Укажите сумму затрат на проданные модели для строк с продажами моделей.";
   if (view.missing === "attribution") return "В исходных данных нет сопоставимых продаж и количества единиц.";
   if (view.missing === "no_activity") return "За этот период в отчете нет рекламных расходов и продаж.";
   return view.limited ? "Менее 10 проданных единиц. Для решения о ставке нужны дополнительные наблюдения." : "";
@@ -7836,8 +7933,21 @@ function adsBidAdviceRender(view) {
 
 $("#ads-profit-sku").addEventListener("change", adsProfitSelect);
 $("#ads-profit-cost").addEventListener("input", (e) => {
-  adsProfitCosts.set($("#ads-profit-sku").value, e.target.value.trim());
+  const sku = $("#ads-profit-sku").value;
+  adsProfitCosts.set(sku, { value: e.target.value.trim() });
+  adsProfitPaintUnitSource(sku, adsReport?.rows?.find(item => item.sku === sku));
   adsProfitClear();
+});
+$("#ads-profit-model-cost").addEventListener("input", (e) => {
+  adsProfitModelCosts.set($("#ads-profit-sku").value, e.target.value.trim());
+  adsProfitClear();
+});
+$("#ads-profit-unit-import").addEventListener("click", () => {
+  const sku = $("#ads-profit-sku").value, row = adsReport?.rows?.find(item => item.sku === sku);
+  const offer = adsProfitUnitOffer(row);
+  if (offer) adsProfitCosts.set(sku, offer);
+  adsProfitSelect();
+  if (offer) $("#ads-profit-cost").focus();
 });
 $("#ads-profit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -7845,17 +7955,28 @@ $("#ads-profit-form").addEventListener("submit", async (e) => {
   if (!report || !sku || !app?.MarketsOzonAdsProfitability) return;
   adsProfitClear();
   const seq = adsProfitSeq;
-  const inputs = report.rows.map(({ sku, spend, sales, soldUnits, clicks, currentBid, modelAttributed }) => ({
-    sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0, currentBid: currentBid ?? "", soldUnits: !modelAttributed && Number.isSafeInteger(soldUnits) ? soldUnits : null, costPerUnit: adsProfitCosts.get(sku) || "",
-  }));
+  const inputs = report.rows.map(row => {
+    const { sku, spend, sales, soldUnits, clicks, currentBid, modelAttributed } = row;
+    const modelSoldUnits = adsProfitModelUnits(row);
+    return {
+      sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0,
+      currentBid: currentBid ?? "", modelAttributed: modelAttributed === true, modelSoldUnits,
+      soldUnits: (!modelAttributed || modelSoldUnits !== null) && Number.isSafeInteger(soldUnits) ? soldUnits : null,
+      costPerUnit: modelSoldUnits === soldUnits ? "" : adsProfitCosts.get(sku)?.value || "",
+      modelCosts: modelSoldUnits === null ? "" : adsProfitModelCosts.get(sku) || "",
+    };
+  });
   try {
     const result = await app.MarketsOzonAdsProfitability(inputs, sku);
     if (seq !== adsProfitSeq) return;
     const product = `SKU ${sku}`, campaign = "Вся кампания";
     adsProfitRender($("[data-profit-product]"), product, result.product);
     adsProfitRender($("[data-profit-campaign]"), campaign, result.campaign);
+    const cost = adsProfitCosts.get(sku), modelCosts = adsProfitModelCosts.get(sku);
     adsProfitPrompt = ["Объясни этот расчет. Используй только приведенные цифры и укажи ограничения.",
-      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Затраты указаны вручную, расход кампании вычтен один раз.`,
+      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Расход кампании вычтен один раз.`,
+      cost?.value && `SKU ${sku}: затраты на штуку прямых продаж ${adsProfitMoney(cost.value)}${cost.shop ? ` из юнит-экономики магазина «${cost.shop}» при цене сценария ${adsProfitMoney(cost.price)}` : " введены вручную"}.`,
+      modelCosts && `SKU ${sku}: затраты на проданные модели ${adsProfitMoney(modelCosts)} введены вручную общей суммой.`,
       ...adsProfitDescription(product, result.product), ...adsProfitDescription(campaign, result.campaign), adsBidAdviceRender(result.bid)].filter(Boolean).join("\n");
     $("#ads-profit-copy").hidden = false;
   } catch (err) {
@@ -9433,6 +9554,14 @@ function shUnitCPC(p, report) {
   const ratio = Number(row.spend) / p.money.sales * 100;
   return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
 }
+function shUnitAdsSource(report) {
+  const account = $("#ads-cab").selectedOptions[0];
+  const campaign = [...$("#ads-campaign").options].find(option => option.value === report.campaign);
+  const accountSource = account ? `Кабинет «${account.textContent}» (${account.value}) · ` : "";
+  const campaignSource = campaign?.textContent && campaign.textContent !== report.campaign ? ` «${campaign.textContent}»` : "";
+  return `${accountSource}Кампания${campaignSource} (#${report.campaign})`;
+}
+
 function shUnitResult(result) {
   if (!result) return "";
   const roi = result.roi ? `${shUnitDecimal(result.roi)} %` : `— (${result.roiUnavailable || "нет данных"})`;
@@ -9459,12 +9588,13 @@ function shUnitPeriodBlocked() {
   return sh.loading || !!sh.periodState;
 }
 
-function shUnitCurrentAnswer(state, fields, product, sources) {
+function shUnitCurrentAnswer(state, fields, product, sources, { ignoreAdvertising = false } = {}) {
   if (shUnitPeriodBlocked()) return null;
   const answer = state.answer;
   if (!answer) return null;
   return Object.keys(product).every((name) => product[name] === answer.product[name]) &&
-    shUnitFields.every(([name]) => answer.fields[name] === (fields[name] ?? "") && answer.sources[name] === sources[name])
+    shUnitFields.every(([name]) => (ignoreAdvertising && name === "advertising") ||
+      (answer.fields[name] === (fields[name] ?? "") && answer.sources[name] === sources[name]))
     ? answer : null;
 }
 
@@ -9472,9 +9602,9 @@ function shUnitCanExport(state, answer) {
   return !!(native()?.MarketsUnitEconomicsExcel && answer?.calculated && answer.product.sku.trim() && !state.exporting);
 }
 
-function shUnitFormAnswer(form, p, state) {
+function shUnitFormAnswer(form, p, state, options) {
   const { sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
-  return shUnitCurrentAnswer(state, Object.fromEntries(new FormData(form)), shUnitProduct(p), sources);
+  return shUnitCurrentAnswer(state, Object.fromEntries(new FormData(form)), shUnitProduct(p), sources, options);
 }
 
 function shUnitPaintAnswer(form, p, state) {
@@ -9541,9 +9671,10 @@ function shUnitUpdateCostSave(form, state) {
 
 function shUnitValues(p, state, cpc) {
   const { returns: actualReturns, ...actual } = shUnitActual(p.unitExpenses);
+  const selectedAds = cpc && state.adsSelection?.revision === adsReportRevision ? state.adsSelection : null;
   const fields = {
     ...actual,
-    ...(cpc && state.adsRevision === adsReportRevision ? { advertising: cpc } : {}),
+    ...(selectedAds ? { advertising: cpc } : {}),
     price: sh.v.source === "ozon" ? state.sellerPrice ?? "" : p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
     cost: shUnitSavedCost(p),
     ...state.overrides,
@@ -9558,7 +9689,7 @@ function shUnitValues(p, state, cpc) {
     else if (!fields[name]) sources[name] = "Нет данных";
     else if (name === "price") sources[name] = sh.v.source === "ozon" ? "Цены на товары · Ozon Seller" : "Средняя цена заказов за период";
     else if (name === "cost") sources[name] = "Локальная себестоимость DVK";
-    else if (name === "advertising" && cpc && state.adsRevision === adsReportRevision) sources[name] = "Выбранная кампания CPC";
+    else if (name === "advertising" && selectedAds) sources[name] = selectedAds.source;
     else sources[name] = "Начисления Ozon за период";
   }
   return { fields, sources, actualReturns };
@@ -9574,7 +9705,7 @@ function shUnitEconomicsCard(p) {
   const { fields, sources, actualReturns } = shUnitValues(p, state, cpc);
   const answer = shUnitCurrentAnswer(state, fields, shUnitProduct(p), sources);
   const inputs = shUnitFields.map(([name, label, unit, required]) =>
-    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${sources[name]}</small></div>`);
+    `<div class="sh-unit-field"><label class="sh-cost"><span>${label}&nbsp;${unit}</span><input name="${name}" inputmode="decimal" aria-describedby="sh-unit-source-${name}" value="${esc(fields[name] ?? "")}"${required ? " required" : ' placeholder="—"'}></label><small id="sh-unit-source-${name}" class="sh-unit-source" data-sh-unit-source="${name}">${esc(sources[name])}</small></div>`);
   const siteSKU = sh.v.source === "ozon" && /^\d{1,18}$/.test(p.sku) ? ozonCardSKU(ozonCardURL(p.sku)) : "";
   let sitePrice = state.sitePrice;
   if (sitePrice === undefined && siteSKU) {
@@ -9708,11 +9839,11 @@ $("#mk-shop").addEventListener("click", (e) => {
   }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
-    state.adsRevision = null;
+    state.adsSelection = null;
   } else {
     if (!shUnitCPC(p, adsReport)) return;
-    // Черновик хранит только номер отчета. Предыдущие строки CPC освобождаются при загрузке нового отчета.
-    state.adsRevision = adsReportRevision;
+    // Черновик хранит основание расчёта, предыдущие строки CPC не удерживаются.
+    state.adsSelection = { revision: adsReportRevision, source: shUnitAdsSource(adsReport) };
     delete state.overrides.advertising;
   }
   shUnitRefreshFields(form, p, state);
@@ -9768,15 +9899,17 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   shUnitClearAnswer(form, state);
   state.pending = pending;
   shUnitPaintAnswer(form, p, state);
-  let text, calculated = false;
+  let text, costBeforeAds, calculated = false;
   try {
-    text = shUnitResult(await app.MarketsUnitEconomics(fields));
+    const result = await app.MarketsUnitEconomics(fields);
+    text = shUnitResult(result);
+    costBeforeAds = result.costBeforeAds;
     calculated = true;
   } catch (err) {
     text = errText(err);
   }
   state.pending = null;
-  if (!pending.edited) state.answer = { fields, product, sources, text, calculated };
+  if (!pending.edited) state.answer = { fields, product, sources, text, calculated, costBeforeAds };
   const current = $("#sh-card form[data-sh-unit]");
   if (current?.dataset.shUnit === key) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
 });
@@ -10578,4 +10711,19 @@ const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNi
   toast(title, "");
   return true;
 });
-watchOzonAnalogPreviews(native(), window.runtime, marketDraft.previewAnalog);
+async function openOzonTelegramSummary(id) {
+  await initialModules;
+  if (!moduleKeys().includes("module:markets")) {
+    toast("Сводка Ozon", " · включите «Маркеты», чтобы открыть сводку", null, "off");
+    return;
+  }
+  try {
+    const summary = await native().MarketsOzonTelegramSummary(id);
+    if (state.tab !== "module:markets") pickTab("module:markets");
+    await mkTab("attention", summary);
+  } catch {
+    toast("Сводка Ozon недоступна", "", null, "off");
+  }
+}
+watchOzonHandoff(native(), window.runtime, marketDraft.previewAnalog, openOzonTelegramSummary,
+  $("#attention-next-summary"), () => state.tab === "module:markets" && !$("#mk-attention").hidden);

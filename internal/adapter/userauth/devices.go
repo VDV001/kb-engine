@@ -76,6 +76,18 @@ func Devices(ctx context.Context, s blob.Store, id domain.UserID) ([]Device, err
 	return out, err
 }
 
+// HasPhoneSource checks the exact pairing in a fresh registry snapshot.
+func (p Phones) HasPhoneSource(ctx context.Context, id domain.UserID, source domain.MailPhoneSource) (bool, error) {
+	want := hex.EncodeToString(source.Credential[:])
+	var active bool
+	err := read(ctx, p.Store, DevicesKey, func(r registryDTO) {
+		active = slices.ContainsFunc(r.Users, func(u userDTO) bool {
+			return u.ID == id.String() && u.Device == source.Device && u.TokenSHA256 == want
+		})
+	})
+	return active, err
+}
+
 // RevokeDevice removes phone device of id; чужой телефон — ErrNoSuchUser.
 func RevokeDevice(ctx context.Context, s blob.Store, id domain.UserID, device string) error {
 	err := update(ctx, s, DevicesKey, func(r *registryDTO) error {

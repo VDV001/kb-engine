@@ -16,7 +16,7 @@ const initMarketAttention = (() => {
     const test = root.querySelector("#attention-telegram-test");
     const refresh = root.querySelector("#attention-telegram-refresh");
     const status = root.querySelector("#attention-telegram-status");
-    const { shopId, adsId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
+    const { shopId, adsId, linkServerId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
     const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const zones = root.querySelector("#attention-telegram-zones");
     for (const zone of new Set(["UTC", localZone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])) {
@@ -47,12 +47,10 @@ const initMarketAttention = (() => {
       ].filter(Boolean).join(" ");
     }
 
-    function sources(select, rows, kind, selected) {
-      select.replaceChildren(new Option("Не выбран", ""), ...rows
-        .filter((row) => row.kind === kind)
-        .map((row) => new Option(row.name, row.id)));
+    function choices(select, rows, selected, empty, unavailable) {
+      select.replaceChildren(new Option(empty, ""), ...rows.map((row) => new Option(row.name, row.id)));
       if (selected && !Array.from(select.options).some((option) => option.value === selected)) {
-        select.add(new Option("Кабинет недоступен", selected));
+        select.add(new Option(unavailable, selected));
       }
       select.value = selected;
     }
@@ -75,8 +73,12 @@ const initMarketAttention = (() => {
 
     async function load(app) {
       const view = await app.MarketsOzonTelegram();
-      sources(shopId, connections, "ozon", dirty ? shopId.value : view.shopId);
-      sources(adsId, connections, "ozon-ads", dirty ? adsId.value : view.adsId);
+      choices(shopId, connections.filter((row) => row.kind === "ozon"),
+        dirty ? shopId.value : view.shopId, "Не выбран", "Кабинет недоступен");
+      choices(adsId, connections.filter((row) => row.kind === "ozon-ads"),
+        dirty ? adsId.value : view.adsId, "Не выбран", "Кабинет недоступен");
+      choices(linkServerId, view.linkServers || [], dirty ? linkServerId.value : view.linkServerId || "",
+        "Без ссылки", "Сервер недоступен");
       if (!dirty) {
         enabled.checked = view.enabled;
         chatId.value = view.chatId;
@@ -99,7 +101,7 @@ const initMarketAttention = (() => {
       void perform(async (app) => {
         await app.MarketsOzonTelegramSave({
           enabled: enabled.checked, shopId: shopId.value, adsId: adsId.value,
-          chatId: chatId.value, token: token.value,
+          chatId: chatId.value, token: token.value, linkServerId: linkServerId.value,
           ...(delivery.value === "daily" && { dailyTime: dailyTime.value, timeZone: timeZone.value }),
         });
         token.value = "";
@@ -173,6 +175,7 @@ const initMarketAttention = (() => {
         button.className = "btn";
         button.textContent = ad ? "Открыть отчёт CPC" : "Открыть товар";
         const id = ad ? ads.value : shop.value;
+        button.disabled = !id;
         button.onclick = () => openSource(ad ? "ads" : "shop", {
           id, sku: row.sku, window: row.window, ...(ad && { campaign: row.campaign }),
         });
@@ -205,7 +208,7 @@ const initMarketAttention = (() => {
     });
     for (const select of [shop, ads]) select.addEventListener("change", () => void refresh());
 
-    async function open() {
+    async function open(summary) {
       const seq = ++request;
       const app = native();
       items.replaceChildren();
@@ -223,6 +226,16 @@ const initMarketAttention = (() => {
         fill(ads, rows.filter((row) => row.kind === "ozon-ads"));
         shop.disabled = ads.disabled = submit.disabled = false;
         void openTelegram(rows);
+        if (summary) {
+          shop.value = summary.shopId || "";
+          ads.value = summary.adsId || "";
+          render({ items: summary.items, shop: shop.value ? "ready" : "missing", ads: ads.value ? "ready" : "missing" });
+          const missing = summary.shopId && !shop.value || summary.adsId && !ads.value;
+          status.textContent = missing
+            ? "Сигналы из сводки Telegram. Один из кабинетов недоступен."
+            : "Сигналы из сводки Telegram.";
+          return;
+        }
         await refresh();
       } catch {
         if (seq !== request) return;

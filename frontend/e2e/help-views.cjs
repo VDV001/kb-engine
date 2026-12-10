@@ -22,7 +22,10 @@ if (out) mkdirSync(out, { recursive: true });
         window.open = url => { window.helpOpenedURL = url; return null; };
         window.go = { main: { App: {
           Sources: async () => ({ sources: [], exclude: [] }), Tabs: async () => [],
-          Modules: async () => [{ id: 'help', enabled: true }],
+          Modules: async () => [{ id: 'help', enabled: true }, { id: 'markets', enabled: true }],
+          Connections: async () => [],
+          MarketsOzonAttention: async () => ({ items: [] }),
+          MarketsOzonTelegram: async () => ({ enabled: false, linkServers: [], chatId: '' }),
           Accents: async () => JSON.parse(localStorage.getItem('fixture.accents') || '{"off":[]}'),
           SetAccents: async (value) => localStorage.setItem('fixture.accents', JSON.stringify(value)),
           UpdateState: async () => ({}), IndexStatus: async () => ({ indexed: 0, skipped: 0 }), ServerStates: async () => [],
@@ -77,6 +80,27 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(results.getByRole('heading', { name: 'Первый документ' })).toBeVisible();
       await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       if (out) await page.screenshot({ path: join(out, `help-first-document-${width}.png`) });
+
+      await steps.click();
+      for (const [search, heading, text] of [
+        ['заменить ключ', 'Отчет по рекламе Ozon', 'Заменить ключ'],
+        ['тире заказы', 'Отчет по рекламе Ozon', 'Тире'],
+        ['сравнение ставок', 'Отчет по рекламе Ozon', 'Целевой ДРР'],
+        ['ориентир по ставке', 'Отчет по рекламе Ozon', '100 кликов'],
+        ['затраты на проданные модели', 'Отчет по рекламе Ozon', 'Рассчитать окупаемость'],
+        ['взять затраты из юнит-экономики', 'Отчет по рекламе Ozon', 'тот же SKU'],
+        ['дрр excel', 'Юнит-экономика Ozon', 'Основание'],
+        ['списание nano banana', 'Инфографика с Nano Banana', 'Статистика'],
+        ['iphone уведомления', 'Телефон', 'iOS 16.4'],
+        ['оформление телефона', 'Телефон', 'Выбор сохраняется в этом браузере'],
+        ['привязать телефон windows', 'Телефон', 'Диспетчере учётных данных'],
+      ]) {
+        await query.fill(search);
+        const section = results.locator('.hp-sec').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+        await expect(section).toContainText(text);
+        await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
+      if (out) await page.screenshot({ path: join(out, `help-devices-${width}.png`) });
       await query.fill('');
       if (compact) {
         await topic.focus();
@@ -149,6 +173,32 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(topic).toBeVisible();
       await query.fill('записать доход');
       await expect(results).toContainText('kbengine fin add');
+      await steps.click();
+      await query.fill('что проверить сегодня');
+      await expect(results.getByRole('heading', { name: 'Отклонения Ozon' })).toBeVisible();
+      await results.getByRole('button', { name: 'Открыть «Что проверить сегодня»' }).click();
+      await expect(page.getByRole('tab', { name: 'Что проверить сегодня' })).toBeFocused();
+      await expect(page.locator('#mk-attention')).toBeVisible();
+      await openHelp();
+      await query.fill('сохранить аналог');
+      await expect(results.getByRole('heading', { name: 'Новая карточка Ozon' })).toBeVisible();
+      await expect(results).toContainText('Скачать файл для DVK');
+      await results.getByRole('button', { name: 'Открыть новую карточку Ozon' }).click();
+      await expect(page.locator('#mk-draft')).toBeVisible();
+      await openHelp();
+      await query.fill('передать в привязанный dvk');
+      await expect(results.getByRole('heading', { name: 'Сводки Ozon в Telegram' })).toBeVisible();
+      await expect(results).toContainText('Передать в DVK');
+      await results.getByRole('button', { name: 'Открыть настройки сводок Ozon' }).click();
+      await expect(page.getByRole('button', { name: 'Отправить тест' })).toBeVisible();
+      const telegramHelp = page.getByRole('button', { name: 'Как настроить сводки' });
+      await telegramHelp.click();
+      const guide = page.getByRole('dialog', { name: 'Сводки Ozon в Telegram' });
+      await expect(guide).toContainText('Открыть в DVK на этом компьютере');
+      await expect(guide).toContainText('Передать в привязанный DVK');
+      await page.keyboard.press('Escape');
+      await expect(guide).toBeHidden();
+      await expect(telegramHelp).toBeFocused();
       if (out) await page.screenshot({ path: join(out, `help-views-${width}.png`) });
       if (errors.length) throw new Error(errors.join('\n'));
       console.log(`${width}px: first steps, keyboard, commands, retained query and restored preference — OK`);

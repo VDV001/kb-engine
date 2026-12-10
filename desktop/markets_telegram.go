@@ -30,32 +30,36 @@ const (
 )
 
 type telegramSettingsInput struct {
-	Enabled   bool   `json:"enabled"`
-	ShopID    string `json:"shopId"`
-	AdsID     string `json:"adsId"`
-	ChatID    string `json:"chatId"`
-	Token     string `json:"token"`
-	DailyTime string `json:"dailyTime"`
-	TimeZone  string `json:"timeZone"`
+	Enabled      bool   `json:"enabled"`
+	ShopID       string `json:"shopId"`
+	AdsID        string `json:"adsId"`
+	ChatID       string `json:"chatId"`
+	Token        string `json:"token"`
+	DailyTime    string `json:"dailyTime"`
+	TimeZone     string `json:"timeZone"`
+	LinkServerID string `json:"linkServerId"`
 }
 
 type telegramSettingsView struct {
-	Enabled     bool   `json:"enabled"`
-	ShopID      string `json:"shopId"`
-	AdsID       string `json:"adsId"`
-	ChatID      string `json:"chatId"`
-	DailyTime   string `json:"dailyTime"`
-	TimeZone    string `json:"timeZone"`
-	LastSent    string `json:"lastSent"`
-	LastError   string `json:"lastError"`
-	CheckStatus string `json:"checkStatus"`
+	Enabled      bool                 `json:"enabled"`
+	ShopID       string               `json:"shopId"`
+	AdsID        string               `json:"adsId"`
+	ChatID       string               `json:"chatId"`
+	DailyTime    string               `json:"dailyTime"`
+	TimeZone     string               `json:"timeZone"`
+	LastSent     string               `json:"lastSent"`
+	LastError    string               `json:"lastError"`
+	CheckStatus  string               `json:"checkStatus"`
+	LinkServerID string               `json:"linkServerId"`
+	LinkServers  []telegramLinkServer `json:"linkServers"`
 }
 
 type ozonTelegramDesk struct {
-	settings *folderSettings
-	send     func(context.Context, string, int64, string) error
-	evaluate func(time.Time, string, string) attentionView
-	now      func() time.Time
+	settings     *folderSettings
+	send         func(context.Context, string, int64, string) error
+	sendWithLink func(context.Context, string, int64, string, string, string) error
+	evaluate     func(time.Time, string, string) attentionView
+	now          func() time.Time
 
 	mu          sync.Mutex // настройки, тест и фоновая отправка последовательно
 	checkStatus string
@@ -80,9 +84,11 @@ func (d *ozonTelegramDesk) config() desktopconfig.OzonTelegram {
 func (d *ozonTelegramDesk) view() telegramSettingsView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	cfg := d.config()
+	current := d.settings.snapshot().cfg
+	cfg := current.OzonTelegram
 	out := telegramSettingsView{Enabled: cfg.Enabled, ShopID: cfg.ShopID, AdsID: cfg.AdsID,
-		DailyTime: cfg.DailyTime, TimeZone: cfg.TimeZone, LastError: cfg.LastError, CheckStatus: d.checkStatus}
+		DailyTime: cfg.DailyTime, TimeZone: cfg.TimeZone, LinkServerID: cfg.LinkServerID,
+		LinkServers: linkServers(current), LastError: cfg.LastError, CheckStatus: d.checkStatus}
 	if cfg.ChatID != 0 {
 		out.ChatID = strconv.FormatInt(cfg.ChatID, 10)
 	}
@@ -116,6 +122,9 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 	f := d.settings
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if in.LinkServerID != "" && ozonSummaryOrigin(f.cfg, in.LinkServerID) == nil {
+		return errors.New("выберите включённый kb-сервер с адресом HTTPS для ссылок из Telegram")
+	}
 	for _, source := range []struct {
 		id   string
 		kind desktopconfig.ConnKind
@@ -137,6 +146,10 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
 		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
+	if cfg.ChatID != chatID || cfg.LinkServerID != in.LinkServerID {
+		cfg.Summaries = nil
+	}
+	cfg.LinkServerID = in.LinkServerID
 	clearDeliveryPause(cfg)
 	cfg.Enabled, cfg.ChatID, cfg.ShopID, cfg.AdsID = in.Enabled, chatID, in.ShopID, in.AdsID
 	cfg.DailyTime, cfg.TimeZone = in.DailyTime, in.TimeZone
@@ -309,9 +322,20 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	// ponytail: the journal preserves dedupe across restarts, including interrupted
 	// requests. The transport only retries an explicit 429 within its wait budget.
 	// A durable outbox would be needed to resume that wait after restarting DVK.
-	previousSeen := cfg.Seen
-	pending := make(map[string]time.Time, len(previousSeen)+len(batch.Keys))
-	maps.Copy(pending, previousSeen)
+	previous := cfg
+	link := ""
+	if cfg.LinkServerID != "" {
+		origin := ozonSummaryOrigin(d.settings.snapshot().cfg, cfg.LinkServerID)
+		if origin == nil || d.sendWithLink == nil {
+			d.checkStatus = "Сервер для ссылки на сводку недоступен. Проверьте настройки Telegram."
+			return
+		}
+		origin.Path = "/m/ozon-summary.html"
+		origin.Fragment = stageOzonTelegramSummary(&cfg, batch, now)
+		link = origin.String()
+	}
+	pending := make(map[string]time.Time, len(previous.Seen)+len(batch.Keys))
+	maps.Copy(pending, previous.Seen)
 	maps.DeleteFunc(pending, func(_ string, until time.Time) bool { return !until.After(now) })
 	for _, key := range batch.Keys {
 		pending[prefix+key] = now.Add(ozonTelegramKeep)
@@ -331,22 +355,28 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	}
 	message := fmt.Sprintf("%s\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня.",
 		title, batch.Ads, batch.Shop)
-	d.finishDelivery(cfg, previousSeen, d.send(ctx, token, cfg.ChatID, message))
+	var sendErr error
+	if link == "" {
+		sendErr = d.send(ctx, token, cfg.ChatID, message)
+	} else {
+		sendErr = d.sendWithLink(ctx, token, cfg.ChatID, message, "Открыть в DVK", link)
+	}
+	d.finishDelivery(cfg, previous, sendErr)
 }
 
 // finishDelivery commits the outcome while check still holds the delivery lock.
-func (d *ozonTelegramDesk) finishDelivery(cfg desktopconfig.OzonTelegram, previousSeen map[string]time.Time, err error) {
+func (d *ozonTelegramDesk) finishDelivery(cfg, previous desktopconfig.OzonTelegram, err error) {
 	if err != nil {
 		// The client only exposes context cancellation when the request was not dispatched.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			cfg.Seen, cfg.LastError = previousSeen, ""
+			cfg.Seen, cfg.Summaries, cfg.LastError = previous.Seen, previous.Summaries, ""
 			if err := d.writeDelivery(cfg); err != nil {
 				d.checkStatus = "Не удалось снять отметку об отменённой отправке."
 			}
 			return
 		}
 		if rejection, rejected := errors.AsType[telegram.Rejection](err); rejected {
-			cfg.Seen = previousSeen
+			cfg.Seen, cfg.Summaries = previous.Seen, previous.Summaries
 			cfg.AwaitingDeliveryCheck = true
 			cfg.LastError = rejection.Error() + ". Автоотправка приостановлена. После исправления отправьте тест или сохраните настройки снова."
 			if err := d.writeDelivery(cfg); err != nil {

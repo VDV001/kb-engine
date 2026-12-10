@@ -35,7 +35,25 @@ async function scenario(browser, width) {
           { ...shopSnapshot.products[0], sku: '303', name: 'Товар вне сигнала' },
         ],
       };
-      let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '' };
+      const reference = '0123456789abcdef0123456789abcdef';
+      const nextReference = 'ffffffffffffffffffffffffffffffff';
+      const events = new Map();
+      window.runtime = { EventsOn: (name, callback) => events.set(name, callback) };
+      let pendingLink;
+      window.openFixtureSummary = () => {
+        pendingLink = { summaryId: reference };
+        events.get('ozon:handoff')?.();
+      };
+      window.openPhoneSummaries = () => {
+        pendingLink = { summaryId: reference, phone: true };
+        events.get('ozon:handoff')?.();
+      };
+      window.offerSecondPhoneSummary = () => {
+        pendingLink = { summaryId: nextReference, phone: true };
+        events.get('ozon:handoff')?.();
+      };
+      const linkServers = [{ id: 'kb-fixture', name: 'Тестовый kb-сервер' }];
+      let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '', linkServerId: '' };
       let failTelegramRead = true;
       window.telegramTests = 0;
       window.attentionCalls = [];
@@ -104,13 +122,27 @@ async function scenario(browser, width) {
             failTelegramRead = false;
             throw new Error('Тестовый сбой чтения Telegram');
           }
-          return telegram;
+          return { ...telegram, linkServers };
         },
         MarketsOzonTelegramSave: async ({ token, ...settings }) => {
           window.savedTelegram = { token, ...settings };
           telegram = settings;
         },
         MarketsOzonTelegramTest: async () => { window.telegramTests++; },
+        TakeOzonHandoff: async () => {
+          const link = pendingLink;
+          pendingLink = undefined;
+          return link;
+        },
+        MarketsOzonTelegramSummary: async (id) => {
+          if (id === nextReference) return { shopId: 'store', items: [
+            { kind: 'low_stock', sku: '202', stock: 0, ordersPerDay: 2, window: range },
+          ] };
+          if (id !== reference) throw new Error('Сводка недоступна');
+          return { shopId: 'other-store', items: [
+            { kind: 'low_stock', sku: '202', stock: 7, ordersPerDay: 2, window: otherRange },
+          ] };
+        },
       } } };
     });
     await page.route('**/*', route => {
@@ -167,6 +199,9 @@ async function scenario(browser, width) {
     await notifications.getByLabel('Время сводки').fill('08:30');
     await notifications.getByLabel('Часовой пояс').fill('Asia/Yekaterinburg');
     await notifications.getByLabel('ID чата').fill('42');
+    const linkServer = notifications.getByLabel('Сервер для ссылки');
+    await expect(linkServer).toBeVisible();
+    await linkServer.selectOption('kb-fixture');
     const token = notifications.getByLabel('Токен бота');
     await token.fill('123:fixture');
     await notifications.getByLabel('Включить автоотправку').check();
@@ -178,7 +213,7 @@ async function scenario(browser, width) {
     await expect(token).toHaveValue('');
     assert.deepEqual(await page.evaluate(() => window.savedTelegram), {
       enabled: true, shopId: 'store', adsId: '', chatId: '42', token: '123:fixture',
-      dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg',
+      dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg', linkServerId: 'kb-fixture',
     });
     await testDelivery.click();
     await expect(telegramStatus).toContainText('Telegram принял тестовое сообщение');
@@ -294,6 +329,24 @@ async function scenario(browser, width) {
     await openSelectedStock.click();
     await expect(shopChoice).toHaveValue('store');
     await expect(shopGrid).toContainText('Товар из исходного снимка');
+    await page.evaluate(() => window.openFixtureSummary());
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+    await expect(status).toContainText('Сигналы из сводки Telegram');
+    await expect(attentionShopChoice).toHaveValue('other-store');
+    await expect(items).toHaveCount(1);
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+    await openSelectedStock.click();
+    await expect(shopChoice).toHaveValue('other-store');
+    await expect(shopGrid).toContainText('Товар другого магазина');
+    await page.evaluate(() => window.openPhoneSummaries());
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+    await page.evaluate(() => window.offerSecondPhoneSummary());
+    const nextSummary = page.getByRole('button', { name: 'Следующая сводка из Telegram' });
+    await expect(nextSummary).toBeVisible();
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+    await nextSummary.click();
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
+    await expect(nextSummary).toBeHidden();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -131,7 +131,7 @@ function draft(saved) {
   return {
     ui,
     preview: editor.previewAnalog,
-    watch: context.watchOzonAnalogPreviews,
+    watch: context.watchOzonHandoff,
     persisted: () => JSON.parse(stored),
     writes: () => writes,
     refs: () => ui("editor").elements.references.value,

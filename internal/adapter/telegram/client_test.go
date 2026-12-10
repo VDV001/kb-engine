@@ -41,6 +41,49 @@ func TestSendMessage(t *testing.T) {
 	}
 }
 
+func TestSendMessageWithLinkSendsOnlyAHTTPSButton(t *testing.T) {
+	const link = "https://kb.fixture.test/m/ozon-summary.html#0123456789abcdef0123456789abcdef"
+	calls := 0
+	client := Client{HTTP: &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		var body struct {
+			ChatID      int64  `json:"chat_id"`
+			Text        string `json:"text"`
+			ReplyMarkup struct {
+				Keyboard [][]struct {
+					Text string `json:"text"`
+					URL  string `json:"url"`
+				} `json:"inline_keyboard"`
+			} `json:"reply_markup"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.ChatID != 42 || body.Text != "Сводка" || len(body.ReplyMarkup.Keyboard) != 1 ||
+			len(body.ReplyMarkup.Keyboard[0]) != 1 || body.ReplyMarkup.Keyboard[0][0].Text != "Открыть" ||
+			body.ReplyMarkup.Keyboard[0][0].URL != link {
+			t.Fatalf("unexpected summary message: %+v", body)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}}
+	if err := client.SendMessageWithLink(t.Context(), "123:fixture", 42, "Сводка", "Открыть", link); err != nil {
+		t.Fatal(err)
+	}
+	for _, invalid := range []string{
+		"dvk-ozon://attention/v1/0123456789abcdef0123456789abcdef",
+		"https://fixture:secret@kb.fixture.test/m/ozon-summary.html",
+		"http://kb.fixture.test/m/ozon-summary.html",
+	} {
+		if err := client.SendMessageWithLink(t.Context(), "123:fixture", 42, "Сводка", "Открыть", invalid); err == nil ||
+			strings.Contains(err.Error(), "secret") {
+			t.Fatalf("unsafe link error = %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("unexpected request count: %d", calls)
+	}
+}
+
 func TestSendMessageRedactsTransportAndTelegramErrors(t *testing.T) {
 	for _, tc := range []struct {
 		name, body string

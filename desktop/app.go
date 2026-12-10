@@ -541,6 +541,17 @@ func (a *App) PickFolder() (string, error) {
 // TakeOzonAnalogPreview consumes a pending SKU from the native launcher.
 func (a *App) TakeOzonAnalogPreview() string { return a.ozonPreview.Take() }
 
+// TakeOzonHandoff consumes an Ozon preview or summary link from the native launcher.
+func (a *App) TakeOzonHandoff() ozonhandoff.Link { return a.ozonPreview.TakeLink() }
+
+// MarketsOzonTelegramSummary opens the locally stored source data for a Telegram summary.
+func (a *App) MarketsOzonTelegramSummary(ref string) (desktopconfig.OzonTelegramSummary, error) {
+	if a.ozonTelegram == nil {
+		return desktopconfig.OzonTelegramSummary{}, errOzonTelegramSummaryUnavailable
+	}
+	return a.ozonTelegram.summary(ref)
+}
+
 func (a *App) startup(ctx, workerCtx context.Context) {
 	a.ctx = ctx
 	if a.update != nil { // проверка выпуска при запуске и по таймеру (#651)
@@ -574,6 +585,7 @@ func (a *App) startup(ctx, workerCtx context.Context) {
 	// Работник ящика (#622): отвечает телефону, пока окно открыто.
 	if a.chat != nil && a.settings != nil {
 		w := newMailWorker(a.settings, chatAsker(a.chat), filepath.Dir(a.settings.path))
+		w.ozonSummary = a.preparePhoneOzonSummary
 		w.useChat(a.chat)
 		w.useVoice(a.listen)
 		w.changed = func(chat string) { runtime.EventsEmit(ctx, "chats:changed", chat) }

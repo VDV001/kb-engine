@@ -76,8 +76,8 @@ func browserHandler(api http.Handler, ui fs.FS) http.Handler {
 }
 
 func run() error {
-	previewSKU, protocol := ozonhandoff.PreviewArgs(os.Args[1:])
-	if protocol && previewSKU == "" {
+	ozonLink, protocol := ozonhandoff.ParseLaunchArgs(os.Args[1:])
+	if protocol && ozonLink == (ozonhandoff.Link{}) {
 		return nil
 	}
 	home, err := os.UserHomeDir()
@@ -137,11 +137,10 @@ func run() error {
 	settings.localFinances = &localFinanceHost{home: home}
 	defer settings.localFinances.stop()
 	app := newApp(idx.files, settings, idx)
-	if previewSKU != "" {
-		app.ozonPreview.Offer(previewSKU)
-	}
+	app.ozonPreview.OfferLink(ozonLink)
 	app.ozonTelegram = &ozonTelegramDesk{settings: settings, send: (telegram.Client{}).SendMessage,
-		evaluate: app.ozonAttentionAt, now: time.Now}
+		sendWithLink: (telegram.Client{}).SendMessageWithLink,
+		evaluate:     app.ozonAttentionAt, now: time.Now}
 	app.update = newUpdateDesk(version, ghrelease.Client{Base: ghrelease.Releases, HTTP: &http.Client{Timeout: 5 * time.Minute}},
 		releasePublicKey(), goruntime.GOOS+"-"+goruntime.GOARCH, applyBuild(app, home))
 	app.update.dir = filepath.Dir(cfgPath) // метка «окно обновилось» рядом с настройками
@@ -202,6 +201,7 @@ func run() error {
 					runtime.WindowUnminimise(ctx)
 				}
 				wailsWindow{ctx: ctx}.Show()
+				runtime.EventsEmit(ctx, "ozon:handoff")
 				runtime.EventsEmit(ctx, "ozon-analog:preview")
 			})
 		},
@@ -229,9 +229,7 @@ func run() error {
 			TitleBar:   mac.TitleBarHiddenInset(),
 			Appearance: mac.NSAppearanceNameDarkAqua,
 			OnUrlOpen: func(link string) {
-				if sku := ozonhandoff.PreviewSKU(link); sku != "" {
-					app.ozonPreview.Offer(sku)
-				}
+				app.ozonPreview.OfferLink(ozonhandoff.ParseLink(link))
 			},
 			About: &mac.AboutInfo{
 				Title:   "DVK",

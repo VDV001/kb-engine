@@ -432,7 +432,9 @@ type State struct {
 	// заводит новый чат окна и не тратит ход (ревью #665).
 	// ponytail: по записи на удаленный чат (id ~16 байт); станет заметно —
 	// забывать старше срока ящика.
-	Deleted map[string]bool `json:"deleted,omitempty"`
+	Deleted      map[string]bool      `json:"deleted,omitempty"`
+	OzonRequests map[string]time.Time `json:"ozon_requests,omitempty"`
+	OzonPending  []Message            `json:"ozon_pending,omitempty"`
 	// Shared — чаты ящика, заведенные окном (#669), старые первыми.
 	Shared []string `json:"shared,omitempty"`
 }
@@ -513,6 +515,9 @@ type Relay struct {
 	Memory Memory
 	// Desk — состояние окна для телефона (nil — отказ словами).
 	Desk DeskInfo
+	// OzonSummary prepares local navigation for a summary owned by this window.
+	// A nil function leaves the request available to the window that owns it.
+	OzonSummary func(reference string) func() bool
 	// Files и Hear — голос телефона (#648); nil — отказ DeskUnsupported.
 	Files VoiceFiles
 	Hear  Hearer
@@ -574,7 +579,7 @@ func (r Relay) Tick(ctx context.Context) error {
 		// сдвигают номер сразу, а не лишним запросом через круг. Пустой
 		// дочиток не нужен — опрос и так на пределе частоты ящика.
 		if len(p.Messages) == 0 || (!p.More && !posted) {
-			return nil
+			return r.deliverOzonCommand(ctx, &st)
 		}
 	}
 }
@@ -716,6 +721,15 @@ func (r Relay) request(st *State, m Message) (phoneRequest, bool) {
 func (r Relay) handle(ctx context.Context, st *State, m Message) (bool, error) {
 	st.After = max(st.After, m.Seq)
 	st.ReplayAfter = min(st.LegacyFloor, max(st.ReplayAfter, m.Seq))
+	switch m.Chat {
+	case ozonCommandChat:
+		if r.OzonSummary != nil && m.From == domain.MailPhone && len(st.OzonPending) < ozonPendingLimit {
+			st.OzonPending = append(st.OzonPending, m)
+		}
+		return false, nil
+	case ozonResultChat:
+		return false, nil
+	}
 	req, ok := r.request(st, m)
 	if !ok {
 		return false, nil // запишется концом страницы

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -40,13 +41,42 @@ func (e Rejection) Error() string { return e.message }
 
 // SendMessage sends a message and retries at most once after an explicit rate limit.
 func (c Client) SendMessage(ctx context.Context, token string, chatID int64, message string) error {
+	return c.sendMessage(ctx, token, outgoingMessage{ChatID: chatID, Text: message})
+}
+
+type outgoingMessage struct {
+	ChatID      int64           `json:"chat_id"`
+	Text        string          `json:"text"`
+	ReplyMarkup *inlineKeyboard `json:"reply_markup,omitzero"`
+}
+
+type inlineKeyboard struct {
+	Rows [][]inlineButton `json:"inline_keyboard"`
+}
+
+type inlineButton struct {
+	Text string `json:"text"`
+	URL  string `json:"url"`
+}
+
+// SendMessageWithLink sends one link button in the same request as the message.
+func (c Client) SendMessageWithLink(ctx context.Context, token string, chatID int64, message, label, link string) error {
+	destination, err := url.Parse(link)
+	if err != nil || destination.Scheme != "https" || destination.Hostname() == "" ||
+		destination.User != nil || strings.TrimSpace(label) == "" {
+		return errors.New("ссылка для кнопки Telegram должна использовать HTTPS без учётных данных")
+	}
+	return c.sendMessage(ctx, token, outgoingMessage{
+		ChatID: chatID, Text: message,
+		ReplyMarkup: &inlineKeyboard{Rows: [][]inlineButton{{{Text: label, URL: destination.String()}}}},
+	})
+}
+
+func (c Client) sendMessage(ctx context.Context, token string, message outgoingMessage) error {
 	if !ValidToken(token) {
 		return errors.New("проверьте токен бота Telegram")
 	}
-	payload, err := json.Marshal(struct {
-		ChatID int64  `json:"chat_id"`
-		Text   string `json:"text"`
-	}{ChatID: chatID, Text: message})
+	payload, err := json.Marshal(message)
 	if err != nil {
 		return errors.New("сообщение для Telegram не удалось подготовить")
 	}

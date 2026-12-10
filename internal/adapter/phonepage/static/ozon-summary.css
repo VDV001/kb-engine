@@ -1,0 +1,18 @@
+.ozon-summary .note {
+  margin: 0;
+  text-align: left;
+}
+
+.ozon-summary .btn {
+  color: var(--z-ink);
+  text-decoration: none;
+}
+
+.ozon-summary .btn.primary {
+  color: var(--z-accent-ink);
+}
+
+.ozon-summary .btn:focus-visible {
+  outline: 2px solid var(--z-accent);
+  outline-offset: 3px;
+}

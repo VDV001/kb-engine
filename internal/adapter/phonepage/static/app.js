@@ -15,6 +15,9 @@ const UNAUTH_MS = 60_000; // 401: реже, но не сдаемся — сер�
 const ONLINE_MS = 10 * 60_000; // последний ответ окна моложе — «на связи»
 const MAX_QUEUED_MEDIA = 32 * (1 << 20);
 const API = "../api/mail"; // относительно /m/: работает и под префиксом пути kb-сервера
+const OZON_COMMAND_CHAT = "ozon-summary-command-v1";
+const OZON_RESULT_CHAT = "ozon-summary-result-v1";
+const OZON_COMMAND_TTL = 10 * 60_000;
 const $ = (id) => document.getElementById(id);
 const enc = new TextEncoder();
 const hex = (b) => Array.from(b || [], (x) => x.toString(16).padStart(2, "0")).join("");
@@ -64,6 +67,10 @@ async function persist(pairing = false) {
     if (stored?.pair && sameKey(stored.pair.keyId, state.pair.keyId)) {
       state.counter = mergeCounter(state.counter, stored.counter);
       state.outbox = storedQueue(state, stored);
+      if (pairing && stored.pair.token !== state.pair.token) {
+        // A new token is a new phone binding, even when the mailbox key stays.
+        state.outbox = state.outbox.filter(item => item.chat !== OZON_COMMAND_CHAT);
+      }
     }
     await save("state", serialState(state));
   });
@@ -234,7 +241,10 @@ function paintList() {
   $("chat-list").replaceChildren(...ids.map((id) => {
     const c = st.chats[id], last = c.msgs[c.msgs.length - 1];
     const li = row({ chat: id }, [["t", c.title], ["tm", last ? when(last.at) : ""], [c.pending ? "s wait" : "s", c.pending ? waitView(c).text : last ? last.text : ""]]);
-    if (ui.view === "chat" && ui.chat === id) li.firstChild.setAttribute("aria-current", "true");
+    if (ui.chat === id) {
+      if (ui.view === "chat") li.firstChild.setAttribute("aria-current", "true");
+      else if (!ui.view && !wide.matches) li.firstChild.setAttribute("data-last-chat", "");
+    }
     return li;
   }));
 }
@@ -469,8 +479,18 @@ function paintChat(c, follow) {
     }
     if (m.model || m.executor) {
       const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = [m.executor, m.model?.split("/").pop()].filter(Boolean).join(" · ");
+      meta.className = "meta answer-meta";
+      if (m.executor) {
+        const author = document.createElement("span");
+        author.className = "chip executor-chip";
+        author.textContent = m.executor;
+        meta.append(author);
+      }
+      if (m.model) {
+        const model = document.createElement("span");
+        model.textContent = m.model.split("/").pop();
+        meta.append(model);
+      }
       li.append(meta);
     }
     return li;
@@ -582,7 +602,7 @@ function copyChat(state, chat) {
 }
 
 // Повтор доставки использует тот же номер и тот же шифротекст.
-async function enqueue(chat, payload, mark, { upload, clearDraft } = {}) {
+async function enqueue(chat, payload, mark, { upload, clearDraft, expiresAt } = {}) {
   await updateQueue(async (next) => {
     const counter = (next.counter += 1n).toString();
     let data;
@@ -598,7 +618,7 @@ async function enqueue(chat, payload, mark, { upload, clearDraft } = {}) {
       data = { sealed: b64(sealed) };
     }
     if (mark) mark(copyChat(next, chat), counter, hex(next.sender));
-    next.outbox.push({ chat, counter, ...data });
+    next.outbox.push({ chat, counter, ...data, ...(expiresAt ? { expiresAt } : {}) });
     return true;
   }, clearDraft);
 }
@@ -655,6 +675,12 @@ const flush = single(() => sendLocked(async () => {
   while (st === state && state.outbox.length) {
     const item = state.outbox[0];
     if (item.drop) { await updateHead(item); continue; }
+    if (item.expiresAt && Date.now() >= item.expiresAt) {
+      const refusal = "Срок передачи сводки истёк. Откройте ссылку из Telegram снова.";
+      await updateHead(item, { refusal });
+      note(refusal);
+      continue;
+    }
     if (item.upload) {
       try {
         const upload = refreshUpload(item.upload);
@@ -675,7 +701,8 @@ const flush = single(() => sendLocked(async () => {
     const r = await api(API + "/" + item.chat, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sealed: item.sealed }) });
     if (st !== state) return;
     if (r.status === 401) throw unauth();
-    if (r.status === 400 || r.status === 413) { // отказ насовсем: не затыкать исходящие
+    if (r.status === 400 || r.status === 413 ||
+        (item.chat === OZON_COMMAND_CHAT && (r.status === 403 || r.status === 404))) {
       const refusal = "Сервер не принял запрос: " + (await r.text());
       await updateHead(item, { refusal });
       note(refusal);
@@ -739,6 +766,7 @@ const poll = single(async () => {
         let o = null;
         try { o = await open(state.pair, m.chat, m.from, unb64(m.sealed)); } catch { /* чужое или поддельное */ }
         if (st !== state) return;
+        if (m.chat === OZON_RESULT_CHAT) showOzonReceipt(state, m, o);
         if (take(state, m, o)) changed = true;
       }
       if (state.after !== before) await persist();
@@ -1256,6 +1284,7 @@ function paintTheme() {
   const t = currentTheme();
   document.querySelectorAll("[data-theme-icon]").forEach((svg) => svg.toggleAttribute("hidden", svg.dataset.themeIcon !== t));
   document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-label", "Тема: " + THEMES[t]));
+  $("appearance-theme").value = t;
   // Полоса состояния и строка адреса — цветом выбранной темы, а не системы.
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
     m.content = themeColor(t, m.media.includes("dark")); // явная тема media не смотрит
@@ -1286,6 +1315,68 @@ addEventListener("storage", (e) => {
 });
 systemDark.addEventListener("change", paintTheme);
 paintTheme();
+
+const appearance = globalThis.dvkPhoneAppearance;
+const appearanceDialog = $("appearance");
+const paletteInput = $("appearance-palette");
+const frameInput = $("appearance-frame");
+const selectionInput = $("appearance-selection");
+const authorInput = $("appearance-author");
+
+function paintAppearance() {
+  const options = appearance.get();
+  paletteInput.value = options.palette;
+  const active = appearance.accents();
+  frameInput.checked = active.frame;
+  selectionInput.checked = active.selection;
+  authorInput.checked = active.author;
+  for (const button of $("appearance-presets").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.appearancePreset === options.mode));
+  }
+}
+function saveAppearance() {
+  appearance.set({ ...appearance.get(), mode: "mine", frame: frameInput.checked,
+    selection: selectionInput.checked, author: authorInput.checked });
+  paintAppearance();
+}
+function clickedAppearanceBackdrop(event) {
+  if (event.target !== appearanceDialog) return false;
+  const { left, right, top, bottom } = appearanceDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let appearanceBackdropPressed = false;
+appearanceDialog.addEventListener("pointerdown", (event) => {
+  appearanceBackdropPressed = event.isPrimary && event.button === 0 && clickedAppearanceBackdrop(event);
+});
+appearanceDialog.addEventListener("pointercancel", () => { appearanceBackdropPressed = false; });
+appearanceDialog.addEventListener("click", (event) => {
+  if (appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
+  appearanceBackdropPressed = false;
+});
+$("show-appearance").addEventListener("click", () => {
+  appearanceBackdropPressed = false;
+  paintAppearance();
+  appearanceDialog.showModal();
+});
+$("appearance-theme").addEventListener("change", (event) => setTheme(event.target.value));
+$("appearance-presets").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-appearance-preset]");
+  if (!button) return;
+  appearance.set({ ...appearance.get(), mode: button.dataset.appearancePreset });
+  paintAppearance();
+});
+paletteInput.addEventListener("change", () => appearance.set({ ...appearance.get(), palette: paletteInput.value }));
+for (const input of [frameInput, selectionInput, authorInput]) {
+  input.addEventListener("change", saveAppearance);
+}
+$("appearance-reset").addEventListener("click", () => {
+  appearance.set(appearance.defaults);
+  setTheme("system");
+  paintAppearance();
+});
+addEventListener("storage", (event) => {
+  if (event.key === appearance.storageKey || event.key === null) paintAppearance();
+});
 // ponytail: «пишет только вкладка на экране» — две вкладки рядом (планшет,
 // два окна) все еще затирают друг другу чаты. Путь: слияние чатов и
 // исходящих при persist, как счетчика.
@@ -1300,9 +1391,68 @@ document.addEventListener("visibilitychange", async () => {
   show(false);
   poll();
 });
-// QR открыт, когда страница уже открыта: браузер меняет только фрагмент, без
-// загрузки — привязку разбираем здесь же, иначе ключ остался бы в адресе.
+const ozonHandoff = $("ozon-handoff");
+const ozonSend = $("ozon-handoff-send");
+const ozonCancel = $("ozon-handoff-cancel");
+const ozonError = $("ozon-handoff-error");
+let ozonOffer = null;
+
+function showOzonReceipt(state, message, opened) {
+  if (!opened || message.seq <= state.after || message.from !== "desk" ||
+      !(Date.parse(message.at) > Date.now() - OZON_COMMAND_TTL)) return;
+  let receipt;
+  try { receipt = JSON.parse(new TextDecoder().decode(opened.plain)); } catch { return; }
+  if (receipt?.kind === "ozon-summary-accepted-v1" && receipt.requestSender === hex(state.sender)) {
+    note("DVK принял команду открыть сводку Ozon.", false);
+  }
+}
+
+function offerOzonHandoff() {
+  if (!location.hash.startsWith("#ozon-summary=")) return;
+  const match = /^#ozon-summary=([a-f0-9]{32})$/.exec(location.hash);
+  history.replaceState(history.state, "", location.pathname + location.search);
+  if (!match || ozonHandoff.open) return;
+  if (!st) {
+    note("Сначала привяжите этот телефон к DVK, затем откройте ссылку из Telegram снова.");
+    return;
+  }
+  ozonOffer = { reference: match[1], pair: st.pair };
+  ozonError.hidden = true;
+  ozonHandoff.showModal();
+}
+
+ozonCancel.addEventListener("click", () => ozonHandoff.close());
+ozonHandoff.addEventListener("cancel", (event) => {
+  if (ozonSend.disabled) event.preventDefault();
+});
+ozonSend.addEventListener("click", async () => {
+  if (ozonSend.disabled) return;
+  ozonSend.disabled = ozonCancel.disabled = true;
+  ozonError.hidden = true;
+  try {
+    if (!currentPair(ozonOffer, st)) throw new Error("Привязка телефона изменилась. Откройте ссылку из Telegram снова.");
+    const expiresAt = Date.now() + OZON_COMMAND_TTL;
+    await enqueue(OZON_COMMAND_CHAT, {
+      kind: "open-ozon-summary-v1",
+      text: ozonOffer.reference,
+      requestId: crypto.randomUUID(),
+      expiresAt: new Date(expiresAt).toISOString(),
+    }, null, { expiresAt });
+    ozonHandoff.close();
+    note("Сводка поставлена в очередь на передачу в DVK.", false);
+    poll();
+  } catch (error) {
+    ozonError.textContent = error.message;
+    ozonError.hidden = false;
+  } finally {
+    ozonSend.disabled = ozonCancel.disabled = false;
+  }
+});
+
+// Уже открытая PWA может получить фрагмент без перезагрузки.
 addEventListener("hashchange", async () => {
+  await phoneReady;
+  offerOzonHandoff();
   try {
     if (await pairFromFragment()) { show(true); poll(); pushSync(); }
   } catch (e) {
@@ -1310,4 +1460,4 @@ addEventListener("hashchange", async () => {
   }
 });
 
-boot();
+const phoneReady = boot().then(offerOzonHandoff);

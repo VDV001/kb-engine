@@ -516,15 +516,39 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
 
 // Subscribe before checking the cold-start inbox. Serial reads keep an older
 // bridge response from replacing a newer preview.
-function watchOzonAnalogPreviews(app, runtime, preview) {
-  if (!app?.TakeOzonAnalogPreview || !runtime) return;
+function watchOzonHandoff(app, runtime, preview, openSummary, nextSummary, attentionOpen) {
+  const modern = typeof app?.TakeOzonHandoff === "function";
+  if ((!modern && !app?.TakeOzonAnalogPreview) || !runtime) return;
   let reading = Promise.resolve();
+  let phoneSummaryShown = false;
+  // ponytail: waiting links live for the WebView session. Restoring this queue
+  // after a restart would require acknowledgement and persistence in DVK.
+  const waiting = [];
+  const logError = error => console.error("Не удалось открыть ссылку Ozon", error);
+  async function showNextSummary() {
+    if (!waiting.length) return;
+    nextSummary.hidden = true;
+    try {
+      await openSummary(waiting.shift());
+      phoneSummaryShown = true;
+    } finally {
+      nextSummary.hidden = !waiting.length;
+    }
+  }
+  nextSummary?.addEventListener("click", () => {
+    reading = reading.then(showNextSummary).catch(logError);
+  });
   function receive() {
     reading = reading.then(async () => {
-      const sku = await app.TakeOzonAnalogPreview();
-      if (sku) preview(sku);
-    }).catch(error => console.error("Не удалось открыть предпросмотр аналога Ozon", error));
+      const link = modern ? await app.TakeOzonHandoff() : { sku: await app.TakeOzonAnalogPreview() };
+      if (link?.summaryId && link.phone && nextSummary) {
+        waiting.push(link.summaryId);
+        if (!phoneSummaryShown || !attentionOpen()) await showNextSummary();
+        else nextSummary.hidden = false;
+      } else if (link?.summaryId) await openSummary(link.summaryId);
+      else if (link?.sku) preview(link.sku);
+    }).catch(logError);
   }
-  runtime.EventsOn("ozon-analog:preview", receive);
+  runtime.EventsOn(modern ? "ozon:handoff" : "ozon-analog:preview", receive);
   receive();
 }

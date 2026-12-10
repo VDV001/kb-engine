@@ -24,9 +24,9 @@ import (
 type mailCallerKey struct{}
 
 type mailCaller struct {
-	id     domain.UserID
-	side   domain.MailSide
-	device string // телефон токена; у компьютера пусто
+	id    domain.UserID
+	side  domain.MailSide
+	phone domain.MailPhoneSource
 }
 
 // WithMailCaller puts the person and the side of the token into ctx.
@@ -34,14 +34,13 @@ func WithMailCaller(ctx context.Context, id domain.UserID, side domain.MailSide)
 	return context.WithValue(ctx, mailCallerKey{}, mailCaller{id: id, side: side})
 }
 
-// WithMailDevice names the phone of the token (WithMailCaller уже в ctx):
-// подписка на push — этого телефона, а не того, что назван в теле.
-func WithMailDevice(ctx context.Context, device string) context.Context {
+// WithMailDevice attaches the phone pairing verified by the auth middleware.
+func WithMailDevice(ctx context.Context, phone domain.MailPhoneSource) context.Context {
 	c, ok := ctx.Value(mailCallerKey{}).(mailCaller)
 	if !ok {
 		return ctx
 	}
-	c.device = device
+	c.phone = phone
 	return context.WithValue(ctx, mailCallerKey{}, c)
 }
 
@@ -72,6 +71,7 @@ func MailHandler(svc mail.Service, logf func(string, ...any)) http.Handler {
 	mux.HandleFunc("GET /api/mail/files/{file}", h.with(h.getFile))
 	mux.HandleFunc("DELETE /api/mail/files/{file}", h.with(h.deleteFile))
 	mux.HandleFunc("POST /api/mail/claims/{seq}", h.with(h.claim))
+	mux.HandleFunc("POST /api/mail/ozon-summary-claims/{ozonSeq}", h.with(h.claim))
 	mux.HandleFunc("POST /api/mail/{chat}", h.with(h.post))
 	mux.HandleFunc("GET /api/mail", h.with(h.since))
 	return mux
@@ -97,7 +97,7 @@ func (h mailRoutes) with(next func(http.ResponseWriter, *http.Request, mailCalle
 		// памяти). Потолок — медленный бакет; путь — запись в горутине со своим
 		// сроком, когда сервер уйдет из Serverless Container (там горутина после
 		// ответа замерзает, как у Notify).
-		if err := h.svc.Visit(r.Context(), c.id, c.side, c.device, phoneName(r.UserAgent(), r.Header.Get("Sec-CH-UA-Model"))); err != nil {
+		if err := h.svc.Visit(r.Context(), c.id, c.side, c.phone.Device, phoneName(r.UserAgent(), r.Header.Get("Sec-CH-UA-Model"))); err != nil {
 			h.logf("mail: visit: %v", err)
 		}
 		next(w, r, c)
@@ -198,6 +198,7 @@ func (h mailRoutes) renamePhone(w http.ResponseWriter, r *http.Request, c mailCa
 }
 
 func (h mailRoutes) post(w http.ResponseWriter, r *http.Request, c mailCaller) {
+	chat := r.PathValue("chat")
 	var in struct {
 		Sealed []byte `json:"sealed"` // base64; поле from не читается: сторону называет токен
 	}
@@ -209,12 +210,26 @@ func (h mailRoutes) post(w http.ResponseWriter, r *http.Request, c mailCaller) {
 		http.Error(w, "body: {\"sealed\": base64}", http.StatusBadRequest)
 		return
 	}
-	m, err := h.svc.Post(r.Context(), c.id, c.side, r.PathValue("chat"), in.Sealed)
+	m, err := h.postMessage(r.Context(), c, chat, in.Sealed)
 	if err != nil {
 		h.fail(w, err)
 		return
 	}
 	writeJSONStatus(w, http.StatusCreated, map[string]int64{"seq": m.Seq()})
+}
+
+func (h mailRoutes) postMessage(ctx context.Context, c mailCaller, chat string, sealed []byte) (domain.MailMessage, error) {
+	if chat != domain.OzonSummaryCommandChat {
+		return h.svc.Post(ctx, c.id, c.side, chat, sealed)
+	}
+	if c.side != domain.MailPhone || !c.phone.Valid() {
+		return domain.MailMessage{}, domain.ErrMailPhoneOnly
+	}
+	m, err := domain.NewMailMessage(chat, c.side, sealed, h.svc.Now())
+	if err != nil {
+		return domain.MailMessage{}, err
+	}
+	return h.svc.Box.Append(ctx, c.id, m.WithPhoneSource(c.phone))
 }
 
 func (h mailRoutes) since(w http.ResponseWriter, r *http.Request, c mailCaller) {
@@ -244,12 +259,16 @@ func (h mailRoutes) since(w http.ResponseWriter, r *http.Request, c mailCaller) 
 }
 
 func (h mailRoutes) claim(w http.ResponseWriter, r *http.Request, c mailCaller) {
-	seq, err := strconv.ParseInt(r.PathValue("seq"), 10, 64)
+	raw, claim := r.PathValue("seq"), h.svc.Claim
+	if ozonSeq := r.PathValue("ozonSeq"); ozonSeq != "" {
+		raw, claim = ozonSeq, h.svc.ClaimOzonSummary
+	}
+	seq, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || seq <= 0 {
 		http.Error(w, "seq: positive number of the phone message", http.StatusBadRequest)
 		return
 	}
-	granted, err := h.svc.Claim(r.Context(), c.id, c.side, seq)
+	granted, err := claim(r.Context(), c.id, c.side, seq)
 	if err != nil {
 		h.fail(w, err)
 		return
@@ -288,7 +307,7 @@ func (h mailRoutes) subscribe(w http.ResponseWriter, r *http.Request, c mailCall
 		http.Error(w, "keys: base64url", http.StatusBadRequest)
 		return
 	}
-	if err := h.svc.SubscribePush(r.Context(), c.id, c.side, c.device, in.Endpoint, p256dh, auth); err != nil {
+	if err := h.svc.SubscribePush(r.Context(), c.id, c.side, c.phone.Device, in.Endpoint, p256dh, auth); err != nil {
 		h.fail(w, err)
 		return
 	}
@@ -301,7 +320,7 @@ func decodeB64URL(s string) ([]byte, error) {
 }
 
 func (h mailRoutes) unsubscribe(w http.ResponseWriter, r *http.Request, c mailCaller) {
-	if err := h.svc.UnsubscribePush(r.Context(), c.id, c.side, c.device); err != nil {
+	if err := h.svc.UnsubscribePush(r.Context(), c.id, c.side, c.phone.Device); err != nil {
 		h.fail(w, err)
 		return
 	}

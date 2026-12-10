@@ -110,10 +110,8 @@ type msg struct {
 // На Маке это делает LaunchServices.
 func singleInstance(preview *ozonhandoff.Inbox) *options.SingleInstanceLock {
 	return &options.SingleInstanceLock{UniqueId: "ru.daniilvdovin.dvk", OnSecondInstanceLaunch: func(launch options.SecondInstanceData) {
-		if sku, protocol := ozonhandoff.PreviewArgs(launch.Args); protocol {
-			if sku != "" {
-				preview.Offer(sku)
-			}
+		if link, protocol := ozonhandoff.ParseLaunchArgs(launch.Args); protocol {
+			preview.OfferLink(link)
 			return
 		}
 		if trayOf.ctx != nil {

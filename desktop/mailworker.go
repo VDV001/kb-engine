@@ -43,21 +43,22 @@ var mailWorkerHTTP = &http.Client{Timeout: 30 * time.Second}
 type askFn func(ctx context.Context, chat, question string) (string, string, error)
 
 type mailWorker struct {
-	settings *folderSettings
-	ask      askFn
-	answer   answerFn             // ход модели с метками «взято»; nil — ask без меток
-	find     mailrelay.Finder     // поиск с телефона; nil — отказ словами
-	dir      string               // где лежат mail-<id>.json
-	executor string               // имя этого компьютера в шифрованном статусе
-	changed  func(chat string)    // ответ записан в чат окна: странице перечитать список и чат
-	turn     func(phoneTurn)      // ход по вопросу с телефона — странице (#646)
-	memory   mailrelay.Memory     // решения телефона по «Запомнить о Вас?» (#647); nil — отказ словами
-	desk     mailrelay.DeskInfo   // модель и источники окна для телефона (#647); nil — отказ словами
-	hear     transcriber          // голос телефона (#648): запись → текст; nil — отказ кодом
-	chats    mailrelay.ChatEditor // переименование и удаление чатов окна с телефона (#649)
-	listen   *dictation           // помощник kb-listen для Apple Speech (#648)
-	apple    string               // что сказал kb-listen --check: mailrelay.Hear* или ""
-	appleAt  time.Time            // когда спрашивали: не чаще раза в 5 минут
+	settings    *folderSettings
+	ask         askFn
+	ozonSummary func(server, reference string) func() bool
+	answer      answerFn             // ход модели с метками «взято»; nil — ask без меток
+	find        mailrelay.Finder     // поиск с телефона; nil — отказ словами
+	dir         string               // где лежат mail-<id>.json
+	executor    string               // имя этого компьютера в шифрованном статусе
+	changed     func(chat string)    // ответ записан в чат окна: странице перечитать список и чат
+	turn        func(phoneTurn)      // ход по вопросу с телефона — странице (#646)
+	memory      mailrelay.Memory     // решения телефона по «Запомнить о Вас?» (#647); nil — отказ словами
+	desk        mailrelay.DeskInfo   // модель и источники окна для телефона (#647); nil — отказ словами
+	hear        transcriber          // голос телефона (#648): запись → текст; nil — отказ кодом
+	chats       mailrelay.ChatEditor // переименование и удаление чатов окна с телефона (#649)
+	listen      *dictation           // помощник kb-listen для Apple Speech (#648)
+	apple       string               // что сказал kb-listen --check: mailrelay.Hear* или ""
+	appleAt     time.Time            // когда спрашивали: не чаще раза в 5 минут
 
 	notesMu sync.Mutex
 	notes   []mailrelay.Note       // «Запомнить о Вас?» для телефонов: пишет разбор ответа, забирает круг
@@ -214,6 +215,9 @@ func (w *mailWorker) tickServer(ctx context.Context, id string, notes []mailrela
 		Files:     mailVoiceFiles{c.client},
 
 		FindTimeout: phoneFindTimeout,
+	}
+	if w.ozonSummary != nil {
+		relay.OzonSummary = func(reference string) func() bool { return w.ozonSummary(id, reference) }
 	}
 	relay.Open = mailOpener{c.key} // файлы с телефона (#650)
 	if w.chats != nil {
@@ -678,6 +682,10 @@ type mailBox struct{ c kbserver.Client }
 
 func (b mailBox) Claim(ctx context.Context, seq int64) (bool, error) {
 	return b.c.MailClaim(ctx, seq)
+}
+
+func (b mailBox) ClaimOzonSummary(ctx context.Context, seq int64) (bool, error) {
+	return b.c.MailClaimOzonSummary(ctx, seq)
 }
 
 func (b mailBox) Since(ctx context.Context, after int64) (mailrelay.Page, error) {

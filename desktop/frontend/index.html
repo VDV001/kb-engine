@@ -422,6 +422,7 @@
         <div class="mk-fc-run">
           <p class="mk-intro">Проверка остатков и расходов по последним сохранённым отчётам Ozon.</p>
           <button class="btn" type="button" data-mk-conn>Подключения</button>
+          <button class="btn task-help" type="button" data-task-help="ozon-attention">Как проверить отклонения</button>
         </div>
         <form class="mk-plan-in" id="attention-form">
           <label>Кабинет магазина <select class="mk-sel" id="attention-shop"></select></label>
@@ -429,14 +430,17 @@
           <button class="btn mk-main" type="submit">Проверить отчёты</button>
         </form>
         <p class="mk-intro" id="attention-status" role="status"></p>
+        <button class="btn" type="button" id="attention-next-summary" hidden>Следующая сводка из Telegram</button>
         <ul id="attention-items" class="attention-items" hidden></ul>
         <details id="attention-telegram" hidden>
           <summary>Уведомления в Telegram</summary>
+          <button class="btn task-help" type="button" data-task-help="ozon-telegram">Как настроить сводки</button>
           <p class="mk-intro">В режиме «По мере появления» DVK проверяет отчёты при запуске и каждые 15 минут. Дневная сводка приходит один раз за день, если после выбранного времени есть новые сигналы. DVK должен быть запущен.</p>
           <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Для подключения откройте чат с ботом и запустите его, либо добавьте бота в нужную группу и разрешите ему писать.</p>
           <form class="mk-plan-in" id="attention-telegram-form">
             <label>Магазин для уведомлений <select class="mk-sel" name="shopId"></select></label>
             <label>Реклама для уведомлений <select class="mk-sel" name="adsId"></select></label>
+            <label>Сервер для ссылки <select class="mk-sel" name="linkServerId"></select></label>
             <label>ID чата <input type="text" name="chatId" maxlength="20" autocomplete="off"></label>
             <label>Токен бота <input type="password" name="token" placeholder="Пусто — сохранить прежний" autocomplete="off"></label>
             <label>Режим доставки <select class="mk-sel" name="delivery">
@@ -507,10 +511,16 @@
             <p class="mk-fc-note">Укажите затраты на проданную единицу за период отчета. Включите себестоимость, комиссии и прочие затраты на продажу. Расход этой кампании DVK вычитает отдельно.</p>
             <form class="mk-plan-in" id="ads-profit-form">
               <label>SKU для расчета <select class="mk-sel" id="ads-profit-sku"></select></label>
-              <label>Затраты без рекламы, ₽ за шт. <input id="ads-profit-cost" inputmode="decimal" maxlength="32"></label>
+              <label id="ads-profit-cost-label">Затраты без рекламы, ₽ за шт. <input id="ads-profit-cost" inputmode="decimal" maxlength="32" aria-describedby="ads-profit-basis"></label>
+              <label id="ads-profit-model-cost-label" hidden>Затраты на проданные модели, ₽ всего <input id="ads-profit-model-cost" inputmode="decimal" maxlength="32" aria-describedby="ads-profit-basis"></label>
               <button class="btn mk-main" type="submit">Рассчитать окупаемость</button>
             </form>
             <p class="mk-fc-note" id="ads-profit-basis"></p>
+            <div class="mk-fc-run" id="ads-profit-unit-offer" hidden>
+              <button class="btn" id="ads-profit-unit-import" type="button" aria-describedby="ads-profit-unit-caption">Взять затраты из юнит-экономики</button>
+              <p class="mk-fc-note" id="ads-profit-unit-caption"></p>
+            </div>
+            <p class="mk-fc-note" id="ads-profit-unit-source" role="status" hidden></p>
             <div class="ads-profit-results" aria-live="polite">
               <div data-profit-product></div>
               <div data-profit-campaign></div>
@@ -886,11 +896,15 @@
         <p class="muted" id="conn-o-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-ozon-ads" hidden>
-        <p class="muted">Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
-        <label>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
-        <label>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
+        <p class="muted" data-conn-ads-add>Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
+        <p class="muted" id="conn-ads-replace-note" hidden></p>
+        <label data-conn-ads-add>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
+        <label data-conn-ads-add>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
         <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>
-        <button class="btn primary" type="submit">Проверить и добавить</button>
+        <div class="mk-cn-acts">
+          <button class="btn primary" type="submit">Проверить и добавить</button>
+          <button class="btn" id="conn-ads-cancel" type="button">Отмена</button>
+        </div>
         <p class="muted" id="conn-ads-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-google" hidden>

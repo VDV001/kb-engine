@@ -7,9 +7,10 @@ import (
 
 // AttentionNotification groups unseen seller signals for one Telegram summary.
 type AttentionNotification struct {
-	Ads  int
-	Shop int
-	Keys []string
+	Ads   int
+	Shop  int
+	Keys  []string
+	Items []AttentionItem
 }
 
 // PlanAttentionNotification groups unseen alerts from ready, selected sources.
@@ -45,6 +46,7 @@ func PlanAttentionNotification(result AttentionResult, shopID, adsID string, see
 		}
 		taken[key] = true
 		batch.Keys = append(batch.Keys, key)
+		batch.Items = append(batch.Items, item)
 		*count += 1
 	}
 	return batch

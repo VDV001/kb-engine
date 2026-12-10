@@ -210,6 +210,10 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 		if err != nil {
 			return err
 		}
+	} else if row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 {
+		// Known model units require matching model revenue. Older reports
+		// listing model orders alone already lack the combined unit count.
+		sales = nil
 	}
 	row.SalesUnavailable = sales == nil
 	if sales != nil {

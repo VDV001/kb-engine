@@ -83,7 +83,8 @@ func tenantsHandler(ctx context.Context, store blob.Store, stderr io.Writer, opt
 	for _, o := range opts {
 		o(&cfg)
 	}
-	svc := mail.Service{Box: mailbox.Store{Blob: store, Seen: &mailbox.Seen{}}, Phones: freshPhones{userauth.Phones{Store: store}, phones},
+	box := mailbox.Store{Blob: store, Seen: &mailbox.Seen{}, CheckPhone: (userauth.Phones{Store: store}).HasPhoneSource}
+	svc := mail.Service{Box: box, Phones: freshPhones{userauth.Phones{Store: store}, phones},
 		Subs: userauth.Phones{Store: store}, Visits: &userauth.Visits{Store: store}, Now: time.Now, Logf: logf}
 	if d, ok := store.(blob.Deleter); ok { // файлы ящика (#658): хранилище умеет удалять
 		svc.Files = mailbox.Files{Blob: store, Del: d}
@@ -227,7 +228,10 @@ func (t *tenants) serveMail(w http.ResponseWriter, r *http.Request) {
 				http.Error(w, "too many mailbox requests; poll every 10 s", http.StatusTooManyRequests)
 				return
 			}
-			ctx := httpapi.WithMailDevice(httpapi.WithMailCaller(r.Context(), id, side), device)
+			ctx := httpapi.WithMailCaller(r.Context(), id, side)
+			if side == domain.MailPhone {
+				ctx = httpapi.WithMailDevice(ctx, domain.MailPhoneSource{Device: device, Credential: k.sum})
+			}
 			t.mail.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}

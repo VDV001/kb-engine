@@ -9,7 +9,9 @@ const calculator = app.slice(app.indexOf('const shUnitScenarios'), app.indexOf('
 function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00' })), adsReport = null, reserve = vi.fn(async value => ({
   '101,15': '50.58', '1 000,01 ₽': '500.01', '130': '65', '0': '0',
 })[value] ?? ''), saveCost = vi.fn(async () => {})) {
-  document.body.innerHTML = '<main id="mk-shop"><aside id="sh-card"></aside></main>'
+  document.body.innerHTML = `<main id="mk-shop"><aside id="sh-card"></aside></main>
+    <select id="ads-cab"><option value="ozads-test">Рекламный кабинет</option></select>
+    <select id="ads-campaign"><option value="42">Тестовая кампания</option></select>`
   const select = (selector) => document.querySelector(selector)
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
@@ -204,6 +206,8 @@ describe('Юнит-экономика в карточке DVK', () => {
     expect(render().elements.advertising.value).toBe('')
     select('[data-sh-unit-ads]').click()
     expect(select('[name="advertising"]').value).toBe('7,5')
+    expect(select('[data-sh-unit-source="advertising"]').textContent)
+      .toBe('Кабинет «Рекламный кабинет» (ozads-test) · Кампания «Тестовая кампания» (#42)')
     report.to = '2026-11-08'
     render()
     expect(select('[data-sh-unit-ads]')).toBeNull()
