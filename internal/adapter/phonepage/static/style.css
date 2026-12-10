@@ -279,7 +279,6 @@ button { font: inherit; color: inherit; }
 :root[data-phone-palette="spectrum"] #desk-view { --desk-start: var(--z-sp1); --desk-middle: var(--z-sp4); --desk-end: var(--z-sp6); }
 :root[data-phone-desk-tone="soft"] #desk-view { --desk-strength: 27%; --desk-tint: 6%; }
 :root[data-phone-desk-tone="bold"] #desk-view { --desk-strength: 76%; --desk-tint: 18%; }
-.desk-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 :root[data-phone-desk-frame] #desk-view > .card {
   border-color: transparent;
   background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, var(--desk-edge) border-box;
@@ -290,6 +289,7 @@ button { font: inherit; color: inherit; }
   background: var(--desk-wash) padding-box, var(--desk-edge) border-box;
 }
 :root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) { color: var(--z-ink); }
+#desk-view .desk-status { align-self: flex-start; }
 :root[data-phone-desk-accent] #desk-view .desk-status { padding: 2px 8px; }
 
 
@@ -301,7 +301,7 @@ button { font: inherit; color: inherit; }
 }
 .appearance[open] { display: flex; flex-direction: column; gap: 14px; }
 .appearance::backdrop { background: var(--appearance-scrim); }
-.appearance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.appearance-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .appearance-head h2 {
   margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
   color: var(--z-ink);
@@ -313,6 +313,7 @@ button { font: inherit; color: inherit; }
 }
 .appearance-close:hover { color: var(--z-ink); }
 .appearance-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.appearance-body > * { flex-shrink: 0; }
 .appearance-body h3 { margin: 2px 0 0; font-size: 12px; font-weight: 500; color: var(--z-ink-2); }
 .appearance-presets { display: flex; flex-wrap: wrap; gap: 8px; }
 .appearance-presets .btn {
@@ -368,10 +369,17 @@ button { font: inherit; color: inherit; }
 .appearance-reset:hover { color: var(--z-ink); }
 
 @media (max-width: 720px) {
+  .top {
+    --top-padding: calc(var(--phone-safe-top, env(safe-area-inset-top)) + 6px);
+    min-height: calc(var(--top) + var(--top-padding));
+    padding-top: var(--top-padding);
+  }
   .appearance {
     inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0;
-    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+    padding: calc(var(--phone-safe-top, env(safe-area-inset-top)) + 12px)
+      max(16px, env(safe-area-inset-right))
+      calc(var(--phone-safe-bottom, env(safe-area-inset-bottom)) + 16px)
+      max(16px, env(safe-area-inset-left));
   }
   .appearance-accents { grid-template-columns: minmax(0, 1fr); }
   .appearance-accents li:nth-child(odd) { border-right: 0; }

@@ -312,6 +312,7 @@ const swReady = "serviceWorker" in navigator
   : null;
 let pushKey = null; // открытый ключ VAPID сервера; "" — на сервере push выключен
 let pushStatusRequest = 0;
+let pushActionPending = false;
 const PHONE_REQUEST_TIMEOUT_MS = 12_000;
 
 async function readyPushWorker() {
@@ -356,7 +357,7 @@ async function serverPushKey() {
   if (pushKey !== null) return pushKey;
   const state = st;
   const { response, data } = await pushAPI("/push/key");
-  if (state !== st || pairingRejected) throw new Error("Привязка телефона изменилась.");
+  if (!currentPair(state, st) || pairingRejected) throw new Error("Привязка телефона изменилась.");
   if (response.status === 404) return (pushKey = "");
   if (!response.ok) throw new Error("сервер ответил " + response.status);
   return (pushKey = data.key);
@@ -374,9 +375,10 @@ async function putSubscription(sub) {
 // pushSync paints the card and resends a live subscription: адрес подписки
 // браузер может сменить, а сервер узнает новый только от телефона.
 async function pushSync() {
-  const state = st, request = ++pushStatusRequest;
-  const current = () => st === state && !pairingRejected && request === pushStatusRequest;
-  if (!state || pairingRejected) return;
+  const state = st;
+  if (!state || pairingRejected || pushActionPending) return;
+  const request = ++pushStatusRequest;
+  const current = () => currentPair(state, st) && !pairingRejected && request === pushStatusRequest;
   let view;
   try {
     const key = await serverPushKey(), serverOn = key !== "";
@@ -398,7 +400,10 @@ async function pushSync() {
   } catch {
     view = { status: "Статус недоступен", text: "Проверьте связь с kb-сервером и обновите статус." };
   }
-  if (!current()) return;
+  if (current()) paintPushView(view);
+}
+
+function paintPushView(view) {
   const btn = $("push-btn"), enabled = view.action === "off";
   $("push-status").textContent = view.status;
   $("push-status").dataset.state = enabled ? "on" : "";
@@ -418,32 +423,61 @@ function pushResult(text, error = false) {
 }
 
 $("push-btn").addEventListener("click", async () => {
-  const btn = $("push-btn");
-  btn.disabled = true;
-  pushResult("");
+  const state = st;
+  if (!state || pairingRejected || pushActionPending) return;
+  const btn = $("push-btn"), refresh = $("push-refresh"), test = $("push-test");
+  const enabling = btn.dataset.action === "on";
+  const stillPaired = () => currentPair(state, st) && !pairingRejected;
+  const viewFor = (subscribed) => pushView({
+    serverOn: true, supported: true, ios: isIOS, standalone: standalone(),
+    permission: Notification.permission, subscribed,
+  });
+  pushActionPending = true;
+  ++pushStatusRequest;
+  btn.disabled = refresh.disabled = test.disabled = true;
+  $("push-status").dataset.state = "";
+  $("push-status").textContent = enabling ? "Подключаем…" : "Отключаем…";
+  pushResult(enabling ? "Если телефон спросит разрешение, нажмите «Разрешить»." : "Отключаем уведомления на этом телефоне…");
+  let needsSync = false;
   try {
-    const enabling = btn.dataset.action === "on";
     // На iOS запрос разрешения должен начаться до первого ожидания в обработчике.
     if (enabling && (await Notification.requestPermission()) !== "granted") {
-      throw new Error("Разрешение не выдано. Проверьте настройки уведомлений телефона.");
+      throw new Error("Разрешите уведомления DVK в настройках телефона.");
     }
+    if (!stillPaired()) return;
+    if (enabling) pushResult("Подключаем этот телефон к уведомлениям…");
     const reg = await readyPushWorker();
-    if (!reg?.active) throw new Error("Модуль уведомлений ещё запускается. Попробуйте снова.");
+    if (!reg?.active) throw new Error("Уведомления ещё запускаются. Попробуйте снова.");
     if (enabling) {
-      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(await serverPushKey()) });
+      const key = await serverPushKey();
+      if (!stillPaired()) return;
+      if (!key) throw new Error("На kb-сервере уведомления выключены.");
+      const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(key) });
+      if (!stillPaired()) return;
       await putSubscription(sub);
-      pushResult("Отправьте тест, чтобы проверить доставку.");
     } else {
-      await (await reg.pushManager.getSubscription())?.unsubscribe();
+      if (!stillPaired()) return;
+      const sub = await reg.pushManager.getSubscription();
+      if (!stillPaired()) return;
+      await sub?.unsubscribe();
+      if (!stillPaired()) return;
       const { response } = await pushAPI("/push", { method: "DELETE" });
       if (!response.ok) throw new Error("Сервер не подтвердил отключение. Обновите статус и попробуйте снова.");
-      pushResult("Уведомления выключены.");
     }
+    if (!stillPaired()) return;
+    paintPushView(viewFor(enabling));
+    pushResult(enabling ? "Уведомления включены. Можете отправить тест." : "Уведомления выключены.");
   } catch (error) {
-    pushResult(error.message, true);
+    if (stillPaired()) {
+      if (enabling) paintPushView(viewFor(false));
+      else needsSync = true;
+      pushResult(error.message, true);
+    }
   } finally {
-    await pushSync();
-    btn.disabled = false;
+    pushActionPending = false;
+    btn.disabled = refresh.disabled = test.disabled = false;
+    if (!stillPaired()) pushResult("");
+    if (needsSync || !stillPaired()) void pushSync();
   }
 });
 
@@ -453,7 +487,7 @@ $("push-refresh").addEventListener("click", async () => {
   pushResult("");
   pushKey = null;
   try { await pushSync(); }
-  finally { btn.disabled = false; }
+  finally { if (!pushActionPending) btn.disabled = false; }
 });
 
 $("push-test").addEventListener("click", async () => {
@@ -466,7 +500,7 @@ $("push-test").addEventListener("click", async () => {
     if (response.status === 404) throw new Error("Этот kb-сервер ещё не поддерживает проверку уведомлений.");
     if (!response.ok) throw new Error("Сервер не смог отправить тест. Попробуйте ещё раз.");
     if (!data.sent) throw new Error("Подписка устарела или отсутствует. Выключите уведомления и включите снова.");
-    pushResult("Тест отправлен. Проверьте, появилось ли уведомление «Проверка уведомлений DVK».");
+    pushResult("Тест отправлен. На телефоне появится «Тест уведомлений», если доставка работает.");
   } catch (error) {
     pushResult(error.message, true);
   } finally {
@@ -1651,31 +1685,32 @@ paintTheme();
 const appearance = globalThis.dvkPhoneAppearance;
 const appearanceDialog = $("appearance");
 const paletteInput = $("appearance-palette");
-const frameInput = $("appearance-frame");
-const selectionInput = $("appearance-selection");
-const authorInput = $("appearance-author");
-const deskFrameInput = $("appearance-desk-frame");
-const deskAccentInput = $("appearance-desk-accent");
+const appearanceToggles = Object.entries({
+  frame: $("appearance-frame"),
+  selection: $("appearance-selection"),
+  author: $("appearance-author"),
+  deskFrame: $("appearance-desk-frame"),
+  deskAccent: $("appearance-desk-accent"),
+});
 const deskToneInput = $("appearance-desk-tone");
 
 function paintAppearance() {
   const options = appearance.get();
   paletteInput.value = options.palette;
   const active = appearance.accents();
-  frameInput.checked = active.frame;
-  selectionInput.checked = active.selection;
-  authorInput.checked = active.author;
-  deskFrameInput.checked = active.deskFrame;
-  deskAccentInput.checked = active.deskAccent;
+  for (const [key, input] of appearanceToggles) input.checked = active[key];
   deskToneInput.value = options.deskTone;
-  for (const button of $("appearance-presets").querySelectorAll("button")) {
-    button.setAttribute("aria-pressed", String(button.dataset.appearancePreset === options.mode));
+  const savedCount = appearanceToggles.filter(([key]) => options[key]).length;
+  const labels = { mine: `Твой выбор (${savedCount})`, all: `Все ${appearanceToggles.length}`, none: "Ничего" };
+  for (const button of $("appearance-presets").querySelectorAll("[data-appearance-preset]")) {
+    const preset = button.dataset.appearancePreset;
+    button.textContent = labels[preset];
+    button.setAttribute("aria-pressed", String(preset === options.mode));
   }
 }
 function saveAppearance() {
-  appearance.set({ ...appearance.get(), mode: "mine", frame: frameInput.checked,
-    selection: selectionInput.checked, author: authorInput.checked,
-    deskFrame: deskFrameInput.checked, deskAccent: deskAccentInput.checked });
+  const selected = Object.fromEntries(appearanceToggles.map(([key, input]) => [key, input.checked]));
+  appearance.set({ ...appearance.get(), ...selected, mode: "mine" });
   paintAppearance();
 }
 function clickedAppearanceBackdrop(event) {
@@ -1698,7 +1733,6 @@ function showAppearance() {
   appearanceDialog.showModal();
 }
 $("show-appearance").addEventListener("click", showAppearance);
-$("desk-appearance").addEventListener("click", showAppearance);
 $("appearance-theme").addEventListener("change", (event) => setTheme(event.target.value));
 $("appearance-presets").addEventListener("click", (event) => {
   const button = event.target.closest("[data-appearance-preset]");
@@ -1708,7 +1742,7 @@ $("appearance-presets").addEventListener("click", (event) => {
 });
 paletteInput.addEventListener("change", () => appearance.set({ ...appearance.get(), palette: paletteInput.value }));
 deskToneInput.addEventListener("change", () => appearance.set({ ...appearance.get(), deskTone: deskToneInput.value }));
-for (const input of [frameInput, selectionInput, authorInput, deskFrameInput, deskAccentInput]) {
+for (const [, input] of appearanceToggles) {
   input.addEventListener("change", saveAppearance);
 }
 $("appearance-reset").addEventListener("click", () => {

@@ -118,8 +118,9 @@ for (const kind of ["test", "answer"]) {
   listeners.get("push")({ data: { text: () => JSON.stringify({ kind }) }, waitUntil(result) { task = result; } });
   await task;
 }
-assert.deepEqual(notifications.map(({ body, tag }) => [body, tag]), [
-  ["Проверка уведомлений DVK", "dvk-test"], ["Компьютер ответил", "dvk-answer"],
+assert.deepEqual(notifications.map(({ title, body, tag }) => [title, body, tag]), [
+  ["Тест уведомлений", "Уведомления на этом телефоне работают.", "dvk-test"],
+  ["Ответ готов", "Откройте чат, чтобы прочитать ответ.", "dvk-answer"],
 ]);
 `
 

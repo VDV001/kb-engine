@@ -48,8 +48,8 @@ self.addEventListener("fetch", (e) => {
 // отзывает подписку у страницы, которая получает push молча.
 self.addEventListener("push", (e) => {
   const test = e.data?.text() === '{"kind":"test"}';
-  e.waitUntil(self.registration.showNotification("DVK", {
-    body: test ? "Проверка уведомлений DVK" : "Компьютер ответил",
+  e.waitUntil(self.registration.showNotification(test ? "Тест уведомлений" : "Ответ готов", {
+    body: test ? "Уведомления на этом телефоне работают." : "Откройте чат, чтобы прочитать ответ.",
     tag: test ? "dvk-test" : "dvk-answer", // новое заменяет прежнее, а не копится стопкой
     renotify: true,
     icon: "icon-192.png",
