@@ -45,6 +45,7 @@ async function scenario(browser, width) {
           }
           return [
             { kind: 'ozon', enabled: true, name: 'Тестовый магазин', id: 'store' },
+            ...(window.addOtherStore ? [{ kind: 'ozon', enabled: true, name: 'Другой магазин', id: 'other-store' }] : []),
             { kind: 'ozon-ads', enabled: true, name: 'Тестовая реклама', id: 'ads' },
           ];
         },
@@ -67,10 +68,20 @@ async function scenario(browser, width) {
           return [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
         },
         MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
-        MarketsOzonLast: async () => window.overwriteShopSnapshot ? {
-          ...shopSnapshot, snapshotAt: '2026-12-07T07:00:30Z',
-          products: [{ ...shopSnapshot.products[0], name: 'Товар из новой загрузки', stock: 9 }],
-        } : shopSnapshot,
+        MarketsOzonLast: async () => {
+          if (window.deferShopRead) {
+            return new Promise(resolve => {
+              window.finishShopRead = (found) => {
+                window.finishShopRead = undefined;
+                resolve(found ? shopSnapshot : null);
+              };
+            });
+          }
+          return window.overwriteShopSnapshot ? {
+            ...shopSnapshot, snapshotAt: '2026-12-07T07:00:30Z',
+            products: [{ ...shopSnapshot.products[0], name: 'Товар из новой загрузки', stock: 9 }],
+          } : shopSnapshot;
+        },
         MarketsOzonAdsReport: async () => new Promise(resolve => {
           window.finishNewReport = () => resolve(newer);
         }),
@@ -212,6 +223,30 @@ async function scenario(browser, width) {
     await expect(page.locator('#mk-err')).toContainText('Исходный снимок магазина уже заменён или недоступен');
     await expect(shopGrid).toBeHidden();
     await expect(page.locator('#sh-q')).toHaveValue('');
+
+    await page.evaluate(() => { window.addOtherStore = window.deferShopRead = true; });
+    await tab.click();
+    await openStock.click();
+    await expect.poll(() => page.evaluate(() => typeof window.finishShopRead)).toBe('function');
+    const shopChoice = page.locator('#sh-cab');
+    await shopChoice.selectOption('other-store');
+    await page.evaluate(async () => {
+      window.finishShopRead(true);
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(shopChoice).toHaveValue('other-store');
+    await expect(shopGrid).toBeHidden();
+
+    await tab.click();
+    await openStock.click();
+    await expect.poll(() => page.evaluate(() => typeof window.finishShopRead)).toBe('function');
+    await tab.click();
+    await expect(items).toHaveCount(2);
+    await page.evaluate(async () => {
+      window.finishShopRead(false);
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(page.locator('#mk-err')).toBeHidden();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
