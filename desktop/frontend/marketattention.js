@@ -174,7 +174,7 @@ const initMarketAttention = (() => {
         button.textContent = ad ? "Открыть отчёт CPC" : "Открыть товар";
         const id = ad ? ads.value : shop.value;
         button.onclick = () => openSource(ad ? "ads" : "shop", {
-          id, sku: row.sku, ...(ad && { campaign: row.campaign, window: row.window }),
+          id, sku: row.sku, window: row.window, ...(ad && { campaign: row.campaign }),
         });
         item.append(details, button);
         items.append(item);

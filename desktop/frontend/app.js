@@ -8440,6 +8440,15 @@ function shRenderCabinets(rows, selected) {
   shImportReportButton();
 }
 async function openShop(target) {
+  if (target) {
+    ++shLoad.intent;
+    shInvalidatePeriod();
+    shSetPeriodState("");
+    sh.v = null;
+    sh.issue = "";
+    sh.q = $("#sh-q").value = "";
+    $("#sh-progress").hidden = true;
+  }
   shRender();
   if (!sh.first && !target) return;
   sh.first = false;
@@ -8457,7 +8466,10 @@ async function openShop(target) {
     let saved;
     try { saved = await app.MarketsOzonLast(p.slice(5)); } catch { /* последней загрузки нет — загрузим */ }
     if (!current()) return;
-    if (saved) {
+    const window = target?.window;
+    const matches = !target || window && saved?.source === "ozon" && saved.path === target.id &&
+      saved.from === window.from && saved.to === window.to && saved.snapshotAt === window.loadedAt;
+    if (saved && matches) {
       sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
       if ([...$("#sh-cab").options].some((o) => o.value === saved.path)) $("#sh-cab").value = saved.path;
@@ -8469,6 +8481,11 @@ async function openShop(target) {
       shLastLine();
       return shRender();
     }
+  }
+  if (target) {
+    sh.first = true;
+    mkErr("Исходный снимок магазина уже заменён или недоступен. Проверьте отклонения ещё раз.");
+    return;
   }
   if (p && app?.MarketsShop) await shRead(p);
 }
@@ -8710,7 +8727,7 @@ function shRender(syncPeriodDates = false) {
   $("#sh-costs").hidden = !shOzon();
   shImportReportButton();
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
-  if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = true);
+  if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();
   const kpi = (k, val, s, cls, tip) => `<div class="mk-kpi"${mkTip(k, tip)}><div class="k">${k}</div><div class="v${cls ? " " + cls : ""}">${val}</div><div class="s">${s}</div></div>`;
   $("#sh-kpis").innerHTML =
@@ -10537,7 +10554,13 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
-const marketAttention = initMarketAttention($("#mk-attention"), native, mkTab);
+const marketAttention = initMarketAttention($("#mk-attention"), native, (pane, target) => {
+  if (pane === "shop" && sh.loading) {
+    mkErr("Идёт загрузка магазина. Проверьте отклонения после её завершения.");
+    return;
+  }
+  return mkTab(pane, target);
+});
 const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths, async (added, isCurrent) => {
   const startingTab = state.tab;
   await initialModules;

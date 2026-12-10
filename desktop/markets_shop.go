@@ -3,6 +3,7 @@ package main
 import (
 	"math"
 	"path/filepath"
+	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/tablefile"
 	"github.com/daniil/kb-engine/internal/domain"
@@ -99,6 +100,8 @@ type shopView struct {
 	WindowTo   string   `json:"windowTo"`
 	LoadedAt   string   `json:"loadedAt"`       // когда кабинет загружен: ДД.ММ.ГГГГ ЧЧ:ММ; у файла пусто
 	Gaps       []string `json:"gaps,omitempty"` // дни без данных в показанном периоде: «ДД.ММ.ГГГГ – ДД.ММ.ГГГГ»
+
+	SnapshotAt time.Time `json:"snapshotAt,omitzero"` // точная метка снимка для переходов из отклонений
 }
 
 // lossesView — возможные пропажи кабинета, крупные сначала; Err — почему не проверено.
