@@ -75,7 +75,9 @@ function draftTextSKUs(text = "") {
 function draftLegacyAnalog({ text }) {
   const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
   if (!prefix) return null;
-  const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
+  const links = [...text.matchAll(/https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/g)];
+  const last = links.at(-1);
+  const link = last && !text.slice(last.index + last[0].length).trim() ? last : links[0];
   const sku = draftSKU(link?.[1]);
   if (!sku || draftTextSKUs(text).some(other => other !== sku)) return null;
   const note = (text.slice(prefix.length, link.index) + text.slice(link.index + link[0].length))

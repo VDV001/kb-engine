@@ -236,6 +236,12 @@ test("partial enrichment preserves existing facts when a manual link precedes th
   const migrated = context.draftUpsertAnalog(oldSource, { sku: "123", title: "Обновлённый аналог" });
   assert.equal(migrated.length, 1);
   assert.equal(migrated[0].analog.sku, "123");
+
+  const repeated = [{ text: "Аналог MPStats — Историческая · SKU: 123 · Проверить " + canonical +
+    " и фото · " + canonical }];
+  const repeatedEnriched = context.draftUpsertAnalog(repeated, { sku: "123", title: "Обновлённый аналог" });
+  assert.equal(repeatedEnriched.length, 1);
+  assert.equal(repeatedEnriched[0].analog.note, "Историческая · Проверить " + canonical + " и фото");
 });
 
 test("native handoff previews early and running launches without mutating the draft", async () => {
