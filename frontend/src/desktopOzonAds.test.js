@@ -51,6 +51,7 @@ it('скрывает прежний отчёт, если список досту
     MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
     MarketsOzonAdsLast: async () => ({
       campaign: '42',
+      model: 'CPC',
       from: '2026-11-02',
       to: '2026-11-03',
       loadedAt: '2026-11-04T00:00:00Z',
@@ -62,6 +63,7 @@ it('скрывает прежний отчёт, если список досту
   await openAds()
   expect(select('#ads-summary').hidden).toBe(false)
   expect(select('#ads-result').hidden).toBe(false)
+  expect(select('#ads-profit-unit-offer').hidden).toBe(true)
 
   connections.mockRejectedValueOnce('Подключения недоступны')
   await openAds()
