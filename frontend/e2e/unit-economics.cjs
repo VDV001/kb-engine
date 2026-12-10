@@ -229,6 +229,7 @@ async function verifyOwnImage(page, width, scheme) {
   const save = page.getByRole('button', { name: 'Сохранить…', exact: true });
   await expect(exportFormat).toHaveValue('ozon');
   await save.click();
+  await expect.poll(() => page.evaluate(() => window.imageSaves.length)).toBe(1);
   const first = await page.evaluate(async () => {
     const { data, sku } = window.imageSaves[0];
     const saved = new Image();
@@ -239,6 +240,7 @@ async function verifyOwnImage(page, width, scheme) {
   assert.deepEqual(first, { sku: '11', width: 3, height: 4 });
   await exportFormat.selectOption('original');
   await save.click();
+  await expect.poll(() => page.evaluate(() => window.imageSaves.length)).toBe(2);
   assert.deepEqual(await page.evaluate(() => window.imageSaves[1]), { data: source, sku: '11' });
   assert.equal(await page.evaluate(() => window.imageRequests.length), 1);
   if (output) {

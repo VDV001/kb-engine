@@ -2086,6 +2086,8 @@ body:not(.no-mk-buttons) #sh-divider::before { background: linear-gradient(var(-
 .sh-info-prompt { width: 100%; box-sizing: border-box; background: var(--z-bg-2); border: 1px solid var(--z-rule); border-radius: var(--z-radius); padding: 6px 8px; color: var(--z-ink); font: 12px/1.5 var(--z-font); resize: vertical; margin: 4px 0 8px; }
 .sh-info-out figure { margin: 0; display: grid; gap: 6px; justify-items: start; }
 .sh-info-out img { height: 240px !important; }
+.sh-image-format { display: grid; gap: 4px; max-inline-size: 100%; }
+.sh-image-format .mk-sel { max-inline-size: 100%; }
 .sh-ph-row { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 6px; }
 .sh-ph-row img { height: 84px; width: auto; border-radius: var(--z-radius); border: 1px solid var(--z-rule); }
 .sh-ph-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 4px; }
