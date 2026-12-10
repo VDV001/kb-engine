@@ -711,9 +711,20 @@ async function run(browser, width, scheme) {
     await connection.click();
     await expect.poll(() => page.evaluate(() => !!window.finishUnitConnections)).toBe(true);
     await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
-    await page.evaluate(() => window.finishUnitConnections());
     await expect(page.getByRole('heading', { name: 'Подключения', exact: true })).toBeHidden();
     await expect(connection).toBeFocused();
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    await page.locator('#settings [data-go="conn"]').click();
+    const otherCabinet = page.locator('#conn-list [data-conn-check="other-store"]');
+    await expect(otherCabinet).toBeVisible();
+    await otherCabinet.focus();
+    await page.evaluate(async () => {
+      window.finishUnitConnections();
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(otherCabinet).toBeFocused();
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
     await page.evaluate(() => { window.unitExtraCabinet = false; });
     await page.clock.install();
     await page.evaluate(() => { window.unitPriceUnavailable = false; window.unitPriceHangs = true; });
