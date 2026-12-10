@@ -182,6 +182,14 @@ async function scenario(browser, width) {
     await copyProfit.click();
     assert.match(await page.evaluate(() => window.profitabilityPrompt), /2026-11-02.*2026-11-03/);
     assert.match(await page.evaluate(() => window.profitabilityPrompt), /140,00 ₽/);
+    const copyToast = page.locator('#toast.show');
+    await expect(copyToast).toContainText('Вопрос скопирован · вставьте его в выбранный чат');
+    const toastBox = await copyToast.boundingBox();
+    assert.ok(toastBox && toastBox.x >= 0 && toastBox.x + toastBox.width <= width - 24,
+      'the copy toast must fit with its right gutter');
+    await expect.poll(() => copyToast.locator('.toast-text').evaluate(node =>
+      node.scrollWidth - node.clientWidth)).toBe(0);
+    if (output) await copyToast.screenshot({ path: join(output, `ozon-ads-copy-toast-${width}.png`) });
     if (output) await profitability.screenshot({ path: join(output, `ozon-ads-profitability-${width}.png`) });
     await cost.fill('200');
     await expect(productProfit).toBeEmpty();

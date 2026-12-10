@@ -641,6 +641,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
   --g1: var(--z-sp4); --g2: var(--z-sp5); --g3: var(--z-sp6);
   /* Слева внизу, вне панели: не закрывает ее подвал с кнопкой и счетом. */
   position: fixed; z-index: 9; left: 24px; bottom: 24px; transform: translateY(14px);
+  max-inline-size: calc(100% - 48px);
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; font-size: 12px;
   border: 1px solid transparent; border-radius: var(--z-radius);
   background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, linear-gradient(100deg, var(--g1), var(--g2), var(--g3)) border-box;
@@ -654,6 +655,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
 .toast .glow { width: 7px; height: 7px; border-radius: 50%; flex: none; background: linear-gradient(135deg, var(--g1), var(--g3)); }
 .toast b { color: var(--z-ink); font-weight: 500; }
 .toast span { color: var(--z-muted); }
+.toast-text:not(.clamp-line) { min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .toast button { background: none; border: 0; color: var(--z-accent-hi); font: 12px var(--z-font); cursor: pointer; padding: 0 2px; }
 .toast .life { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: linear-gradient(90deg, var(--g1), var(--g3)); transform-origin: left; }
 .toast.show .life { animation: life 4s linear forwards; }
