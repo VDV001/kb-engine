@@ -63,7 +63,7 @@ async function scenario(browser, width) {
             { ...savedReport.rows[0], sales: undefined, salesConflict: true, actualDrr: 62.5 },
           ] };
           if (window.useLargerBidSample) return { ...savedReport, rows: [
-            { ...savedReport.rows[0], clicks: 101, soldUnits: 20, sales: '6000.11', spend: '1500', currentBid: '20' },
+            { ...savedReport.rows[0], clicks: 101, soldUnits: 20, sales: '6000.11', spend: '1500', currentBid: '20.000123' },
             savedReport.rows[1],
           ] };
           return savedReport;
@@ -318,6 +318,7 @@ async function scenario(browser, width) {
     await cost.fill('200');
     await calculateProfit.click();
     await expect(bidAdvice).toContainText('Проверьте более низкую ставку');
+    await expect(bidAdvice).toContainText('20,000123 ₽ за клик');
     await expect(bidAdvice).toContainText('13,86 ₽ — 16,83 ₽');
     await expect(bidAdvice).toContainText('19,80 ₽');
     await bidAdvice.getByText('Как рассчитан ориентир', { exact: true }).click();
