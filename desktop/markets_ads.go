@@ -148,10 +148,24 @@ func adsClient(ep checkEndpoints, clientID, secret string) ozonads.Client {
 	return ozonads.Client{BaseURL: ep.OzonAds, ClientID: clientID, Secret: secret, HTTP: ep.HTTP}
 }
 
+func hasOzonAdsAccount(conns []desktopconfig.Connection, clientID string) bool {
+	return slices.ContainsFunc(conns, func(conn desktopconfig.Connection) bool {
+		return conn.Kind == desktopconfig.ConnOzonAds && conn.Account == clientID
+	})
+}
+
+var (
+	errOzonAdsDuplicate = errors.New("этот Client ID уже подключён. В карточке кабинета нажмите «Заменить ключ»")
+	errOzonAdsKeychain  = errors.New("нет доступа к Связке ключей. Разблокируйте её и повторите")
+)
+
 func (f *folderSettings) addOzonAds(ctx context.Context, ep checkEndpoints, name, clientID, secret string) (connRow, error) {
 	name, clientID, secret = strings.TrimSpace(name), strings.TrimSpace(clientID), strings.TrimSpace(secret)
 	if clientID == "" || secret == "" {
 		return connRow{}, errors.New("нужны Client ID и секрет из Ozon Seller → Настройки → API-ключи")
+	}
+	if hasOzonAdsAccount(f.snapshot().cfg.Connections, clientID) {
+		return connRow{}, errOzonAdsDuplicate
 	}
 	if name == "" {
 		name = "Рекламный кабинет"
@@ -166,10 +180,67 @@ func (f *folderSettings) addOzonAds(ctx context.Context, ep checkEndpoints, name
 	if err := f.tokens.Set(connKeyAccount(conn.ID), secret); err != nil {
 		return connRow{}, fmt.Errorf("секрет не сохранён в Связке ключей: %w", err)
 	}
-	if err := f.updateConfig(func(cfg *desktopconfig.Config) { cfg.Connections = append(cfg.Connections, conn) }); err != nil {
+	if err := f.updateConfigChecked(func(cfg *desktopconfig.Config) error {
+		if hasOzonAdsAccount(cfg.Connections, clientID) {
+			return errOzonAdsDuplicate
+		}
+		cfg.Connections = append(cfg.Connections, conn)
+		return nil
+	}); err != nil {
 		return connRow{}, errors.Join(err, f.tokens.Delete(connKeyAccount(conn.ID)))
 	}
 	return f.ozonAdsConn(conn), nil
+}
+
+func (f *folderSettings) replaceOzonAdsSecret(ctx context.Context, ep checkEndpoints, id, secret string) (connRow, error) {
+	secret = strings.TrimSpace(secret)
+	if secret == "" {
+		return connRow{}, errors.New("введите новый Client secret")
+	}
+	conn, err := findOzonAdsConnection(f.snapshot().cfg, id)
+	if err != nil {
+		return connRow{}, err
+	}
+	account := connKeyAccount(id)
+	previous, err := f.tokens.Get(account)
+	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
+		return connRow{}, errOzonAdsKeychain
+	}
+	if _, err := adsClient(ep, conn.Account, secret).Campaigns(ctx); err != nil {
+		return connRow{}, errors.New(ozonAdsError(err))
+	}
+	if err := f.storeOzonAdsReplacement(ctx, conn, previous, secret); err != nil {
+		return connRow{}, err
+	}
+	current, err := findOzonAdsConnection(f.snapshot().cfg, id)
+	if err != nil {
+		return connRow{}, err
+	}
+	return f.ozonAdsConn(current), nil
+}
+
+func (f *folderSettings) storeOzonAdsReplacement(ctx context.Context, conn desktopconfig.Connection, previous, secret string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	current, err := findOzonAdsConnection(f.cfg, conn.ID)
+	if err != nil {
+		return err
+	}
+	account := connKeyAccount(conn.ID)
+	latest, err := f.tokens.Get(account)
+	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
+		return errOzonAdsKeychain
+	}
+	if current.Account != conn.Account || latest != previous {
+		return errors.New("подключение изменилось при проверке. Откройте замену ключа заново")
+	}
+	if err := f.tokens.Set(account, secret); err != nil {
+		return errors.New("не удалось сохранить ключ в Связке ключей")
+	}
+	return nil
 }
 
 func (f *folderSettings) ozonAdsConn(conn desktopconfig.Connection) connRow {
@@ -182,17 +253,25 @@ func (f *folderSettings) ozonAdsConn(conn desktopconfig.Connection) connRow {
 	case err == nil:
 		r.OK, r.Status = true, "секрет в Связке ключей"
 	case errors.Is(err, keychain.ErrNotFound):
-		r.Status = "нет секрета — подключите кабинет заново"
+		r.Status = "нет секрета — замените ключ"
 	default:
 		r.Status = keychainNote
 	}
 	return r
 }
 
-func (f *folderSettings) ozonAdsConnection(id string) (desktopconfig.Connection, error) {
-	conn, ok := f.snapshot().cfg.Connection(id)
+func findOzonAdsConnection(cfg desktopconfig.Config, id string) (desktopconfig.Connection, error) {
+	conn, ok := cfg.Connection(id)
 	if !ok || conn.Kind != desktopconfig.ConnOzonAds {
 		return desktopconfig.Connection{}, errors.New("рекламный кабинет не найден")
+	}
+	return conn, nil
+}
+
+func (f *folderSettings) ozonAdsConnection(id string) (desktopconfig.Connection, error) {
+	conn, err := findOzonAdsConnection(f.snapshot().cfg, id)
+	if err != nil {
+		return desktopconfig.Connection{}, err
 	}
 	if !conn.Enabled {
 		return desktopconfig.Connection{}, errors.New("рекламный кабинет выключен")
@@ -217,6 +296,13 @@ func (a *App) AddOzonAdsConnection(name, clientID, secret string) (connRow, erro
 	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
 	defer cancel()
 	return a.settings.addOzonAds(ctx, liveEndpoints(), name, clientID, secret)
+}
+
+// ReplaceOzonAdsSecret checks a new secret for the existing Performance account.
+func (a *App) ReplaceOzonAdsSecret(id, secret string) (connRow, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return a.settings.replaceOzonAdsSecret(ctx, liveEndpoints(), id, secret)
 }
 
 // MarketsOzonAdsCampaigns lists CPC campaigns for the selected advertising cabinet.

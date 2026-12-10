@@ -1769,8 +1769,9 @@ async function renderConnections(fresh) {
       ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
+    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
     const acts = r.own
-      ? `${chk}${share}${go}`
+      ? `${chk}${share}${go}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
     const ck = connChecks[r.id];
     const ckLine = ck ? `<p class="mk-cn-last conn-check${ck.busy ? "" : ck.ok ? " ok" : " bad"}" role="status">${ck.busy ? "проверяю…" : (ck.ok ? "✓ " : "✕ ") + esc(ck.note)}</p>` : "";
@@ -1952,6 +1953,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   const cab = e.target.closest("[data-conn-shop]");
   if (cab) { hideTip(); return connShop(cab.dataset.connShop); }
   if (e.target.closest("[data-conn-file]")) { hideTip(); connMarkets("niche"); return void $("#mk-open").click(); }
+  const adsReplace = e.target.closest("[data-conn-ads-replace]");
+  if (adsReplace) {
+    hideTip();
+    if (!$("#conn-ozon-ads button[type=submit]").disabled) showOzonAdsForm(true, { id: adsReplace.dataset.connAdsReplace, name });
+    return;
+  }
   const add = e.target.closest("[data-conn-add]");
   if (add) {
     hideTip();
@@ -2009,10 +2016,12 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (ck) {
     const id = ck.dataset.connCheck;
     hideTip();
-    connChecks[id] = { busy: true };
+    const pending = { busy: true };
+    connChecks[id] = pending;
     renderConnections();
     let r;
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
+    if (connChecks[id] !== pending) return;
     connChecks[id] = r;
     toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
     return renderConnections();
@@ -2113,32 +2122,64 @@ $("#conn-ozon").addEventListener("submit", async (e) => {
   maskConnKeys();
   renderConnections();
 });
-function showOzonAdsForm(open) {
+let adsCredentialEdit = null;
+const adsCredentialForm = $("#conn-ozon-ads"), adsCredentialAdd = $("#conn-add-ozon-ads");
+const adsCredentialSubmit = adsCredentialForm.querySelector("[type=submit]"), adsCredentialCancel = $("#conn-ads-cancel");
+function showOzonAdsForm(open, replacement = null) {
+  if (open && adsCredentialSubmit.disabled) return;
+  const previous = adsCredentialEdit;
+  adsCredentialEdit = replacement;
+  const replacing = !!replacement;
   maskConnKeys();
-  $("#conn-ozon-ads").hidden = !open;
-  $("#conn-add-ozon-ads").setAttribute("aria-expanded", String(open));
-  if (open) focusSoon("#conn-ads-id");
+  adsCredentialForm.reset();
+  adsCredentialForm.hidden = !open;
+  adsCredentialAdd.setAttribute("aria-expanded", String(open && !replacing));
+  for (const input of adsCredentialForm.querySelectorAll("[data-conn-ads-add]")) input.hidden = replacing;
+  $("#conn-ads-id").required = !replacing;
+  const intro = $("#conn-ads-replace-note");
+  intro.hidden = !replacing;
+  intro.textContent = replacing ? `Новый секрет для «${replacement.name}». Выберите тот же аккаунт Performance в Ozon. История и отчёты останутся в этом кабинете.` : "";
+  adsCredentialSubmit.textContent = replacing ? "Проверить и заменить" : "Проверить и добавить";
+  $("#conn-ads-note").textContent = "";
+  if (open) {
+    focusSoon(replacing ? "#conn-ads-secret" : "#conn-ads-id");
+  } else if (settingsOpen() && panel.dataset.view === "conn") {
+    const trigger = previous && $(`[data-conn-ads-replace="${CSS.escape(previous.id)}"]`);
+    (trigger || adsCredentialAdd).focus();
+  }
 }
-$("#conn-add-ozon-ads").addEventListener("click", () => showOzonAdsForm($("#conn-ozon-ads").hidden));
-$("#conn-ozon-ads").addEventListener("submit", async (e) => {
+adsCredentialAdd.addEventListener("click", () => showOzonAdsForm(adsCredentialForm.hidden || !!adsCredentialEdit));
+adsCredentialCancel.addEventListener("click", () => showOzonAdsForm(false));
+$("#conn-ads-secret").addEventListener("input", () => { $("#conn-ads-note").textContent = ""; });
+adsCredentialForm.addEventListener("submit", async (e) => {
   e.preventDefault();
-  const form = e.currentTarget, fields = new FormData(form), note = $("#conn-ads-note");
+  if (adsCredentialSubmit.disabled) return;
+  const fields = new FormData(adsCredentialForm), note = $("#conn-ads-note"), replacement = adsCredentialEdit;
   const app = native();
-  if (!app?.AddOzonAdsConnection) { note.textContent = "Подключения меняются в окне приложения."; return; }
-  const button = form.querySelector("[type=submit]");
-  button.disabled = true;
+  if (!(replacement ? app?.ReplaceOzonAdsSecret : app?.AddOzonAdsConnection)) {
+    note.textContent = "Подключения меняются в окне приложения.";
+    return;
+  }
+  const secretInput = $("#conn-ads-secret"), secretEye = adsCredentialForm.querySelector('[data-eye="conn-ads-secret"]');
+  secretInput.readOnly = true;
+  secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = true;
   maskConnKeys();
   note.textContent = "Проверяю доступ к Ozon…";
   try {
-    const row = await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
-    form.reset();
-    note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
-    toast("Добавлено", ` · «${row.name}»`);
+    const row = replacement
+      ? await app.ReplaceOzonAdsSecret(replacement.id, fields.get("secret"))
+      : await app.AddOzonAdsConnection(fields.get("name"), fields.get("clientID"), fields.get("secret"));
+    if (replacement) delete connChecks[replacement.id];
+    adsCredentialForm.reset();
+    toast(replacement ? "Ключ заменён" : "Добавлено", ` · «${row.name}»`);
     await renderConnections();
+    if (replacement) showOzonAdsForm(false);
+    else note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
   } catch (err) {
     note.textContent = errText(err);
   } finally {
-    button.disabled = false;
+    secretInput.readOnly = false;
+    secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = false;
   }
 });
 $("#conn-add-google").addEventListener("click", () => {
