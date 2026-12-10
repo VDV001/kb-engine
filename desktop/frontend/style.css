@@ -2121,7 +2121,7 @@ body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient
 .sh-unit-site-price { grid-column: 1 / -1; }
 .sh-unit-fields label { flex-direction: column; align-items: stretch; justify-content: space-between; }
 .sh-unit-fields input { box-sizing: border-box; width: 100%; min-width: 0; }
-.sh-unit-source { display: block; margin: -1px 0 9px; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
+.sh-unit-source { display: block; margin: -1px 0 9px; overflow-wrap: anywhere; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
 .sh-unit-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .sh-unit-fields input:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 1px; }
 .sh-unit-metrics { margin-block-start: 10px; overflow-wrap: anywhere; }
