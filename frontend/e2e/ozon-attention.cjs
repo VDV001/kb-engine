@@ -26,6 +26,15 @@ async function scenario(browser, width) {
         loadedAt: '07.12.2026 10:00', snapshotAt: range.loadedAt, counts: {}, hints: {}, problems: [], total: shopValues,
         products: [{ ...shopValues, sku: '202', name: 'Товар из исходного снимка', issues: [] }],
       };
+      const otherRange = { ...range, loadedAt: '2026-12-07T07:01:00Z' };
+      const otherShopSnapshot = {
+        ...shopSnapshot, path: 'other-store', file: 'Другой магазин', loadedAt: '07.12.2026 10:01',
+        snapshotAt: otherRange.loadedAt, total: { ...shopValues, stock: 7 },
+        products: [
+          { ...shopSnapshot.products[0], name: 'Товар другого магазина', stock: 7 },
+          { ...shopSnapshot.products[0], sku: '303', name: 'Товар вне сигнала' },
+        ],
+      };
       let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '' };
       let failTelegramRead = true;
       window.telegramTests = 0;
@@ -51,12 +60,16 @@ async function scenario(browser, width) {
         },
         MarketsOzonAttention: async (store, ads) => {
           window.attentionCalls.push([store, ads]);
+          const otherStore = store === 'other-store';
           return {
             shop: store ? 'ready' : 'missing', ads: ads ? 'ready' : 'missing',
             adsIncomplete: ads ? 1 : 0, shopIncomplete: 0,
             items: [
               ...(ads ? [{ kind: 'cpc_no_orders', sku: '101', campaign: '42', spend: '100.00', window: range }] : []),
-              ...(store ? [{ kind: 'low_stock', sku: '202', stock: 0, ordersPerDay: 2, window: range }] : []),
+              ...(store ? [{
+                kind: 'low_stock', sku: '202', stock: otherStore ? 7 : 0,
+                ordersPerDay: 2, window: otherStore ? otherRange : range,
+              }] : []),
             ],
           };
         },
@@ -68,7 +81,8 @@ async function scenario(browser, width) {
           return [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
         },
         MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
-        MarketsOzonLast: async () => {
+        MarketsOzonLast: async (id) => {
+          if (id === 'other-store') return otherShopSnapshot;
           if (window.deferShopRead) {
             return new Promise(resolve => {
               window.finishShopRead = (found) => {
@@ -262,6 +276,24 @@ async function scenario(browser, width) {
       await new Promise(requestAnimationFrame);
     });
     await expect(page.locator('#mk-err')).toBeHidden();
+
+    await page.evaluate(() => { window.deferShopRead = window.overwriteShopSnapshot = false; });
+    const attentionShopChoice = panel.getByLabel('Кабинет магазина');
+    await attentionShopChoice.selectOption('other-store');
+    const stockSignal = items.filter({ hasText: 'SKU 202' });
+    const openSelectedStock = stockSignal.getByRole('button', { name: 'Открыть товар' });
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+    await openSelectedStock.click();
+    await expect(shopChoice).toHaveValue('other-store');
+    await expect(page.locator('#sh-q')).toHaveValue('202');
+    await expect(page.locator('#sh-table tbody tr')).toHaveCount(1);
+    await expect(page.locator('#sh-card').getByRole('heading', { name: 'Товар другого магазина', exact: true })).toBeVisible();
+    await tab.click();
+    await attentionShopChoice.selectOption('store');
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
+    await openSelectedStock.click();
+    await expect(shopChoice).toHaveValue('store');
+    await expect(shopGrid).toContainText('Товар из исходного снимка');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
