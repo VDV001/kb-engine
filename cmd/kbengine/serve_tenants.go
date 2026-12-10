@@ -282,10 +282,13 @@ const (
 	mailPoll
 	mailFile
 	mailAdd // добавление записи токеном append (#703): корзина как у отправки, но своя
+	mailPushTest
 )
 
 func mailKindOf(r *http.Request) mailKind {
 	switch {
+	case r.Method == http.MethodPost && r.URL.Path == "/api/mail/push/test":
+		return mailPushTest
 	case r.Method == http.MethodGet && r.URL.Path == "/api/mail":
 		return mailPoll
 	case r.URL.Path == "/api/mail/files" || strings.HasPrefix(r.URL.Path, "/api/mail/files/"):
@@ -316,6 +319,8 @@ func (t *tenants) allowMail(k mailKey) (time.Duration, bool) {
 			l = rate.NewLimiter(mailPollRate, mailPollBurst)
 		case mailFile:
 			l = rate.NewLimiter(mailFileRate, mailFileBurst)
+		case mailPushTest:
+			l = rate.NewLimiter(rate.Every(10*time.Second), 1)
 		default:
 			l = rate.NewLimiter(mailSendRate, mailSendBurst)
 		}

@@ -192,10 +192,10 @@ want(!st9.chats.c.step, "a late step after the answer does not show");
 const pv = (o) => s.pushView({ serverOn: true, supported: true, ios: false, standalone: false, permission: "default", subscribed: false, ...o });
 want(pv({}).action === "on", "push off by default offers to turn on");
 want(pv({ subscribed: true, permission: "granted" }).action === "off", "subscribed offers to turn off");
-want(pv({ permission: "denied" }).action === null && /запрещ/.test(pv({ permission: "denied" }).text), "denied: no button, says where to allow");
-want(pv({ supported: false, ios: true }).action === null && /Домой/.test(pv({ supported: false, ios: true }).text), "iPhone in Safari: home screen first");
-want(pv({ supported: false }).action === null && !/Домой/.test(pv({ supported: false }).text), "other browser without push");
-want(pv({ serverOn: false, subscribed: true }).action === null, "server without push: no button even if subscribed");
+want(!pv({ permission: "denied" }).action && /запрещ/.test(pv({ permission: "denied" }).status), "denied: no button, says where to allow");
+want(pv({ supported: false, ios: true }).guide && /Домой/.test(pv({ supported: false, ios: true }).text), "iPhone in Safari: home screen first");
+want(!pv({ supported: false }).action && !/Домой/.test(pv({ supported: false }).text), "other browser without push");
+want(!pv({ serverOn: false, subscribed: true }).action, "server without push: no button even if subscribed");
 
 // 11. Ключ сервера сменился (перепривязка, новый ключ VAPID) — подписка старым
 // ключом мертва, ее надо оформить заново (ревью #643).

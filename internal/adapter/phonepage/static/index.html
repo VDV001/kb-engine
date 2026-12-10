@@ -46,11 +46,19 @@
 <section class="pair" id="unpaired" aria-labelledby="pair-title" hidden>
   <div class="hero"><svg class="mark big" aria-hidden="true"><use href="#dvk"/></svg><span class="wm">dvk</span><span class="sub">DANIIL VDOVIN KNOWLEDGE</span></div>
   <h1 class="pair-title" id="pair-title">Подключите телефон к DVK</h1>
+  <p class="pair-state" id="pair-state" role="status" hidden>kb-сервер отклонил доступ этого телефона. Если вы отвязали его на компьютере, подключите телефон заново.</p>
   <ol class="steps">
     <li>На компьютере откройте DVK: Настройки → Подключения → kb-сервер</li>
     <li>В карточке «Телефоны» нажмите «Подключить телефон»</li>
     <li>Наведите на код камеру телефона: страница откроется и привяжется сама</li>
   </ol>
+  <form id="pair-form" class="pair-form" aria-label="Подключение по ссылке">
+    <label for="pair-link">Ссылка привязки</label>
+    <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" required></span>
+    <p class="muted">Если камера открывает Safari, скопируйте ссылку из QR-кода и вставьте сюда, в DVK с экрана «Домой».</p>
+    <button type="submit" class="btn" id="pair-submit">Подключить по ссылке</button>
+    <p id="pair-form-status" role="status"></p>
+  </form>
   <p class="note">Ключ переписки остается на телефоне и компьютере. Сервер хранит только шифротекст.</p>
 </section>
 
@@ -137,16 +145,29 @@
         </dl>
         <p class="muted">Если компьютер не отвечает, проверьте, что на нем запущен DVK и он подключен к этому же kb-серверу.</p>
         <button type="button" class="btn wide" id="check-link">Проверить связь</button>
+        <div class="muted" id="check-link-status" role="status"></div>
       </div>
-      <div class="card" id="push-card">
-        <span class="eyebrow">Уведомления</span>
-        <p class="muted" id="push-text">Проверяю, умеет ли браузер…</p>
-        <button type="button" class="btn wide" id="push-btn" hidden></button>
-      </div>
-      <div class="card">
-        <span class="eyebrow">На экран «Домой»</span>
-        <p class="muted">iPhone: Поделиться → «На экран Домой». Android: меню ⋮ → «Установить приложение».</p>
-      </div>
+      <section class="card push-card" aria-labelledby="push-title">
+        <div class="push-head">
+          <h2 id="push-title">Уведомления</h2>
+          <span id="push-status" class="push-state">Проверяем…</span>
+        </div>
+        <p class="muted" id="push-text"></p>
+        <details id="push-guide" hidden>
+          <summary>Как открыть DVK с экрана «Домой»</summary>
+          <ol class="steps">
+            <li>В Safari выберите «Поделиться» → «На экран Домой».</li>
+            <li>Включите «Открывать как веб-приложение» и нажмите «Добавить».</li>
+            <li>Откройте DVK с добавленной иконки и разрешите уведомления.</li>
+          </ol>
+        </details>
+        <div class="push-actions">
+          <button type="button" class="btn primary" id="push-test" hidden>Отправить тест</button>
+          <button type="button" class="btn" id="push-btn" hidden></button>
+          <button type="button" class="btn" id="push-refresh">Обновить статус</button>
+        </div>
+        <p id="push-result" role="status"></p>
+      </section>
       <button type="button" class="btn bad wide" id="unpair">Забыть привязку на этом телефоне</button>
       <p class="muted">Отвязать телефон насовсем — в окне DVK: Настройки → Подключения → kb-сервер → «Телефоны».</p>
     </section>

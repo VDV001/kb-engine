@@ -517,16 +517,13 @@ export function unb64(text) {
 // iOS дает push только странице с экрана «Домой» (с 16.4); разрешение браузер
 // спрашивает только по нажатию — поэтому кнопка, а не запрос при открытии.
 export function pushView(o) {
-  if (!o.serverOn) return { text: "На этом kb-сервере уведомления не включены.", action: null };
-  if (!o.supported) {
-    return o.ios && !o.standalone
-      ? { text: "На iPhone уведомления приходят, когда DVK открыт с экрана «Домой».", action: null }
-      : { text: "Этот браузер не умеет уведомления.", action: null };
-  }
-  if (o.permission === "denied") return { text: "Уведомления запрещены в настройках браузера для этого сайта.", action: null };
-  return o.subscribed
-    ? { text: "Включены: компьютер ответил — телефон даст знать.", action: "off" }
-    : { text: "Выключены. Включите, чтобы узнавать об ответе компьютера при закрытой странице.", action: "on" };
+  if (!o.serverOn) return { status: "Сервер отключил push", text: "На этом kb-сервере уведомления не включены." };
+  if (o.ios && !o.standalone) return { status: "DVK открыт в Safari", text: "Для уведомлений откройте DVK с экрана «Домой».", guide: true };
+  if (!o.supported) return { status: "Push недоступен", text: "На этом устройстве не удалось запустить веб-уведомления." };
+  if (o.permission === "denied") return { status: "Доступ запрещён", text: "Разрешите уведомления DVK в настройках телефона, затем обновите статус." };
+  return o.subscribed && o.permission === "granted"
+    ? { status: "Включены", text: "Телефон сообщит, когда компьютер ответит.", action: "off" }
+    : { status: "Выключены", text: "Разрешите DVK присылать уведомления об ответах компьютера.", action: "on" };
 }
 
 // sameKey compares two keys: id ключа привязки или applicationServerKey

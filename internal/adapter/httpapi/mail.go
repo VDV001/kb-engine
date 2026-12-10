@@ -66,6 +66,7 @@ func MailHandler(svc mail.Service, logf func(string, ...any)) http.Handler {
 	mux.HandleFunc("GET /api/mail/push/key", h.with(h.pushKey))
 	mux.HandleFunc("PUT /api/mail/push", h.with(h.subscribe))
 	mux.HandleFunc("DELETE /api/mail/push", h.with(h.unsubscribe))
+	mux.HandleFunc("POST /api/mail/push/test", h.with(h.testPush))
 	mux.HandleFunc("POST /api/mail/notify", h.with(h.notify))
 	mux.HandleFunc("POST /api/mail/files", h.with(h.putFile))
 	mux.HandleFunc("GET /api/mail/files/{file}", h.with(h.getFile))
@@ -325,6 +326,15 @@ func (h mailRoutes) unsubscribe(w http.ResponseWriter, r *http.Request, c mailCa
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h mailRoutes) testPush(w http.ResponseWriter, r *http.Request, c mailCaller) {
+	sent, err := h.svc.TestPush(r.Context(), c.id, c.side, c.phone.Device)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSONStatus(w, http.StatusOK, map[string]bool{"sent": sent})
 }
 
 func (h mailRoutes) notify(w http.ResponseWriter, r *http.Request, c mailCaller) {
