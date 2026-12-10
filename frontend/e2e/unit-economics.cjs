@@ -50,9 +50,14 @@ async function open(browser, width, colorScheme) {
       ],
       MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }],
       MarketsOzonAdsLast: async () => ({
-        campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
-        rows: [{ sku: '11', spend: String(window.unitAdSpend) }],
+        campaign: '42', model: 'CPC', from: window.unitAdFrom || '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
+        rows: [{ sku: window.unitAdSKU || '11', spend: String(window.unitAdSpend), soldUnits: 2, sales: '1500.00' }],
       }),
+      MarketsOzonAdsProfitability: async (rows, sku) => {
+        window.transferredCostRequest = [rows, sku];
+        const result = { outcome: 'recoups', spend: '300.00', sales: '1500.00', contributionBeforeAds: '475.94', profitAfterAds: '175.94' };
+        return { product: result, campaign: result };
+      },
       MarketsOzon: async id => cabinet(id),
       MarketsOzonLast: async id => {
         if (!window.unitDelayRestore) return cabinet(id);
@@ -85,7 +90,7 @@ async function open(browser, width, colorScheme) {
           return { profit: '-125.00', margin: '-12.50', roiUnavailable: 'себестоимость равна нулю',
             breakEvenReason: 'сумма процентных расходов составляет 100% или больше' };
         }
-        return { profit: '390.00', margin: '39.00', roi: '111.43', breakEven: '540.01' };
+        return { profit: '390.00', margin: '39.00', roi: '111.43', breakEven: '540.01', costBeforeAds: '512.03' };
       },
       MarketsUnitEconomicsExcel: async request => {
         window.unitExcelRequests.push(request);
@@ -498,6 +503,72 @@ async function verifyCPCReportRevision(page, width, scheme) {
   console.log(`${width}px/${scheme}: старый ДРР сбрасывается после замены отчета, новый требует явного выбора — OK`);
 }
 
+async function verifyUnitCostTransfer(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    await page.evaluate(() => {
+      window.unitAdSpend = 300;
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async text => { window.transferredCostPrompt = text; },
+      } });
+    });
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
+    const ads = page.getByRole('tab', { name: 'Реклама', exact: true });
+    await shop.click();
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await page.locator('.sh-unit > summary').click();
+    const form = page.locator('form[data-sh-unit]');
+    await expect(form.locator('[name="price"]')).toHaveValue('875,00');
+    await form.getByRole('button', { name: 'Рассчитать', exact: true }).click();
+    await expect(form.locator('output')).toContainText('390,00');
+
+    await ads.click();
+    const region = page.getByRole('region', { name: 'Окупаемость рекламы' });
+    const offer = region.getByRole('button', { name: 'Взять затраты из юнит-экономики' });
+    const cost = region.getByLabel('Затраты без рекламы, ₽ за шт.');
+    await expect(offer).toBeVisible();
+    await expect(region).toContainText('Тестовый кабинет');
+    await expect(cost).toHaveValue('');
+    await cost.fill('222');
+    await expect(cost).toHaveValue('222');
+    await offer.click();
+    await expect(cost).toHaveValue('512,03');
+    await expect(region).toContainText('Из юнит-экономики магазина «Тестовый кабинет»');
+    await region.getByRole('button', { name: 'Рассчитать окупаемость' }).click();
+    await expect(region).toContainText('175,94 ₽');
+    const [rows, sku] = await page.evaluate(() => window.transferredCostRequest);
+    assert.equal(rows[0].costPerUnit, '512,03');
+    assert.equal(sku, '11');
+    await region.getByRole('button', { name: 'Скопировать вопрос для чата' }).click();
+    const prompt = await page.evaluate(() => window.transferredCostPrompt);
+    assert.match(prompt, /Кампания 42.*2026-11-01.*2026-11-07/);
+    assert.match(prompt, /SKU 11/);
+    assert.match(prompt, /512,03 ₽.*Тестовый кабинет/);
+    assert.match(prompt, /175,94 ₽/);
+    if (output) await region.screenshot({ path: join(output, `cpc-unit-cost-transfer-${width}-${scheme}.png`) });
+    await cost.fill('250');
+    await expect(region.getByText('Из юнит-экономики магазина «Тестовый кабинет»')).toBeHidden();
+
+    await shop.click();
+    await page.evaluate(() => { window.unitAdFrom = '2026-11-02'; });
+    await ads.click();
+    await expect(region).toContainText('2026-11-02');
+    await expect(offer).toBeHidden();
+    await expect(cost).toHaveValue('');
+
+    await shop.click();
+    await page.evaluate(() => { window.unitAdFrom = ''; window.unitAdSKU = '22'; });
+    await ads.click();
+    await expect(region).toContainText('SKU 22');
+    await expect(offer).toBeHidden();
+    assert.deepEqual(errors, []);
+    console.log(`${width}px/${scheme}: затраты из выбранного магазина перенесены вручную, чужой SKU и период отклонены — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme) {
   await page.addInitScript(() => {
     window.unitExtraCabinet = true;
@@ -671,7 +742,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, run]) {
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, run]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {
