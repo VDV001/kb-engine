@@ -7593,8 +7593,14 @@ let adsHistorySeq = 0;
 function adsRenderReport(report) {
   adsReport = report;
   ++adsReportRevision;
-  adsProfitCosts.clear();
-  adsProfitModelCosts.clear();
+  if (report) {
+    const snapshot = JSON.stringify([$("#ads-cab").value, report.campaign, report.model, report.from, report.to, report.loadedAt]);
+    if (snapshot !== adsProfitSnapshot) {
+      adsProfitSnapshot = snapshot;
+      adsProfitCosts.clear();
+      adsProfitModelCosts.clear();
+    }
+  }
   adsProfitOptions([]);
   const summary = $("#ads-summary");
   summary.hidden = !report;
@@ -7747,7 +7753,7 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
 // ponytail: затраты действуют для открытого отчета. Для сохранения нужна явная
 // связь кабинетов и версионирование периода затрат.
 const adsProfitCosts = new Map(), adsProfitModelCosts = new Map();
-let adsProfitSeq = 0, adsProfitPrompt = "";
+let adsProfitSeq = 0, adsProfitPrompt = "", adsProfitSnapshot = "";
 
 function adsProfitOptions(rows) {
   const section = $("#ads-profitability"), select = $("#ads-profit-sku"), previous = select.value;
@@ -7785,7 +7791,7 @@ function adsProfitUnitOffer(row) {
   const key = JSON.stringify([shop.path, product.sku, product.article]);
   if (form.dataset.shUnit !== key) return null;
   const state = shUnitScenarios.get(key);
-  const answer = state && shUnitFormAnswer(form, product, state);
+  const answer = state && shUnitFormAnswer(form, product, state, { ignoreAdvertising: true });
   if (!answer?.calculated || !answer.costBeforeAds || !shop.file) return null;
   return { value: shUnitDecimal(answer.costBeforeAds), shop: shop.file, price: answer.fields.price };
 }
@@ -9495,12 +9501,13 @@ function shUnitPeriodBlocked() {
   return sh.loading || !!sh.periodState;
 }
 
-function shUnitCurrentAnswer(state, fields, product, sources) {
+function shUnitCurrentAnswer(state, fields, product, sources, { ignoreAdvertising = false } = {}) {
   if (shUnitPeriodBlocked()) return null;
   const answer = state.answer;
   if (!answer) return null;
   return Object.keys(product).every((name) => product[name] === answer.product[name]) &&
-    shUnitFields.every(([name]) => answer.fields[name] === (fields[name] ?? "") && answer.sources[name] === sources[name])
+    shUnitFields.every(([name]) => (ignoreAdvertising && name === "advertising") ||
+      (answer.fields[name] === (fields[name] ?? "") && answer.sources[name] === sources[name]))
     ? answer : null;
 }
 
@@ -9508,9 +9515,9 @@ function shUnitCanExport(state, answer) {
   return !!(native()?.MarketsUnitEconomicsExcel && answer?.calculated && answer.product.sku.trim() && !state.exporting);
 }
 
-function shUnitFormAnswer(form, p, state) {
+function shUnitFormAnswer(form, p, state, options) {
   const { sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
-  return shUnitCurrentAnswer(state, Object.fromEntries(new FormData(form)), shUnitProduct(p), sources);
+  return shUnitCurrentAnswer(state, Object.fromEntries(new FormData(form)), shUnitProduct(p), sources, options);
 }
 
 function shUnitPaintAnswer(form, p, state) {
