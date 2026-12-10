@@ -21,6 +21,30 @@ async function scenario(browser, width, wire) {
   const context = await browser.newContext({ viewport: { width, height: 860 }, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
   try {
     const page = await context.newPage();
+    await page.addInitScript(() => {
+      let permission = 'default', subscription = null;
+      Object.defineProperty(navigator, 'userAgent', { value: 'Synthetic iPhone' });
+      Object.defineProperty(navigator, 'standalone', { value: false, writable: true });
+      Object.defineProperty(window, 'Notification', { value: {
+        get permission() { return permission; },
+        async requestPermission() { return (permission = 'granted'); },
+      } });
+      const registration = { active: {}, pushManager: {
+        async getSubscription() { return subscription; },
+        async subscribe(options) {
+          subscription = {
+            options,
+            toJSON: () => ({ endpoint: 'https://web.push.apple.com/synthetic', keys: { p256dh: 'test', auth: 'test' } }),
+            async unsubscribe() { subscription = null; return true; },
+          };
+          return subscription;
+        },
+      } };
+      Object.defineProperty(navigator, 'serviceWorker', { value: {
+        async register() { return registration; },
+        ready: Promise.resolve(registration),
+      } });
+    });
     const key = await wire.importKey(keyText);
     const wrongKey = await wire.importKey(Buffer.alloc(32, 21).toString('base64url'));
     const deskSender = new Uint8Array(8).fill(3);
@@ -28,6 +52,8 @@ async function scenario(browser, width, wire) {
     const errors = [];
     const questions = [];
     const linkChecks = [];
+    let allowedPhoneToken = token;
+    let pushSubscribed = false, pushTests = 0;
     page.on('pageerror', err => errors.push(err.message));
 
     async function deskMessage(chat, payload, sealWith = key) {
@@ -47,7 +73,23 @@ async function scenario(browser, width, wire) {
         return route.fulfill({ path: asset });
       }
       if (!url.pathname.startsWith('/api/mail')) return route.fulfill({ status: 404 });
-      assert.equal(await req.headerValue('X-KB-Token'), token);
+      const phoneToken = await req.headerValue('X-KB-Token');
+      assert.ok(phoneToken === token || phoneToken === 'synthetic-replacement-token');
+      if (phoneToken !== allowedPhoneToken) return route.fulfill({ status: 401 });
+      if (url.pathname === '/api/mail/push/key') return route.fulfill({ json: { key: 'BAECAw' } });
+      if (url.pathname === '/api/mail/push' && req.method() === 'PUT') {
+        pushSubscribed = req.postDataJSON().endpoint === 'https://web.push.apple.com/synthetic';
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname === '/api/mail/push' && req.method() === 'DELETE') {
+        pushSubscribed = false;
+        return route.fulfill({ status: 204 });
+      }
+      if (url.pathname === '/api/mail/push/test') {
+        assert.equal(req.method(), 'POST');
+        pushTests++;
+        return route.fulfill({ json: { sent: pushSubscribed } });
+      }
       if (req.method() === 'GET' && url.pathname === '/api/mail') {
         return route.fulfill({ json: { first: rows[0]?.seq ?? 0, more: false, messages: rows.filter(row => row.seq > Number(url.searchParams.get('after'))) } });
       }
@@ -251,9 +293,54 @@ async function scenario(browser, width, wire) {
     await page.clock.fastForward(30_000);
     await expect(linkStatus).toHaveText('Компьютер не ответил за 30 секунд. Проверьте, открыт ли DVK.');
     await expect(checkLink).toBeEnabled();
+    const push = page.getByRole('region', { name: 'Уведомления' });
+    const pushStatus = push.locator('#push-status');
+    await expect(pushStatus).toHaveText('DVK открыт в Safari');
+    await expect(push.getByText('Как открыть DVK с экрана «Домой»')).toBeVisible();
+    await expect(push.getByRole('button', { name: 'Отправить тест' })).toBeHidden();
+    await page.evaluate(() => { navigator.standalone = true; });
+    await push.getByRole('button', { name: 'Обновить статус' }).click();
+    await expect(pushStatus).toHaveText('Выключены');
+    await push.getByRole('button', { name: 'Включить уведомления' }).click();
+    await expect(pushStatus).toHaveText('Включены');
+    assert.equal(await push.evaluate(node => node.scrollWidth - node.clientWidth), 0);
+    if (screenshots) await push.screenshot({ path: join(screenshots, `phone-notifications-${width}.png`) });
+    await push.getByRole('button', { name: 'Отправить тест' }).click();
+    await expect(push.getByRole('status')).toContainText('Тест отправлен');
+    assert.equal(pushTests, 1);
+    await push.getByRole('button', { name: 'Выключить', exact: true }).click();
+    await expect(pushStatus).toHaveText('Выключены');
+    assert.equal(pushSubscribed, false);
+
+    const pairing = page.getByRole('heading', { name: 'Подключите телефон к DVK' });
+    const linkField = page.getByLabel('Ссылка привязки');
+    const submitPairLink = page.getByRole('button', { name: 'Подключить по ссылке' });
+    allowedPhoneToken = '';
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(pairing).toBeVisible();
+    await expect(page.locator('#shell')).toBeHidden();
+    await expect(page.locator('#pair-state')).toContainText('kb-сервер отклонил доступ');
+    allowedPhoneToken = token;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(pairing).toBeHidden();
+    if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
+    await expect(chatRow).toBeVisible();
+
+    allowedPhoneToken = 'synthetic-replacement-token';
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(pairing).toBeVisible();
+    await linkField.fill('https://other.dvk.test/m/#pair=' + allowedPhoneToken + '.' + keyText);
+    await submitPairLink.click();
+    await expect(page.locator('#pair-form-status')).toContainText('другого kb-сервера');
+    await expect(pairing).toBeVisible();
+    await linkField.fill(home + '#pair=' + allowedPhoneToken + '.' + keyText);
+    await submitPairLink.click();
+    await expect(pairing).toBeHidden();
+    await expect(linkField).toHaveValue('');
+    await expect(page).toHaveURL(home);
     assert.equal(questions.length, 2);
     assert.deepEqual(errors, []);
-    console.log(`DVK phone ${width}px: pairing, encrypted chat and connection check — OK`);
+    console.log(`DVK phone ${width}px: chat, connection check, push settings, denied access and in-app pairing — OK`);
   } finally {
     await context.close();
   }

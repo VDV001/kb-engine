@@ -47,9 +47,10 @@ self.addEventListener("fetch", (e) => {
 // переписку сервер не видит. Уведомление показывается на каждый push — Safari
 // отзывает подписку у страницы, которая получает push молча.
 self.addEventListener("push", (e) => {
+  const test = e.data?.text() === '{"kind":"test"}';
   e.waitUntil(self.registration.showNotification("DVK", {
-    body: "Компьютер ответил",
-    tag: "dvk-answer", // новое заменяет прежнее, а не копится стопкой
+    body: test ? "Проверка уведомлений DVK" : "Компьютер ответил",
+    tag: test ? "dvk-test" : "dvk-answer", // новое заменяет прежнее, а не копится стопкой
     renotify: true,
     icon: "icon-192.png",
   }));

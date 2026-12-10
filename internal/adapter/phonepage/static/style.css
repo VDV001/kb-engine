@@ -108,6 +108,23 @@ button { font: inherit; color: inherit; }
 .steps li::before { content: counter(s); width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid var(--z-rule-2); border-radius: 50%; font-size: 11px; color: var(--z-muted); }
 .note { font-size: 12px; color: var(--z-faint); text-align: center; margin: 0; }
 
+/* Состояние доступа и действия уведомлений на телефоне */
+.pair-state { margin: 0; padding: 10px 12px; border: 1px dashed var(--z-warn); border-radius: var(--z-radius); color: var(--z-warn); }
+.pair-form { display: grid; gap: 8px; }
+.pair-form p, .push-card p { margin: 0; }
+#pair-form-status { color: var(--z-bad); }
+#pair-form-status:empty, #push-text:empty, #push-result:empty { display: none; }
+.push-card { display: grid; gap: 12px; }
+.push-head, .push-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.push-head { justify-content: space-between; }
+#push-test { flex-basis: 100%; }
+.push-head h2 { margin: 0; font-size: 1rem; }
+.push-state { border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 2px 8px; color: var(--z-muted); font-size: 12px; }
+.push-state[data-state="on"], #push-result { color: var(--z-ok); }
+#push-result[data-error] { color: var(--z-bad); }
+#push-guide summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--z-accent-hi); }
+#push-guide .steps { margin-top: 6px; }
+
 /* каркас: телефон — один экран, side или main */
 .shell { height: 100%; display: flex; }
 .side, .main { flex: 1; min-width: 0; height: 100%; display: flex; flex-direction: column; }

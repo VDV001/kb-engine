@@ -275,6 +275,33 @@ func (s Service) UnsubscribePush(ctx context.Context, id domain.UserID, side dom
 	return s.Subs.ClearPush(ctx, id, device)
 }
 
+// TestPush sends a test notification only to the authenticated phone.
+func (s Service) TestPush(parent context.Context, id domain.UserID, side domain.MailSide, device string) (bool, error) {
+	if side != domain.MailPhone {
+		return false, domain.ErrMailPhoneOnly
+	}
+	if s.Push == nil {
+		return false, domain.ErrPushOff
+	}
+	ctx, cancel := context.WithTimeout(parent, NotifyTimeout)
+	defer cancel()
+	pushes, err := s.Subs.Pushes(ctx, id)
+	if err != nil {
+		return false, err
+	}
+	for _, push := range pushes {
+		if push.Device != device {
+			continue
+		}
+		err := s.Push.Send(ctx, push.Sub, []byte(`{"kind":"test"}`))
+		if errors.Is(err, domain.ErrPushGone) {
+			return false, s.dropPush(parent, push.Sub.Endpoint())
+		}
+		return err == nil, err
+	}
+	return false, nil
+}
+
 // Notify tells the phones the desk answered and returns how many got it.
 // Рассылка идет в запросе окна, а не после ответа: в Serverless Container
 // горутина после ответа замерзает. Срок — ctx вызывающего.

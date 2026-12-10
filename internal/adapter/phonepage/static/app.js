@@ -53,6 +53,7 @@ let st = null; // { pair, sender, counter, after, seen, chats, outbox, lastDesk,
 const ui = { tab: "list", view: "", chat: "", kind: "", memEdit: "", memDraft: null }; // view: chat | doc | desk | ""
 let timer = 0;
 let linkCheck = null;
+let pairingRejected = false;
 
 const currentPair = (state, stored) => stored?.pair?.token === state.pair.token && sameKey(stored.pair.keyId, state.pair.keyId);
 const sameItem = (a, b) => a?.chat === b.chat && (b.counter ? a.counter === b.counter : a.sealed === b.sealed);
@@ -81,21 +82,52 @@ async function persist(pairing = false) {
 
 // pairFromFragment takes «#pair=<токен>.<ключ>» and wipes it from the address and history.
 async function pairFromFragment() {
-  const m = /^#pair=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(location.hash);
-  if (!m) return false;
+  const match = pairCode(location.hash);
+  if (!match) return false;
   history.replaceState(null, "", location.pathname); // ключ не остается в адресе и истории
-  const k = await importKey(m[2]);
+  return applyPairing(match);
+}
+
+function pairCode(hash) {
+  return /^#pair=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(hash);
+}
+
+async function applyPairing(match) {
+  const k = await importKey(match[2]);
   const prev = await load("state");
   // Ссылку с чужим ключом может прислать кто угодно: без «да» привязка прежняя.
   if (rebinds(prev, k.keyId) && !confirm("Привязать телефон к другому компьютеру? Дальше вопросы и поиск уйдут туда, а не на компьютер, к которому телефон привязан сейчас.")) {
     note("Привязка не изменилась.", false);
     return false;
   }
-  st = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: m[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
+  st = repair(prev && { ...prev, counter: BigInt(prev.counter || "0") }, { token: match[1], key: k.key, keyId: k.keyId }, crypto.getRandomValues(new Uint8Array(8)));
   await persist(true);
-  note("Телефон привязан. Задачи выполнит компьютер с открытым окном DVK.", false);
+  pairingRejected = false;
   return true;
 }
+
+$("pair-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const field = $("pair-link"), status = $("pair-form-status"), button = $("pair-submit");
+  status.textContent = "";
+  button.disabled = true;
+  try {
+    let url;
+    try { url = new URL(field.value.trim()); }
+    catch { throw new Error("Вставьте полную ссылку из QR-кода."); }
+    if (url.origin !== location.origin || url.pathname !== location.pathname || url.username || url.password) {
+      throw new Error("Это ссылка другого kb-сервера. Откройте DVK на нужном сервере и попробуйте снова.");
+    }
+    const match = pairCode(url.hash);
+    if (!match) throw new Error("В ссылке нет кода привязки. Скопируйте ссылку из нового QR-кода.");
+    field.value = "";
+    if (await applyPairing(match)) { show(true); poll(); pushSync(); }
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
 
 async function boot() {
   try {
@@ -117,9 +149,8 @@ async function boot() {
 
 // --- уведомления (#622) ------------------------------------------------------
 
-const pushSupported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const swReady = "serviceWorker" in navigator
   ? navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
     .then(() => navigator.serviceWorker.ready)
@@ -151,48 +182,92 @@ async function pushSync() {
   let view;
   try {
     const key = await serverPushKey(), serverOn = key !== "";
-    const reg = pushSupported && serverOn ? await swReady : null;
-    let sub = reg?.active ? await reg.pushManager.getSubscription() : null;
-    // Подписка другим ключом (перепривязка, новый ключ сервера) мертва: сервисы
-    // push отклоняют ее молча. Снимаем — карточка предложит включить заново.
+    const reg = serverOn && "Notification" in window ? await swReady : null;
+    const supported = !!reg?.pushManager && "Notification" in window;
+    let sub = supported && reg.active ? await reg.pushManager.getSubscription() : null;
     if (sub && !sameKey(sub.options.applicationServerKey, unb64url(key))) {
       await sub.unsubscribe();
       sub = null;
     }
     if (sub && Notification.permission === "granted") await putSubscription(sub);
-    view = pushView({ serverOn, supported: pushSupported, ios: isIOS, standalone, permission: pushSupported ? Notification.permission : "default", subscribed: !!sub });
-  } catch (e) {
-    view = { text: "Не удалось узнать: " + e.message, action: null };
+    view = pushView({ serverOn, supported, ios: isIOS, standalone: standalone(), permission: supported ? Notification.permission : "default", subscribed: !!sub });
+  } catch {
+    view = { status: "Статус недоступен", text: "Проверьте связь с kb-сервером и обновите статус." };
   }
+  const btn = $("push-btn"), enabled = view.action === "off";
+  $("push-status").textContent = view.status;
+  $("push-status").dataset.state = enabled ? "on" : "";
   $("push-text").textContent = view.text;
-  $("push-btn").hidden = !view.action;
-  $("push-btn").dataset.action = view.action || "";
-  $("push-btn").textContent = view.action === "off" ? "Выключить уведомления" : "Включить уведомления";
-  $("push-btn").className = "btn wide" + (view.action === "on" ? " primary" : "");
+  $("push-guide").hidden = !view.guide;
+  btn.hidden = !view.action;
+  btn.dataset.action = view.action || "";
+  btn.textContent = enabled ? "Выключить" : "Включить уведомления";
+  btn.className = enabled ? "btn" : "btn primary";
+  $("push-test").hidden = !enabled;
 }
 
-// Разрешение браузер спрашивает только по нажатию — iOS иначе отказывает молча.
+function pushResult(text, error = false) {
+  const result = $("push-result");
+  result.textContent = text;
+  result.toggleAttribute("data-error", error);
+}
+
 $("push-btn").addEventListener("click", async () => {
   const btn = $("push-btn");
   btn.disabled = true;
+  pushResult("");
   try {
+    const enabling = btn.dataset.action === "on";
+    // На iOS запрос разрешения должен начаться до первого ожидания в обработчике.
+    if (enabling && (await Notification.requestPermission()) !== "granted") {
+      throw new Error("Разрешение не выдано. Проверьте настройки уведомлений телефона.");
+    }
     const reg = await swReady;
-    if (!reg?.active) throw new Error("Служба уведомлений пока не запущена.");
-    if (btn.dataset.action === "on") {
-      if ((await Notification.requestPermission()) !== "granted") throw new Error("разрешение не дано");
+    if (!reg?.active) throw new Error("Модуль уведомлений ещё запускается. Попробуйте снова.");
+    if (enabling) {
       const sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: unb64url(await serverPushKey()) });
       await putSubscription(sub);
-      note("Уведомления включены", false);
+      pushResult("Отправьте тест, чтобы проверить доставку.");
     } else {
       await (await reg.pushManager.getSubscription())?.unsubscribe();
-      await api(API + "/push", { method: "DELETE" });
-      note("Уведомления выключены", false);
+      const response = await api(API + "/push", { method: "DELETE" });
+      if (!response.ok) throw new Error("Сервер не подтвердил отключение. Обновите статус и попробуйте снова.");
+      pushResult("Уведомления выключены.");
     }
-  } catch (e) {
-    note("Уведомления: " + e.message);
+  } catch (error) {
+    pushResult(error.message, true);
+  } finally {
+    await pushSync();
+    btn.disabled = false;
   }
-  btn.disabled = false;
-  pushSync();
+});
+
+$("push-refresh").addEventListener("click", async () => {
+  const btn = $("push-refresh");
+  btn.disabled = true;
+  pushResult("");
+  pushKey = null;
+  try { await pushSync(); }
+  finally { btn.disabled = false; }
+});
+
+$("push-test").addEventListener("click", async () => {
+  const btn = $("push-test");
+  btn.disabled = true;
+  pushResult("Отправляем тест на этот телефон…");
+  try {
+    const response = await api(API + "/push/test", { method: "POST" });
+    if (response.status === 429) throw new Error("Подождите несколько секунд перед повторным тестом.");
+    if (response.status === 404) throw new Error("Этот kb-сервер ещё не поддерживает проверку уведомлений.");
+    if (!response.ok) throw new Error("Сервер не смог отправить тест. Попробуйте ещё раз.");
+    const { sent } = await response.json();
+    if (!sent) throw new Error("Подписка устарела или отсутствует. Выключите уведомления и включите снова.");
+    pushResult("Тест отправлен. Проверьте, появилось ли уведомление «Проверка уведомлений DVK».");
+  } catch (error) {
+    pushResult(error.message, true);
+  } finally {
+    btn.disabled = false;
+  }
 });
 
 // --- экраны -----------------------------------------------------------------
@@ -201,9 +276,11 @@ $("push-btn").addEventListener("click", async () => {
 function show(follow) {
   if (ui.view === "chat" && !st?.chats[ui.chat]) ui.view = ""; // чат удалили в окне (#649)
   $("chat-rename").hidden = $("chat-delete").hidden = ui.view !== "chat";
-  $("unpaired").hidden = !!st;
-  $("shell").hidden = !st;
-  if (!st) return;
+  const paired = !!st && !pairingRejected;
+  $("unpaired").hidden = paired;
+  $("pair-state").hidden = !pairingRejected;
+  $("shell").hidden = !paired;
+  if (!paired) return;
   const chat = ui.view === "chat" ? st.chats[ui.chat] : null;
   if (ui.view === "chat" && !chat) ui.view = "";
   // Телефон — один экран: список или содержимое; планшет — оба (style.css).
@@ -749,7 +826,7 @@ const poll = single(async () => {
   if (!state || !navigator.onLine) { show(false); return; }
   let wait = POLL_MS, changed = false;
   try {
-    await flush();
+    if (!pairingRejected) await flush();
     for (let more = true; more && st === state;) {
       const r = await api(API + "?after=" + state.after);
       if (st !== state) return;
@@ -759,6 +836,10 @@ const poll = single(async () => {
       if (!r.ok) throw new Error("kb-сервер ответил " + r.status);
       const page = await r.json();
       if (st !== state) return;
+      if (pairingRejected) {
+        pairingRejected = false;
+        pushSync();
+      }
       if ($("note").hasAttribute("data-network")) note("");
       if (historyGap(state.after, page.first)) {
         const gap = await confirmHistoryGap(state, page.first);
@@ -787,8 +868,11 @@ const poll = single(async () => {
   } catch (e) {
     if (st !== state) return;
     if (e.unauth) {
-      wait = UNAUTH_MS; // ключ и история целы: отвязали — привяжите заново, сбой — пройдет сам
-      note("kb-сервер не пускает телефон. Если его отвязали в окне DVK — привяжите заново; иначе повторим через минуту.");
+      wait = UNAUTH_MS;
+      // 401 может быть временным. Скрываем переписку, сохраняя локальную историю до восстановления доступа.
+      pairingRejected = true;
+      finishLinkCheck("");
+      note("");
     } else {
       note("Нет связи с kb-сервером: " + e.message + ". Повторим через 10 с.", true, true);
     }

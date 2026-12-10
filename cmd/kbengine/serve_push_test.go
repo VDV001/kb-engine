@@ -119,6 +119,35 @@ func TestMailPush(t *testing.T) {
 	}
 }
 
+func TestMailPushTestIsDeviceScopedAndLimited(t *testing.T) {
+	const path = "/api/mail/push/test"
+	const first, second = "https://web.push.apple.com/first", "https://fcm.googleapis.com/fcm/send/second"
+	rec := &pushRecorder{}
+	f := newPushTenants(t, rec)
+	_, one := addPhone(t, f, f.tokA)
+	_, two := addPhone(t, f, f.tokA)
+	for phone, endpoint := range map[string]string{one: first, two: second} {
+		r := do(f.h, http.MethodPut, "/api/mail/push", subscription(t, endpoint), phone)
+		if r.Code != http.StatusNoContent {
+			t.Fatalf("subscribe: %d %s", r.Code, r.Body.String())
+		}
+	}
+	if r := do(f.h, http.MethodPost, path, "", f.tokA); r.Code != http.StatusForbidden {
+		t.Fatalf("desk test: %d", r.Code)
+	}
+	r := do(f.h, http.MethodPost, path, "", one)
+	if r.Code != http.StatusOK || !strings.Contains(r.Body.String(), `"sent":true`) {
+		t.Fatalf("phone test: %d %s", r.Code, r.Body.String())
+	}
+	r = do(f.h, http.MethodPost, path, "", one)
+	if r.Code != http.StatusTooManyRequests || r.Header().Get("Retry-After") == "" {
+		t.Fatalf("retry was not limited: %d %s", r.Code, r.Body.String())
+	}
+	if len(rec.reqs) != 1 || rec.reqs[0].URL.String() != first {
+		t.Fatalf("expected one notification for the requesting phone, got %d", len(rec.reqs))
+	}
+}
+
 // Сервис push забыл подписку (410) — сервер ее стирает и больше туда не ходит.
 func TestMailPushGone(t *testing.T) {
 	rec := &pushRecorder{code: http.StatusGone}

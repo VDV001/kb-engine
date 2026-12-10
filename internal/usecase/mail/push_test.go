@@ -117,6 +117,33 @@ func TestSubscribePush(t *testing.T) {
 	}
 }
 
+func TestTestPush(t *testing.T) {
+	const iphone, android = "https://web.push.apple.com/test", "https://fcm.googleapis.com/fcm/send/test"
+	subs := &fakeSubs{subs: map[string]domain.PushSubscription{"iphone": sub(t, iphone), "android": sub(t, android)}}
+	push := &fakePusher{}
+	svc := mail.Service{Subs: subs, Push: push}
+	ctx := t.Context()
+	if _, err := svc.TestPush(ctx, who, domain.MailDesk, "iphone"); !errors.Is(err, domain.ErrMailPhoneOnly) {
+		t.Fatalf("desk can trigger a test push: %v", err)
+	}
+	if sent, err := svc.TestPush(ctx, who, domain.MailPhone, "missing"); err != nil || sent {
+		t.Fatalf("unknown phone: sent=%v, err=%v", sent, err)
+	}
+	if sent, err := svc.TestPush(ctx, who, domain.MailPhone, "iphone"); err != nil || !sent {
+		t.Fatalf("registered phone: sent=%v, err=%v", sent, err)
+	}
+	if !slices.Equal(push.sent, []string{iphone}) || string(push.payloads[0]) != `{"kind":"test"}` {
+		t.Fatalf("wrong recipient or payload: %v, %q", push.sent, push.payloads)
+	}
+	push.fail = map[string]error{iphone: domain.ErrPushGone}
+	if sent, err := svc.TestPush(ctx, who, domain.MailPhone, "iphone"); err != nil || sent {
+		t.Fatalf("expired subscription: sent=%v, err=%v", sent, err)
+	}
+	if _, remains := subs.subs["iphone"]; remains || len(subs.subs) != 1 {
+		t.Fatal("expired subscription was not removed independently")
+	}
+}
+
 func TestNotify(t *testing.T) {
 	const a, b, c = "https://fcm.googleapis.com/fcm/send/a", "https://web.push.apple.com/b", "https://updates.push.services.mozilla.com/wpush/v2/c"
 	subs := &fakeSubs{subs: map[string]domain.PushSubscription{"p-a": sub(t, a), "p-b": sub(t, b), "p-c": sub(t, c)}}

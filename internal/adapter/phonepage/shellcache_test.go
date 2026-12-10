@@ -47,8 +47,9 @@ let claimed = false;
 let online = true;
 let assetVersion = "earlier-deployment";
 const fetched = [];
+const notifications = [];
 const self = {
-  registration: { scope },
+  registration: { scope, showNotification: async (title, options) => notifications.push({ title, ...options }) },
   clients: { claim() { claimed = true; } },
   addEventListener(name, fn) { listeners.set(name, fn); },
   skipWaiting() { skipped = true; },
@@ -112,6 +113,14 @@ assert.equal(route(scope + "../api/mail/files", { method: "POST" }), undefined);
 assert.equal(route(scope + "app.js", { headers: { "X-KB-Token": "synthetic-token" } }), undefined);
 assert.equal(route(scope + "app.js?other=1"), undefined);
 assert.equal(route("https://other.example/prefix/m/app.js"), undefined);
+for (const kind of ["test", "answer"]) {
+  let task;
+  listeners.get("push")({ data: { text: () => JSON.stringify({ kind }) }, waitUntil(result) { task = result; } });
+  await task;
+}
+assert.deepEqual(notifications.map(({ body, tag }) => [body, tag]), [
+  ["Проверка уведомлений DVK", "dvk-test"], ["Компьютер ответил", "dvk-answer"],
+]);
 `
 
 func TestOfflineShellWorker(t *testing.T) {
