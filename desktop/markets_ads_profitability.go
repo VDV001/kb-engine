@@ -90,10 +90,9 @@ func (a *App) MarketsOzonAdsProfitability(rows []adsProfitabilityInput, selected
 }
 
 func bidAdviceView(profit domain.CPCProfitResult, row adsProfitabilityInput) adsBidAdviceView {
-	current, _ := adsProfitabilityMoney(row.CurrentBid) // A malformed snapshot is unavailable.
-	advice := domain.RecommendCPCBid(profit, row.Clicks, current)
+	advice := domain.RecommendCPCBid(profit, row.Clicks, row.CurrentBid)
 	view := adsBidAdviceView{
-		Action: advice.Action, Current: formatOptionalMoney(current),
+		Action: advice.Action, Current: advice.Current,
 		MinClicks: domain.CPCBidMinClicks, MinUnits: domain.CPCBidMinUnits,
 		LowerPct: domain.CPCBidLowerPct, UpperPct: domain.CPCBidUpperPct,
 	}
