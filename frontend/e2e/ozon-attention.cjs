@@ -338,6 +338,9 @@ async function scenario(browser, width) {
     await openSelectedStock.click();
     await expect(shopChoice).toHaveValue('other-store');
     await expect(shopGrid).toContainText('Товар другого магазина');
+    await tab.click();
+    await expect(attentionShopChoice).toHaveValue('store');
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
     await page.evaluate(() => window.openPhoneSummaries());
     await expect(stockSignal).toContainText('Остаток 7 шт.');
     await page.evaluate(() => window.offerSecondPhoneSummary());
@@ -347,6 +350,25 @@ async function scenario(browser, width) {
     await nextSummary.click();
     await expect(stockSignal).toContainText('Остаток 0 шт.');
     await expect(nextSummary).toBeHidden();
+
+    await attentionShopChoice.selectOption('other-store');
+    await adsChoice.selectOption('');
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+    await page.reload();
+    await page.evaluate(() => { window.addOtherStore = true; });
+    if (!await markets.isVisible()) await page.locator('.hdr-more-btn').click();
+    await markets.click();
+    await tab.click();
+    await expect(attentionShopChoice).toHaveValue('other-store');
+    await expect(adsChoice).toHaveValue('');
+    await expect(stockSignal).toContainText('Остаток 7 шт.');
+
+    await page.evaluate(() => { window.addOtherStore = false; window.attentionCalls = []; });
+    await tab.click();
+    await expect(attentionShopChoice).toHaveValue('');
+    await expect(adsChoice).toHaveValue('');
+    await expect(status).toContainText('Выберите подключённый кабинет');
+    assert.deepEqual(await page.evaluate(() => window.attentionCalls), []);
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
