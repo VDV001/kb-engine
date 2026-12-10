@@ -210,7 +210,7 @@ func parseReportMoney(row *Row, cells []string, cols map[string]int) error {
 		if err != nil {
 			return err
 		}
-	} else if (row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0) || (row.ModelOrders != nil && *row.ModelOrders > 0) {
+	} else if row.HasModelAttribution() {
 		// Where the report exposes a separate model count, the direct sales
 		// amount cannot be used as the total for the combined units.
 		sales = nil

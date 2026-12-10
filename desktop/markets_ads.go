@@ -300,9 +300,7 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 				Spend:     row.Spend.String(),
 				ActualDRR: row.ReportedDRR, OverallDRR: row.OverallDRR,
 				CurrentBid: bids.Current[row.SKU], CompetitiveBid: bids.Competitive[row.SKU]}
-			product.ModelAttributed = row.ModelSales != nil && !row.ModelSales.IsZero() ||
-				row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 ||
-				row.ModelOrders != nil && *row.ModelOrders > 0
+			product.ModelAttributed = row.HasModelAttribution()
 			if product.ModelAttributed {
 				product.ModelSoldUnits = row.ModelSoldUnits
 			}
