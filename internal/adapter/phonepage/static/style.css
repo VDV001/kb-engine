@@ -19,7 +19,17 @@
   --z-radius: 3px;
   --sp-all: linear-gradient(90deg, var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6));
   --sp-cool: linear-gradient(100deg, var(--z-sp4), var(--z-sp5), var(--z-sp6));
-  --top: 52px;
+  --phone-gradient-colors: var(--z-sp4), var(--z-sp5), var(--z-sp6);
+  --phone-gradient-start: var(--z-sp4);
+  --top: 52px; --appearance-scrim: #0b0b0c99;
+}
+:root[data-phone-palette="warm"] {
+  --phone-gradient-colors: var(--z-sp1), var(--z-sp2), var(--z-sp3);
+  --phone-gradient-start: var(--z-sp2);
+}
+:root[data-phone-palette="spectrum"] {
+  --phone-gradient-colors: var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6);
+  --phone-gradient-start: var(--z-sp4);
 }
 /* Тема: как в системе или явно — кнопка в шапке ставит data-theme на <html>,
    как в окне на Маке (решение владельца 16.11: обе темы и на телефоне). */
@@ -31,7 +41,7 @@
     --z-rule: #e2e2e5; --z-rule-2: #a8a8ae;
     --z-accent: #2f6fd0; --z-accent-hi: #1f55a8; --z-accent-ink: #fff; --z-accent-wash: #2f6fd01a;
     --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f;
-    --z-dot: rgb(128 128 132 / .30);
+    --z-dot: rgb(128 128 132 / .30); --appearance-scrim: #ffffff99;
   }
 }
 :root[data-theme="light"] {
@@ -41,7 +51,7 @@
   --z-rule: #e2e2e5; --z-rule-2: #a8a8ae;
   --z-accent: #2f6fd0; --z-accent-hi: #1f55a8; --z-accent-ink: #fff; --z-accent-wash: #2f6fd01a;
   --z-ok: #1e7f45; --z-bad: #b3261e; --z-warn: #8a5d00; --z-warn-wash: #f0a5001f;
-  --z-dot: rgb(128 128 132 / .30);
+  --z-dot: rgb(128 128 132 / .30); --appearance-scrim: #ffffff99;
 }
 
 * { box-sizing: border-box; }
@@ -124,6 +134,11 @@ button { font: inherit; color: inherit; }
 .rows .tm { color: var(--z-faint); font-size: 11px; }
 .rows .s.wait { color: var(--z-warn); }
 .rows button[aria-current="true"] { background: var(--z-bg-3); box-shadow: inset 2px 0 var(--z-accent); padding-left: 10px; }
+:root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat]) { position: relative; box-shadow: none; padding-left: 10px; }
+:root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat])::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; pointer-events: none;
+  background: linear-gradient(180deg, var(--phone-gradient-colors));
+}
 .res button { grid-template-columns: 56px 1fr; }
 .res .ty { grid-row: span 2; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--z-teal); padding-top: 3px; overflow: hidden; text-overflow: ellipsis; }
 .res .ty.kb { color: var(--z-violet); }
@@ -148,10 +163,20 @@ button { font: inherit; color: inherit; }
 .msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .msgs li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msgs .me { align-self: flex-end; max-width: 86%; padding: 10px 12px; border: 1px solid var(--z-accent); border-radius: var(--z-radius); }
+/* Same layered outline as the desktop user's message. */
+:root:not([data-phone-plain-frame]) .msgs .me:not(.unsent) {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-3), var(--z-bg-3)) padding-box,
+    linear-gradient(120deg, var(--phone-gradient-colors)) border-box;
+}
 .msgs .me.unsent { border-style: dashed; border-color: var(--z-warn); }
 .msgs .me .meta { display: block; margin-top: 6px; color: var(--z-warn); font-size: 11px; }
 .msgs .desk { display: flex; flex-direction: column; gap: 8px; }
 .msgs :is(.desk, .error) .meta { display: block; color: var(--z-muted); font-size: 11px; }
+.msgs :is(.desk, .error) .answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.msgs .executor-chip { --c: var(--phone-gradient-start); white-space: normal; overflow-wrap: anywhere; overflow: visible; }
+:root[data-phone-plain-author] .msgs .executor-chip { min-height: 0; padding: 0; border: 0; color: var(--z-muted); }
+:root[data-phone-plain-author] .msgs .executor-chip::before { content: none; }
 .msgs .error { color: var(--z-bad); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--z-bad) 50%, transparent); border-radius: var(--z-radius); }
 .msgs .dictation-outcome { align-self: flex-start; max-width: 100%; box-sizing: border-box; }
 .msgs .wait { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--z-rule-2); border-radius: var(--z-radius); color: var(--z-muted); font-size: 12px; }
@@ -199,6 +224,102 @@ button { font: inherit; color: inherit; }
 /* документ и компьютер */
 .doc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; color: var(--z-ink-2); }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
+
+.appearance {
+  position: fixed; inset: 12px 12px 12px auto; margin: 0;
+  width: min(620px, calc(100% - 24px)); height: calc(100dvh - 24px); max-width: none; max-height: none;
+  padding: 20px 22px; overflow: hidden; border: 1px solid var(--z-rule-2); border-radius: 10px;
+  background: var(--z-bg-2); color: var(--z-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .18);
+}
+.appearance[open] { display: flex; flex-direction: column; gap: 14px; }
+.appearance::backdrop { background: var(--appearance-scrim); }
+.appearance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.appearance-head h2 {
+  margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+  background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.appearance-close {
+  min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none;
+  color: var(--z-muted); font-size: 20px; cursor: pointer;
+}
+.appearance-close:hover { color: var(--z-ink); }
+.appearance-body { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+.appearance-body h3 { margin: 2px 0 0; font-size: 12px; font-weight: 500; color: var(--z-ink-2); }
+.appearance-presets { display: flex; flex-wrap: wrap; gap: 8px; }
+.appearance-presets .btn {
+  min-height: 36px; padding: 0 10px; border-color: var(--z-rule);
+  background: none; font-size: 12px;
+}
+.appearance-presets .btn[aria-pressed="true"] { border-color: var(--z-accent); background: var(--z-accent-wash); }
+
+.appearance-accents {
+  list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  border: 1px solid var(--z-rule); border-radius: var(--z-radius);
+}
+.appearance-accents li { border-bottom: 1px solid var(--z-rule); }
+.appearance-accents li:nth-child(odd) { border-right: 1px solid var(--z-rule); }
+.appearance-accents li:nth-last-child(-n+2):nth-child(odd), .appearance-accents li:last-child { border-bottom: 0; }
+.appearance-accent {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: 1px 10px; min-height: 52px; padding: 7px 12px; font-size: 12px; cursor: pointer;
+}
+.appearance-accent small { grid-column: 1; color: var(--z-faint); font-size: 11px; }
+.appearance-accent input {
+  position: absolute; inset-inline-end: 8px; inset-block: 0; width: 36px; height: 100%;
+  margin: 0; opacity: 0; cursor: pointer;
+}
+.appearance-toggle {
+  position: relative; grid-column: 2; grid-row: 1 / span 2; width: 28px; height: 16px; pointer-events: none;
+  border: 1px solid var(--z-rule-2); border-radius: 999px;
+}
+.appearance-toggle::before {
+  content: ""; position: absolute; inset: 2px auto 2px 2px; width: 10px;
+  border-radius: 50%; background: var(--z-muted);
+}
+.appearance-accent input:checked + .appearance-toggle {
+  border-color: transparent; background: linear-gradient(90deg, var(--z-sp4), var(--z-sp5)) border-box;
+}
+.appearance-accent input:checked + .appearance-toggle::before { transform: translateX(12px); background: var(--z-accent-ink); }
+.appearance-accent input:focus-visible + .appearance-toggle { outline: 1px solid var(--z-accent); outline-offset: 2px; }
+
+.appearance-fields { border: 1px solid var(--z-rule); border-radius: var(--z-radius); padding: 0 10px; }
+.appearance-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 42px; font-size: 12px; }
+.appearance-row + .appearance-row { border-top: 1px solid var(--z-rule); }
+.appearance-row select {
+  min-width: 0; min-height: 34px; padding: 2px 6px;
+  border: 1px solid var(--z-rule); border-radius: var(--z-radius);
+  background: var(--z-bg); color: var(--z-ink); font: inherit;
+}
+.appearance-palette { display: flex; align-items: center; gap: 6px; }
+.appearance-swatch { width: 26px; height: 9px; border-radius: 99px; background: linear-gradient(90deg, var(--phone-gradient-colors)); }
+.appearance-reset {
+  align-self: flex-start; min-height: 36px; padding: 0; border: 0; background: none;
+  color: var(--z-muted); font-size: 12px; cursor: pointer;
+}
+.appearance-reset:hover { color: var(--z-ink); }
+
+@media (max-width: 720px) {
+  .appearance {
+    inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0;
+    padding: max(12px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+      max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+  .appearance-accents { grid-template-columns: minmax(0, 1fr); }
+  .appearance-accents li:nth-child(odd) { border-right: 0; }
+  .appearance-accents li:nth-last-child(-n+2):nth-child(odd):not(:last-child) { border-bottom: 1px solid var(--z-rule); }
+}
+@media (prefers-contrast: more), (forced-colors: active) {
+  .appearance-head h2 { background: none; color: var(--z-ink); }
+}
+@media (forced-colors: active) {
+  .appearance-presets .btn[aria-pressed="true"] { border-width: 2px; border-color: Highlight; }
+  .appearance-toggle, .appearance-accent input:checked + .appearance-toggle { border-color: ButtonText; }
+  .appearance-toggle::before, .appearance-accent input:checked + .appearance-toggle::before { background: ButtonText; }
+  :root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat])::before {
+    width: 0; border-inline-start: 2px solid Highlight;
+  }
+}
+
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 12px; }
 .kv dt { color: var(--z-faint); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

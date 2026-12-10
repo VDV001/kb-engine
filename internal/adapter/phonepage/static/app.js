@@ -234,7 +234,10 @@ function paintList() {
   $("chat-list").replaceChildren(...ids.map((id) => {
     const c = st.chats[id], last = c.msgs[c.msgs.length - 1];
     const li = row({ chat: id }, [["t", c.title], ["tm", last ? when(last.at) : ""], [c.pending ? "s wait" : "s", c.pending ? waitView(c).text : last ? last.text : ""]]);
-    if (ui.view === "chat" && ui.chat === id) li.firstChild.setAttribute("aria-current", "true");
+    if (ui.chat === id) {
+      if (ui.view === "chat") li.firstChild.setAttribute("aria-current", "true");
+      else if (!ui.view && !wide.matches) li.firstChild.setAttribute("data-last-chat", "");
+    }
     return li;
   }));
 }
@@ -469,8 +472,18 @@ function paintChat(c, follow) {
     }
     if (m.model || m.executor) {
       const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = [m.executor, m.model?.split("/").pop()].filter(Boolean).join(" · ");
+      meta.className = "meta answer-meta";
+      if (m.executor) {
+        const author = document.createElement("span");
+        author.className = "chip executor-chip";
+        author.textContent = m.executor;
+        meta.append(author);
+      }
+      if (m.model) {
+        const model = document.createElement("span");
+        model.textContent = m.model.split("/").pop();
+        meta.append(model);
+      }
       li.append(meta);
     }
     return li;
@@ -1256,6 +1269,7 @@ function paintTheme() {
   const t = currentTheme();
   document.querySelectorAll("[data-theme-icon]").forEach((svg) => svg.toggleAttribute("hidden", svg.dataset.themeIcon !== t));
   document.querySelectorAll("[data-theme-btn]").forEach((b) => b.setAttribute("aria-label", "Тема: " + THEMES[t]));
+  $("appearance-theme").value = t;
   // Полоса состояния и строка адреса — цветом выбранной темы, а не системы.
   document.querySelectorAll('meta[name="theme-color"]').forEach((m) => {
     m.content = themeColor(t, m.media.includes("dark")); // явная тема media не смотрит
@@ -1286,6 +1300,68 @@ addEventListener("storage", (e) => {
 });
 systemDark.addEventListener("change", paintTheme);
 paintTheme();
+
+const appearance = globalThis.dvkPhoneAppearance;
+const appearanceDialog = $("appearance");
+const paletteInput = $("appearance-palette");
+const frameInput = $("appearance-frame");
+const selectionInput = $("appearance-selection");
+const authorInput = $("appearance-author");
+
+function paintAppearance() {
+  const options = appearance.get();
+  paletteInput.value = options.palette;
+  const active = appearance.accents();
+  frameInput.checked = active.frame;
+  selectionInput.checked = active.selection;
+  authorInput.checked = active.author;
+  for (const button of $("appearance-presets").querySelectorAll("button")) {
+    button.setAttribute("aria-pressed", String(button.dataset.appearancePreset === options.mode));
+  }
+}
+function saveAppearance() {
+  appearance.set({ ...appearance.get(), mode: "mine", frame: frameInput.checked,
+    selection: selectionInput.checked, author: authorInput.checked });
+  paintAppearance();
+}
+function clickedAppearanceBackdrop(event) {
+  if (event.target !== appearanceDialog) return false;
+  const { left, right, top, bottom } = appearanceDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let appearanceBackdropPressed = false;
+appearanceDialog.addEventListener("pointerdown", (event) => {
+  appearanceBackdropPressed = event.isPrimary && event.button === 0 && clickedAppearanceBackdrop(event);
+});
+appearanceDialog.addEventListener("pointercancel", () => { appearanceBackdropPressed = false; });
+appearanceDialog.addEventListener("click", (event) => {
+  if (appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
+  appearanceBackdropPressed = false;
+});
+$("show-appearance").addEventListener("click", () => {
+  appearanceBackdropPressed = false;
+  paintAppearance();
+  appearanceDialog.showModal();
+});
+$("appearance-theme").addEventListener("change", (event) => setTheme(event.target.value));
+$("appearance-presets").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-appearance-preset]");
+  if (!button) return;
+  appearance.set({ ...appearance.get(), mode: button.dataset.appearancePreset });
+  paintAppearance();
+});
+paletteInput.addEventListener("change", () => appearance.set({ ...appearance.get(), palette: paletteInput.value }));
+for (const input of [frameInput, selectionInput, authorInput]) {
+  input.addEventListener("change", saveAppearance);
+}
+$("appearance-reset").addEventListener("click", () => {
+  appearance.set(appearance.defaults);
+  setTheme("system");
+  paintAppearance();
+});
+addEventListener("storage", (event) => {
+  if (event.key === appearance.storageKey || event.key === null) paintAppearance();
+});
 // ponytail: «пишет только вкладка на экране» — две вкладки рядом (планшет,
 // два окна) все еще затирают друг другу чаты. Путь: слияние чатов и
 // исходящих при persist, как счетчика.

@@ -10,3 +10,54 @@ try {
     for (const m of document.querySelectorAll('meta[name="theme-color"]')) m.content = t === "dark" ? "#0b0b0c" : "#ffffff";
   }
 } catch { /* как в системе */ }
+
+// Apply this device's accent settings before the first paint.
+globalThis.dvkPhoneAppearance = (() => {
+  const storageKey = "dvk-phone-appearance";
+  const defaults = Object.freeze({ mode: "mine", palette: "cool", frame: true, selection: false, author: true });
+  const modes = new Set(["mine", "all", "none"]);
+  const palettes = new Set(["cool", "warm", "spectrum"]);
+  let settings = defaults;
+
+  function accents() {
+    if (settings.mode === "mine") return settings;
+    const enabled = settings.mode === "all";
+    return { frame: enabled, selection: enabled, author: enabled };
+  }
+
+  function apply(input) {
+    settings = {
+      mode: modes.has(input?.mode) ? input.mode : defaults.mode,
+      palette: palettes.has(input?.palette) ? input.palette : defaults.palette,
+      frame: typeof input?.frame === "boolean" ? input.frame : defaults.frame,
+      selection: typeof input?.selection === "boolean" ? input.selection : defaults.selection,
+      author: typeof input?.author === "boolean" ? input.author : defaults.author,
+    };
+    const root = document.documentElement;
+    root.dataset.phonePalette = settings.palette;
+    const active = accents();
+    root.toggleAttribute("data-phone-plain-frame", !active.frame);
+    root.toggleAttribute("data-phone-selection", active.selection);
+    root.toggleAttribute("data-phone-plain-author", !active.author);
+  }
+
+  function restore(value) {
+    try { apply(JSON.parse(value)); }
+    catch { apply(defaults); }
+  }
+
+  try { restore(localStorage.getItem(storageKey)); }
+  catch { apply(defaults); }
+  addEventListener("storage", (event) => {
+    if (event.key === storageKey || event.key === null) restore(event.newValue);
+  });
+  return {
+    storageKey, defaults, accents,
+    get: () => settings,
+    set: (input) => {
+      apply(input);
+      try { localStorage.setItem(storageKey, JSON.stringify(settings)); }
+      catch { /* applies for this page if storage is unavailable */ }
+    },
+  };
+})();
