@@ -137,6 +137,9 @@ async function scenario(browser, width, wire) {
     const selectedMarker = () => chatRow.evaluate(row => getComputedStyle(row, '::before').backgroundImage);
     await showChatList();
     await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
+    await page.emulateMedia({ forcedColors: 'active' });
+    await expect.poll(() => chatRow.evaluate(row => getComputedStyle(row, '::before').borderInlineStartStyle)).toBe('solid');
+    await page.emulateMedia({ forcedColors: null });
 
     await openAppearance();
     await frame.uncheck();
