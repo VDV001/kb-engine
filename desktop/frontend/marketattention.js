@@ -259,7 +259,7 @@ const initMarketAttention = (() => {
         submit.disabled = false;
       }
     }
-    return { open };
+    return { open, version: () => request };
   }
   return initMarketAttention;
 })();

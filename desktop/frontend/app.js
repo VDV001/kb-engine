@@ -609,7 +609,9 @@ function renderTabs() {
   nav.after(more);
   fitBar();
 }
+let navigationVersion = 0;
 const pickTab = (key) => {
+  ++navigationVersion;
   closeHdrPop();
   state.tab = key === "search" ? state.searchTab : key;
   state.sel = 0;
@@ -7579,6 +7581,7 @@ const marketSection = new Map();
 function mkTab(id, target, { deferDraftNiches = false } = {}) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
   if (!market) return;
+  ++navigationVersion;
   marketSection.set(market, id);
   const switchedMarket = mkPlatform() !== market;
   $("#markets-view").dataset.market = market;
@@ -10717,13 +10720,22 @@ async function openOzonTelegramSummary(id) {
     toast("Сводка Ozon", " · включите «Маркеты», чтобы открыть сводку", null, "off");
     return;
   }
+  const navigation = navigationVersion;
+  const tab = state.tab;
+  const attention = marketAttention.version();
+  const isCurrent = () => navigation === navigationVersion && tab === state.tab &&
+    attention === marketAttention.version();
+  let summary;
   try {
-    const summary = await native().MarketsOzonTelegramSummary(id);
-    if (state.tab !== "module:markets") pickTab("module:markets");
-    await mkTab("attention", summary);
+    summary = await native().MarketsOzonTelegramSummary(id);
   } catch {
+    if (!isCurrent()) return false;
     toast("Сводка Ozon недоступна", "", null, "off");
+    return;
   }
+  if (!isCurrent()) return false;
+  if (state.tab !== "module:markets") pickTab("module:markets");
+  await mkTab("attention", summary);
 }
 watchOzonHandoff(native(), window.runtime, marketDraft.previewAnalog, openOzonTelegramSummary,
   $("#attention-next-summary"), () => state.tab === "module:markets" && !$("#mk-attention").hidden);

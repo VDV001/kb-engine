@@ -520,7 +520,7 @@ function watchOzonHandoff(app, runtime, preview, openSummary, nextSummary, atten
   const modern = typeof app?.TakeOzonHandoff === "function";
   if ((!modern && !app?.TakeOzonAnalogPreview) || !runtime) return;
   let reading = Promise.resolve();
-  let phoneSummaryShown = false;
+  let phoneQueueStarted = false;
   // ponytail: waiting links live for the WebView session. Restoring this queue
   // after a restart would require acknowledgement and persistence in DVK.
   const waiting = [];
@@ -529,8 +529,10 @@ function watchOzonHandoff(app, runtime, preview, openSummary, nextSummary, atten
     if (!waiting.length) return;
     nextSummary.hidden = true;
     try {
-      await openSummary(waiting.shift());
-      phoneSummaryShown = true;
+      phoneQueueStarted = true;
+      // A newer manual action can supersede this open. Keep the summary
+      // available for a later click on the next-summary button.
+      if (await openSummary(waiting[0]) !== false) waiting.shift();
     } finally {
       nextSummary.hidden = !waiting.length;
     }
@@ -543,7 +545,7 @@ function watchOzonHandoff(app, runtime, preview, openSummary, nextSummary, atten
       const link = modern ? await app.TakeOzonHandoff() : { sku: await app.TakeOzonAnalogPreview() };
       if (link?.summaryId && link.phone && nextSummary) {
         waiting.push(link.summaryId);
-        if (!phoneSummaryShown || !attentionOpen()) await showNextSummary();
+        if (!phoneQueueStarted || !attentionOpen()) await showNextSummary();
         else nextSummary.hidden = false;
       } else if (link?.summaryId) await openSummary(link.summaryId);
       else if (link?.sku) preview(link.sku);
