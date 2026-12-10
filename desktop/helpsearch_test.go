@@ -67,6 +67,7 @@ for (const [id, q, text] of [
   ["unit-economics", "дрр excel", "Основание"],
   ["ozon-images", "списание nano banana", "Статистика"],
   ["phone", "iphone уведомления", "iOS 16.4"],
+  ["phone", "оформление телефона", "Выбор сохраняется в этом браузере"],
   ["phone", "привязать телефон windows", "Диспетчере учётных данных"],
 ]) {
   const guide = helpGuide(id);
