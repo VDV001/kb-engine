@@ -19,7 +19,17 @@
   --z-radius: 3px;
   --sp-all: linear-gradient(90deg, var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6));
   --sp-cool: linear-gradient(100deg, var(--z-sp4), var(--z-sp5), var(--z-sp6));
+  --phone-gradient-colors: var(--z-sp4), var(--z-sp5), var(--z-sp6);
+  --phone-gradient-start: var(--z-sp4);
   --top: 52px;
+}
+:root[data-phone-palette="warm"] {
+  --phone-gradient-colors: var(--z-sp1), var(--z-sp2), var(--z-sp3);
+  --phone-gradient-start: var(--z-sp2);
+}
+:root[data-phone-palette="spectrum"] {
+  --phone-gradient-colors: var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6);
+  --phone-gradient-start: var(--z-sp4);
 }
 /* Тема: как в системе или явно — кнопка в шапке ставит data-theme на <html>,
    как в окне на Маке (решение владельца 16.11: обе темы и на телефоне). */
@@ -124,6 +134,11 @@ button { font: inherit; color: inherit; }
 .rows .tm { color: var(--z-faint); font-size: 11px; }
 .rows .s.wait { color: var(--z-warn); }
 .rows button[aria-current="true"] { background: var(--z-bg-3); box-shadow: inset 2px 0 var(--z-accent); padding-left: 10px; }
+:root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat]) { position: relative; box-shadow: none; padding-left: 10px; }
+:root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat])::before {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: 2px; pointer-events: none;
+  background: linear-gradient(180deg, var(--phone-gradient-colors));
+}
 .res button { grid-template-columns: 56px 1fr; }
 .res .ty { grid-row: span 2; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--z-teal); padding-top: 3px; overflow: hidden; text-overflow: ellipsis; }
 .res .ty.kb { color: var(--z-violet); }
@@ -148,10 +163,20 @@ button { font: inherit; color: inherit; }
 .msgs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .msgs li { white-space: pre-wrap; overflow-wrap: anywhere; }
 .msgs .me { align-self: flex-end; max-width: 86%; padding: 10px 12px; border: 1px solid var(--z-accent); border-radius: var(--z-radius); }
+/* Same layered outline as the desktop user's message. */
+:root:not([data-phone-plain-frame]) .msgs .me:not(.unsent) {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-3), var(--z-bg-3)) padding-box,
+    linear-gradient(120deg, var(--phone-gradient-colors)) border-box;
+}
 .msgs .me.unsent { border-style: dashed; border-color: var(--z-warn); }
 .msgs .me .meta { display: block; margin-top: 6px; color: var(--z-warn); font-size: 11px; }
 .msgs .desk { display: flex; flex-direction: column; gap: 8px; }
 .msgs :is(.desk, .error) .meta { display: block; color: var(--z-muted); font-size: 11px; }
+.msgs :is(.desk, .error) .answer-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.msgs .executor-chip { --c: var(--phone-gradient-start); }
+:root[data-phone-plain-author] .msgs .executor-chip { min-height: 0; padding: 0; border: 0; color: var(--z-muted); }
+:root[data-phone-plain-author] .msgs .executor-chip::before { content: none; }
 .msgs .error { color: var(--z-bad); padding: 10px 12px; border: 1px solid color-mix(in srgb, var(--z-bad) 50%, transparent); border-radius: var(--z-radius); }
 .msgs .dictation-outcome { align-self: flex-start; max-width: 100%; box-sizing: border-box; }
 .msgs .wait { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px dashed var(--z-rule-2); border-radius: var(--z-radius); color: var(--z-muted); font-size: 12px; }
@@ -199,6 +224,46 @@ button { font: inherit; color: inherit; }
 /* документ и компьютер */
 .doc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; color: var(--z-ink-2); }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
+
+.appearance {
+  width: min(440px, calc(100% - 32px)); max-height: calc(100dvh - 32px); padding: 16px;
+  border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
+  background: var(--z-bg-2); color: var(--z-ink);
+}
+.appearance::backdrop { background: rgb(0 0 0 / .45); }
+.appearance-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.appearance-head h2 { margin: 0; font-size: 16px; }
+.appearance-preview { gap: 6px; margin-bottom: 10px; }
+.appearance-preview .me { padding: 4px 8px; }
+.appearance-row { position: relative; display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; border-top: 1px solid var(--z-rule); }
+.appearance-row select {
+  min-width: 0; max-width: 52%; min-height: 36px; padding: 4px 8px;
+  border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
+  background: var(--z-bg); color: var(--z-ink); font: inherit;
+}
+.appearance-row input[type="checkbox"] {
+  position: absolute; inset-inline-end: 0; top: 50%; transform: translateY(-50%);
+  width: 36px; height: 40px; margin: 0; opacity: 0; cursor: pointer;
+}
+.appearance-toggle {
+  position: relative; flex: none; width: 36px; height: 20px; pointer-events: none;
+  border: 1px solid var(--z-rule-2); border-radius: 10px; background: var(--z-bg-3);
+}
+.appearance-toggle::before {
+  content: ""; position: absolute; inset: 2px auto 2px 2px; width: 14px;
+  border-radius: 50%; background: var(--z-muted);
+}
+.appearance-row input:checked + .appearance-toggle { border-color: var(--z-accent); background: var(--z-accent); }
+.appearance-row input:checked + .appearance-toggle::before { transform: translateX(16px); background: var(--z-accent-ink); }
+.appearance-row input:focus-visible + .appearance-toggle { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+@media (forced-colors: active) {
+  .appearance-toggle { border-color: ButtonText; }
+  .appearance-toggle::before, .appearance-row input:checked + .appearance-toggle::before { background: ButtonText; }
+}
+.appearance-reset { margin-top: 10px; }
+@media (max-width: 600px) {
+  .appearance { width: 100%; max-width: none; margin: auto 0 0; padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+}
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 12px; }
 .kv dt { color: var(--z-faint); }
 .kv dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }

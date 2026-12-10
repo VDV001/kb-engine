@@ -104,10 +104,13 @@ async function scenario(browser, width, wire) {
     await expect(messages.getByText(answer, { exact: true })).toBeVisible();
 
     const chatRow = page.locator('#chat-list').getByRole('button', { name: new RegExp(question.slice(0, -1)) });
-    const openAppearance = async () => {
+    const showChatList = async () => {
       if (width < 900 && await page.locator('#chat').isVisible()) {
         await page.getByRole('button', { name: 'Назад', exact: true }).click();
       }
+    };
+    const openAppearance = async () => {
+      await showChatList();
       await page.getByRole('button', { name: 'Оформление', exact: true }).click();
     };
     const appearance = page.getByRole('dialog', { name: 'Оформление' });
@@ -115,18 +118,24 @@ async function scenario(browser, width, wire) {
     const marker = appearance.getByLabel('Градиент маркера активного чата', { exact: true });
     const chip = appearance.getByLabel('Чип автора ответа', { exact: true });
     const palette = appearance.getByLabel('Палитра градиента', { exact: true });
+    const appearanceTheme = appearance.getByLabel('Тема', { exact: true });
     const closeAppearance = appearance.getByRole('button', { name: 'Готово', exact: true });
     await openAppearance();
     await expect(frame).toBeChecked();
     await expect(marker).not.toBeChecked();
     await expect(chip).toBeChecked();
     await palette.selectOption('warm');
+    await expect(appearance.locator('.appearance-preview .me')).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
     await marker.check();
+    await appearanceTheme.selectOption('dark');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
     await closeAppearance.click();
     if (width < 900) await chatRow.click();
     await expect(outgoing).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
+    if (screenshots) await page.screenshot({ path: join(screenshots, `phone-answer-dark-${width}.png`) });
     const selectedMarker = () => chatRow.evaluate(row => getComputedStyle(row, '::before').backgroundImage);
+    await showChatList();
     await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
 
     await openAppearance();
@@ -137,6 +146,8 @@ async function scenario(browser, width, wire) {
     await chatRow.click();
     await expect(outgoing).toHaveCSS('background-image', 'none');
     await expect(author).toHaveCSS('border-top-width', '0px');
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+    await showChatList();
     await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
     await openAppearance();
     await expect(palette).toHaveValue('warm');
@@ -145,6 +156,7 @@ async function scenario(browser, width, wire) {
     await expect(marker).not.toBeChecked();
     await expect(chip).toBeChecked();
     await expect(palette).toHaveValue('cool');
+    await expect(appearanceTheme).toHaveValue('system');
     await closeAppearance.click();
     assert.equal(questions.length, 1);
     assert.deepEqual(errors, []);
