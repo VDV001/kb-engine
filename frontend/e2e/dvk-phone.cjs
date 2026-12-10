@@ -25,6 +25,7 @@ async function scenario(browser, width, wire) {
       let permission = 'default', subscription = null;
       Object.defineProperty(navigator, 'userAgent', { value: 'Synthetic iPhone' });
       Object.defineProperty(navigator, 'onLine', { get: () => localStorage.getItem('test-offline') !== 'yes' });
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { window.copiedPairChoice = text; } }, configurable: true });
       const stuckWorker = localStorage.getItem('test-stuck-worker') === 'yes';
       Object.defineProperty(navigator, 'standalone', { value: stuckWorker, writable: true });
       Object.defineProperty(window, 'Notification', { value: {
@@ -56,6 +57,8 @@ async function scenario(browser, width, wire) {
     const questions = [];
     const linkChecks = [];
     let allowedPhoneToken = token;
+    let finishOlderPair;
+    let pollsWithOldToken = 0;
     let pushSubscribed = false, pushTests = 0;
     page.on('pageerror', err => errors.push(err.message));
 
@@ -77,6 +80,14 @@ async function scenario(browser, width, wire) {
       }
       if (!url.pathname.startsWith('/api/mail')) return route.fulfill({ status: 404 });
       const phoneToken = await req.headerValue('X-KB-Token');
+      if (phoneToken === 'synthetic-race-old') {
+        if (req.method() === 'HEAD') {
+          await new Promise(resolve => { finishOlderPair = resolve; });
+          return route.fulfill({ status: 204 });
+        }
+        pollsWithOldToken++;
+        return route.fulfill({ status: 401 });
+      }
       assert.ok([token, 'synthetic-replacement-token', 'synthetic-rejected-token'].includes(phoneToken));
       if (phoneToken !== allowedPhoneToken) return route.fulfill({ status: 401 });
       if (url.pathname === '/api/mail/push/key') return route.fulfill({ json: { key: 'BAECAw' } });
@@ -123,10 +134,39 @@ async function scenario(browser, width, wire) {
 
     await page.goto(home);
     await expect(page.getByRole('heading', { name: 'Подключите телефон к DVK' })).toBeVisible();
-    await page.goto(home + '#pair=' + token + '.' + keyText);
+    const firstPairLink = home + '#pair=' + token + '.' + keyText;
+    await page.goto(firstPairLink);
+    const pairChoice = page.getByRole('dialog', { name: 'Где открыть DVK?' });
+    await expect(pairChoice).toBeVisible();
+    if (screenshots) await pairChoice.screenshot({ path: join(screenshots, `phone-qr-choice-${width}.png`) });
+    await expect(page.locator('#shell')).toBeHidden();
+    await expect(page).toHaveURL(home);
+    await pairChoice.getByRole('button', { name: 'Скопировать ссылку для DVK' }).click();
+    await expect(pairChoice.getByRole('status')).toContainText('Ссылка скопирована');
+    assert.equal(await page.evaluate(() => window.copiedPairChoice), firstPairLink);
+    await expect(page.locator('#shell')).toBeHidden();
+    await pairChoice.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(pairChoice).toBeHidden();
+    await page.goto(firstPairLink);
+    await pairChoice.getByRole('button', { name: 'Открыть в Safari' }).click();
     const recent = page.getByRole('button', { name: /Новый чат/ });
     await expect(recent).toBeVisible();
     await expect(page).toHaveURL(home);
+    await page.evaluate(key => { location.hash = '#pair=synthetic-race-old.' + key; }, keyText);
+    await pairChoice.getByRole('button', { name: 'Открыть в Safari' }).click();
+    await expect.poll(() => !!finishOlderPair).toBe(true);
+    await page.evaluate(key => { location.hash = '#pair=synthetic-phone-token.' + key; }, keyText);
+    const newerPairResponse = page.waitForResponse(response => response.request().method() === 'HEAD' && response.request().headers()['x-kb-token'] === token);
+    await pairChoice.getByRole('button', { name: 'Открыть в Safari' }).click();
+    await newerPairResponse;
+    const oldPairResponse = page.waitForResponse(response => response.request().method() === 'HEAD' && response.request().headers()['x-kb-token'] === 'synthetic-race-old');
+    finishOlderPair();
+    await oldPairResponse;
+    await page.evaluate(key => { location.hash = '#pair=synthetic-race-old.' + key + '!'; }, keyText);
+    await expect(page).toHaveURL(home);
+    await expect(page.locator('#note')).toContainText('Ссылка привязки повреждена');
+    await expect(recent).toBeVisible();
+    assert.equal(pollsWithOldToken, 0);
     await page.locator('#side [data-theme-btn]').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await recent.click();
@@ -272,6 +312,26 @@ async function scenario(browser, width, wire) {
     await expect(longChip).toBeVisible();
     await expect.poll(() => longChip.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
     await page.locator(width < 900 ? '#desk-main' : '#desk').click();
+    const desk = page.locator('#desk-view');
+    await expect(desk.locator('.card').first()).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+    if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-default-${width}.png`) });
+    await desk.getByRole('button', { name: 'Оформление', exact: true }).click();
+    const deskAppearance = page.getByRole('dialog', { name: 'Оформление' });
+    const deskFrame = deskAppearance.getByLabel('Рамки карточек');
+    const deskAccent = deskAppearance.getByLabel('Статусы и кнопки');
+    await expect(deskFrame).toBeChecked();
+    await expect(deskAccent).toBeChecked();
+    await deskFrame.uncheck();
+    await deskAppearance.getByLabel('Яркость акцентов').selectOption('bold');
+    await deskAppearance.getByLabel('Палитра градиента').selectOption('warm');
+    await expect(page.locator('html')).not.toHaveAttribute('data-phone-desk-frame', '');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-desk-accent', '');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-desk-tone', 'bold');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-palette', 'warm');
+    await deskAppearance.getByRole('button', { name: 'Закрыть оформление' }).click();
+    await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
+    await expect(desk.locator('#check-link')).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+    if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-appearance-${width}.png`) });
     const checkLink = page.getByRole('button', { name: 'Проверить связь' });
     const linkStatus = page.locator('#check-link-status');
     await page.clock.install();
@@ -320,6 +380,10 @@ async function scenario(browser, width, wire) {
     await page.getByLabel('Ссылка привязки').fill(home + '#pair=synthetic-replacement-token.' + wrongKeyText);
     await page.getByRole('button', { name: 'Подключить по ссылке' }).click();
     const activeRebind = page.getByRole('dialog', { name: 'Обновить привязку?' });
+    await expect(activeRebind).toBeVisible();
+    await page.evaluate(key => { navigator.standalone = false; location.hash = '#pair=synthetic-replacement-token.' + key; }, wrongKeyText);
+    await expect(activeRebind).toBeHidden();
+    await pairChoice.getByRole('button', { name: 'Открыть в Safari' }).click();
     await expect(activeRebind).toBeVisible();
     if (screenshots) await activeRebind.screenshot({ path: join(screenshots, `phone-rebind-${width}.png`) });
     await activeRebind.getByRole('button', { name: 'Оставить текущую' }).click();
@@ -393,11 +457,20 @@ async function scenario(browser, width, wire) {
     assert.equal((await readPhoneStore('state')).pair.token, previousPair.pair.token);
     assert.deepEqual((await readPhoneStore('state')).outbox, previousPair.outbox);
     const copiedLink = home + '#pair=' + allowedPhoneToken + '.' + keyText;
+    const delayedClipboard = home + '#pair=synthetic-rejected-token.' + keyText;
     await page.evaluate(value => Object.defineProperty(navigator, 'clipboard', {
-      value: { readText: async () => value }, configurable: true,
-    }), copiedLink);
+      value: { readText: () => new Promise(resolve => { window.finishPairClipboard = () => resolve(value); }) }, configurable: true,
+    }), delayedClipboard);
     await page.getByRole('button', { name: 'Вставить ссылку' }).click();
-    await expect(linkField).toHaveValue(copiedLink);
+    await expect.poll(() => page.evaluate(() => !!window.finishPairClipboard)).toBe(true);
+    await linkField.evaluate((field, value) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', value);
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+      window.finishPairClipboard();
+    }, copiedLink);
+    await expect(linkField).toHaveValue('');
+    await expect(linkField).toHaveAttribute('placeholder', 'Ссылка готова');
     await submitPairLink.click();
     await expect(pairing).toBeHidden();
     await expect(linkField).toHaveValue('');
@@ -406,6 +479,9 @@ async function scenario(browser, width, wire) {
     await addOutboxItem({ chat: 'desk-link-expired', counter: '1', expiresAt: Date.now() - 10_000, sealed: 'expired' });
     await page.evaluate(() => localStorage.setItem('test-stuck-worker', 'yes'));
     await page.reload();
+    await expect(page.locator('html')).not.toHaveAttribute('data-phone-desk-frame', '');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-desk-tone', 'bold');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-palette', 'warm');
     await expect.poll(async () => (await readPhoneStore('state')).outbox.length).toBe(0);
     await expect(page.locator('#note')).not.toContainText('Срок передачи сводки');
     await page.locator('#desk').click();

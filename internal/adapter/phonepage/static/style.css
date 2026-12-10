@@ -93,6 +93,14 @@ button { font: inherit; color: inherit; }
 .phone-dialog h2 { margin: 0; font-size: 17px; }
 #ozon-handoff-error { color: var(--z-bad); }
 .phone-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.pair-choice-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pair-choice-actions .primary { flex-basis: 100%; }
+.pair-choice-actions form { margin: 0; }
+.pair-choice-help { margin-top: 8px; color: var(--z-muted); }
+.pair-choice-help summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--z-accent-hi); }
+.pair-choice-help p { margin: 0; }
+#pair-choice-status { margin-bottom: 0; }
+#pair-choice-status:empty { display: none; }
 .btn.bad { color: var(--z-bad); border-color: color-mix(in srgb, var(--z-bad) 50%, transparent); }
 .btn:disabled { opacity: .5; }
 
@@ -255,6 +263,35 @@ button { font: inherit; color: inherit; }
 /* документ и компьютер */
 .doc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; color: var(--z-ink-2); }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
+/* Экран «Компьютер»: рамки и акценты используют выбранную палитру DVK. */
+#desk-view {
+  --desk-start: var(--z-sp4); --desk-middle: var(--z-sp5); --desk-end: var(--z-sp6);
+  --desk-strength: 48%; --desk-tint: 10%;
+  --desk-edge: linear-gradient(115deg,
+    color-mix(in srgb, var(--desk-start) var(--desk-strength), var(--z-rule-2)),
+    color-mix(in srgb, var(--desk-middle) var(--desk-strength), var(--z-rule-2)),
+    color-mix(in srgb, var(--desk-end) var(--desk-strength), var(--z-rule-2)));
+  --desk-wash: linear-gradient(110deg,
+    color-mix(in srgb, var(--desk-start) var(--desk-tint), var(--z-bg-2)),
+    color-mix(in srgb, var(--desk-end) var(--desk-tint), var(--z-bg-2)));
+}
+:root[data-phone-palette="warm"] #desk-view { --desk-start: var(--z-sp1); --desk-middle: var(--z-sp2); --desk-end: var(--z-sp3); }
+:root[data-phone-palette="spectrum"] #desk-view { --desk-start: var(--z-sp1); --desk-middle: var(--z-sp4); --desk-end: var(--z-sp6); }
+:root[data-phone-desk-tone="soft"] #desk-view { --desk-strength: 27%; --desk-tint: 6%; }
+:root[data-phone-desk-tone="bold"] #desk-view { --desk-strength: 76%; --desk-tint: 18%; }
+.desk-card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+:root[data-phone-desk-frame] #desk-view > .card {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, var(--desk-edge) border-box;
+}
+:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) {
+  border: 1px solid transparent;
+  border-radius: var(--z-radius);
+  background: var(--desk-wash) padding-box, var(--desk-edge) border-box;
+}
+:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) { color: var(--z-ink); }
+:root[data-phone-desk-accent] #desk-view .desk-status { padding: 2px 8px; }
+
 
 .appearance {
   position: fixed; inset: 12px 12px 12px auto; margin: 0;
@@ -267,8 +304,9 @@ button { font: inherit; color: inherit; }
 .appearance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .appearance-head h2 {
   margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
-  background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: var(--z-ink);
 }
+.appearance-head h2::after { content: ""; display: block; width: 40px; height: 2px; margin-top: 6px; background: var(--sp-all); }
 .appearance-close {
   min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none;
   color: var(--z-muted); font-size: 20px; cursor: pointer;

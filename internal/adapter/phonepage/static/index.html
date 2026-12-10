@@ -37,6 +37,20 @@
     <button type="submit" class="btn primary" value="pair">Подключить</button>
   </form>
 </dialog>
+<dialog class="phone-dialog" id="pair-choice" aria-labelledby="pair-choice-title" aria-describedby="pair-choice-text">
+  <h2 id="pair-choice-title">Где открыть DVK?</h2>
+  <p id="pair-choice-text">Для уведомлений откройте DVK с экрана «Домой» и вставьте ссылку из буфера.</p>
+  <div class="pair-choice-actions">
+    <button type="button" class="btn primary" id="pair-choice-copy">Скопировать ссылку для DVK</button>
+    <button type="button" class="btn" id="pair-choice-browser">Открыть в Safari</button>
+    <form method="dialog"><button type="submit" class="btn" autofocus>Закрыть</button></form>
+  </div>
+  <details class="pair-choice-help">
+    <summary>Если иконки DVK ещё нет</summary>
+    <p>В Safari выберите «Поделиться» → «На экран Домой» и включите «Открывать как веб-приложение».</p>
+  </details>
+  <p class="muted" id="pair-choice-status" role="status"></p>
+</dialog>
 <!-- Знак DVK (desktop/frontend/index.html): мозг заливкой спектра окна. -->
 <svg width="0" height="0" class="defs" aria-hidden="true">
   <defs>
@@ -58,12 +72,12 @@
   <ol class="steps">
     <li>На компьютере откройте DVK: Настройки → Подключения → kb-сервер</li>
     <li>В карточке «Телефоны» нажмите «Подключить телефон»</li>
-    <li>Наведите на код камеру телефона: страница откроется и привяжется сама</li>
+    <li>Отсканируйте QR и выберите способ подключения. Для push на iPhone завершите привязку в DVK с экрана «Домой».</li>
   </ol>
   <div id="pair-start-slot">
   <form id="pair-form" class="pair-form" aria-label="Подключение по ссылке">
     <label for="pair-link">Ссылка привязки</label>
-    <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="pair-link-help" required></span>
+    <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="pair-link-help"></span>
     <p id="pair-link-help" class="muted">В окне DVK нажмите «Скопировать ссылку привязки» рядом с QR. Для push на iPhone вставьте ссылку в DVK, открытый с экрана «Домой».</p>
     <div class="pair-actions">
       <button type="button" class="btn" id="pair-paste">Вставить ссылку</button>
@@ -150,7 +164,10 @@
 
     <section class="view" id="desk-view" hidden>
       <div class="card">
-        <span class="eyebrow">Привязан</span>
+        <div class="desk-card-head">
+          <span class="eyebrow desk-status">Привязан</span>
+          <button type="button" class="btn" id="desk-appearance">Оформление</button>
+        </div>
         <dl class="kv">
           <dt>связь</dt><dd id="kv-link">—</dd>
           <dt>сервер</dt><dd id="kv-server">—</dd>
@@ -228,6 +245,31 @@
         <span class="appearance-toggle" aria-hidden="true"></span>
       </label></li>
     </ul>
+    <h3>Экран «Компьютер»</h3>
+    <ul class="appearance-accents">
+      <li><label class="appearance-accent">
+        <span id="appearance-desk-frame-name">Рамки карточек</span>
+        <small id="appearance-desk-frame-hint">Градиент по краям карточек подключения и уведомлений</small>
+        <input type="checkbox" role="switch" id="appearance-desk-frame" aria-labelledby="appearance-desk-frame-name" aria-describedby="appearance-desk-frame-hint">
+        <span class="appearance-toggle" aria-hidden="true"></span>
+      </label></li>
+      <li><label class="appearance-accent">
+        <span id="appearance-desk-accent-name">Статусы и кнопки</span>
+        <small id="appearance-desk-accent-hint">Цветные акценты для связи и уведомлений</small>
+        <input type="checkbox" role="switch" id="appearance-desk-accent" aria-labelledby="appearance-desk-accent-name" aria-describedby="appearance-desk-accent-hint">
+        <span class="appearance-toggle" aria-hidden="true"></span>
+      </label></li>
+    </ul>
+    <div class="appearance-fields">
+      <div class="appearance-row">
+        <label for="appearance-desk-tone">Яркость акцентов</label>
+        <select id="appearance-desk-tone">
+          <option value="soft">Мягкая</option>
+          <option value="normal">Стандартная</option>
+          <option value="bold">Яркая</option>
+        </select>
+      </div>
+    </div>
     <h3>Тема и палитра</h3>
     <div class="appearance-fields">
       <div class="appearance-row">
