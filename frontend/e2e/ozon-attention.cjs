@@ -367,6 +367,25 @@ async function scenario(browser, width) {
     await expect(stockSignal).toContainText('Остаток 0 шт.');
     await expect(nextSummary).toBeHidden();
 
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.finishSummaryRead = undefined;
+      window.deferSummary = true;
+      window.openFixtureSummary();
+    });
+    await expect.poll(() => page.evaluate(() => typeof window.finishSummaryRead)).toBe('function');
+    await page.keyboard.press('Shift+Tab');
+    await expect(tab).toBeHidden();
+    await page.keyboard.press('Tab');
+    await expect(tab).toBeVisible();
+    await page.evaluate(async () => {
+      window.deferSummary = false;
+      window.finishSummaryRead();
+      await new Promise(requestAnimationFrame);
+    });
+    await expect(attentionShopChoice).toHaveValue('store');
+    await expect(stockSignal).toContainText('Остаток 0 шт.');
+
     await attentionShopChoice.selectOption('other-store');
     await adsChoice.selectOption('');
     await expect(stockSignal).toContainText('Остаток 7 шт.');
