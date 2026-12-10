@@ -299,8 +299,13 @@ button { font: inherit; color: inherit; }
 
 
 .appearance {
-  position: fixed; inset: 12px 12px 12px auto; margin: 0;
-  width: min(620px, calc(100% - 24px)); height: calc(100dvh - 24px); max-width: none; max-height: none;
+  --panel-left: max(12px, var(--phone-safe-left, env(safe-area-inset-left)));
+  --panel-right: max(12px, var(--phone-safe-right, env(safe-area-inset-right)));
+  position: fixed; margin: 0;
+  inset: max(12px, var(--phone-safe-top, env(safe-area-inset-top))) var(--panel-right)
+    max(12px, var(--phone-safe-bottom, env(safe-area-inset-bottom))) auto;
+  width: min(620px, calc(100% - var(--panel-left) - var(--panel-right)));
+  height: auto; max-width: none; max-height: none;
   padding: 20px 22px; overflow: hidden; border: 1px solid var(--z-rule-2); border-radius: 10px;
   background: var(--z-bg-2); color: var(--z-ink); box-shadow: 0 12px 40px rgb(0 0 0 / .18);
 }
@@ -382,9 +387,9 @@ button { font: inherit; color: inherit; }
   .appearance {
     inset: 0; width: 100%; height: 100dvh; border: 0; border-radius: 0;
     padding: calc(var(--phone-safe-top, env(safe-area-inset-top)) + 12px)
-      max(16px, env(safe-area-inset-right))
+      max(16px, var(--phone-safe-right, env(safe-area-inset-right)))
       calc(var(--phone-safe-bottom, env(safe-area-inset-bottom)) + 16px)
-      max(16px, env(safe-area-inset-left));
+      max(16px, var(--phone-safe-left, env(safe-area-inset-left)));
   }
   .appearance-accents { grid-template-columns: minmax(0, 1fr); }
   .appearance-accents li:nth-child(odd) { border-right: 0; }

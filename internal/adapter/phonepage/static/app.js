@@ -313,6 +313,8 @@ const swReady = "serviceWorker" in navigator
 let pushKey = null; // открытый ключ VAPID сервера; "" — на сервере push выключен
 let pushStatusRequest = 0;
 let pushActionPending = false;
+let pushTestRequest = 0;
+const pushResends = new Set();
 const PHONE_REQUEST_TIMEOUT_MS = 12_000;
 
 async function readyPushWorker() {
@@ -393,7 +395,12 @@ async function pushSync() {
       sub = null;
     }
     if (!current()) return;
-    if (sub && Notification.permission === "granted") await putSubscription(sub);
+    if (sub && Notification.permission === "granted") {
+      const resend = putSubscription(sub);
+      pushResends.add(resend);
+      try { await resend; }
+      finally { pushResends.delete(resend); }
+    }
     view = canStart && !reg?.active
       ? { status: "Уведомления не готовы", text: "Браузер ещё не запустил модуль уведомлений. Обновите статус и попробуйте снова." }
       : pushView({ serverOn, supported, ios: isIOS, standalone: appMode, permission: supported ? Notification.permission : "default", subscribed: !!sub });
@@ -434,6 +441,7 @@ $("push-btn").addEventListener("click", async () => {
   });
   pushActionPending = true;
   ++pushStatusRequest;
+  ++pushTestRequest;
   btn.disabled = refresh.disabled = test.disabled = true;
   $("push-status").dataset.state = "";
   $("push-status").textContent = enabling ? "Подключаем…" : "Отключаем…";
@@ -460,6 +468,8 @@ $("push-btn").addEventListener("click", async () => {
       const sub = await reg.pushManager.getSubscription();
       if (!stillPaired()) return;
       await sub?.unsubscribe();
+      // Отключение должно прийти после уже отправленных фоновых обновлений.
+      await Promise.allSettled(pushResends);
       if (!stillPaired()) return;
       const { response } = await pushAPI("/push", { method: "DELETE" });
       if (!response.ok) throw new Error("Сервер не подтвердил отключение. Обновите статус и попробуйте снова.");
@@ -482,6 +492,8 @@ $("push-btn").addEventListener("click", async () => {
 });
 
 $("push-refresh").addEventListener("click", async () => {
+  ++pushTestRequest;
+  $("push-test").disabled = false;
   const btn = $("push-refresh");
   btn.disabled = true;
   pushResult("");
@@ -491,20 +503,25 @@ $("push-refresh").addEventListener("click", async () => {
 });
 
 $("push-test").addEventListener("click", async () => {
+  const state = st;
+  if (!state || pairingRejected || pushActionPending) return;
+  const request = ++pushTestRequest;
+  const current = () => request === pushTestRequest && currentPair(state, st) && !pairingRejected;
   const btn = $("push-test");
   btn.disabled = true;
   pushResult("Отправляем тест на этот телефон…");
   try {
     const { response, data } = await pushAPI("/push/test", { method: "POST" });
+    if (!current()) return;
     if (response.status === 429) throw new Error("Подождите несколько секунд перед повторным тестом.");
     if (response.status === 404) throw new Error("Этот kb-сервер ещё не поддерживает проверку уведомлений.");
     if (!response.ok) throw new Error("Сервер не смог отправить тест. Попробуйте ещё раз.");
     if (!data.sent) throw new Error("Подписка устарела или отсутствует. Выключите уведомления и включите снова.");
     pushResult("Тест отправлен. На телефоне появится «Тест уведомлений», если доставка работает.");
   } catch (error) {
-    pushResult(error.message, true);
+    if (current()) pushResult(error.message, true);
   } finally {
-    btn.disabled = false;
+    if (request === pushTestRequest && !pushActionPending) btn.disabled = false;
   }
 });
 

@@ -60,8 +60,9 @@ async function scenario(browser, width, wire) {
     let finishOlderPair;
     let pollsWithOldToken = 0;
     let pushSubscribed = false, pushTests = 0, pushWrites = 0;
-    let finishPush;
-    let deferPush = false;
+    let finishPush, finishPushTest;
+    let deferPushTest = false;
+    let deferPush = false, pushDeletes = 0;
     page.on('pageerror', err => errors.push(err.message));
 
     async function deskMessage(chat, payload, sealWith = key) {
@@ -100,13 +101,16 @@ async function scenario(browser, width, wire) {
         return route.fulfill({ status: 204 });
       }
       if (url.pathname === '/api/mail/push' && req.method() === 'DELETE') {
+        pushDeletes++;
         pushSubscribed = false;
         return route.fulfill({ status: 204 });
       }
       if (url.pathname === '/api/mail/push/test') {
         assert.equal(req.method(), 'POST');
         pushTests++;
-        return route.fulfill({ json: { sent: pushSubscribed } });
+        const sent = pushSubscribed;
+        if (deferPushTest) await new Promise(resolve => { finishPushTest = resolve; });
+        return route.fulfill({ json: { sent } });
       }
       if (req.method() === 'HEAD' && url.pathname === '/api/mail') return route.fulfill({ status: 204 });
       if (req.method() === 'GET' && url.pathname === '/api/mail') {
@@ -219,6 +223,7 @@ async function scenario(browser, width, wire) {
       await page.evaluate(() => {
         document.documentElement.style.setProperty('--phone-safe-top', '59px');
         document.documentElement.style.setProperty('--phone-safe-bottom', '34px');
+        document.documentElement.style.setProperty('--phone-safe-right', '47px');
       });
     }
     await openAppearance();
@@ -233,6 +238,10 @@ async function scenario(browser, width, wire) {
       await reset.scrollIntoViewIfNeeded();
       const resetBox = await reset.boundingBox();
       assert.ok(resetBox && resetBox.y + resetBox.height <= 810);
+      await page.setViewportSize({ width: 844, height: 390 });
+      assert.ok((await closeAppearance.boundingBox()).x + 44 <= 844 - 47);
+      assert.ok((await appearance.boundingBox()).height <= 390 - 59 - 34);
+      await page.setViewportSize({ width, height: 860 });
       await appearance.locator('.appearance-body').evaluate(body => { body.scrollTop = 0; });
     }
     const presets = appearance.getByRole('group', { name: 'Наборы акцентов' });
@@ -415,8 +424,24 @@ async function scenario(browser, width, wire) {
     await push.getByRole('button', { name: 'Отправить тест' }).click();
     await expect(push.getByRole('status')).toContainText('«Тест уведомлений»');
     assert.equal(pushTests, 1);
+    deferPushTest = true;
+    await push.getByRole('button', { name: 'Отправить тест' }).click();
+    await expect.poll(() => pushTests).toBe(2);
+    deferPush = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => pushWrites).toBe(2);
     await push.getByRole('button', { name: 'Выключить', exact: true }).click();
+    await expect(pushStatus).toHaveText('Отключаем…');
+    assert.equal(pushDeletes, 0);
+    deferPush = false;
+    finishPush();
     await expect(pushStatus).toHaveText('Выключены');
+    assert.equal(pushDeletes, 1);
+    const lateTest = page.waitForResponse(`${origin}/api/mail/push/test`);
+    finishPushTest();
+    await (await lateTest).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(push.getByRole('status')).toHaveText('Уведомления выключены.');
     assert.equal(pushSubscribed, false);
 
     await page.getByText('Обновить привязку', { exact: true }).click();
