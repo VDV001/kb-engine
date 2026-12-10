@@ -62,18 +62,27 @@ func (c Client) SendMessage(ctx context.Context, token string, chatID int64, mes
 	}
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
+	var retryErr error
 	select {
 	case <-ctx.Done():
-		return fmt.Errorf("повтор отправки в Telegram отменён: %w", ctx.Err())
+		retryErr = fmt.Errorf("повтор отправки в Telegram отменён: %w", ctx.Err())
 	case <-timer.C:
-		_, retryErr := sendAttempt(ctx, &client, endpoint, payload)
-		_, firstRejected := errors.AsType[Rejection](err)
-		_, retryRejected := errors.AsType[Rejection](retryErr)
-		if retryRejected && !firstRejected {
-			return err
-		}
-		return retryErr
+		_, retryErr = sendAttempt(ctx, &client, endpoint, payload)
 	}
+	return deliveryOutcome(err, retryErr)
+}
+
+func deliveryOutcome(firstErr, retryErr error) error {
+	_, firstRejected := errors.AsType[Rejection](firstErr)
+	_, retryRejected := errors.AsType[Rejection](retryErr)
+	if retryRejected && !firstRejected {
+		return firstErr
+	}
+	// A context error is exposed only if the retry was canceled before dispatch.
+	if firstRejected && (errors.Is(retryErr, context.Canceled) || errors.Is(retryErr, context.DeadlineExceeded)) {
+		return errors.Join(firstErr, retryErr)
+	}
+	return retryErr
 }
 
 func sendAttempt(ctx context.Context, client *http.Client, endpoint string, payload []byte) (time.Duration, error) {
@@ -101,7 +110,7 @@ func messageResponse(resp *http.Response) (time.Duration, error) {
 		if rejected {
 			return delay, Rejection{message: message}
 		}
-		return delay, errors.New(message)
+		return noRetry, errors.New(message)
 	}
 	var result struct {
 		OK *bool `json:"ok"`

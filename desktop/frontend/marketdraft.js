@@ -66,15 +66,16 @@ function draftReadSources(saved) {
 }
 
 function draftTextAnalog({ text }) {
-  const manualSKU = ozonCardSKU(text?.trim());
-  if (manualSKU) return { sku: manualSKU, source: "ozon", title: `Ozon SKU ${manualSKU}` };
-  const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
-  if (!prefix) return null;
-  const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
-  const sku = draftSKU(link?.[1]);
-  if (!sku) return null;
-  const note = (text.slice(prefix.length, link.index) + text.slice(link.index + link[0].length))
-    .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${link[1]}`).join(" · ");
+  if (!text) return null;
+  const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text.startsWith(value));
+  const links = [...text.matchAll(/https:\/\/[^\s·<>"']+/giu)]
+    .map(link => ({ link, sku: ozonCardSKU(link[0].replace(/[),.;\]]+$/u, "")) }))
+    .filter(match => match.sku);
+  const match = links[0];
+  if (!match || links.some(({ sku }) => sku !== match.sku)) return null;
+  const { link, sku } = match;
+  const note = (text.slice(prefix?.length ?? 0, link.index) + text.slice(link.index + link[0].length))
+    .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${sku}`).join(" · ");
   return { sku, source: "ozon", title: `Ozon SKU ${sku}`, note };
 }
 

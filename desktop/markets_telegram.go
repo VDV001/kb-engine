@@ -337,6 +337,14 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 // finishDelivery commits the outcome while check still holds the delivery lock.
 func (d *ozonTelegramDesk) finishDelivery(cfg desktopconfig.OzonTelegram, previousSeen map[string]time.Time, err error) {
 	if err != nil {
+		// The client only exposes context cancellation when the request was not dispatched.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			cfg.Seen, cfg.LastError = previousSeen, ""
+			if err := d.writeDelivery(cfg); err != nil {
+				d.checkStatus = "Не удалось снять отметку об отменённой отправке."
+			}
+			return
+		}
 		if rejection, rejected := errors.AsType[telegram.Rejection](err); rejected {
 			cfg.Seen = previousSeen
 			cfg.AwaitingDeliveryCheck = true

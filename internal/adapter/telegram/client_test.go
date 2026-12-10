@@ -98,18 +98,19 @@ func TestSendMessageRateLimitRetryIsBounded(t *testing.T) {
 		wantOK, cancel     bool
 		wantRejected       bool
 	}{
-		{name: "header seconds", header: "2", secondStatus: 200, wantWait: 2 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "header seconds", header: "2", body: `{"ok":false}`, secondStatus: 200, wantWait: 2 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "Telegram parameters", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "both hints", header: "1", body: `{"ok":false,"parameters":{"retry_after":3}}`, secondStatus: 200, wantWait: 3 * time.Second, wantCalls: 2, wantOK: true},
-		{name: "HTTP date", header: "Sat, 01 Jan 2000 00:00:04 GMT", secondStatus: 200, wantWait: 4 * time.Second, wantCalls: 2, wantOK: true},
+		{name: "HTTP date", header: "Sat, 01 Jan 2000 00:00:04 GMT", body: `{"ok":false}`, secondStatus: 200, wantWait: 4 * time.Second, wantCalls: 2, wantOK: true},
 		{name: "repeated 429", header: "1", body: `{"ok":false}`, secondStatus: 429, wantWait: time.Second, wantCalls: 2, wantRejected: true},
-		{name: "ambiguous 429 before rejection", header: "1", body: `{}`, secondStatus: 429, wantWait: time.Second, wantCalls: 2},
-		{name: "ambiguous second attempt", header: "1", wantWait: time.Second, wantCalls: 2},
+		{name: "ambiguous 429 must not dispatch again", header: "0", body: "unreadable", wantCalls: 1},
+		{name: "missing rejection flag must not dispatch again", header: "0", body: `{}`, wantCalls: 1},
+		{name: "ambiguous second attempt", header: "1", body: `{"ok":false}`, wantWait: time.Second, wantCalls: 2},
 		{name: "missing hint", wantCalls: 1},
 		{name: "invalid hint", header: "-1", wantCalls: 1},
 		{name: "overflowing hint", header: "9223372036854775807", wantCalls: 1},
 		{name: "over budget", header: "31", wantCalls: 1},
-		{name: "canceled during wait", header: "2", wantCalls: 1, cancel: true},
+		{name: "canceled after explicit rejection", header: "2", body: `{"ok":false}`, wantCalls: 1, cancel: true, wantRejected: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

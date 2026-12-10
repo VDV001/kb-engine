@@ -236,6 +236,10 @@ async function exercise(browser, width, colorScheme) {
     await expect(importPreview).toBeHidden();
     await expect(references).toHaveValue(onceImported);
     await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 202' })).toHaveCount(1);
+    const duplicateNotice = page.locator('#toast');
+    await expect(duplicateNotice).toContainText('Аналог уже в источниках');
+    const noticeBounds = await duplicateNotice.boundingBox();
+    assert.ok(noticeBounds && noticeBounds.x + noticeBounds.width <= width, 'The duplicate notice must fit in the viewport');
 
     const manualLink = 'https://ozon.ru/product/test-505/?ref=fixture';
     const manualSources = onceImported + '\nМоя заметка\n' + manualLink;

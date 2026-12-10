@@ -51,7 +51,13 @@ async function scenario(browser, width) {
             ],
           };
         },
-        MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }],
+        MarketsOzonAdsCampaigns: async () => {
+          if (window.failCampaignList) {
+            window.failCampaignList = false;
+            throw new Error('Тестовый сбой списка кампаний');
+          }
+          return [{ id: '42', title: 'Тестовая кампания' }, { id: '99', title: 'Новая кампания' }];
+        },
         MarketsOzonAdsLast: async () => window.overwriteAdsSnapshot ? newer : saved,
         MarketsOzonAdsReport: async () => new Promise(resolve => {
           window.finishNewReport = () => resolve(newer);
@@ -156,6 +162,16 @@ async function scenario(browser, width) {
     await expect(page.locator('#ads-q')).toHaveValue('101');
     await page.evaluate(() => window.finishNewReport());
     await expect(page.locator('#ads-campaign')).toHaveValue('42');
+
+    await page.evaluate(() => { window.failCampaignList = true; });
+    await tab.click();
+    await openReport.click();
+    await expect(page.locator('#ads-note')).toContainText('Тестовый сбой списка кампаний');
+    await expect(page.locator('#ads-q')).toHaveValue('101');
+    await page.evaluate(() => { window.overwriteAdsSnapshot = true; });
+    await page.locator('#ads-retry').click();
+    await expect(page.locator('#ads-campaign')).toHaveValue('42');
+    await expect(page.locator('#ads-q')).toHaveValue('101');
 
     await page.evaluate(() => { window.overwriteAdsSnapshot = true; });
     await tab.click();

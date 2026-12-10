@@ -261,6 +261,24 @@ func TestOzonTelegramDailySummarySurvivesExplicitRejection(t *testing.T) {
 	}
 }
 
+func TestOzonTelegramCancellationBeforeDispatchReleasesDailySlot(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	settings := &folderSettings{path: path}
+	settings.publish()
+	d := &ozonTelegramDesk{settings: settings}
+	now := time.Now()
+	prior := map[string]time.Time{"prior": now}
+	cfg := desktopconfig.OzonTelegram{Seen: map[string]time.Time{"prior": now, "pending": now}}
+	d.finishDelivery(cfg, prior, errors.Join(telegram.Rejection{}, context.Canceled))
+	got, err := desktopconfig.Read(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.OzonTelegram.AwaitingDeliveryCheck || len(got.OzonTelegram.Seen) != 1 || got.OzonTelegram.Seen["prior"].IsZero() {
+		t.Fatalf("cancellation left delivery blocked: %+v", got.OzonTelegram)
+	}
+}
+
 func TestOzonTelegramRejectsInvalidDailySettings(t *testing.T) {
 	f := &folderSettings{path: filepath.Join(t.TempDir(), "config.json")}
 	f.publish()

@@ -189,6 +189,18 @@ test("confirm upserts and preserves the richer MPStats source and other fields a
   assert.equal(older.refs(), legacy);
 });
 
+test("link-only import preserves a labelled manual Ozon source exactly", () => {
+  const context = vm.createContext({ URL });
+  run(extension + "handoff.js", context);
+  run("frontend/marketdraft.js", context);
+  const entries = [{ text: "Мой поставщик · " + canonical }];
+  assert.equal(context.draftUpsertAnalog(entries, { sku: "123", source: "ozon" }), entries);
+  const upperScheme = [{ text: "Мой поставщик · " + canonical.replace("https", "HTTPS") }];
+  assert.equal(context.draftUpsertAnalog(upperScheme, { sku: "123", source: "ozon" }), upperScheme);
+  const unrelated = [{ text: "Чужой домен · https://ozon.ru.example/product/123/" }];
+  assert.equal(context.draftUpsertAnalog(unrelated, { sku: "123", source: "ozon" }).length, 2);
+});
+
 test("partial enrichment preserves existing facts when a manual link precedes the same analog", () => {
   const context = vm.createContext({ URL });
   run(extension + "handoff.js", context);

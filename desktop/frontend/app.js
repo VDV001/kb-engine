@@ -7915,7 +7915,7 @@ async function openAds(target) {
   }
 }
 
-async function adsSelectCabinet(target) {
+async function adsSelectCabinet(target, pinnedReport) {
   adsRetryState(null);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
@@ -7927,12 +7927,14 @@ async function adsSelectCabinet(target) {
   const app = native(), sourceWindow = target?.window;
   const pending = sourceWindow ? undefined : adsPending.get(id);
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
-  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
+  const savedRequest = pinnedReport ?? app.MarketsOzonAdsLast(id);
+  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
-  const report = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
-  const sourceMatches = sourceWindow && report?.campaign === target.campaign &&
-    report.from === sourceWindow.from && report.to === sourceWindow.to && report.loadedAt === sourceWindow.loadedAt;
+  const candidate = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
+    candidate.from === sourceWindow.from && candidate.to === sourceWindow.to && candidate.loadedAt === sourceWindow.loadedAt;
+  const report = sourceWindow && !sourceMatches ? null : candidate;
   if (report) {
     if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
     $("#ads-from").value = report.from;
@@ -7947,7 +7949,7 @@ async function adsSelectCabinet(target) {
   }
   if (list.status === "rejected") {
     note.textContent = errText(list.reason);
-    adsRetryState(() => adsSelectCabinet(target));
+    adsRetryState(() => adsSelectCabinet(target, sourceMatches ? report : undefined));
   } else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
   else if (loading.status === "rejected") note.textContent = errText(loading.reason);
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
@@ -10548,7 +10550,7 @@ const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNi
   }
   if (state.tab !== "module:markets") pickTab("module:markets");
   if ($("#mk-draft").hidden) mkTab("draft", undefined, { deferDraftNiches: true });
-  toast(title, " · в источниках черновика Ozon");
+  toast(title, "");
   return true;
 });
 watchOzonAnalogPreviews(native(), window.runtime, marketDraft.previewAnalog);
