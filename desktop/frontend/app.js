@@ -1387,7 +1387,7 @@ async function openSettings(view = "sources", returnFocus) {
   }
   if (view === "conn") {
     await renderConnections(true);
-    $("#close-settings").focus();
+    if (settingsOpen() && panel.dataset.view === "conn") $("#close-settings").focus();
     return;
   }
   if (view === "look") {
@@ -9749,7 +9749,7 @@ function shUnitEconomicsCard(p) {
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
       <div class="sh-unit-fields">${inputs.join("")}</div>
-      ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button></div>` : ""}
+      ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button><button type="button" class="btn" data-sh-unit-price-connection${state.sellerPriceFailed ? "" : " hidden"}>Открыть подключение Ozon</button></div>` : ""}
       <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Себестоимость хранится в DVK." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
@@ -9801,10 +9801,12 @@ async function shUnitLoadSellerPrice(form, product, state) {
     if (!current || current.dataset.shUnit !== key || !current.querySelector("[data-sh-unit-seller-price]")) return null;
     current.querySelector("[data-sh-unit-price-status]").textContent = state.sellerPriceNote;
     current.querySelector("[data-sh-unit-seller-price]").disabled = state.sellerPricePending;
+    current.querySelector("[data-sh-unit-price-connection]").hidden = !state.sellerPriceFailed;
     return current;
   };
   state.sellerPriceTried = true;
   state.sellerPricePending = true;
+  state.sellerPriceFailed = false;
   state.sellerPriceNote = "Запрашиваю текущую цену продавца…";
   paint();
   let changed = false;
@@ -9824,6 +9826,7 @@ async function shUnitLoadSellerPrice(form, product, state) {
       ? `Цена продавца Ozon: ${price} ₽. В этом сценарии оставлено введённое значение.`
       : "Цена продавца обновлена из Ozon.";
   } catch (error) {
+    state.sellerPriceFailed = true;
     state.sellerPriceNote = `${errText(error)}.${state.sellerPrice ? " Оставлена последняя полученная цена." : " Введите цену вручную или повторите загрузку."}`;
   } finally {
     clearTimeout(timeout);
@@ -9843,10 +9846,19 @@ $("#mk-shop").addEventListener("toggle", (e) => {
 }, true);
 
 $("#mk-shop").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel], [data-sh-unit-save-cost], [data-sh-unit-seller-price]");
+  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel], [data-sh-unit-save-cost], [data-sh-unit-seller-price], [data-sh-unit-price-connection]");
   const form = button?.form, p = sh.v?.products[sh.sel];
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (button.hasAttribute("data-sh-unit-price-connection")) {
+    const cabinet = sh.v.path;
+    void openSettings("conn", button).then(() => {
+      if (settingsOpen() && panel.dataset.view === "conn") {
+        $(`#conn-list [data-conn-check="${CSS.escape(cabinet)}"]`)?.focus();
+      }
+    });
+    return;
+  }
   if (button.hasAttribute("data-sh-unit-seller-price")) {
     void shUnitLoadSellerPrice(form, p, state);
     return;
