@@ -308,10 +308,13 @@ button { font: inherit; color: inherit; }
   .appearance-accents li:nth-child(odd) { border-right: 0; }
   .appearance-accents li:nth-last-child(-n+2):nth-child(odd):not(:last-child) { border-bottom: 1px solid var(--z-rule); }
 }
+@media (prefers-contrast: more), (forced-colors: active) {
+  .appearance-head h2 { background: none; color: var(--z-ink); }
+}
 @media (forced-colors: active) {
+  .appearance-presets .btn[aria-pressed="true"] { border-width: 2px; border-color: Highlight; }
   .appearance-toggle, .appearance-accent input:checked + .appearance-toggle { border-color: ButtonText; }
   .appearance-toggle::before, .appearance-accent input:checked + .appearance-toggle::before { background: ButtonText; }
-  .appearance-head h2 { background: none; color: CanvasText; }
   :root[data-phone-selection] #chat-list button:is([aria-current="true"], [data-last-chat])::before {
     width: 0; border-inline-start: 2px solid Highlight;
   }
