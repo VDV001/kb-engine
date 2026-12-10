@@ -46,6 +46,34 @@ it('ожидает текущую выгрузку при возвращении
   expect(select('#ads-load').disabled).toBe(false)
 })
 
+it('не сбрасывает новый период при возврате к кабинету с незавершённой выгрузкой', async () => {
+  const report = { campaign: '42', from: '2026-12-01', to: '2026-12-09', rows: [], loadedAt: '2026-12-10T00:00:00Z' }
+  let finish
+  const backend = {
+    Connections: async () => ['one', 'two'].map(id => ({ id, name: id, kind: 'ozon-ads', enabled: true })),
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
+    MarketsOzonAdsLast: async () => null,
+    MarketsOzonAdsReport: () => new Promise(resolve => { finish = resolve }),
+  }
+  const { select, openAds, adsSelectCabinet } = setup(backend)
+  await openAds()
+  select('#ads-from').value = report.from
+  select('#ads-to').value = report.to
+  select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  select('#ads-cab').value = 'two'
+  await adsSelectCabinet()
+  select('#ads-cab').value = 'one'
+  const returning = adsSelectCabinet()
+  select('#ads-from').value = '2026-12-03'
+  select('#ads-from').dispatchEvent(new Event('change'))
+  finish(report)
+  await returning
+  expect(select('#ads-from').value).toBe('2026-12-03')
+  expect(select('#ads-campaign').value).toBe('42')
+  expect(select('#ads-summary').hidden).toBe(true)
+  expect(select('#ads-load').disabled).toBe(false)
+})
+
 it('скрывает прежний отчёт, если список доступных кабинетов больше не читается', async () => {
   const connections = vi.fn(async () => [{ id: 'one', name: 'Первый', kind: 'ozon-ads', enabled: true }])
   const backend = {

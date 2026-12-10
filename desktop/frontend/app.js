@@ -8129,9 +8129,9 @@ async function adsSelectCabinet(target, pinnedReport) {
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
   // An alert points to the saved observation, even while another report is loading.
   const app = native(), sourceWindow = target?.window;
-  const selection = sourceWindow ? null : adsSelections.get(id);
+  const beforeLoad = sourceWindow ? null : adsSelections.get(id);
   const inFlight = adsPending.get(id);
-  const pending = !sourceWindow && inFlight && (!selection || adsSameWindow(inFlight.window, selection)) ? inFlight.promise : undefined;
+  const pending = !sourceWindow && inFlight && (!beforeLoad || adsSameWindow(inFlight.window, beforeLoad)) ? inFlight.promise : undefined;
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const savedRequest = pinnedReport ?? app.MarketsOzonAdsLast(id);
   const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
@@ -8140,6 +8140,10 @@ async function adsSelectCabinet(target, pinnedReport) {
   const candidate = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
   const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
     candidate.from === sourceWindow.from && candidate.to === sourceWindow.to && candidate.loadedAt === sourceWindow.loadedAt;
+  // Пока список кампаний пуст, человек всё равно может изменить даты.
+  const latest = sourceWindow ? null : adsSelections.get(id);
+  const selection = latest && { ...latest, campaign: latest.campaign || beforeLoad?.campaign || campaigns.value };
+  if (selection && selection.campaign !== latest.campaign) adsSelections.set(id, selection);
   const listed = id => [...campaigns.options].some(option => option.value === id);
   if (selection && listed(selection.campaign)) campaigns.value = selection.campaign;
   if (sourceMatches && !listed(candidate.campaign)) {
