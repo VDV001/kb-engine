@@ -1,0 +1,123 @@
+const assert = require('node:assert/strict');
+const { mkdir, readFile } = require('node:fs/promises');
+const { join, resolve, sep } = require('node:path');
+const { chromium } = require('playwright');
+const { expect } = require('playwright/test');
+
+const origin = 'https://phone.dvk.test';
+const home = origin + '/m/';
+const staticRoot = resolve(__dirname, '../../internal/adapter/phonepage/static');
+const screenshots = process.env.DVK_PHONE_SCREENSHOTS;
+const token = 'synthetic-phone-token';
+const question = 'Где лежит тестовая инструкция?';
+const progress = 'Проверяю тестовую базу';
+const answer = 'Инструкция в разделе «Начало работы».';
+const forgedAnswer = 'Поддельный ответ';
+const keyText = Buffer.alloc(32, 17).toString('base64url');
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+async function scenario(browser, width, wire) {
+  const context = await browser.newContext({ viewport: { width, height: 860 }, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
+  try {
+    const page = await context.newPage();
+    const key = await wire.importKey(keyText);
+    const wrongKey = await wire.importKey(Buffer.alloc(32, 21).toString('base64url'));
+    const deskSender = new Uint8Array(8).fill(3);
+    const rows = [];
+    const errors = [];
+    const questions = [];
+    page.on('pageerror', err => errors.push(err.message));
+
+    async function deskMessage(chat, payload, sealWith = key) {
+      const seq = rows.length + 1;
+      const encrypted = await wire.seal(sealWith, { chat, from: 'desk', sender: deskSender, counter: BigInt(seq) }, enc.encode(JSON.stringify(payload)));
+      rows.push({ seq, chat, from: 'desk', at: new Date().toISOString(), sealed: Buffer.from(encrypted).toString('base64') });
+    }
+
+    await context.route('**/*', async route => {
+      const req = route.request();
+      const url = new URL(req.url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname.startsWith('/m/')) {
+        assert.equal(await req.headerValue('X-KB-Token'), null);
+        const asset = resolve(staticRoot, url.pathname.slice(3) || 'index.html');
+        if (!asset.startsWith(staticRoot + sep)) return route.abort();
+        return route.fulfill({ path: asset });
+      }
+      if (!url.pathname.startsWith('/api/mail')) return route.fulfill({ status: 404 });
+      assert.equal(await req.headerValue('X-KB-Token'), token);
+      if (req.method() === 'GET' && url.pathname === '/api/mail') {
+        return route.fulfill({ json: { first: rows[0]?.seq ?? 0, more: false, messages: rows.filter(row => row.seq > Number(url.searchParams.get('after'))) } });
+      }
+      const chat = /^\/api\/mail\/([a-z0-9-]{1,64})$/.exec(url.pathname)?.[1];
+      if (req.method() === 'POST' && chat) {
+        const body = req.postDataJSON();
+        assert.deepEqual(Object.keys(body), ['sealed']);
+        assert.ok(!req.postData().includes(question));
+        const decoded = await wire.open(key, chat, 'phone', Uint8Array.from(Buffer.from(body.sealed, 'base64')));
+        const payload = JSON.parse(dec.decode(decoded.plain));
+        if (payload.kind === 'question-v2') {
+          assert.equal(payload.text, question);
+          const seq = rows.length + 1;
+          rows.push({ seq, chat, from: 'phone', at: new Date().toISOString(), sealed: body.sealed });
+          const binding = { request: String(decoded.counter), requestSender: Buffer.from(decoded.sender).toString('hex'), executor: 'Компьютер' };
+          questions.push({ chat, binding });
+          await deskMessage(chat, { ...binding, kind: 'step', text: progress });
+        }
+        return route.fulfill({ status: 201, json: { seq: rows.length } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+
+    await page.goto(home);
+    await expect(page.getByRole('heading', { name: 'Подключите телефон к DVK' })).toBeVisible();
+    await page.goto(home + '#pair=' + token + '.' + keyText);
+    const recent = page.getByRole('button', { name: /Новый чат/ });
+    await expect(recent).toBeVisible();
+    await expect(page).toHaveURL(home);
+    await page.locator('#side [data-theme-btn]').click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+    await recent.click();
+    const messages = page.locator('#msgs');
+    await page.getByRole('textbox', { name: 'Вопрос' }).fill(question);
+    await page.getByRole('button', { name: 'Отправить' }).click();
+    await expect(messages.getByText(question)).toBeVisible();
+    await expect(messages.getByText(progress, { exact: true })).toBeVisible();
+    assert.equal(questions.length, 1);
+    const { chat, binding } = questions[0];
+    if (screenshots) await page.screenshot({ path: join(screenshots, `phone-progress-${width}.png`) });
+    await deskMessage(chat, { ...binding, kind: 'answer', text: forgedAnswer }, wrongKey);
+    await deskMessage(chat, { ...binding, kind: 'answer', text: answer });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+    await expect(messages.getByText(forgedAnswer, { exact: true })).toHaveCount(0);
+    if (screenshots) await page.screenshot({ path: join(screenshots, `phone-answer-${width}.png`) });
+
+    await page.reload();
+    await page.locator('#chat-list').getByRole('button', { name: new RegExp(question.slice(0, -1)) }).click();
+    await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+    assert.equal(questions.length, 1);
+    assert.deepEqual(errors, []);
+    console.log(`DVK phone ${width}px: pairing, encrypted send, progress, answer and reload — OK`);
+  } finally {
+    await context.close();
+  }
+}
+
+(async () => {
+  const moduleSource = await readFile(join(staticRoot, 'crypto.js'));
+  const wire = await import('data:text/javascript;base64,' + moduleSource.toString('base64'));
+  if (screenshots) await mkdir(screenshots, { recursive: true });
+  for (const width of [390, 1280]) {
+    const browser = await chromium.launch({
+      executablePath: process.env.DVK_CHROMIUM_BIN,
+      args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
+    });
+    try {
+      await scenario(browser, width, wire);
+    } finally {
+      await browser.close();
+    }
+  }
+})().catch(err => { console.error(err); process.exitCode = 1; });
