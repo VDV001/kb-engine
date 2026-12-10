@@ -27,6 +27,8 @@ it('ожидает текущую выгрузку при возвращении
 
   await openAds()
   expect(select('#ads-load').disabled).toBe(false)
+  select('#ads-from').value = report.from
+  select('#ads-to').value = report.to
   submit()
   select('#ads-cab').value = 'two'
   await adsSelectCabinet()

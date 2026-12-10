@@ -381,6 +381,16 @@ func (a *App) Connections() []connRow { return a.settings.Connections() }
 // токена и ключа текстом.
 func (a *App) MailPairPhone(id string) (phonePairing, error) { return a.settings.MailPairPhone(id) }
 
+// MailCopyPhoneLink writes the link for the open QR directly to the system clipboard.
+func (a *App) MailCopyPhoneLink(id, device string) error {
+	return a.settings.copyPhoneLink(id, device, func(link string) error {
+		return runtime.ClipboardSetText(a.ctx, link)
+	})
+}
+
+// MailDiscardPhoneLink removes the copyable link for a QR that left the panel.
+func (a *App) MailDiscardPhoneLink(id, device string) { a.settings.discardPhoneLink(id, device) }
+
 // MailPhones lists the phones paired with the kb server's mailbox.
 func (a *App) MailPhones(id string) ([]phoneRow, error) { return a.settings.MailPhones(id) }
 

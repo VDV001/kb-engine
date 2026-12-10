@@ -116,11 +116,21 @@ function pairCode(hash) {
   return /^#pair=([A-Za-z0-9_-]+)\.([A-Za-z0-9_-]+)$/.exec(hash);
 }
 
+function confirmPairing() {
+  const dialog = $("pair-confirm");
+  if (dialog.open) return false;
+  dialog.returnValue = "cancel";
+  return new Promise(resolve => {
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "pair"), { once: true });
+    dialog.showModal();
+  });
+}
+
 async function applyPairing(match) {
   const k = await importKey(match[2]);
   const prev = await load("state");
   // Ссылку с чужим ключом может прислать кто угодно: без «да» привязка прежняя.
-  if (rebinds(prev, k.keyId) && !confirm("Привязать телефон к другому компьютеру? Дальше вопросы и поиск уйдут туда, а не на компьютер, к которому телефон привязан сейчас.")) {
+  if (rebinds(prev, k.keyId) && !(await confirmPairing())) {
     note("Привязка не изменилась.", false);
     return false;
   }
@@ -131,6 +141,19 @@ async function applyPairing(match) {
   pairingRejected = false;
   return true;
 }
+
+$("pair-paste").addEventListener("click", async () => {
+  const field = $("pair-link"), status = $("pair-form-status");
+  try {
+    const text = await navigator.clipboard.readText();
+    if (!text.trim()) throw new Error("Пустой буфер обмена");
+    field.value = text.trim();
+    status.textContent = "";
+  } catch {
+    field.focus();
+    status.textContent = "Нажмите и удерживайте поле, затем выберите «Вставить».";
+  }
+});
 
 $("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -147,7 +170,12 @@ $("pair-form").addEventListener("submit", async (event) => {
     const match = pairCode(url.hash);
     if (!match) throw new Error("В ссылке нет кода привязки. Скопируйте ссылку из нового QR-кода.");
     field.value = "";
-    if (await applyPairing(match)) { show(true); poll(); pushSync(); }
+    if (await applyPairing(match)) {
+      $("pair-active").open = false;
+      show(true);
+      poll();
+      pushSync();
+    }
   } catch (error) {
     status.textContent = error.message;
   } finally {
@@ -218,9 +246,9 @@ function pushAPI(path, init = {}) {
 }
 
 async function validatePairToken(token) {
-  // Запрашиваем только проверку доступа: курсор выше всех номеров, доступных JS.
-  const response = await phoneRequest((signal) => fetch(API + "?after=" + Number.MAX_SAFE_INTEGER, {
-    cache: "no-store", signal, headers: { "X-KB-Token": token },
+  // HEAD проверяет токен, не отмечая визит до записи привязки на телефоне.
+  const response = await phoneRequest((signal) => fetch(API, {
+    method: "HEAD", cache: "no-store", signal, headers: { "X-KB-Token": token },
   }));
   if (response.status === 401) throw new Error("Ссылка привязки больше не действует. Покажите новый QR-код на компьютере.");
   if (!response.ok) throw new Error("Не удалось проверить ссылку: kb-сервер ответил " + response.status + ".");
@@ -358,6 +386,8 @@ function show(follow) {
   $("unpaired").hidden = paired;
   $("pair-state").hidden = !pairingRejected;
   $("shell").hidden = !paired;
+  const pairForm = $("pair-form"), pairSlot = $(paired ? "pair-active-slot" : "pair-start-slot");
+  if (pairForm.parentElement !== pairSlot) pairSlot.append(pairForm);
   if (!paired) return;
   const chat = ui.view === "chat" ? st.chats[ui.chat] : null;
   if (ui.view === "chat" && !chat) ui.view = "";

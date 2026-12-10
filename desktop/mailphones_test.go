@@ -81,6 +81,14 @@ func TestMailPairPhone(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := pairURL(t, p)
+	if err := s.copyPhoneLink("srv1", p.Device, func(link string) error {
+		if link != u {
+			t.Fatal("clipboard link differs from QR")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	prefix := srv.URL + "/m/#pair="
 	phoneTok, keyText, ok := strings.Cut(strings.TrimPrefix(u, prefix), ".")
 	if !strings.HasPrefix(u, prefix) || !ok || keyText != key.Encode() || phoneTok == "" || phoneTok == srvToken {
@@ -105,6 +113,34 @@ func TestMailPairPhone(t *testing.T) {
 
 // Отвязка: телефон больше не входит; последний отвязанный уносит ключ —
 // следующая привязка начнется с нового (у отвязанного старый остался).
+func TestPhoneCopyLinkOnlyWhileOpen(t *testing.T) {
+	s, _, _ := newServerSettings(t)
+	const url = "https://kb.example.test"
+	if err := s.SetSources(serverList("srv1", url, true), nil, map[string]string{"srv1": srvToken}); err != nil {
+		t.Fatal(err)
+	}
+	copyText := func(string) error { t.Fatal("unavailable link reached clipboard"); return nil }
+	s.phoneLinks = map[string]phoneLink{"srv1": {device: "current", serverURL: url, url: url + "/m/#pair=fixture", expires: time.Now().Add(time.Minute)}}
+	if err := s.copyPhoneLink("srv1", "other", copyText); err == nil {
+		t.Fatal("another phone's link was accepted")
+	}
+	if err := s.copyPhoneLink("other-server", "current", copyText); err == nil {
+		t.Fatal("another server's link was accepted")
+	}
+	s.discardPhoneLink("srv1", "other")
+	if err := s.copyPhoneLink("srv1", "current", func(string) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	s.discardPhoneLink("srv1", "current")
+	if err := s.copyPhoneLink("srv1", "current", copyText); err == nil {
+		t.Fatal("hidden link was still copyable")
+	}
+	s.phoneLinks["srv1"] = phoneLink{device: "current", serverURL: url, expires: time.Now().Add(-time.Second)}
+	if err := s.copyPhoneLink("srv1", "current", copyText); err == nil {
+		t.Fatal("expired link was still copyable")
+	}
+}
+
 func TestMailRevokePhone(t *testing.T) {
 	s, tok, _ := newMailSettings(t)
 	a, err := s.MailPairPhone("srv1")

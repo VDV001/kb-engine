@@ -29,6 +29,33 @@ type phonePairing struct {
 	QR     string `json:"qr"` // data:image/png;base64,…
 }
 
+// phoneLink stays in the native layer until the user explicitly copies it.
+// ponytail: only the latest QR per server is copyable, until it is hidden or expires.
+const phoneLinkTTL = 10 * time.Minute
+
+type phoneLink struct {
+	device, serverURL, url string
+	expires                time.Time
+}
+
+func (f *folderSettings) discardPhoneLink(id, device string) {
+	f.mailMu.Lock()
+	defer f.mailMu.Unlock()
+	if f.phoneLinks[id].device == device {
+		delete(f.phoneLinks, id)
+	}
+}
+
+func (f *folderSettings) copyPhoneLink(id, device string, copyText func(string) error) error {
+	f.mailMu.Lock()
+	defer f.mailMu.Unlock()
+	link, ok := f.phoneLinks[id]
+	if !ok || link.device != device || !time.Now().Before(link.expires) || f.savedURL(id) != link.serverURL {
+		return errors.New("ссылка больше недоступна — покажите новый QR-код")
+	}
+	return copyText(link.url)
+}
+
 // phoneRow is a paired phone in the list.
 type phoneRow struct {
 	Device string `json:"device"`
@@ -119,7 +146,8 @@ func (f *folderSettings) MailPairPhone(id string) (phonePairing, error) {
 		undoKey()
 		return phonePairing{}, mailErr(err)
 	}
-	png, err := draw(strings.TrimRight(c.URL, "/") + "/m/#pair=" + tok + "." + key.Encode())
+	url := strings.TrimRight(c.URL, "/") + "/m/#pair=" + tok + "." + key.Encode()
+	png, err := draw(url)
 	if err != nil {
 		// Токен, которого никто не увидит, не должен открывать ящик. Свой срок:
 		// AddPhone мог потратить почти весь общий (ревью #633).
@@ -131,6 +159,11 @@ func (f *folderSettings) MailPairPhone(id string) (phonePairing, error) {
 		undoKey()
 		return phonePairing{}, err
 	}
+	if f.phoneLinks == nil {
+		f.phoneLinks = make(map[string]phoneLink)
+	}
+	f.phoneLinks[id] = phoneLink{device: dev, serverURL: c.URL, url: url, expires: time.Now().Add(phoneLinkTTL)}
+	time.AfterFunc(phoneLinkTTL, func() { f.discardPhoneLink(id, dev) })
 	return phonePairing{Device: dev, QR: "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)}, nil
 }
 
@@ -190,6 +223,9 @@ func (f *folderSettings) MailRevokePhone(id, device string) error {
 	defer cancel()
 	if err := c.RevokePhone(ctx, device); err != nil {
 		return mailErr(err)
+	}
+	if f.phoneLinks[id].device == device {
+		delete(f.phoneLinks, id)
 	}
 	left, err := c.Phones(ctx)
 	if err != nil {

@@ -74,6 +74,13 @@ func MailHandler(svc mail.Service, logf func(string, ...any)) http.Handler {
 	mux.HandleFunc("POST /api/mail/claims/{seq}", h.with(h.claim))
 	mux.HandleFunc("POST /api/mail/ozon-summary-claims/{ozonSeq}", h.with(h.claim))
 	mux.HandleFunc("POST /api/mail/{chat}", h.with(h.post))
+	mux.HandleFunc("HEAD /api/mail", func(w http.ResponseWriter, r *http.Request) {
+		if _, ok := r.Context().Value(mailCallerKey{}).(mailCaller); !ok {
+			http.Error(w, "bearer token required", http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("GET /api/mail", h.with(h.since))
 	return mux
 }
