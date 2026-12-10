@@ -110,6 +110,8 @@ async function pairFromFragment() {
   const hash = location.hash;
   if (!hash.startsWith("#pair=")) return false;
   const attempt = ++pairingAttempt;
+  ++pairInputRevision;
+  closePairConfirmation();
   history.replaceState(null, "", location.pathname); // очищаем и повреждённые ссылки
   const match = pairCode(hash);
   if (!match) {
@@ -160,13 +162,26 @@ $("pair-choice-browser").addEventListener("click", async () => {
   }
 });
 
+const pairConfirm = $("pair-confirm");
+let confirmResult = null;
+function closePairConfirmation() {
+  const resolve = confirmResult;
+  confirmResult = null;
+  if (pairConfirm.open) pairConfirm.close("cancel");
+  resolve?.(false);
+}
+pairConfirm.addEventListener("close", () => {
+  if (pairConfirm.open) return;
+  const resolve = confirmResult;
+  confirmResult = null;
+  resolve?.(pairConfirm.returnValue === "pair");
+});
 function confirmPairing() {
-  const dialog = $("pair-confirm");
-  if (dialog.open) return false;
-  dialog.returnValue = "cancel";
+  closePairConfirmation();
+  pairConfirm.returnValue = "cancel";
   return new Promise(resolve => {
-    dialog.addEventListener("close", () => resolve(dialog.returnValue === "pair"), { once: true });
-    dialog.showModal();
+    confirmResult = resolve;
+    pairConfirm.showModal();
   });
 }
 
@@ -176,7 +191,7 @@ async function applyPairing(match, attempt) {
   if (attempt !== pairingAttempt) return false;
   // Ссылку с чужим ключом может прислать кто угодно: без «да» привязка прежняя.
   if (rebinds(prev, k.keyId) && !(await confirmPairing())) {
-    note("Привязка не изменилась.", false);
+    if (attempt === pairingAttempt) note("Привязка не изменилась.", false);
     return false;
   }
   if (attempt !== pairingAttempt) return false;
@@ -191,6 +206,7 @@ async function applyPairing(match, attempt) {
 }
 
 let pendingPairInput = null;
+let pairInputRevision = 0;
 function parsePairLink(raw) {
   let url;
   try { url = new URL(raw.trim()); }
@@ -218,15 +234,21 @@ function stagePairLink(raw) {
 $("pair-link").addEventListener("paste", (event) => {
   if (!event.clipboardData) return;
   event.preventDefault();
+  ++pairInputRevision;
   stagePairLink(event.clipboardData.getData("text"));
 });
 $("pair-link").addEventListener("input", () => {
+  ++pairInputRevision;
   pendingPairInput = null;
   $("pair-link").placeholder = "";
 });
 $("pair-paste").addEventListener("click", async () => {
-  try { stagePairLink(await navigator.clipboard.readText()); }
-  catch {
+  const revision = ++pairInputRevision;
+  try {
+    const link = await navigator.clipboard.readText();
+    if (revision === pairInputRevision) stagePairLink(link);
+  } catch {
+    if (revision !== pairInputRevision) return;
     $("pair-link").focus();
     $("pair-form-status").textContent = "Нажмите и удерживайте поле, затем выберите «Вставить».";
   }
@@ -236,6 +258,7 @@ $("pair-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const field = $("pair-link"), status = $("pair-form-status"), button = $("pair-submit");
   const attempt = ++pairingAttempt;
+  ++pairInputRevision;
   const raw = field.value.trim(), pasted = pendingPairInput;
   field.value = "";
   field.placeholder = "";

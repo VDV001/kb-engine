@@ -304,8 +304,9 @@ button { font: inherit; color: inherit; }
 .appearance-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .appearance-head h2 {
   margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -.02em;
-  background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: var(--z-ink);
 }
+.appearance-head h2::after { content: ""; display: block; width: 40px; height: 2px; margin-top: 6px; background: var(--sp-all); }
 .appearance-close {
   min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none;
   color: var(--z-muted); font-size: 20px; cursor: pointer;

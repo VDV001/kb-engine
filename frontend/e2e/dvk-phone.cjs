@@ -381,6 +381,10 @@ async function scenario(browser, width, wire) {
     await page.getByRole('button', { name: 'Подключить по ссылке' }).click();
     const activeRebind = page.getByRole('dialog', { name: 'Обновить привязку?' });
     await expect(activeRebind).toBeVisible();
+    await page.evaluate(key => { navigator.standalone = false; location.hash = '#pair=synthetic-replacement-token.' + key; }, wrongKeyText);
+    await expect(activeRebind).toBeHidden();
+    await pairChoice.getByRole('button', { name: 'Открыть в Safari' }).click();
+    await expect(activeRebind).toBeVisible();
     if (screenshots) await activeRebind.screenshot({ path: join(screenshots, `phone-rebind-${width}.png`) });
     await activeRebind.getByRole('button', { name: 'Оставить текущую' }).click();
     await expect(activeRebind).toBeHidden();
@@ -453,10 +457,18 @@ async function scenario(browser, width, wire) {
     assert.equal((await readPhoneStore('state')).pair.token, previousPair.pair.token);
     assert.deepEqual((await readPhoneStore('state')).outbox, previousPair.outbox);
     const copiedLink = home + '#pair=' + allowedPhoneToken + '.' + keyText;
+    const delayedClipboard = home + '#pair=synthetic-rejected-token.' + keyText;
     await page.evaluate(value => Object.defineProperty(navigator, 'clipboard', {
-      value: { readText: async () => value }, configurable: true,
-    }), copiedLink);
+      value: { readText: () => new Promise(resolve => { window.finishPairClipboard = () => resolve(value); }) }, configurable: true,
+    }), delayedClipboard);
     await page.getByRole('button', { name: 'Вставить ссылку' }).click();
+    await expect.poll(() => page.evaluate(() => !!window.finishPairClipboard)).toBe(true);
+    await linkField.evaluate((field, value) => {
+      const data = new DataTransfer();
+      data.setData('text/plain', value);
+      field.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, cancelable: true }));
+      window.finishPairClipboard();
+    }, copiedLink);
     await expect(linkField).toHaveValue('');
     await expect(linkField).toHaveAttribute('placeholder', 'Ссылка готова');
     await submitPairLink.click();
