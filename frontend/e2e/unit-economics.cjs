@@ -673,6 +673,37 @@ async function verifyCachedCabinetDoesNotOverrideSelection(page, width, scheme) 
   console.log(`${width}px/${scheme}: позднее открытие кэша не заменяет выбранный кабинет — OK`);
 }
 
+async function verifyPriceSettingsFocusAfterRefresh(browser, width, scheme) {
+  const { page } = await open(browser, width, scheme);
+  try {
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    await page.getByRole('tab', { name: 'Магазин', exact: true }).click();
+    await page.getByRole('button', { name: 'Загрузить из Ozon', exact: true }).click();
+    await checkShopSplit(page, width, scheme);
+    await page.locator('.sh-unit > summary').click();
+    const form = page.locator('form[data-sh-unit]');
+    const price = form.locator('[name="price"]');
+    await expect(price).toHaveValue('875,00');
+    await price.fill('900');
+    await page.evaluate(() => { window.unitPriceUnavailable = true; });
+    await form.getByRole('button', { name: 'Обновить цену из Ozon' }).click();
+    const connection = form.getByRole('button', { name: 'Открыть подключение Ozon' });
+    await expect(connection).toBeVisible();
+    await page.getByRole('button', { name: 'Сравнить фото с лидерами', exact: true }).click();
+    await expect.poll(() => page.evaluate(() => !!window.finishOwnPhotoComparison)).toBe(true);
+    await connection.click();
+    await expect(page.locator('#conn-list [data-conn-check="test-store"]')).toBeFocused();
+    await page.evaluate(() => window.finishOwnPhotoComparison());
+    await expect(page.getByRole('button', { name: 'Сравнить еще раз', exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+    await expect(connection).toBeFocused();
+    await expect(price).toHaveValue('900');
+    console.log(`${width}px/${scheme}: переход и восстановление фокуса после обновления карточки — OK`);
+  } finally {
+    await page.close();
+  }
+}
+
 async function run(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
@@ -858,7 +889,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, run]) {
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, verifyPriceSettingsFocusAfterRefresh, run]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {
