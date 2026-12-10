@@ -5325,6 +5325,16 @@ const shImg = { on: false, model: "", asked: false }; // подключена л
 let savedImageSettings = { url: "", hasKey: false };
 let imageGateway = "";
 let imageSettingsRequest = 0;
+const imageExportPreferenceKey = "dvk-own-image-export-format";
+const imageExportPreference = $("#img-export-format");
+try {
+  if (localStorage.getItem(imageExportPreferenceKey) === "ozon") imageExportPreference.value = "ozon";
+} catch { /* без хранилища выбор действует до закрытия окна */ }
+imageExportPreference.addEventListener("change", () => {
+  try { localStorage.setItem(imageExportPreferenceKey, imageExportPreference.value); } catch { /* выбор на этот сеанс */ }
+  const fileFormat = $("#sh-card [data-sh-own-export]");
+  if (fileFormat && !fileFormat.hasAttribute("data-export-override")) fileFormat.value = imageExportPreference.value;
+});
 function imageGatewayHost(address) {
   try { return new URL(address).host; } catch { return ""; }
 }
@@ -9069,11 +9079,12 @@ function shOwnCard(t, sku) {
     ? `<p class="note">Подключите шлюз и свой API-ключ для генерации.</p><button class="btn" type="button" data-sh-own="settings" data-sku="${sku}">Настроить свою модель</button>`
     : `<p class="note">Своя модель изображений настраивается в окне DVK.</p>`;
   const empty = !(t.ownPrompt ?? t.prompt ?? "").trim();
+  const exportFormat = t.ownExportFormat ?? imageExportPreference.value;
   return `<div class="sh-title-h">Своя модель · ${esc(shImg.model)}</div>` +
     `<textarea class="sh-info-prompt" data-sh-own-prompt aria-label="Задание для своей модели" rows="4" placeholder="Что нарисовать: фон, 3–4 преимущества товара крупным текстом">${esc(t.ownPrompt ?? t.prompt ?? "")}</textarea>` +
     `<button class="btn mk-main" type="button" data-sh-own="gen" data-sku="${sku}"${t.ownBusy || empty ? " disabled" : ""}${mkTip("Нарисовать своей моделью", "платно: спишется по Вашему ключу, цену кадра назначает шлюз и окно ее заранее не знает; итог виден в «Статистике»; главное фото карточки уйдет модели как образец")}>${t.ownBusy ? "Рисую…" : "Нарисовать своей моделью"}</button>` +
     (t.ownErr ? `<div class="note">${esc(t.ownErr)}</div>` : "") +
-    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><button class="btn" type="button" data-sh-own="save" data-sku="${sku}">Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
+    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><label class="sh-image-format">Формат файла<select class="mk-sel" data-sh-own-export${t.ownExportFormat ? " data-export-override" : ""}><option value="original"${exportFormat !== "ozon" ? " selected" : ""}>Оригинал</option><option value="ozon"${exportFormat === "ozon" ? " selected" : ""}>3:4 с белыми полями</option></select></label><button class="btn" type="button" data-sh-own="save" data-sku="${sku}"${t.ownSaving ? " disabled" : ""}>Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
 }
 function shOwnImageStatus(event) {
   const img = event.target;
@@ -9089,8 +9100,38 @@ function shOwnImageStatus(event) {
     ? size + " · Пропорция 3:4."
     : size + " · Перед загрузкой в Ozon приведите изображение к пропорции 3:4.";
 }
+async function shOwnOzonFile(img, source) {
+  await img.decode();
+  const { naturalWidth: width, naturalHeight: height } = img;
+  if (!width || !height) throw new Error("Не удалось определить размер изображения.");
+  if (width * 4 === height * 3) return source;
+  // ponytail: ограничиваем копию 2400×3200, чтобы PNG поместился в текущий диалог
+  // сохранения. Для больших кадров нужен потоковый экспорт через desktop.
+  const unit = Math.min(800, Math.ceil(Math.max(width / 3, height / 4)));
+  const canvas = document.createElement("canvas");
+  canvas.width = 3 * unit;
+  canvas.height = 4 * unit;
+  const ctx = canvas.getContext("2d", { alpha: false });
+  if (!ctx) throw new Error("Не удалось подготовить кадр 3:4.");
+  const scale = Math.min(1, canvas.width / width, canvas.height / height);
+  const drawWidth = Math.max(1, Math.round(width * scale));
+  const drawHeight = Math.max(1, Math.round(height * scale));
+  ctx.fillStyle = "white";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, Math.floor((canvas.width - drawWidth) / 2), Math.floor((canvas.height - drawHeight) / 2), drawWidth, drawHeight);
+  return canvas.toDataURL("image/png");
+}
 $("#sh-card").addEventListener("load", shOwnImageStatus, true);
 $("#sh-card").addEventListener("error", shOwnImageStatus, true);
+$("#sh-card").addEventListener("change", ({ target }) => {
+  if (!target.matches("[data-sh-own-export]")) return;
+  const p = sh.v?.products?.[sh.sel];
+  if (!p) return;
+  const t = shInfo.get(shInfoKey(p));
+  if (!t?.own) return;
+  t.ownExportFormat = target.value;
+  target.setAttribute("data-export-override", "");
+});
 document.addEventListener("input", (e) => {
   if (!e.target.matches("[data-sh-own-prompt]")) return;
   const p = sh.v && sh.v.products[sh.sel];
@@ -9116,15 +9157,44 @@ document.addEventListener("click", async (e) => {
     }
     return;
   }
-  const t = shInfo.get(shInfoKey(p)) || {};
-  shInfo.set(shInfoKey(p), t);
+  const key = shInfoKey(p);
+  const t = shInfo.get(key) || {};
+  shInfo.set(key, t);
   if (b.dataset.shOwn === "save") {
-    try { const path = await native().MarketsImageSave(t.own.data, sku); if (path) toast("Сохранено", " · " + path); } catch (err) { toast("Не сохранено", " · " + errText(err), null, "bad"); }
+    if (t.ownSaving || !t.own) return;
+    const preview = b.closest("figure");
+    const useOzonFormat = preview.querySelector("[data-sh-own-export]").value === "ozon";
+    const result = t.own;
+    const restoreFocus = document.activeElement === b;
+    t.ownSaving = true;
+    b.disabled = true;
+    try {
+      const data = useOzonFormat ? await shOwnOzonFile(preview.querySelector("[data-sh-own-image]"), result.data) : result.data;
+      const path = await native().MarketsImageSave(data, sku);
+      if (path) toast("Сохранено", " · " + path);
+    } catch (err) {
+      toast("Не сохранено", " · " + errText(err), null, "bad");
+    } finally {
+      t.ownSaving = false;
+      const active = sh.v?.products?.[sh.sel];
+      if (active && shInfoKey(active) === key) {
+        const current = $("#sh-card [data-sh-own=save]");
+        if (current) {
+          current.disabled = false;
+          if (restoreFocus && t.own === result && !current.closest("[hidden]") && document.activeElement === document.body) {
+            current.focus({ preventScroll: true });
+          }
+        }
+      }
+    }
     return;
   }
   if (t.ownBusy) return;
   t.ownBusy = true; t.ownErr = ""; shCard();
-  try { t.own = await native().MarketsImageGenerate(sh.v.path, sku, t.ownPrompt ?? t.prompt ?? ""); } catch (err) { t.ownErr = "Не нарисовано: " + errText(err); }
+  try {
+    t.own = await native().MarketsImageGenerate(sh.v.path, sku, t.ownPrompt ?? t.prompt ?? "");
+    delete t.ownExportFormat;
+  } catch (err) { t.ownErr = "Не нарисовано: " + errText(err); }
   t.ownBusy = false;
   if (sh.v && sh.v.products[sh.sel] && sh.v.products[sh.sel].sku === sku) shCard();
 });
