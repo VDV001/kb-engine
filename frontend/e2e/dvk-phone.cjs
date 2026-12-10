@@ -209,6 +209,17 @@ async function scenario(browser, width, wire) {
     await expect(appearanceTheme).toHaveValue('system');
     await closeAppearance.click();
     assert.equal(questions.length, 1);
+    if (width < 900) await chatRow.click();
+    await page.getByRole('textbox', { name: 'Вопрос' }).fill(question);
+    await page.getByRole('button', { name: 'Отправить' }).click();
+    await expect.poll(() => questions.length).toBe(2);
+    const next = questions[1];
+    const longExecutor = '機'.repeat(39) + '1';
+    await deskMessage(next.chat, { ...next.binding, executor: longExecutor, kind: 'answer', text: answer });
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const longChip = messages.locator('.executor-chip').getByText(longExecutor, { exact: true });
+    await expect(longChip).toBeVisible();
+    await expect.poll(() => longChip.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: pairing, encrypted send, progress, answer and reload — OK`);
   } finally {
