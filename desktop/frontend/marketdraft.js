@@ -65,27 +65,32 @@ function draftReadSources(saved) {
   });
 }
 
-function draftTextAnalog({ text }) {
-  if (!text) return null;
-  const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text.startsWith(value));
-  const links = [...text.matchAll(/https:\/\/[^\s·<>"']+/giu)]
-    .map(link => ({ link, sku: ozonCardSKU(link[0].replace(/[),.;\]]+$/u, "")) }))
-    .filter(match => match.sku);
-  const match = links[0];
-  if (!match || links.some(({ sku }) => sku !== match.sku)) return null;
-  const { link, sku } = match;
-  const note = (text.slice(prefix?.length ?? 0, link.index) + text.slice(link.index + link[0].length))
-    .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${sku}`).join(" · ");
+function draftTextSKUs(text = "") {
+  const separated = text.replace(/([,;])(?=https:\/\/)/giu, "$1 ");
+  return (separated.match(/https:\/\/[^\s·<>"']+/giu) || [])
+    .map(link => ozonCardSKU(link.replace(/[),.;\]]+$/u, "")))
+    .filter(Boolean);
+}
+
+function draftLegacyAnalog({ text }) {
+  const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
+  if (!prefix) return null;
+  const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
+  const sku = draftSKU(link?.[1]);
+  if (!sku || draftTextSKUs(text).some(other => other !== sku)) return null;
+  const note = (text.slice(prefix.length, link.index) + text.slice(link.index + link[0].length))
+    .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${link[1]}`).join(" · ");
   return { sku, source: "ozon", title: `Ozon SKU ${sku}`, note };
 }
 
 function draftUpsertAnalog(entries, item, niche) {
   const sku = draftSKU(item.sku);
   if (!sku) return entries;
-  const saved = entries.map(entry => entry.analog ?? draftTextAnalog(entry));
+  // A link-only import adds no facts. Never rewrite a manually entered line.
+  if (item.source === "ozon" &&
+      entries.some(entry => entry.analog?.sku === sku || draftTextSKUs(entry.text).includes(sku))) return entries;
+  const saved = entries.map(entry => entry.analog ?? draftLegacyAnalog(entry));
   const index = saved.findIndex(analog => analog?.sku === sku);
-  // A link-only import adds no facts to an existing source for this SKU.
-  if (index >= 0 && item.source === "ozon") return entries;
   const previous = entries.find(entry => entry.analog?.sku === sku)?.analog;
   const notes = new Set(saved.filter(analog => analog?.sku === sku && analog.note).map(analog => analog.note));
   const entry = { analog: draftAnalogData(item, niche, { ...previous, note: [...notes].join(" · ") }) };
@@ -134,8 +139,13 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   function showSavedAnalogs() {
     const unique = new Map();
     for (const entry of sources) {
-      const analog = entry.analog || draftTextAnalog(entry);
-      if (analog && (entry.analog || !unique.has(analog.sku))) unique.set(analog.sku, analog);
+      const analog = entry.analog ?? draftLegacyAnalog(entry);
+      const fromSource = analog ? [analog] : draftTextSKUs(entry.text).map(sku => ({
+        sku, source: "ozon", title: `Ozon SKU ${sku}`,
+      }));
+      for (const item of fromSource) {
+        if (entry.analog || !unique.has(item.sku)) unique.set(item.sku, item);
+      }
     }
     const rows = [...unique.values()].map(analog => {
       const doc = root.ownerDocument, item = doc.createElement("li"), link = doc.createElement("button");

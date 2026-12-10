@@ -241,8 +241,8 @@ async function exercise(browser, width, colorScheme) {
     const noticeBounds = await duplicateNotice.boundingBox();
     assert.ok(noticeBounds && noticeBounds.x + noticeBounds.width <= width, 'The duplicate notice must fit in the viewport');
 
-    const manualLink = 'https://ozon.ru/product/test-505/?ref=fixture';
-    const manualSources = onceImported + '\nМоя заметка\n' + manualLink;
+    const manualLinks = 'https://ozon.ru/product/test-505/?offer=7#details · https://ozon.ru/product/other-506/';
+    const manualSources = onceImported + '\nМоя заметка\n' + manualLinks;
     await references.fill(manualSources);
     await page.evaluate(() => window.receiveOzonPreview('505'));
     await expect(importPreview).toContainText('Ozon SKU 505');
@@ -250,6 +250,7 @@ async function exercise(browser, width, colorScheme) {
     await expect(importPreview).toBeHidden();
     await expect(references).toHaveValue(manualSources);
     await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 505' })).toHaveCount(1);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 506' })).toHaveCount(1);
 
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();

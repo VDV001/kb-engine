@@ -197,6 +197,12 @@ test("link-only import preserves a labelled manual Ozon source exactly", () => {
   assert.equal(context.draftUpsertAnalog(entries, { sku: "123", source: "ozon" }), entries);
   const upperScheme = [{ text: "Мой поставщик · " + canonical.replace("https", "HTTPS") }];
   assert.equal(context.draftUpsertAnalog(upperScheme, { sku: "123", source: "ozon" }), upperScheme);
+  const several = [{ text: canonical + " · https://ozon.ru/product/second-456/?offer=7#details" }];
+  assert.equal(context.draftUpsertAnalog(several, { sku: "123", source: "ozon" }), several);
+  assert.equal(context.draftUpsertAnalog(several, { sku: "456", source: "ozon" }), several);
+  const adjacent = [{ text: canonical + ",https://ozon.ru/product/second-456/" }];
+  assert.equal(context.draftUpsertAnalog(adjacent, { sku: "123", source: "ozon" }), adjacent);
+  assert.equal(context.draftUpsertAnalog(adjacent, { sku: "456", source: "ozon" }), adjacent);
   const unrelated = [{ text: "Чужой домен · https://ozon.ru.example/product/123/" }];
   assert.equal(context.draftUpsertAnalog(unrelated, { sku: "123", source: "ozon" }).length, 2);
 });
@@ -206,16 +212,30 @@ test("partial enrichment preserves existing facts when a manual link precedes th
   run(extension + "handoff.js", context);
   run("frontend/marketdraft.js", context);
   const sources = [
-    { text: "https://ozon.ru/product/example-123/?ref=fixture" },
+    { text: "Мой поставщик · https://ozon.ru/product/example-123/?offer=456#details" },
     { analog: { sku: "123", title: "Первое название", brand: "Тестовый бренд", price: 101 } },
     { text: "Моя заметка" },
   ];
   const updated = context.draftUpsertAnalog(sources, { sku: "123", title: "Обновлённое название" });
-  assert.equal(updated.length, 2);
-  assert.equal(updated[0].analog.title, "Обновлённое название");
-  assert.equal(updated[0].analog.brand, "Тестовый бренд");
-  assert.equal(updated[0].analog.price, 101);
-  assert.equal(updated[1].text, "Моя заметка");
+  assert.equal(updated.length, 3);
+  assert.equal(updated[0].text, sources[0].text);
+  assert.equal(updated[1].analog.title, "Обновлённое название");
+  assert.equal(updated[1].analog.brand, "Тестовый бренд");
+  assert.equal(updated[1].analog.price, 101);
+  assert.equal(updated[2].text, "Моя заметка");
+  assert.equal(context.draftUpsertAnalog(updated, { sku: "123", source: "ozon" }), updated);
+
+  const compound = [{ text: "Аналог MPStats — Сравнение · SKU: 123 · " + canonical +
+    " · https://www.ozon.ru/product/456/" }];
+  const compoundEnriched = context.draftUpsertAnalog(compound, { sku: "123", title: "Обогащённый аналог" });
+  assert.equal(compoundEnriched[0].text, compound[0].text);
+  assert.equal(compoundEnriched[1].analog.sku, "123");
+  assert.equal(context.draftUpsertAnalog(compoundEnriched, { sku: "456", source: "ozon" }), compoundEnriched);
+
+  const oldSource = [{ text: "Аналог MPStats — Историческая · SKU: 123 · " + canonical }];
+  const migrated = context.draftUpsertAnalog(oldSource, { sku: "123", title: "Обновлённый аналог" });
+  assert.equal(migrated.length, 1);
+  assert.equal(migrated[0].analog.sku, "123");
 });
 
 test("native handoff previews early and running launches without mutating the draft", async () => {
