@@ -7594,6 +7594,7 @@ function adsRenderReport(report) {
   adsReport = report;
   ++adsReportRevision;
   adsProfitCosts.clear();
+  adsProfitModelCosts.clear();
   adsProfitOptions([]);
   const summary = $("#ads-summary");
   summary.hidden = !report;
@@ -7607,7 +7608,7 @@ function adsRenderReport(report) {
     ...(report.bidsWarnings || []),
     ...(report.historyWarning ? [report.historyWarning] : []),
     ...(report.rows?.some((row) => row.modelAttributed) ?
-      ["Продажи в продвижении включают продажи моделей товара. Для оценки окупаемости этих строк нужна себестоимость проданных моделей."] : []),
+      ["Продажи в продвижении включают продажи моделей товара. Если в отчете указано их количество, внесите расходы на модели отдельной суммой."] : []),
     ...(report.rows?.some((row) => row.salesConflict) ?
       ["В отдельных строках нулевые продажи в продвижении расходятся с ДРР Ozon. Эти суммы исключены из расчётов. Сверьте рекламный отчёт по тому же SKU и периоду."] : []),
   ].join(" ");
@@ -7745,7 +7746,7 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
 
 // ponytail: затраты действуют для открытого отчета. Для сохранения нужна явная
 // связь кабинетов и версионирование периода затрат.
-const adsProfitCosts = new Map();
+const adsProfitCosts = new Map(), adsProfitModelCosts = new Map();
 let adsProfitSeq = 0, adsProfitPrompt = "";
 
 function adsProfitOptions(rows) {
@@ -7766,19 +7767,33 @@ function adsProfitClear() {
   $("#ads-profit-note").hidden = true;
 }
 
+function adsProfitModelUnits(row) {
+  const units = row?.modelSoldUnits;
+  return row?.modelAttributed && Number.isSafeInteger(units) && units > 0 &&
+    Number.isSafeInteger(row.soldUnits) && units <= row.soldUnits ? units : null;
+}
+
 function adsProfitSelect() {
   adsProfitClear();
   const sku = $("#ads-profit-sku").value;
-  $("#ads-profit-cost").value = adsProfitCosts.get(sku) || "";
   const row = adsReport?.rows?.find((item) => item.sku === sku);
+  const modelUnits = adsProfitModelUnits(row);
+  $("#ads-profit-cost").value = adsProfitCosts.get(sku) || "";
+  $("#ads-profit-model-cost").value = adsProfitModelCosts.get(sku) || "";
+  $("#ads-profit-cost-label").hidden = !!row?.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits);
+  $("#ads-profit-model-cost-label").hidden = modelUnits === null;
+  const split = !row?.modelAttributed ? "" : modelUnits === null
+    ? " · Нет разбивки продаж по моделям. Перезагрузите отчет за нужный период."
+    : ` · Прямых продаж ${adsCount(row.soldUnits - modelUnits)} шт., моделей ${adsCount(modelUnits)} шт.`;
   $("#ads-profit-basis").textContent = row
-    ? `SKU ${sku} · ${adsReport.from} — ${adsReport.to} · Продано ${adsCount(row.soldUnits)} шт.`
+    ? `SKU ${sku} · ${adsReport.from} — ${adsReport.to} · Продано ${adsCount(row.soldUnits)} шт.${split}`
     : "";
 }
 
 const adsProfitMoney = (value) => adsMoney(value).replace(/^-/, "−");
 function adsProfitReason(view) {
   if (view.missing === "cost") return "Задайте затраты на одну проданную единицу для каждого SKU с продажами.";
+  if (view.missing === "model_cost") return "Укажите сумму затрат на проданные модели для строк с продажами моделей.";
   if (view.missing === "attribution") return "В исходных данных нет сопоставимых продаж и количества единиц.";
   if (view.missing === "no_activity") return "За этот период в отчете нет рекламных расходов и продаж.";
   return view.limited ? "Менее 10 проданных единиц. Для решения о ставке нужны дополнительные наблюдения." : "";
@@ -7835,19 +7850,29 @@ function adsBidAdviceRender(view) {
 }
 
 $("#ads-profit-sku").addEventListener("change", adsProfitSelect);
-$("#ads-profit-cost").addEventListener("input", (e) => {
-  adsProfitCosts.set($("#ads-profit-sku").value, e.target.value.trim());
-  adsProfitClear();
-});
+for (const [field, costs] of [["#ads-profit-cost", adsProfitCosts], ["#ads-profit-model-cost", adsProfitModelCosts]]) {
+  $(field).addEventListener("input", (e) => {
+    costs.set($("#ads-profit-sku").value, e.target.value.trim());
+    adsProfitClear();
+  });
+}
 $("#ads-profit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const report = adsReport, sku = $("#ads-profit-sku").value, app = native(), note = $("#ads-profit-note");
   if (!report || !sku || !app?.MarketsOzonAdsProfitability) return;
   adsProfitClear();
   const seq = adsProfitSeq;
-  const inputs = report.rows.map(({ sku, spend, sales, soldUnits, clicks, currentBid, modelAttributed }) => ({
-    sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0, currentBid: currentBid ?? "", soldUnits: !modelAttributed && Number.isSafeInteger(soldUnits) ? soldUnits : null, costPerUnit: adsProfitCosts.get(sku) || "",
-  }));
+  const inputs = report.rows.map(row => {
+    const { sku, spend, sales, soldUnits, clicks, currentBid, modelAttributed } = row;
+    const modelSoldUnits = adsProfitModelUnits(row);
+    return {
+      sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0,
+      currentBid: currentBid ?? "", modelAttributed: modelAttributed === true, modelSoldUnits,
+      soldUnits: (!modelAttributed || modelSoldUnits !== null) && Number.isSafeInteger(soldUnits) ? soldUnits : null,
+      costPerUnit: modelSoldUnits === soldUnits ? "" : adsProfitCosts.get(sku) || "",
+      modelCosts: modelSoldUnits === null ? "" : adsProfitModelCosts.get(sku) || "",
+    };
+  });
   try {
     const result = await app.MarketsOzonAdsProfitability(inputs, sku);
     if (seq !== adsProfitSeq) return;
@@ -7855,7 +7880,7 @@ $("#ads-profit-form").addEventListener("submit", async (e) => {
     adsProfitRender($("[data-profit-product]"), product, result.product);
     adsProfitRender($("[data-profit-campaign]"), campaign, result.campaign);
     adsProfitPrompt = ["Объясни этот расчет. Используй только приведенные цифры и укажи ограничения.",
-      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Затраты указаны вручную, расход кампании вычтен один раз.`,
+      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Затраты указаны вручную: на единицу прямых продаж и общей суммой на проданные модели. Расход кампании вычтен один раз.`,
       ...adsProfitDescription(product, result.product), ...adsProfitDescription(campaign, result.campaign), adsBidAdviceRender(result.bid)].filter(Boolean).join("\n");
     $("#ads-profit-copy").hidden = false;
   } catch (err) {

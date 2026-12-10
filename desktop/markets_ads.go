@@ -36,6 +36,7 @@ type adsProduct struct {
 	Sales           string   `json:"sales,omitempty"`
 	SalesConflict   bool     `json:"salesConflict,omitzero"`
 	ModelAttributed bool     `json:"modelAttributed,omitzero"`
+	ModelSoldUnits  *uint64  `json:"modelSoldUnits,omitzero"`
 	ActualDRR       *float64 `json:"actualDrr,omitzero"`
 	OverallDRR      *float64 `json:"overallDrr,omitzero"`
 	AverageCPC      *float64 `json:"averageCpc,omitzero"`
@@ -302,6 +303,9 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 			product.ModelAttributed = row.ModelSales != nil && !row.ModelSales.IsZero() ||
 				row.ModelSoldUnits != nil && *row.ModelSoldUnits > 0 ||
 				row.ModelOrders != nil && *row.ModelOrders > 0
+			if product.ModelAttributed {
+				product.ModelSoldUnits = row.ModelSoldUnits
+			}
 			if !row.OrdersUnavailable {
 				product.Orders = new(row.Orders)
 			}

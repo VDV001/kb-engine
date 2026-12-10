@@ -1,17 +1,23 @@
 package domain
 
 import (
+	"cmp"
 	"errors"
 	"math/big"
 )
 
-// CPCProfitInput combines attributed report values and the complete per-unit
-// expenses other than the campaign spend. A nil value denotes a missing fact.
+// CPCProfitInput combines the attributed sales reported for one SKU. SoldUnits
+// includes ModelSoldUnits when ModelAttributed is true. CostPerUnit prices
+// direct units, and ModelCosts is the combined expense for all model units.
+// Expenses exclude this campaign's ad spend. A nil value is a missing fact.
 type CPCProfitInput struct {
-	Spend       Money
-	Sales       *Money
-	SoldUnits   *uint64
-	CostPerUnit *Money
+	Spend           Money
+	Sales           *Money
+	SoldUnits       *uint64
+	CostPerUnit     *Money
+	ModelAttributed bool
+	ModelSoldUnits  *uint64
+	ModelCosts      *Money
 }
 
 // CPCProfitOutcome describes the result of subtracting campaign spend.
@@ -31,6 +37,7 @@ type CPCProfitMissing string
 const (
 	CPCMissingAttribution CPCProfitMissing = "attribution"
 	CPCMissingCost        CPCProfitMissing = "cost"
+	CPCMissingModelCost   CPCProfitMissing = "model_cost"
 	CPCNoActivity         CPCProfitMissing = "no_activity"
 )
 
@@ -69,7 +76,7 @@ type cpcProfitTotals struct {
 }
 
 func (p *cpcProfitTotals) add(row CPCProfitInput) error {
-	if row.Spend.Kopecks() < 0 || negativeMoney(row.Sales) || negativeMoney(row.CostPerUnit) {
+	if row.Spend.Kopecks() < 0 || negativeMoney(row.Sales) || negativeMoney(row.CostPerUnit) || negativeMoney(row.ModelCosts) {
 		return errors.New("суммы отчета и затрат должны быть от нуля")
 	}
 	p.spend.Add(&p.spend, big.NewInt(row.Spend.Kopecks()))
@@ -78,21 +85,46 @@ func (p *cpcProfitTotals) add(row CPCProfitInput) error {
 	} else {
 		p.sales.Add(&p.sales, big.NewInt(row.Sales.Kopecks()))
 	}
-	switch {
-	case row.Sales == nil || row.SoldUnits == nil || (row.Sales.IsZero() != (*row.SoldUnits == 0)):
+	directUnits, modelUnits, complete := cpcAttributedUnits(row)
+	if !complete {
 		p.missing = CPCMissingAttribution
-	case *row.SoldUnits == 0:
-		// Explicitly zero sales and units still give the observed ad loss.
-	case row.CostPerUnit == nil:
-		if p.missing == "" {
-			p.missing = CPCMissingCost
-		}
-	default:
-		units := new(big.Int).SetUint64(*row.SoldUnits)
-		p.units.Add(&p.units, units)
+		return nil
+	}
+	p.addExpenses(row, directUnits, modelUnits)
+	return nil
+}
+
+func cpcAttributedUnits(row CPCProfitInput) (directUnits, modelUnits uint64, complete bool) {
+	if row.Sales == nil || row.SoldUnits == nil || (row.Sales.IsZero() != (*row.SoldUnits == 0)) {
+		return 0, 0, false
+	}
+	// Explicitly zero sales and units still give the observed ad loss.
+	if !row.ModelAttributed {
+		return *row.SoldUnits, 0, true
+	}
+	if row.ModelSoldUnits == nil || *row.ModelSoldUnits == 0 || *row.ModelSoldUnits > *row.SoldUnits {
+		return 0, 0, false
+	}
+	return *row.SoldUnits - *row.ModelSoldUnits, *row.ModelSoldUnits, true
+}
+
+func (p *cpcProfitTotals) addExpenses(row CPCProfitInput, directUnits, modelUnits uint64) {
+	if directUnits > 0 && row.CostPerUnit == nil {
+		p.missing = cmp.Or(p.missing, CPCMissingCost)
+		return
+	}
+	if modelUnits > 0 && row.ModelCosts == nil {
+		p.missing = cmp.Or(p.missing, CPCMissingModelCost)
+		return
+	}
+	p.units.Add(&p.units, new(big.Int).SetUint64(directUnits+modelUnits))
+	if directUnits > 0 {
+		units := new(big.Int).SetUint64(directUnits)
 		p.expenses.Add(&p.expenses, units.Mul(units, big.NewInt(row.CostPerUnit.Kopecks())))
 	}
-	return nil
+	if modelUnits > 0 {
+		p.expenses.Add(&p.expenses, big.NewInt(row.ModelCosts.Kopecks()))
+	}
 }
 
 func negativeMoney(value *Money) bool { return value != nil && value.Kopecks() < 0 }

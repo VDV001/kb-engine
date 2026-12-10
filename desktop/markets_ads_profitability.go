@@ -9,13 +9,16 @@ import (
 )
 
 type adsProfitabilityInput struct {
-	SKU         string  `json:"sku"`
-	Spend       string  `json:"spend"`
-	Sales       string  `json:"sales"`
-	SoldUnits   *uint64 `json:"soldUnits"`
-	CostPerUnit string  `json:"costPerUnit"`
-	Clicks      uint64  `json:"clicks"`
-	CurrentBid  string  `json:"currentBid"`
+	SKU             string  `json:"sku"`
+	Spend           string  `json:"spend"`
+	Sales           string  `json:"sales"`
+	SoldUnits       *uint64 `json:"soldUnits"`
+	CostPerUnit     string  `json:"costPerUnit"`
+	Clicks          uint64  `json:"clicks"`
+	CurrentBid      string  `json:"currentBid"`
+	ModelAttributed bool    `json:"modelAttributed"`
+	ModelSoldUnits  *uint64 `json:"modelSoldUnits"`
+	ModelCosts      string  `json:"modelCosts"`
 }
 
 type adsProfitabilityView struct {
@@ -105,7 +108,9 @@ func bidAdviceView(profit domain.CPCProfitResult, row adsProfitabilityInput) ads
 }
 
 func parseAdsProfitability(raw adsProfitabilityInput) (domain.CPCProfitInput, error) {
-	in := domain.CPCProfitInput{SoldUnits: raw.SoldUnits}
+	in := domain.CPCProfitInput{
+		SoldUnits: raw.SoldUnits, ModelAttributed: raw.ModelAttributed, ModelSoldUnits: raw.ModelSoldUnits,
+	}
 	var err error
 	in.Spend, err = domain.ParseMoney(raw.Spend)
 	if err != nil {
@@ -118,6 +123,10 @@ func parseAdsProfitability(raw adsProfitabilityInput) (domain.CPCProfitInput, er
 	in.CostPerUnit, err = adsProfitabilityMoney(raw.CostPerUnit)
 	if err != nil {
 		return in, errors.New("введите затраты от 0 ₽, до двух знаков после запятой")
+	}
+	in.ModelCosts, err = adsProfitabilityMoney(raw.ModelCosts)
+	if err != nil {
+		return in, errors.New("введите сумму затрат на проданные модели от 0 ₽, до двух знаков после запятой")
 	}
 	return in, nil
 }
