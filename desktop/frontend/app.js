@@ -7774,15 +7774,16 @@ function adsProfitModelUnits(row) {
 }
 
 function adsProfitUnitOffer(row) {
-  const shop = sh.v, product = shop?.products?.[sh.sel], report = adsReport;
-  if (!row || report?.model !== "CPC" || shop?.source !== "ozon" || $("#sh-cab").value !== shop.path ||
-      String(product?.sku ?? "") !== row.sku || shop.from !== report.from || shop.to !== report.to || !report.from || !report.to) return null;
+  const report = adsReport, form = $("#sh-card form[data-sh-unit]");
+  if (!form || !row || report?.model !== "CPC" || !report.from || !report.to) return null;
+  const shop = sh.v, product = shop?.products?.[sh.sel];
+  if (shop?.source !== "ozon" || $("#sh-cab")?.value !== shop.path || String(product?.sku ?? "") !== row.sku ||
+      shop.from !== report.from || shop.to !== report.to) return null;
   const modelUnits = adsProfitModelUnits(row);
   if (!Number.isSafeInteger(row.soldUnits) || row.soldUnits <= 0 || !(Number(row.sales) > 0) ||
       (row.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits))) return null;
-  const form = $("#sh-card form[data-sh-unit]");
   const key = JSON.stringify([shop.path, product.sku, product.article]);
-  if (form?.dataset.shUnit !== key) return null;
+  if (form.dataset.shUnit !== key) return null;
   const state = shUnitScenarios.get(key);
   const answer = state && shUnitFormAnswer(form, product, state);
   if (!answer?.calculated || !answer.costBeforeAds || !shop.file) return null;
