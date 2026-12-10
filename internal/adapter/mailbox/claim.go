@@ -30,26 +30,54 @@ type claimLog struct {
 // a crash after claiming requires a fresh request. Automatic takeover needs
 // execution fencing and model-provider idempotency.
 func (s Store) Claim(ctx context.Context, id domain.UserID, seq int64) (bool, error) {
-	first, digest, err := s.claimTarget(ctx, id, seq)
+	return s.claim(ctx, id, seq, false)
+}
+
+// ClaimOzonSummary uses its own reservations so a legacy generic claim can
+// neither authorize execution nor consume the Ozon reservation.
+func (s Store) ClaimOzonSummary(ctx context.Context, id domain.UserID, seq int64) (bool, error) {
+	return s.claim(ctx, id, seq, true)
+}
+
+func (s Store) claim(ctx context.Context, id domain.UserID, seq int64, command bool) (bool, error) {
+	first, line, err := s.claimTarget(ctx, id, seq)
 	if err != nil || first == 0 {
 		return false, err
 	}
+	if command != (line.Chat == domain.OzonSummaryCommandChat) {
+		return false, nil
+	}
+	namespace := "claims"
+	if command {
+		active, err := s.commandPhoneActive(ctx, id, line.Phone.source())
+		if err != nil || !active {
+			return false, err
+		}
+		namespace = "ozon-summary-claims"
+	}
 	prefix := "users/" + id.String() + "/mail/"
-	granted, err := s.reserveSequence(ctx, prefix+"claims.json", first, seq)
+	granted, err := s.reserveSequence(ctx, prefix+namespace+".json", first, seq)
 	if err != nil || !granted {
 		return false, err
 	}
 	// CAS guards active rows. The create-only receipt also covers an identical
 	// ciphertext posted after the original row was evicted and renumbered.
-	_, err = s.Blob.Put(ctx, prefix+"claims/"+digest, []byte{1}, "")
+	digest := sha256.Sum256(line.Sealed)
+	_, err = s.Blob.Put(ctx, fmt.Sprintf("%s%s/%x", prefix, namespace, digest), []byte{1}, "")
 	switch {
 	case errors.Is(err, blob.ErrConflict):
 		return false, nil
 	case err != nil:
 		return false, fmt.Errorf("mailbox: write claim receipt: %w", err)
-	default:
-		return true, nil
 	}
+	if command {
+		// ponytail: the registry and claim receipt are separate objects. The
+		// final read decides whether to release the grant. A revoked pairing
+		// or registry outage during reservation can consume the claim.
+		// Atomic revocation and grant would need a shared transaction.
+		return s.commandPhoneActive(ctx, id, line.Phone.source())
+	}
+	return true, nil
 }
 
 // claimWrites records an ambiguous write while blob.Update resolves conflicts.
@@ -101,23 +129,23 @@ func (s Store) reserveSequence(ctx context.Context, claims string, first, seq in
 	return err == nil, err
 }
 
-func (s Store) claimTarget(ctx context.Context, id domain.UserID, seq int64) (int64, string, error) {
+func (s Store) claimTarget(ctx context.Context, id domain.UserID, seq int64) (int64, lineDTO, error) {
 	o, err := s.Blob.Get(ctx, key(id))
 	switch {
 	case errors.Is(err, blob.ErrNotFound):
-		return 0, "", nil
+		return 0, lineDTO{}, nil
 	case err != nil:
-		return 0, "", err
+		return 0, lineDTO{}, err
 	}
 	lines, err := decode(o.Data)
 	if err != nil {
-		return 0, "", err
+		return 0, lineDTO{}, err
 	}
 	i, found := slices.BinarySearchFunc(lines, seq, func(line lineDTO, seq int64) int {
 		return cmp.Compare(line.Seq, seq)
 	})
 	if !found || lines[i].From != string(domain.MailPhone) {
-		return 0, "", nil
+		return 0, lineDTO{}, nil
 	}
-	return lines[0].Seq, fmt.Sprintf("%x", sha256.Sum256(lines[i].Sealed)), nil
+	return lines[0].Seq, lines[i], nil
 }

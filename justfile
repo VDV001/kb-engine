@@ -53,6 +53,9 @@ desktop: web
     # Touch ID и буфер со скрытой пометкой для экрана «Доступы» (#494)
     swiftc -O -o bin/kb.app/Contents/MacOS/kb-auth desktop/auth/main.swift
     cp desktop/build/Info.plist bin/kb.app/Contents/Info.plist
+    @version="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"; \
+      version="${version#v}"; version="${version%%-*}"; \
+      if [ -n "$version" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" bin/kb.app/Contents/Info.plist; fi
     mkdir -p bin/kb.app/Contents/Resources
     cp desktop/build/icon/icon.icns bin/kb.app/Contents/Resources/icon.icns
     cp desktop/build/icon/menubar.png bin/kb.app/Contents/Resources/menubar.png

@@ -65,12 +65,21 @@ function draftReadSources(saved) {
   });
 }
 
+function draftTextSKUs(text = "") {
+  const separated = text.replace(/([,;])(?=https:\/\/)/giu, "$1 ");
+  return (separated.match(/https:\/\/[^\s·<>"']+/giu) || [])
+    .map(link => ozonCardSKU(link.replace(/[),.;\]]+$/u, "")))
+    .filter(Boolean);
+}
+
 function draftLegacyAnalog({ text }) {
   const prefix = [draftAnalogPrefix, draftOzonAnalogPrefix].find(value => text?.startsWith(value));
   if (!prefix) return null;
-  const link = /https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/.exec(text);
+  const links = [...text.matchAll(/https:\/\/www\.ozon\.ru\/product\/(\d{1,18})\/(?=\s|$)/g)];
+  const last = links.at(-1);
+  const link = last && !text.slice(last.index + last[0].length).trim() ? last : links[0];
   const sku = draftSKU(link?.[1]);
-  if (!sku) return null;
+  if (!sku || draftTextSKUs(text).some(other => other !== sku)) return null;
   const note = (text.slice(prefix.length, link.index) + text.slice(link.index + link[0].length))
     .split("·").map(part => part.trim()).filter(part => part && part !== `SKU: ${link[1]}`).join(" · ");
   return { sku, source: "ozon", title: `Ozon SKU ${sku}`, note };
@@ -79,12 +88,14 @@ function draftLegacyAnalog({ text }) {
 function draftUpsertAnalog(entries, item, niche) {
   const sku = draftSKU(item.sku);
   if (!sku) return entries;
+  // A link-only import adds no facts. Never rewrite a manually entered line.
+  if (item.source === "ozon" &&
+      entries.some(entry => entry.analog?.sku === sku || draftTextSKUs(entry.text).includes(sku))) return entries;
   const saved = entries.map(entry => entry.analog ?? draftLegacyAnalog(entry));
   const index = saved.findIndex(analog => analog?.sku === sku);
-  // A link-only import adds no facts to an existing source for this SKU.
-  if (index >= 0 && item.source === "ozon") return entries;
+  const previous = entries.find(entry => entry.analog?.sku === sku)?.analog;
   const notes = new Set(saved.filter(analog => analog?.sku === sku && analog.note).map(analog => analog.note));
-  const entry = { analog: draftAnalogData(item, niche, { ...entries[index]?.analog, note: [...notes].join(" · ") }) };
+  const entry = { analog: draftAnalogData(item, niche, { ...previous, note: [...notes].join(" · ") }) };
   if (index >= 0) return entries.flatMap((current, i) => i === index ? [entry] : saved[i]?.sku === sku ? [] : [current]);
   let end = entries.length;
   while (end && entries[end - 1].text === "") end--;
@@ -130,8 +141,13 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   function showSavedAnalogs() {
     const unique = new Map();
     for (const entry of sources) {
-      const analog = entry.analog || draftLegacyAnalog(entry);
-      if (analog && (entry.analog || !unique.has(analog.sku))) unique.set(analog.sku, analog);
+      const analog = entry.analog ?? draftLegacyAnalog(entry);
+      const fromSource = analog ? [analog] : draftTextSKUs(entry.text).map(sku => ({
+        sku, source: "ozon", title: `Ozon SKU ${sku}`,
+      }));
+      for (const item of fromSource) {
+        if (entry.analog || !unique.has(item.sku)) unique.set(item.sku, item);
+      }
     }
     const rows = [...unique.values()].map(analog => {
       const doc = root.ownerDocument, item = doc.createElement("li"), link = doc.createElement("button");
@@ -512,15 +528,41 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
 
 // Subscribe before checking the cold-start inbox. Serial reads keep an older
 // bridge response from replacing a newer preview.
-function watchOzonAnalogPreviews(app, runtime, preview) {
-  if (!app?.TakeOzonAnalogPreview || !runtime) return;
+function watchOzonHandoff(app, runtime, preview, openSummary, nextSummary, attentionOpen) {
+  const modern = typeof app?.TakeOzonHandoff === "function";
+  if ((!modern && !app?.TakeOzonAnalogPreview) || !runtime) return;
   let reading = Promise.resolve();
+  let phoneQueueStarted = false;
+  // ponytail: waiting links live for the WebView session. Restoring this queue
+  // after a restart would require acknowledgement and persistence in DVK.
+  const waiting = [];
+  const logError = error => console.error("Не удалось открыть ссылку Ozon", error);
+  async function showNextSummary() {
+    if (!waiting.length) return;
+    nextSummary.hidden = true;
+    try {
+      phoneQueueStarted = true;
+      // A newer manual action can supersede this open. Keep the summary
+      // available for a later click on the next-summary button.
+      if (await openSummary(waiting[0]) !== false) waiting.shift();
+    } finally {
+      nextSummary.hidden = !waiting.length;
+    }
+  }
+  nextSummary?.addEventListener("click", () => {
+    reading = reading.then(showNextSummary).catch(logError);
+  });
   function receive() {
     reading = reading.then(async () => {
-      const sku = await app.TakeOzonAnalogPreview();
-      if (sku) preview(sku);
-    }).catch(error => console.error("Не удалось открыть предпросмотр аналога Ozon", error));
+      const link = modern ? await app.TakeOzonHandoff() : { sku: await app.TakeOzonAnalogPreview() };
+      if (link?.summaryId && link.phone && nextSummary) {
+        waiting.push(link.summaryId);
+        if (!phoneQueueStarted || !attentionOpen()) await showNextSummary();
+        else nextSummary.hidden = false;
+      } else if (link?.summaryId) await openSummary(link.summaryId);
+      else if (link?.sku) preview(link.sku);
+    }).catch(logError);
   }
-  runtime.EventsOn("ozon-analog:preview", receive);
+  runtime.EventsOn(modern ? "ozon:handoff" : "ozon-analog:preview", receive);
   receive();
 }

@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const { mkdirSync } = require('node:fs');
+const { mkdirSync, readFileSync } = require('node:fs');
 const { join, resolve } = require('node:path');
 const { chromium } = require('playwright');
 const { expect } = require('playwright/test');
@@ -9,8 +9,52 @@ const root = resolve(__dirname, '../../desktop/frontend');
 const output = process.env.DVK_E2E_OUTPUT;
 if (output) mkdirSync(output, { recursive: true });
 
+async function downloadOzonAnalog(context) {
+  const popup = await context.newPage();
+  const origin = 'https://extension.test';
+  const extension = join(root, 'ozon-analog-extension');
+  try {
+    await popup.addInitScript(() => {
+      Object.defineProperty(globalThis, 'chrome', {
+        value: { tabs: {
+          query: async ({ active, currentWindow }) => {
+            if (active !== true || currentWindow !== true) throw new Error('Expected active tab in the current window');
+            return [{ url: new URL(location.href).searchParams.get('tab') }];
+          },
+        } },
+      });
+    });
+    await popup.route('**/*', route => {
+      const url = new URL(route.request().url());
+      return url.origin === origin ? route.fulfill({ path: join(extension, url.pathname) }) : route.abort();
+    });
+    const open = tab => popup.goto(origin + '/popup.html?tab=' + encodeURIComponent(tab));
+    const preview = popup.getByRole('link', { name: 'Открыть в DVK' });
+    const save = popup.getByRole('link', { name: 'Скачать файл для DVK' });
+    for (const tab of ['https://example.test/product/202/', 'https://ozon.ru/product/missing-sku/']) {
+      await open(tab);
+      await expect(popup.getByRole('status')).toHaveText('Откройте карточку товара на ozon.ru.');
+      await expect(preview).toBeHidden();
+      await expect(save).toBeHidden();
+    }
+
+    await open('https://ozon.ru/product/fixture-202/?ref=fixture');
+    await expect(preview).toHaveAttribute('href', 'dvk-ozon://preview/v1/202');
+    await expect(popup.getByText('Если DVK не открылся')).toBeVisible();
+    const [download] = await Promise.all([popup.waitForEvent('download', { timeout: 6000 }), save.click()]);
+    const name = download.suggestedFilename();
+    assert.equal(name, 'ozon-202.dvk-ozon.json');
+    const buffer = readFileSync(await download.path());
+    assert.deepEqual(JSON.parse(buffer), { version: 1, url: 'https://www.ozon.ru/product/202/' });
+    return { name, mimeType: 'application/json', buffer };
+  } finally {
+    await popup.close();
+  }
+}
+
 async function exercise(browser, width, colorScheme) {
-  const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme, reducedMotion: 'reduce' });
+  const context = await browser.newContext({ viewport: { width, height: 900 }, colorScheme, reducedMotion: 'reduce' });
+  const page = await context.newPage();
   page.setDefaultTimeout(6000);
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -175,17 +219,38 @@ async function exercise(browser, width, colorScheme) {
     await research.getByRole('button', { name: 'Добавить данные аналога в черновик' }).click();
     assert.equal((await editor.getByLabel('Ссылки и примечания к источникам').inputValue()).match(/product\/101/g)?.length, 1);
     const handoff = editor.locator('#mk-draft-import-file');
-    await handoff.evaluate(field => {
-      const data = new DataTransfer();
-      data.items.add(new File([JSON.stringify({ version: 1, url: 'https://www.ozon.ru/product/202/' })], 'synthetic.dvk-ozon.json'));
-      field.files = data.files;
-      field.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const downloaded = await downloadOzonAnalog(context);
+    await handoff.setInputFiles(downloaded);
     await expect(importPreview).toBeVisible();
+    await expect(handoff).toHaveValue('');
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).not.toHaveValue(/product\/202/);
     await importPreview.getByRole('button', { name: 'Сохранить ссылку в источниках' }).click();
     await expect(editor.getByLabel('Ссылки и примечания к источникам')).toHaveValue(/Аналог Ozon.*SKU: 202/);
     await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 202' })).toContainText('Сохранена ссылка');
+
+    const references = editor.getByLabel('Ссылки и примечания к источникам');
+    const onceImported = await references.inputValue();
+    await handoff.setInputFiles(downloaded);
+    await expect(importPreview).toContainText('Ozon SKU 202');
+    await importPreview.getByRole('button', { name: 'Сохранить ссылку в источниках' }).click();
+    await expect(importPreview).toBeHidden();
+    await expect(references).toHaveValue(onceImported);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 202' })).toHaveCount(1);
+    const duplicateNotice = page.locator('#toast');
+    await expect(duplicateNotice).toContainText('Аналог уже в источниках');
+    const noticeBounds = await duplicateNotice.boundingBox();
+    assert.ok(noticeBounds && noticeBounds.x + noticeBounds.width <= width, 'The duplicate notice must fit in the viewport');
+
+    const manualLinks = 'https://ozon.ru/product/test-505/?offer=7#details · https://ozon.ru/product/other-506/';
+    const manualSources = onceImported + '\nМоя заметка\n' + manualLinks;
+    await references.fill(manualSources);
+    await page.evaluate(() => window.receiveOzonPreview('505'));
+    await expect(importPreview).toContainText('Ozon SKU 505');
+    await importPreview.getByRole('button', { name: 'Сохранить ссылку в источниках' }).click();
+    await expect(importPreview).toBeHidden();
+    await expect(references).toHaveValue(manualSources);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 505' })).toHaveCount(1);
+    await expect(savedAnalogs.getByRole('listitem').filter({ hasText: 'SKU: 506' })).toHaveCount(1);
 
     await page.evaluate(() => { window.failOwn = true; window.partialResearch = true; });
     await own.getByRole('button', { name: 'Загрузить товар' }).click();
@@ -218,9 +283,9 @@ async function exercise(browser, width, colorScheme) {
     await page.getByRole('button', { name: 'Как собрать карточку' }).click();
     await expect(page.getByRole('dialog', { name: 'Новая карточка Ozon' })).toContainText('Поля своего товара');
     assert.deepEqual(errors, []);
-    console.log(`${width}px: native and file previews, own SKU and article, MPStats, stale response, draft, copy, reload, help — OK`);
+    console.log(`${width}px: extension popup and file handoff, native preview, MPStats, draft, reload and help — OK`);
   } catch (error) { console.error(errors); throw error; }
-  finally { await page.close(); }
+  finally { await context.close(); }
 }
 
 (async () => {

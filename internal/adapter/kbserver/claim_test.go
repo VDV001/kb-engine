@@ -66,4 +66,21 @@ func TestMailClaimIsNeverGrantedByLegacyOrAmbiguousResponse(t *testing.T) {
 
 type claimTransport func(*http.Request) (*http.Response, error)
 
+func TestOzonSummaryClaimNeverFallsBackToLegacyClaim(t *testing.T) {
+	c := kbserver.Client{
+		URL: "https://kb.invalid", Token: "test",
+		HTTP: &http.Client{Transport: claimTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method != http.MethodPost || r.URL.Path != "/api/mail/ozon-summary-claims/42" {
+				t.Fatalf("unexpected claim: %s %s", r.Method, r.URL.Path)
+			}
+			rec := httptest.NewRecorder()
+			http.NotFound(rec, r)
+			return rec.Result(), nil
+		})},
+	}
+	if granted, err := c.MailClaimOzonSummary(t.Context(), 42); granted || err != nil {
+		t.Fatalf("legacy server claim = %v, %v", granted, err)
+	}
+}
+
 func (f claimTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

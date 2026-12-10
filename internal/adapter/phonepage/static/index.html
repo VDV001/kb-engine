@@ -20,6 +20,15 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
+<dialog id="ozon-handoff" aria-labelledby="ozon-handoff-title" aria-describedby="ozon-handoff-text">
+  <h2 id="ozon-handoff-title">Передать сводку Ozon в DVK</h2>
+  <p id="ozon-handoff-text">Откроем исходную сводку в привязанном окне DVK.</p>
+  <p id="ozon-handoff-error" role="alert" hidden></p>
+  <div class="ozon-handoff-actions">
+    <button type="button" class="btn" id="ozon-handoff-cancel" autofocus>Отмена</button>
+    <button type="button" class="btn primary" id="ozon-handoff-send">Передать в DVK</button>
+  </div>
+</dialog>
 <!-- Знак DVK (desktop/frontend/index.html): мозг заливкой спектра окна. -->
 <svg width="0" height="0" class="defs" aria-hidden="true">
   <defs>

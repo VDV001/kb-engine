@@ -129,7 +129,20 @@ func (c Client) MailPost(ctx context.Context, chat string, sealed []byte) (int64
 // MailClaim grants this execution attempt permission to run the phone message.
 // An old server, a missing result, and a lost response never grant permission.
 func (c Client) MailClaim(ctx context.Context, seq int64) (bool, error) {
-	path := "/api/mail/claims/" + strconv.FormatInt(seq, 10)
+	return c.mailClaim(ctx, "/api/mail/claims/", seq)
+}
+
+// MailClaimOzonSummary requires a server that verifies the originating phone.
+func (c Client) MailClaimOzonSummary(ctx context.Context, seq int64) (bool, error) {
+	granted, err := c.mailClaim(ctx, "/api/mail/ozon-summary-claims/", seq)
+	if errors.Is(err, errNoMailboxClaims) {
+		return false, nil // a legacy server cannot authorize this command
+	}
+	return granted, err
+}
+
+func (c Client) mailClaim(ctx context.Context, route string, seq int64) (bool, error) {
+	path := route + strconv.FormatInt(seq, 10)
 	var out struct {
 		Granted *bool `json:"granted"`
 	}

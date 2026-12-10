@@ -83,6 +83,15 @@ button { font: inherit; color: inherit; }
 .btn { min-height: 44px; padding: 0 16px; border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); background: var(--z-bg); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-size: 13px; cursor: pointer; }
 .btn.primary { background: var(--z-accent); border-color: var(--z-accent); color: var(--z-accent-ink); font-weight: 700; }
 .btn.wide { width: 100%; }
+#ozon-handoff {
+  width: min(28rem, calc(100% - 32px)); padding: 20px;
+  border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
+  background: var(--z-bg-2); color: var(--z-ink);
+}
+#ozon-handoff::backdrop { background: rgb(0 0 0 / .6); }
+#ozon-handoff h2 { margin: 0; font-size: 17px; }
+#ozon-handoff-error { color: var(--z-bad); }
+.ozon-handoff-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .btn.bad { color: var(--z-bad); border-color: color-mix(in srgb, var(--z-bad) 50%, transparent); }
 .btn:disabled { opacity: .5; }
 

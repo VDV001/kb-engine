@@ -198,6 +198,20 @@ func (s Service) Claim(ctx context.Context, id domain.UserID, side domain.MailSi
 	return s.Box.Claim(ctx, id, seq)
 }
 
+// ClaimOzonSummary requires an owner and a mailbox that verifies phone provenance.
+func (s Service) ClaimOzonSummary(ctx context.Context, id domain.UserID, side domain.MailSide, seq int64) (bool, error) {
+	if side != domain.MailDesk {
+		return false, domain.ErrMailDeskOnly
+	}
+	box, ok := s.Box.(interface {
+		ClaimOzonSummary(context.Context, domain.UserID, int64) (bool, error)
+	})
+	if !ok {
+		return false, nil
+	}
+	return box.ClaimOzonSummary(ctx, id, seq)
+}
+
 // AddPhone issues a phone token; только компьютер.
 func (s Service) AddPhone(ctx context.Context, id domain.UserID, side domain.MailSide) (device, token string, err error) {
 	if side != domain.MailDesk {

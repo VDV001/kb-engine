@@ -511,6 +511,11 @@ function tabTip(t) {
 }
 // Полоса вкладок строится заново при смене набора; подчеркивание остается.
 // Полоса и выдача заново: набор вкладок или список источников сменился.
+let navigationVersion = 0;
+function setCurrentTab(key) {
+  ++navigationVersion;
+  state.tab = key;
+}
 function refreshTabs() { renderTabs(); render(); }
 // Шапка (решение владельца 07.11, прототип outputs/2026-11-07_dvk-header-variants.html):
 // по умолчанию вариант 1 — наверху Поиск и модули со значками, вкладки поиска
@@ -551,7 +556,7 @@ function renderTabs() {
   $("#app").dataset.hdr = L.mode;
   bar.dataset.lbl = L.labels;
   document.body.dataset.ink = L.ink;
-  if (!tabKeys().includes(state.tab)) state.tab = "all";
+  if (!tabKeys().includes(state.tab)) setCurrentTab("all");
   if (!tabKeys().includes(state.searchTab) || moduleOf(state.searchTab)) state.searchTab = "all";
   const btn = (key, name, tip, icon) => {
     const b = document.createElement("button");
@@ -611,7 +616,7 @@ function renderTabs() {
 }
 const pickTab = (key) => {
   closeHdrPop();
-  state.tab = key === "search" ? state.searchTab : key;
+  setCurrentTab(key === "search" ? state.searchTab : key);
   state.sel = 0;
   render();
 };
@@ -1177,7 +1182,7 @@ document.addEventListener("keydown", (e) => {
   else if (e.key === "Tab") {
     e.preventDefault();
     const order = tabKeys(), k = order.indexOf(state.tab);
-    state.tab = order[(k + (e.shiftKey ? order.length - 1 : 1)) % order.length];
+    setCurrentTab(order[(k + (e.shiftKey ? order.length - 1 : 1)) % order.length]);
     state.sel = 0;
     render();
   }
@@ -3551,7 +3556,7 @@ async function startLocalFinances(choose) {
     if (choose) {
       await native().UseLocalFinances();
       state.modules = withModule("finances", { enabled: true, server: MANAGED_FINANCES });
-      state.tab = "module:finances";
+      setCurrentTab("module:finances");
       closeSettings();
     } else {
       await native().EnsureLocalFinances();
@@ -3795,7 +3800,7 @@ $("#module-list").addEventListener("click", (e) => {
   if (!b || !native()) return;
   const id = b.dataset.module, on = !state.modules.some((x) => x.id === id && x.enabled);
   state.modules = withModule(id, { enabled: on }); // выбор сервера и порядок вкладок остаются
-  if (!on && moduleOf(state.tab) === id) state.tab = "all"; // выключенный модуль не остается открытым
+  if (!on && moduleOf(state.tab) === id) setCurrentTab("all"); // выключенный модуль не остается открытым
   renderModules();
   refreshTabs();
   toast(MODULES[id].name, on ? " · вкладка рядом с поиском" : " · выключен, данные на сервере не тронуты", null, on ? "info" : "off");
@@ -6910,6 +6915,12 @@ const helpDestinations = new Map([
   ["first-document", ["Перейти к поиску", openHelpSearch]],
   ["files", ["Вернуться к поиску", openHelpSearch]],
   ["ozon-ads", ["Открыть рекламу Ozon", (trigger) => openHelpMarket("ads", trigger)]],
+  ["ozon-attention", ["Открыть «Что проверить сегодня»", (trigger) => openHelpMarket("attention", trigger)]],
+  ["ozon-telegram", ["Открыть настройки сводок Ozon", (trigger) => {
+    openHelpMarket("attention", trigger);
+    if (!$("#mk-attention").hidden) $("#attention-telegram").open = true;
+  }]],
+  ["ozon-card-draft", ["Открыть новую карточку Ozon", (trigger) => openHelpMarket("draft", trigger)]],
   ["unit-economics", ["Открыть магазин Ozon", (trigger) => openHelpMarket("shop", trigger)]],
   ["help-appearance", ["Настроить текст справки", async (trigger) => {
     await openSettings("look", trigger);
@@ -7591,6 +7602,7 @@ const marketSection = new Map();
 function mkTab(id, target, { deferDraftNiches = false } = {}) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
   if (!market) return;
+  ++navigationVersion;
   marketSection.set(market, id);
   const switchedMarket = mkPlatform() !== market;
   $("#markets-view").dataset.market = market;
@@ -7604,7 +7616,7 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
+  if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(target); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
@@ -8033,16 +8045,22 @@ async function openAds(target) {
     const previous = target?.id ?? select.value;
     select.replaceChildren(...rows.map((r) => new Option(r.name, r.id)));
     if (rows.some((r) => r.id === previous)) select.value = previous;
+    else if (target?.id) {
+      select.value = "";
+      select.disabled = !rows.length;
+      note.textContent = "Кабинет исходного отчёта CPC больше недоступен.";
+      return;
+    }
     select.disabled = !rows.length;
-    await adsSelectCabinet(target?.sku);
+    await adsSelectCabinet(target);
   } catch (err) {
     if (seq !== adsSeq) return;
     note.textContent = errText(err);
-    adsRetryState(openAds);
+    adsRetryState(() => openAds(target));
   }
 }
 
-async function adsSelectCabinet(sku) {
+async function adsSelectCabinet(target, pinnedReport) {
   adsRetryState(null);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
@@ -8050,17 +8068,23 @@ async function adsSelectCabinet(sku) {
   $("#ads-q").value = "";
   adsRenderReport(null);
   if (!id) { note.textContent = "Добавьте или включите Ozon Реклама в «Настройки → Подключения»."; return; }
-  const app = native(), pending = adsPending.get(id);
+  // An alert points to the saved observation, even while another report is loading.
+  const app = native(), sourceWindow = target?.window;
+  const pending = sourceWindow ? undefined : adsPending.get(id);
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
-  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), app.MarketsOzonAdsLast(id), pending]);
+  const savedRequest = pinnedReport ?? app.MarketsOzonAdsLast(id);
+  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
-  const report = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  const candidate = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
+    candidate.from === sourceWindow.from && candidate.to === sourceWindow.to && candidate.loadedAt === sourceWindow.loadedAt;
+  const report = sourceWindow && !sourceMatches ? null : candidate;
   if (report) {
     if ([...campaigns.options].some((o) => o.value === report.campaign)) campaigns.value = report.campaign;
     $("#ads-from").value = report.from;
     $("#ads-to").value = report.to;
-    if (typeof sku === "string") $("#ads-q").value = sku;
+    if (sourceMatches) $("#ads-q").value = target.sku;
     adsRenderReport(report);
   } else {
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
@@ -8070,15 +8094,16 @@ async function adsSelectCabinet(sku) {
   }
   if (list.status === "rejected") {
     note.textContent = errText(list.reason);
-    adsRetryState(adsSelectCabinet);
+    adsRetryState(() => adsSelectCabinet(target, sourceMatches ? report : undefined));
   } else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
   else if (loading.status === "rejected") note.textContent = errText(loading.reason);
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
+  else if (sourceWindow && !sourceMatches) note.textContent = "Исходный отчёт CPC уже заменён или недоступен. Проверьте отклонения ещё раз.";
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
   $("#ads-load").disabled = !campaigns.value;
 }
 
-$("#ads-cab").addEventListener("change", adsSelectCabinet);
+$("#ads-cab").addEventListener("change", () => void adsSelectCabinet());
 $("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -8560,11 +8585,21 @@ function shRenderCabinets(rows, selected) {
   shImportReportButton();
 }
 async function openShop(target) {
+  if (target) {
+    shInvalidatePeriod();
+    shSetPeriodState("");
+    sh.v = null;
+    sh.issue = "";
+    sh.q = $("#sh-q").value = "";
+    $("#sh-progress").hidden = true;
+  }
   shRender();
   if (!sh.first && !target) return;
-  sh.first = false;
-  const app = native(), { seq, intent } = shLoad;
-  const current = () => seq === shLoad.seq && intent === shLoad.intent;
+  const intent = ++shLoad.intent;
+  sh.first = !!target;
+  const app = native(), { seq } = shLoad;
+  const current = () => seq === shLoad.seq && intent === shLoad.intent &&
+    (!target || state.tab === "module:markets" && !$("#mk-shop").hidden);
   let p = ""; try { p = localStorage.getItem(SH_KEY) || ""; } catch { /* нет хранилища */ }
   if (target) p = "ozon:" + target.id;
   if (app?.Connections) {
@@ -8577,7 +8612,11 @@ async function openShop(target) {
     let saved;
     try { saved = await app.MarketsOzonLast(p.slice(5)); } catch { /* последней загрузки нет — загрузим */ }
     if (!current()) return;
-    if (saved) {
+    const window = target?.window;
+    const matches = !target || window && saved?.source === "ozon" && saved.path === target.id &&
+      saved.from === window.from && saved.to === window.to && saved.snapshotAt === window.loadedAt;
+    if (saved && matches) {
+      sh.first = false;
       sh.v = saved;
       Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
       if ([...$("#sh-cab").options].some((o) => o.value === saved.path)) $("#sh-cab").value = saved.path;
@@ -8590,8 +8629,13 @@ async function openShop(target) {
       return shRender();
     }
   }
+  if (target) {
+    mkErr("Исходный снимок магазина уже заменён или недоступен. Проверьте отклонения ещё раз.");
+    return;
+  }
   if (p && app?.MarketsShop) await shRead(p);
 }
+$("#sh-cab").addEventListener("change", () => { ++shLoad.intent; });
 // shLastLine — строка «последняя загрузка …» над плитками: что на экране и как обновить.
 function shLastLine() {
   const box = $("#sh-progress");
@@ -8830,7 +8874,7 @@ function shRender(syncPeriodDates = false) {
   $("#sh-costs").hidden = !shOzon();
   shImportReportButton();
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
-  if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = true);
+  if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();
   const kpi = (k, val, s, cls, tip) => `<div class="mk-kpi"${mkTip(k, tip)}><div class="k">${k}</div><div class="v${cls ? " " + cls : ""}">${val}</div><div class="s">${s}</div></div>`;
   $("#sh-kpis").innerHTML =
@@ -10744,7 +10788,13 @@ $("#ym-shop").addEventListener("change", () => {
   $("#ym-note").textContent = "";
 });
 
-const marketAttention = initMarketAttention($("#mk-attention"), native, mkTab);
+const marketAttention = initMarketAttention($("#mk-attention"), native, (pane, target) => {
+  if (pane === "shop" && sh.loading) {
+    mkErr("Идёт загрузка магазина. Проверьте отклонения после её завершения.");
+    return;
+  }
+  return mkTab(pane, target);
+});
 const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths, async (added, isCurrent) => {
   const startingTab = state.tab;
   await initialModules;
@@ -10757,7 +10807,31 @@ const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNi
   }
   if (state.tab !== "module:markets") pickTab("module:markets");
   if ($("#mk-draft").hidden) mkTab("draft", undefined, { deferDraftNiches: true });
-  toast(title, " · в источниках черновика Ozon");
+  toast(title, "");
   return true;
 });
-watchOzonAnalogPreviews(native(), window.runtime, marketDraft.previewAnalog);
+async function openOzonTelegramSummary(id) {
+  await initialModules;
+  if (!moduleKeys().includes("module:markets")) {
+    toast("Сводка Ozon", " · включите «Маркеты», чтобы открыть сводку", null, "off");
+    return;
+  }
+  const navigation = navigationVersion;
+  const tab = state.tab;
+  const attention = marketAttention.version();
+  const isCurrent = () => navigation === navigationVersion && tab === state.tab &&
+    attention === marketAttention.version();
+  let summary;
+  try {
+    summary = await native().MarketsOzonTelegramSummary(id);
+  } catch {
+    if (!isCurrent()) return false;
+    toast("Сводка Ozon недоступна", "", null, "off");
+    return;
+  }
+  if (!isCurrent()) return false;
+  if (state.tab !== "module:markets") pickTab("module:markets");
+  await mkTab("attention", summary);
+}
+watchOzonHandoff(native(), window.runtime, marketDraft.previewAnalog, openOzonTelegramSummary,
+  $("#attention-next-summary"), () => state.tab === "module:markets" && !$("#mk-attention").hidden);

@@ -16,7 +16,7 @@ const initMarketAttention = (() => {
     const test = root.querySelector("#attention-telegram-test");
     const refresh = root.querySelector("#attention-telegram-refresh");
     const status = root.querySelector("#attention-telegram-status");
-    const { shopId, adsId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
+    const { shopId, adsId, linkServerId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
     const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const zones = root.querySelector("#attention-telegram-zones");
     for (const zone of new Set(["UTC", localZone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])) {
@@ -25,6 +25,7 @@ const initMarketAttention = (() => {
     let busy = false;
     let dirty = false;
     let saved = null;
+    let connections = [];
 
     function updateDeliveryFields() {
       const daily = delivery.value === "daily";
@@ -46,12 +47,10 @@ const initMarketAttention = (() => {
       ].filter(Boolean).join(" ");
     }
 
-    function sources(select, rows, kind, selected) {
-      select.replaceChildren(new Option("Не выбран", ""), ...rows
-        .filter((row) => row.kind === kind)
-        .map((row) => new Option(row.name, row.id)));
+    function choices(select, rows, selected, empty, unavailable) {
+      select.replaceChildren(new Option(empty, ""), ...rows.map((row) => new Option(row.name, row.id)));
       if (selected && !Array.from(select.options).some((option) => option.value === selected)) {
-        select.add(new Option("Кабинет недоступен", selected));
+        select.add(new Option(unavailable, selected));
       }
       select.value = selected;
     }
@@ -67,9 +66,28 @@ const initMarketAttention = (() => {
           "Действие не удалось. Попробуйте ещё раз.";
       } finally {
         busy = false;
-        for (const control of form.elements) control.disabled = false;
+        for (const control of form.elements) control.disabled = !saved && control !== refresh;
         test.disabled = dirty || !saved?.chatId;
       }
+    }
+
+    async function load(app) {
+      const view = await app.MarketsOzonTelegram();
+      choices(shopId, connections.filter((row) => row.kind === "ozon"),
+        dirty ? shopId.value : view.shopId, "Не выбран", "Кабинет недоступен");
+      choices(adsId, connections.filter((row) => row.kind === "ozon-ads"),
+        dirty ? adsId.value : view.adsId, "Не выбран", "Кабинет недоступен");
+      choices(linkServerId, view.linkServers || [], dirty ? linkServerId.value : view.linkServerId || "",
+        "Без ссылки", "Сервер недоступен");
+      if (!dirty) {
+        enabled.checked = view.enabled;
+        chatId.value = view.chatId;
+        delivery.value = view.dailyTime || view.timeZone ? "daily" : "instant";
+        dailyTime.value = view.dailyTime || "09:00";
+        timeZone.value = view.timeZone || localZone;
+        updateDeliveryFields();
+      }
+      show(view, dirty ? "Есть несохранённые изменения." : "");
     }
 
     form.addEventListener("input", () => {
@@ -83,7 +101,7 @@ const initMarketAttention = (() => {
       void perform(async (app) => {
         await app.MarketsOzonTelegramSave({
           enabled: enabled.checked, shopId: shopId.value, adsId: adsId.value,
-          chatId: chatId.value, token: token.value,
+          chatId: chatId.value, token: token.value, linkServerId: linkServerId.value,
           ...(delivery.value === "daily" && { dailyTime: dailyTime.value, timeZone: timeZone.value }),
         });
         token.value = "";
@@ -95,29 +113,13 @@ const initMarketAttention = (() => {
       await app.MarketsOzonTelegramTest();
       show(await app.MarketsOzonTelegram(), "Telegram принял тестовое сообщение.");
     }));
-    refresh.addEventListener("click", () => void perform(async (app) => {
-      show(await app.MarketsOzonTelegram(), dirty ? "Есть несохранённые изменения." : "");
-    }));
+    refresh.addEventListener("click", () => void perform(load));
 
     return async (rows) => {
       if (!native()?.MarketsOzonTelegram) return;
-      await perform(async (app) => {
-        const view = await app.MarketsOzonTelegram();
-        const shop = dirty ? shopId.value : view.shopId;
-        const ads = dirty ? adsId.value : view.adsId;
-        sources(shopId, rows, "ozon", shop);
-        sources(adsId, rows, "ozon-ads", ads);
-        if (!dirty) {
-          enabled.checked = view.enabled;
-          chatId.value = view.chatId;
-          delivery.value = view.dailyTime || view.timeZone ? "daily" : "instant";
-          dailyTime.value = view.dailyTime || "09:00";
-          timeZone.value = view.timeZone || localZone;
-          updateDeliveryFields();
-        }
-        panel.hidden = false;
-        show(view, dirty ? "Есть несохранённые изменения." : "");
-      });
+      connections = rows;
+      panel.hidden = false;
+      await perform(load);
     };
   }
 
@@ -128,15 +130,25 @@ const initMarketAttention = (() => {
     const form = root.querySelector("#attention-form");
     const submit = form.querySelector("button[type=submit]");
     const items = root.querySelector("#attention-items");
+    const filters = [[shop, "shopId"], [ads, "adsId"]];
+    const selectionKey = "dvk.markets.ozon.attention";
+    const chosen = {};
+    const initialChoice = {};
     let request = 0;
     const openTelegram = initTelegram(root, native);
 
-    function fill(select, connections) {
-      const previous = select.value;
-      const initial = select.options.length === 0;
+    try {
+      const saved = JSON.parse(localStorage.getItem(selectionKey));
+      for (const [, key] of filters) {
+        if (typeof saved?.[key] === "string") chosen[key] = saved[key];
+      }
+    } catch { /* выбор останется доступен в текущем окне */ }
+
+    function fill(select, connections, key) {
+      if (select.options.length === 0) initialChoice[key] = connections.length === 1 ? connections[0].id : "";
       select.replaceChildren(new Option("Не выбран", ""), ...connections.map((row) => new Option(row.name, row.id)));
-      if (connections.some((row) => row.id === previous)) select.value = previous;
-      else if (initial && connections.length === 1) select.value = connections[0].id;
+      const id = chosen[key] ?? initialChoice[key];
+      select.value = connections.some((row) => row.id === id) ? id : "";
     }
 
     function sourceStatus(label, select, state, incomplete, error) {
@@ -173,7 +185,10 @@ const initMarketAttention = (() => {
         button.className = "btn";
         button.textContent = ad ? "Открыть отчёт CPC" : "Открыть товар";
         const id = ad ? ads.value : shop.value;
-        button.onclick = () => openSource(ad ? "ads" : "shop", { id, sku: row.sku });
+        button.disabled = !id;
+        button.onclick = () => openSource(ad ? "ads" : "shop", {
+          id, sku: row.sku, window: row.window, ...(ad && { campaign: row.campaign }),
+        });
         item.append(details, button);
         items.append(item);
       }
@@ -199,35 +214,52 @@ const initMarketAttention = (() => {
 
     form.addEventListener("submit", (event) => {
       event.preventDefault();
-      void refresh();
+      void (shop.disabled ? open() : refresh());
     });
-    for (const select of [shop, ads]) select.addEventListener("change", () => void refresh());
+    for (const [select, key] of filters) {
+      select.addEventListener("change", () => {
+        chosen[key] = select.value;
+        try { localStorage.setItem(selectionKey, JSON.stringify(chosen)); } catch { /* только до закрытия окна */ }
+        void refresh();
+      });
+    }
 
-    return {
-      async open() {
-        const seq = ++request;
-        const app = native();
-        items.replaceChildren();
-        items.hidden = true;
-        if (!app?.MarketsOzonAttention) {
-          status.textContent = "Проверка доступна в окне DVK.";
+    async function open(summary) {
+      const seq = ++request;
+      const app = native();
+      items.replaceChildren();
+      items.hidden = true;
+      if (!app?.MarketsOzonAttention) {
+        status.textContent = "Проверка доступна в окне DVK.";
+        return;
+      }
+      shop.disabled = ads.disabled = submit.disabled = true;
+      status.textContent = "Читаю список кабинетов…";
+      try {
+        const rows = (await app.Connections()).filter((row) => row.enabled);
+        if (seq !== request) return;
+        fill(shop, rows.filter((row) => row.kind === "ozon"), "shopId");
+        fill(ads, rows.filter((row) => row.kind === "ozon-ads"), "adsId");
+        shop.disabled = ads.disabled = submit.disabled = false;
+        void openTelegram(rows);
+        if (summary) {
+          shop.value = summary.shopId || "";
+          ads.value = summary.adsId || "";
+          render({ items: summary.items, shop: shop.value ? "ready" : "missing", ads: ads.value ? "ready" : "missing" });
+          const missing = summary.shopId && !shop.value || summary.adsId && !ads.value;
+          status.textContent = missing
+            ? "Сигналы из сводки Telegram. Один из кабинетов недоступен."
+            : "Сигналы из сводки Telegram.";
           return;
         }
-        shop.disabled = ads.disabled = submit.disabled = true;
-        status.textContent = "Читаю список кабинетов…";
-        try {
-          const rows = (await app.Connections()).filter((row) => row.enabled);
-          if (seq !== request) return;
-          fill(shop, rows.filter((row) => row.kind === "ozon"));
-          fill(ads, rows.filter((row) => row.kind === "ozon-ads"));
-          shop.disabled = ads.disabled = submit.disabled = false;
-          void openTelegram(rows);
-          await refresh();
-        } catch {
-          if (seq === request) status.textContent = "Кабинеты не удалось прочитать. Откройте вкладку ещё раз.";
-        }
-      },
-    };
+        await refresh();
+      } catch {
+        if (seq !== request) return;
+        status.textContent = "Кабинеты не удалось прочитать. Повторите проверку отчётов.";
+        submit.disabled = false;
+      }
+    }
+    return { open, version: () => request };
   }
   return initMarketAttention;
 })();

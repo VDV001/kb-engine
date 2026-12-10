@@ -7,7 +7,10 @@ it('сохраняет явное включение Telegram и отправл�
   const code = readFileSync('../desktop/frontend/marketattention.js', 'utf8')
   const root = new DOMParser().parseFromString(html, 'text/html').querySelector('#mk-attention')
   const init = new Function(code + '\nreturn initMarketAttention')()
-  const settings = { enabled: false, shopId: '', adsId: '', chatId: '', lastSent: '', lastError: '', checkStatus: '' }
+  const settings = {
+    enabled: false, shopId: '', adsId: '', chatId: '', lastSent: '', lastError: '', checkStatus: '',
+    linkServerId: '', linkServers: [{ id: 'kb-fixture', name: 'Тестовый kb-сервер' }],
+  }
   const app = {
     Connections: async () => [{ id: 'ads-fixture', name: 'Реклама', enabled: true, kind: 'ozon-ads' }],
     MarketsOzonAttention: async () => ({ ads: 'missing', shop: 'missing', items: [] }),
@@ -19,7 +22,7 @@ it('сохраняет явное включение Telegram и отправл�
   await attention.open()
 
   const form = root.querySelector('#attention-telegram-form')
-  const { enabled, adsId, chatId, token, delivery, dailyTime, timeZone } = form.elements
+  const { enabled, adsId, linkServerId, chatId, token, delivery, dailyTime, timeZone } = form.elements
   const test = root.querySelector('#attention-telegram-test')
   expect(root.querySelector('#attention-telegram').hidden).toBe(false)
   expect(enabled.checked).toBe(false)
@@ -30,12 +33,14 @@ it('сохраняет явное включение Telegram и отправл�
 
   enabled.click()
   adsId.value = 'ads-fixture'
+  linkServerId.value = 'kb-fixture'
   chatId.value = '-100123'
   token.value = '123:fixture'
   form.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(test.disabled).toBe(false))
   expect(app.MarketsOzonTelegramSave).toHaveBeenCalledExactlyOnceWith({
-    enabled: true, shopId: '', adsId: 'ads-fixture', chatId: '-100123', token: '123:fixture',
+    enabled: true, shopId: '', adsId: 'ads-fixture', linkServerId: 'kb-fixture',
+    chatId: '-100123', token: '123:fixture',
   })
   expect(token.value).toBe('')
   expect(app.MarketsOzonTelegramTest).not.toHaveBeenCalled()
@@ -54,12 +59,14 @@ it('сохраняет явное включение Telegram и отправл�
   form.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(test.disabled).toBe(false))
   expect(app.MarketsOzonTelegramSave).toHaveBeenLastCalledWith({
-    enabled: true, shopId: '', adsId: 'ads-fixture', chatId: '-100123', token: '',
+    enabled: true, shopId: '', adsId: 'ads-fixture', linkServerId: 'kb-fixture', chatId: '-100123', token: '',
     dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg',
   })
 
   delivery.value = 'instant'
+  linkServerId.value = ''
   await attention.open()
+  expect(linkServerId.value).toBe('kb-fixture')
   expect(delivery.value).toBe('daily')
   expect(dailyTime.value).toBe('08:30')
   expect(timeZone.value).toBe('Asia/Yekaterinburg')
@@ -69,6 +76,6 @@ it('сохраняет явное включение Telegram и отправл�
   form.dispatchEvent(new Event('submit', { cancelable: true }))
   await vi.waitFor(() => expect(test.disabled).toBe(false))
   expect(app.MarketsOzonTelegramSave).toHaveBeenLastCalledWith({
-    enabled: true, shopId: '', adsId: 'ads-fixture', chatId: '-100123', token: '',
+    enabled: true, shopId: '', adsId: 'ads-fixture', linkServerId: 'kb-fixture', chatId: '-100123', token: '',
   })
 })

@@ -8,6 +8,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -41,6 +42,8 @@ type Store struct {
 	Keep     int   // 0 — DefaultKeep
 	MaxBytes int   // 0 — DefaultMaxBytes
 	Seen     *Seen // nil — без кэша: каждый опрос читает журнал целиком
+	// CheckPhone checks the current registry for an authenticated command pairing.
+	CheckPhone func(context.Context, domain.UserID, domain.MailPhoneSource) (bool, error)
 }
 
 // Seen remembers the version of each log a poll has read: опрос без нового
@@ -79,17 +82,49 @@ func (s *Seen) put(id domain.UserID, l seenLog) {
 type Page = mail.Page
 
 type lineDTO struct {
-	Seq    int64     `json:"seq"`
-	Chat   string    `json:"chat"`
-	From   string    `json:"from"`
-	At     time.Time `json:"at"`
-	Sealed []byte    `json:"sealed"` // base64 в JSON
+	Seq    int64           `json:"seq"`
+	Chat   string          `json:"chat"`
+	From   string          `json:"from"`
+	At     time.Time       `json:"at"`
+	Sealed []byte          `json:"sealed"` // base64 в JSON
+	Phone  *phoneSourceDTO `json:"phone_source,omitempty"`
+}
+
+type phoneSourceDTO struct {
+	Device     string `json:"device"`
+	Credential []byte `json:"credential"`
+}
+
+func (p *phoneSourceDTO) source() domain.MailPhoneSource {
+	if p == nil || len(p.Credential) != sha256.Size {
+		return domain.MailPhoneSource{}
+	}
+	return domain.MailPhoneSource{Device: p.Device, Credential: [sha256.Size]byte(p.Credential)}
+}
+
+func (s Store) commandPhoneActive(ctx context.Context, id domain.UserID, phone domain.MailPhoneSource) (bool, error) {
+	if !phone.Valid() || s.CheckPhone == nil {
+		return false, nil
+	}
+	return s.CheckPhone(ctx, id, phone)
 }
 
 func key(id domain.UserID) string { return "users/" + id.String() + "/mail/log.jsonl" }
 
 // Append writes m under the next number and returns it with the number.
 func (s Store) Append(ctx context.Context, id domain.UserID, m domain.MailMessage) (domain.MailMessage, error) {
+	if m.Chat() == domain.OzonSummaryCommandChat {
+		if m.From() != domain.MailPhone {
+			return domain.MailMessage{}, domain.ErrMailPhoneOnly
+		}
+		active, err := s.commandPhoneActive(ctx, id, m.PhoneSource())
+		if err != nil {
+			return domain.MailMessage{}, err
+		}
+		if !active {
+			return domain.MailMessage{}, domain.ErrMailPhoneOnly
+		}
+	}
 	keep, budget := s.Keep, s.MaxBytes
 	if keep <= 0 {
 		keep = DefaultKeep
@@ -126,8 +161,13 @@ func appendLine(raw []byte, m domain.MailMessage, keep, budget int) ([]byte, dom
 	if err != nil {
 		return nil, domain.MailMessage{}, err
 	}
+	line := lineDTO{Chat: m.Chat(), From: string(m.From()), At: m.At().UTC(), Sealed: m.Sealed()}
+	if line.Chat == domain.OzonSummaryCommandChat {
+		source := m.PhoneSource()
+		line.Phone = &phoneSourceDTO{Device: source.Device, Credential: source.Credential[:]}
+	}
 	for _, l := range lines {
-		if l.Chat == m.Chat() && l.From == string(m.From()) && bytes.Equal(l.Sealed, m.Sealed()) {
+		if l.sameMessage(line) {
 			return raw, m.WithSeq(l.Seq), nil
 		}
 	}
@@ -135,8 +175,9 @@ func appendLine(raw []byte, m domain.MailMessage, keep, budget int) ([]byte, dom
 	if len(lines) > 0 {
 		last = lines[len(lines)-1].Seq
 	}
-	out := m.WithSeq(last + 1)
-	lines = append(lines, lineDTO{Seq: out.Seq(), Chat: m.Chat(), From: string(m.From()), At: m.At().UTC(), Sealed: m.Sealed()})
+	line.Seq = last + 1
+	out := m.WithSeq(line.Seq)
+	lines = append(lines, line)
 	if len(lines) > keep {
 		lines = lines[len(lines)-keep:]
 	}
@@ -147,6 +188,11 @@ func appendLine(raw []byte, m domain.MailMessage, keep, budget int) ([]byte, dom
 		}
 		lines = lines[1:]
 	}
+}
+
+func (l lineDTO) sameMessage(other lineDTO) bool {
+	return l.Chat == other.Chat && l.From == other.From && bytes.Equal(l.Sealed, other.Sealed) &&
+		(l.Chat != domain.OzonSummaryCommandChat || l.Phone.source() == other.Phone.source())
 }
 
 // Since returns up to limit messages after number after, по всем чатам; 0 — DefaultPage.

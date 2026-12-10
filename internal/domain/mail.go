@@ -1,6 +1,7 @@
 package domain
 
 import (
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"slices"
@@ -106,6 +107,9 @@ const MaxMailSealed = 64 << 10
 // maxMailChat bounds the chat id: он стоит в каждой записи журнала.
 const maxMailChat = 64
 
+// OzonSummaryCommandChat is reserved for phone-to-desktop commands.
+const OzonSummaryCommandChat = "ozon-summary-command-v1"
+
 // MailSide is who wrote a message: телефон или компьютер. Сторону называет
 // токен, которым пришел запрос, а не сам клиент.
 type MailSide string
@@ -131,6 +135,19 @@ type MailMessage struct {
 	from   MailSide
 	sealed []byte
 	at     time.Time
+	phone  MailPhoneSource
+}
+
+// MailPhoneSource identifies the authenticated pairing that submitted a command.
+// The credential digest distinguishes pairings if a device ID is reissued.
+type MailPhoneSource struct {
+	Device     string
+	Credential [sha256.Size]byte
+}
+
+// Valid reports whether both parts of the server attribution were recorded.
+func (p MailPhoneSource) Valid() bool {
+	return p.Device != "" && p.Credential != [sha256.Size]byte{}
 }
 
 // ValidateMailChat checks a chat id. Чат — строчные латинские буквы, цифры и
@@ -173,6 +190,15 @@ func RestoreMailMessage(seq int64, chat string, from MailSide, sealed []byte, at
 
 // WithSeq is the message under its number in the log.
 func (m MailMessage) WithSeq(seq int64) MailMessage { m.seq = seq; return m }
+
+// WithPhoneSource attaches server-supplied pairing metadata.
+func (m MailMessage) WithPhoneSource(phone MailPhoneSource) MailMessage {
+	m.phone = phone
+	return m
+}
+
+// PhoneSource identifies the authenticated pairing, if one was recorded.
+func (m MailMessage) PhoneSource() MailPhoneSource { return m.phone }
 
 // Seq is the number in the log; 0 — еще не записано.
 func (m MailMessage) Seq() int64 { return m.seq }

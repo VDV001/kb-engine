@@ -298,6 +298,7 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 	v.File, v.Path, v.Source = "Ozon · "+l.Name, id, "ozon"
 	v.From, v.To, v.WindowFrom, v.WindowTo = from.Format(time.DateOnly), to.Format(time.DateOnly), l.From.Format(time.DateOnly), l.To.Format(time.DateOnly)
 	v.LoadedAt = l.At.Format("02.01.2006 15:04")
+	v.SnapshotAt = l.At
 	for _, g := range l.Gaps {
 		if !g.From.After(to) && !g.To.Before(from) {
 			v.Gaps = append(v.Gaps, g.From.Format("02.01.2006")+" – "+g.To.Format("02.01.2006"))

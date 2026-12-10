@@ -422,6 +422,7 @@
         <div class="mk-fc-run">
           <p class="mk-intro">Проверка остатков и расходов по последним сохранённым отчётам Ozon.</p>
           <button class="btn" type="button" data-mk-conn>Подключения</button>
+          <button class="btn task-help" type="button" data-task-help="ozon-attention">Как проверить отклонения</button>
         </div>
         <form class="mk-plan-in" id="attention-form">
           <label>Кабинет магазина <select class="mk-sel" id="attention-shop"></select></label>
@@ -429,14 +430,17 @@
           <button class="btn mk-main" type="submit">Проверить отчёты</button>
         </form>
         <p class="mk-intro" id="attention-status" role="status"></p>
+        <button class="btn" type="button" id="attention-next-summary" hidden>Следующая сводка из Telegram</button>
         <ul id="attention-items" class="attention-items" hidden></ul>
         <details id="attention-telegram" hidden>
           <summary>Уведомления в Telegram</summary>
+          <button class="btn task-help" type="button" data-task-help="ozon-telegram">Как настроить сводки</button>
           <p class="mk-intro">В режиме «По мере появления» DVK проверяет отчёты при запуске и каждые 15 минут. Дневная сводка приходит один раз за день, если после выбранного времени есть новые сигналы. DVK должен быть запущен.</p>
           <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Для подключения откройте чат с ботом и запустите его, либо добавьте бота в нужную группу и разрешите ему писать.</p>
           <form class="mk-plan-in" id="attention-telegram-form">
             <label>Магазин для уведомлений <select class="mk-sel" name="shopId"></select></label>
             <label>Реклама для уведомлений <select class="mk-sel" name="adsId"></select></label>
+            <label>Сервер для ссылки <select class="mk-sel" name="linkServerId"></select></label>
             <label>ID чата <input type="text" name="chatId" maxlength="20" autocomplete="off"></label>
             <label>Токен бота <input type="password" name="token" placeholder="Пусто — сохранить прежний" autocomplete="off"></label>
             <label>Режим доставки <select class="mk-sel" name="delivery">
