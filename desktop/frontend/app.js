@@ -8440,7 +8440,6 @@ function shRenderCabinets(rows, selected) {
   shImportReportButton();
 }
 async function openShop(target) {
-  const intent = ++shLoad.intent;
   if (target) {
     shInvalidatePeriod();
     shSetPeriodState("");
@@ -8451,6 +8450,7 @@ async function openShop(target) {
   }
   shRender();
   if (!sh.first && !target) return;
+  const intent = ++shLoad.intent;
   sh.first = !!target;
   const app = native(), { seq } = shLoad;
   const current = () => seq === shLoad.seq && intent === shLoad.intent &&
