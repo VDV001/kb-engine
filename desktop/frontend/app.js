@@ -1343,8 +1343,10 @@ const VIEWS = {
   memory: { title: "Что DVK помнит обо мне", cmd: "memory" },
 };
 let settingsReturnFocus;
-async function openSettings(view = "sources", returnFocus) {
+let settingsOpening = 0;
+async function openSettings(view = "sources", returnFocus, connectionId) {
   if (["saving", "indexing"].includes(firstFolder.phase)) return;
+  const opening = ++settingsOpening;
   if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
   panel.dataset.view = view;
@@ -1386,8 +1388,12 @@ async function openSettings(view = "sources", returnFocus) {
     return;
   }
   if (view === "conn") {
+    const close = $("#close-settings");
+    close.focus();
     await renderConnections(true);
-    if (settingsOpen() && panel.dataset.view === "conn") $("#close-settings").focus();
+    if (connectionId && opening === settingsOpening && document.activeElement === close) {
+      $(`#conn-list [data-conn-check="${CSS.escape(connectionId)}"]`)?.focus();
+    }
     return;
   }
   if (view === "look") {
@@ -2231,6 +2237,7 @@ async function loadServerStates() {
 }
 
 function closeSettings() {
+  ++settingsOpening;
   hideTip();
   maskConnKeys();
   panel.classList.remove("open");
@@ -9851,12 +9858,7 @@ $("#mk-shop").addEventListener("click", (e) => {
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
   if (button.hasAttribute("data-sh-unit-price-connection")) {
-    const cabinet = sh.v.path;
-    void openSettings("conn", button).then(() => {
-      if (settingsOpen() && panel.dataset.view === "conn") {
-        $(`#conn-list [data-conn-check="${CSS.escape(cabinet)}"]`)?.focus();
-      }
-    });
+    void openSettings("conn", button, sh.v.path);
     return;
   }
   if (button.hasAttribute("data-sh-unit-seller-price")) {
