@@ -1324,7 +1324,22 @@ function saveAppearance() {
     selection: selectionInput.checked, author: authorInput.checked });
   paintAppearance();
 }
+function clickedAppearanceBackdrop(event) {
+  if (event.target !== appearanceDialog) return false;
+  const { left, right, top, bottom } = appearanceDialog.getBoundingClientRect();
+  return event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom;
+}
+let appearanceBackdropPressed = false;
+appearanceDialog.addEventListener("pointerdown", (event) => {
+  appearanceBackdropPressed = event.isPrimary && event.button === 0 && clickedAppearanceBackdrop(event);
+});
+appearanceDialog.addEventListener("pointercancel", () => { appearanceBackdropPressed = false; });
+appearanceDialog.addEventListener("click", (event) => {
+  if (appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
+  appearanceBackdropPressed = false;
+});
 $("show-appearance").addEventListener("click", () => {
+  appearanceBackdropPressed = false;
   paintAppearance();
   appearanceDialog.showModal();
 });
