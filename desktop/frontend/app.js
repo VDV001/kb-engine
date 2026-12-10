@@ -2247,9 +2247,10 @@ function closeSettings() {
   // Про черновик источников — только при закрытии «Источников»: настройки окна
   // сохраняются сразу, им напоминание о сохранении не к месту.
   if (panel.dataset.view === "sources" && dirty()) toast("Не сохранено", " · черновик ждет в панели, ⌘,", null, "off");
-  const target = settingsReturnFocus;
+  const returnFocus = settingsReturnFocus;
   settingsReturnFocus = undefined;
-  if (target?.isConnected) target.focus();
+  const target = typeof returnFocus === "function" ? returnFocus() : returnFocus;
+  if (target?.isConnected && !target.closest("[hidden]")) target.focus();
   else $("#q").focus();
   chatNoteDialog.resume();
 }
@@ -9858,7 +9859,15 @@ $("#mk-shop").addEventListener("click", (e) => {
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
   if (button.hasAttribute("data-sh-unit-price-connection")) {
-    void openSettings("conn", button, sh.v.path);
+    const key = form.dataset.shUnit;
+    const returnToPrice = () => {
+      const current = $("#sh-card form[data-sh-unit]");
+      const shop = $('[data-mk-tab="shop"]');
+      if (current?.dataset.shUnit !== key) return shop;
+      return current.querySelector("[data-sh-unit-price-connection]:not([hidden])") ||
+        current.querySelector("[data-sh-unit-seller-price]:not([disabled])") || shop;
+    };
+    void openSettings("conn", returnToPrice, sh.v.path);
     return;
   }
   if (button.hasAttribute("data-sh-unit-seller-price")) {
