@@ -92,11 +92,60 @@ async function scenario(browser, width, wire) {
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(messages.getByText(answer, { exact: true })).toBeVisible();
     await expect(messages.getByText(forgedAnswer, { exact: true })).toHaveCount(0);
+    const outgoing = messages.locator('.me').filter({ hasText: question });
+    const author = messages.locator('.executor-chip');
+    await expect(outgoing).toHaveCSS('background-image', /linear-gradient.*rgb\(94, 143, 208\).*rgb\(143, 199, 154\)/);
+    await expect(author).toHaveText('Компьютер');
+    await expect(author).toHaveCSS('border-top-width', '1px');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-answer-${width}.png`) });
 
     await page.reload();
     await page.locator('#chat-list').getByRole('button', { name: new RegExp(question.slice(0, -1)) }).click();
     await expect(messages.getByText(answer, { exact: true })).toBeVisible();
+
+    const chatRow = page.locator('#chat-list').getByRole('button', { name: new RegExp(question.slice(0, -1)) });
+    const openAppearance = async () => {
+      if (width < 900 && await page.locator('#chat').isVisible()) {
+        await page.getByRole('button', { name: 'Назад', exact: true }).click();
+      }
+      await page.getByRole('button', { name: 'Оформление', exact: true }).click();
+    };
+    const appearance = page.getByRole('dialog', { name: 'Оформление' });
+    const frame = appearance.getByLabel('Градиент рамки сообщения', { exact: true });
+    const marker = appearance.getByLabel('Градиент маркера активного чата', { exact: true });
+    const chip = appearance.getByLabel('Чип автора ответа', { exact: true });
+    const palette = appearance.getByLabel('Палитра градиента', { exact: true });
+    const closeAppearance = appearance.getByRole('button', { name: 'Готово', exact: true });
+    await openAppearance();
+    await expect(frame).toBeChecked();
+    await expect(marker).not.toBeChecked();
+    await expect(chip).toBeChecked();
+    await palette.selectOption('warm');
+    await marker.check();
+    if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
+    await closeAppearance.click();
+    if (width < 900) await chatRow.click();
+    await expect(outgoing).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
+    const selectedMarker = () => chatRow.evaluate(row => getComputedStyle(row, '::before').backgroundImage);
+    await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
+
+    await openAppearance();
+    await frame.uncheck();
+    await chip.uncheck();
+    await closeAppearance.click();
+    await page.reload();
+    await chatRow.click();
+    await expect(outgoing).toHaveCSS('background-image', 'none');
+    await expect(author).toHaveCSS('border-top-width', '0px');
+    await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
+    await openAppearance();
+    await expect(palette).toHaveValue('warm');
+    await appearance.getByRole('button', { name: 'Сбросить оформление' }).click();
+    await expect(frame).toBeChecked();
+    await expect(marker).not.toBeChecked();
+    await expect(chip).toBeChecked();
+    await expect(palette).toHaveValue('cool');
+    await closeAppearance.click();
     assert.equal(questions.length, 1);
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: pairing, encrypted send, progress, answer and reload — OK`);
