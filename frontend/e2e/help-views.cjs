@@ -198,7 +198,12 @@ if (out) mkdirSync(out, { recursive: true });
       const guide = page.getByRole('dialog', { name: 'Сводки Ozon в Telegram' });
       await expect(guide).toContainText('Открыть в DVK на этом компьютере');
       await expect(guide).toContainText('Передать в привязанный DVK');
-      await expect(guide).toContainText('Тест пришёл, а сводки нет');
+      await expect(guide.getByRole('heading', { name: 'Тест не пришёл', exact: true })).toBeVisible();
+      const missingDigest = guide.getByRole('listitem').filter({
+        has: page.getByRole('heading', { name: 'Тест пришёл, а сводки нет', exact: true }),
+      });
+      await expect(missingDigest).toContainText('свежий завершённый отчёт');
+      await expect(missingDigest).toContainText('до следующего дня');
       await expect(guide).toContainText('Доставка не подтверждена');
       await expect.poll(() => guide.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       await page.keyboard.press('Escape');
