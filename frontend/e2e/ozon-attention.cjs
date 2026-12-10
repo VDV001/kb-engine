@@ -168,16 +168,23 @@ async function scenario(browser, width) {
     await openReport.click();
     await expect(page.locator('#ads-note')).toContainText('Тестовый сбой списка кампаний');
     await expect(page.locator('#ads-q')).toHaveValue('101');
+    const reportTable = page.locator('#ads-result');
+    const reportRows = page.locator('#ads-rows th');
+    await expect(reportTable).toBeVisible();
+    await expect(reportRows).toHaveText([/101/]);
     await page.evaluate(() => { window.overwriteAdsSnapshot = true; });
     await page.locator('#ads-retry').click();
     await expect(page.locator('#ads-campaign')).toHaveValue('42');
     await expect(page.locator('#ads-q')).toHaveValue('101');
+    await expect(reportTable).toBeVisible();
+    await expect(reportRows).toHaveText([/101/]);
 
-    await page.evaluate(() => { window.overwriteAdsSnapshot = true; });
     await tab.click();
     await openReport.click();
     await expect(page.locator('#ads-note')).toContainText('Исходный отчёт CPC уже заменён');
     await expect(page.locator('#ads-q')).toHaveValue('');
+    await expect(page.locator('#ads-summary')).toBeHidden();
+    await expect(reportTable).toBeHidden();
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

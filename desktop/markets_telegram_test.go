@@ -263,19 +263,52 @@ func TestOzonTelegramDailySummarySurvivesExplicitRejection(t *testing.T) {
 
 func TestOzonTelegramCancellationBeforeDispatchReleasesDailySlot(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	settings := &folderSettings{path: path}
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	tokens := &fakeTokens{m: map[string]string{ozonTelegramAccount: "123:fixture"}}
+	settings := &folderSettings{path: path, tokens: tokens, cfg: desktopconfig.Config{
+		OzonTelegram: desktopconfig.OzonTelegram{
+			Enabled: true, AdsID: "oz-testads", ChatID: 42, DailyTime: "08:30", TimeZone: "UTC",
+			Seen: map[string]time.Time{"prior": now.Add(time.Hour)},
+		},
+	}}
 	settings.publish()
-	d := &ozonTelegramDesk{settings: settings}
-	now := time.Now()
-	prior := map[string]time.Time{"prior": now}
-	cfg := desktopconfig.OzonTelegram{Seen: map[string]time.Time{"prior": now, "pending": now}}
-	d.finishDelivery(cfg, prior, errors.Join(telegram.Rejection{}, context.Canceled))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	client := telegram.Client{HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			cancel()
+			return &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{"Retry-After": {"2"}},
+				Body: io.NopCloser(strings.NewReader(`{"ok":false}`))}, nil
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})}}
+	newDesk := func(settings *folderSettings) *ozonTelegramDesk {
+		return &ozonTelegramDesk{settings: settings, now: func() time.Time { return now }, send: client.SendMessage,
+			evaluate: func(time.Time, string, string) attentionView {
+				return attentionView{
+					Ads:   markets.AttentionReady,
+					Items: []markets.AttentionItem{{Kind: markets.AttentionNoOrders, SKU: "101"}},
+				}
+			}}
+	}
+	newDesk(settings).check(ctx)
 	got, err := desktopconfig.Read(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.OzonTelegram.AwaitingDeliveryCheck || len(got.OzonTelegram.Seen) != 1 || got.OzonTelegram.Seen["prior"].IsZero() {
-		t.Fatalf("cancellation left delivery blocked: %+v", got.OzonTelegram)
+	if calls != 1 || got.OzonTelegram.AwaitingDeliveryCheck || got.OzonTelegram.LastError != "" ||
+		len(got.OzonTelegram.Seen) != 1 || got.OzonTelegram.Seen["prior"].IsZero() {
+		t.Fatalf("cancellation left delivery blocked: calls=%d delivery=%+v", calls, got.OzonTelegram)
+	}
+	reopened := &folderSettings{path: path, tokens: tokens, cfg: got}
+	reopened.publish()
+	desk := newDesk(reopened)
+	desk.check(t.Context())
+	desk.check(t.Context())
+	if calls != 2 || !desk.config().LastSent.Equal(now) {
+		t.Fatalf("want one confirmed summary after restart: calls=%d delivery=%+v", calls, desk.config())
 	}
 }
 
