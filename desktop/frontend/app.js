@@ -7773,15 +7773,42 @@ function adsProfitModelUnits(row) {
     Number.isSafeInteger(row.soldUnits) && units <= row.soldUnits ? units : null;
 }
 
+function adsProfitUnitOffer(row) {
+  const shop = sh.v, product = shop?.products?.[sh.sel], report = adsReport;
+  if (!row || report?.model !== "CPC" || shop?.source !== "ozon" || $("#sh-cab").value !== shop.path ||
+      String(product?.sku ?? "") !== row.sku || shop.from !== report.from || shop.to !== report.to || !report.from || !report.to) return null;
+  const modelUnits = adsProfitModelUnits(row);
+  if (!Number.isSafeInteger(row.soldUnits) || row.soldUnits <= 0 || !(Number(row.sales) > 0) ||
+      (row.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits))) return null;
+  const form = $("#sh-card form[data-sh-unit]");
+  const key = JSON.stringify([shop.path, product.sku, product.article]);
+  if (form?.dataset.shUnit !== key) return null;
+  const state = shUnitScenarios.get(key);
+  const answer = state && shUnitFormAnswer(form, product, state);
+  if (!answer?.calculated || !answer.costBeforeAds || !shop.file) return null;
+  return { value: shUnitDecimal(answer.costBeforeAds), shop: shop.file };
+}
+
+function adsProfitPaintUnitSource(sku) {
+  const source = $("#ads-profit-unit-source"), cost = adsProfitCosts.get(sku);
+  source.hidden = !cost?.shop;
+  source.textContent = cost?.shop ? `Из юнит-экономики магазина «${cost.shop}»` : "";
+}
+
 function adsProfitSelect() {
   adsProfitClear();
   const sku = $("#ads-profit-sku").value;
   const row = adsReport?.rows?.find((item) => item.sku === sku);
   const modelUnits = adsProfitModelUnits(row);
-  $("#ads-profit-cost").value = adsProfitCosts.get(sku) || "";
+  $("#ads-profit-cost").value = adsProfitCosts.get(sku)?.value || "";
   $("#ads-profit-model-cost").value = adsProfitModelCosts.get(sku) || "";
   $("#ads-profit-cost-label").hidden = !!row?.modelAttributed && (modelUnits === null || modelUnits === row.soldUnits);
   $("#ads-profit-model-cost-label").hidden = modelUnits === null;
+  const offer = adsProfitUnitOffer(row);
+  $("#ads-profit-unit-offer").hidden = !offer;
+  $("#ads-profit-unit-caption").textContent = offer
+    ? `${adsMoney(offer.value)} за штуку из магазина «${offer.shop}». Сверьте, что отчет относится к этому магазину.` : "";
+  adsProfitPaintUnitSource(sku);
   const split = !row?.modelAttributed ? "" : modelUnits === null
     ? " · Нет разбивки продаж по моделям. Перезагрузите отчет за нужный период."
     : ` · Прямых продаж ${adsCount(row.soldUnits - modelUnits)} шт., моделей ${adsCount(modelUnits)} шт.`;
@@ -7850,12 +7877,22 @@ function adsBidAdviceRender(view) {
 }
 
 $("#ads-profit-sku").addEventListener("change", adsProfitSelect);
-for (const [field, costs] of [["#ads-profit-cost", adsProfitCosts], ["#ads-profit-model-cost", adsProfitModelCosts]]) {
-  $(field).addEventListener("input", (e) => {
-    costs.set($("#ads-profit-sku").value, e.target.value.trim());
-    adsProfitClear();
-  });
-}
+$("#ads-profit-cost").addEventListener("input", (e) => {
+  const sku = $("#ads-profit-sku").value;
+  adsProfitCosts.set(sku, { value: e.target.value.trim() });
+  adsProfitPaintUnitSource(sku);
+  adsProfitClear();
+});
+$("#ads-profit-model-cost").addEventListener("input", (e) => {
+  adsProfitModelCosts.set($("#ads-profit-sku").value, e.target.value.trim());
+  adsProfitClear();
+});
+$("#ads-profit-unit-import").addEventListener("click", () => {
+  const sku = $("#ads-profit-sku").value, row = adsReport?.rows?.find(item => item.sku === sku);
+  const offer = adsProfitUnitOffer(row);
+  if (offer) adsProfitCosts.set(sku, offer);
+  adsProfitSelect();
+});
 $("#ads-profit-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const report = adsReport, sku = $("#ads-profit-sku").value, app = native(), note = $("#ads-profit-note");
@@ -7869,7 +7906,7 @@ $("#ads-profit-form").addEventListener("submit", async (e) => {
       sku, spend, sales: sales ?? "", clicks: Number.isSafeInteger(clicks) && clicks >= 0 ? clicks : 0,
       currentBid: currentBid ?? "", modelAttributed: modelAttributed === true, modelSoldUnits,
       soldUnits: (!modelAttributed || modelSoldUnits !== null) && Number.isSafeInteger(soldUnits) ? soldUnits : null,
-      costPerUnit: modelSoldUnits === soldUnits ? "" : adsProfitCosts.get(sku) || "",
+      costPerUnit: modelSoldUnits === soldUnits ? "" : adsProfitCosts.get(sku)?.value || "",
       modelCosts: modelSoldUnits === null ? "" : adsProfitModelCosts.get(sku) || "",
     };
   });
@@ -7879,8 +7916,11 @@ $("#ads-profit-form").addEventListener("submit", async (e) => {
     const product = `SKU ${sku}`, campaign = "Вся кампания";
     adsProfitRender($("[data-profit-product]"), product, result.product);
     adsProfitRender($("[data-profit-campaign]"), campaign, result.campaign);
+    const cost = adsProfitCosts.get(sku), modelCosts = adsProfitModelCosts.get(sku);
     adsProfitPrompt = ["Объясни этот расчет. Используй только приведенные цифры и укажи ограничения.",
-      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Затраты указаны вручную: на единицу прямых продаж и общей суммой на проданные модели. Расход кампании вычтен один раз.`,
+      `Кампания ${report.campaign}. Период ${report.from} — ${report.to}. Продажи и единицы связаны с рекламой по данным Ozon. Расход кампании вычтен один раз.`,
+      cost?.value && `SKU ${sku}: затраты на штуку прямых продаж ${adsProfitMoney(cost.value)}${cost.shop ? ` из юнит-экономики магазина «${cost.shop}»` : " введены вручную"}.`,
+      modelCosts && `SKU ${sku}: затраты на проданные модели ${adsProfitMoney(modelCosts)} введены вручную общей суммой.`,
       ...adsProfitDescription(product, result.product), ...adsProfitDescription(campaign, result.campaign), adsBidAdviceRender(result.bid)].filter(Boolean).join("\n");
     $("#ads-profit-copy").hidden = false;
   } catch (err) {
@@ -9761,15 +9801,17 @@ $("#mk-shop").addEventListener("submit", async (e) => {
   shUnitClearAnswer(form, state);
   state.pending = pending;
   shUnitPaintAnswer(form, p, state);
-  let text, calculated = false;
+  let text, costBeforeAds, calculated = false;
   try {
-    text = shUnitResult(await app.MarketsUnitEconomics(fields));
+    const result = await app.MarketsUnitEconomics(fields);
+    text = shUnitResult(result);
+    costBeforeAds = result.costBeforeAds;
     calculated = true;
   } catch (err) {
     text = errText(err);
   }
   state.pending = null;
-  if (!pending.edited) state.answer = { fields, product, sources, text, calculated };
+  if (!pending.edited) state.answer = { fields, product, sources, text, calculated, costBeforeAds };
   const current = $("#sh-card form[data-sh-unit]");
   if (current?.dataset.shUnit === key) shUnitPaintAnswer(current, sh.v.products[sh.sel], state);
 });

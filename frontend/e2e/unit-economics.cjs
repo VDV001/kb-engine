@@ -508,6 +508,7 @@ async function verifyUnitCostTransfer(browser, width, scheme) {
   try {
     await page.evaluate(() => {
       window.unitAdSpend = 300;
+      window.unitExtraCabinet = true;
       Object.defineProperty(navigator, 'clipboard', { value: {
         writeText: async text => { window.transferredCostPrompt = text; },
       } });
@@ -562,8 +563,15 @@ async function verifyUnitCostTransfer(browser, width, scheme) {
     await ads.click();
     await expect(region).toContainText('SKU 22');
     await expect(offer).toBeHidden();
+
+    await shop.click();
+    await page.locator('#sh-cab').selectOption('other-store');
+    await page.evaluate(() => { window.unitAdSKU = '11'; });
+    await ads.click();
+    await expect(region).toContainText('SKU 11');
+    await expect(offer).toBeHidden();
     assert.deepEqual(errors, []);
-    console.log(`${width}px/${scheme}: затраты из выбранного магазина перенесены вручную, чужой SKU и период отклонены — OK`);
+    console.log(`${width}px/${scheme}: затраты перенесены вручную, чужие SKU, период и кабинет отклонены — OK`);
   } finally {
     await page.close();
   }
