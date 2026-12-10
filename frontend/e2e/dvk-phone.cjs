@@ -162,7 +162,22 @@ async function scenario(browser, width, wire) {
     await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
     await page.emulateMedia({ forcedColors: 'active' });
     await expect.poll(() => chatRow.evaluate(row => getComputedStyle(row, '::before').borderInlineStartStyle)).toBe('solid');
+    await openAppearance();
+    await expect(own).toHaveAttribute('aria-pressed', 'true');
+    await expect(own).toHaveCSS('border-top-width', '2px');
+    await expect(all).toHaveCSS('border-top-width', '1px');
+    await all.click();
+    await closeAppearance.focus();
+    await expect(all).toHaveCSS('border-top-width', '2px');
+    await expect(own).toHaveCSS('border-top-width', '1px');
+    await own.click();
+    await closeAppearance.click();
     await page.emulateMedia({ forcedColors: null });
+    await page.emulateMedia({ contrast: 'more' });
+    await openAppearance();
+    await expect(appearance.getByRole('heading', { name: 'Оформление' })).toHaveCSS('background-image', 'none');
+    await closeAppearance.click();
+    await page.emulateMedia({ contrast: null });
 
     await openAppearance();
     await frame.uncheck();
