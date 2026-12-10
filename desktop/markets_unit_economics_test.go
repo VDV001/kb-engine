@@ -82,10 +82,11 @@ func TestMarketsUnitEconomicsOutcomeMetrics(t *testing.T) {
 
 func TestUnitEconomicsExcelSavesSelectedScenario(t *testing.T) {
 	t.Parallel()
+	const advertisingSource = "Кабинет «Зима» (ozads-snow) · Кампания «=1+2» (#42)"
 	req := unitEconomicsExport{
 		Product: unitEconomicsProduct{SKU: "00011", Name: "=1+2", Article: "T-11", Period: "01.11–07.11", From: "2026-11-01", To: "2026-11-07"},
-		Fields:  unitEconomicsInput{Price: "100", Cost: "0", Logistics: "0", Commission: "100"},
-		Sources: map[string]string{"price": "Вручную", "logistics": "Начисления Ozon за период"},
+		Fields:  unitEconomicsInput{Price: "100", Cost: "0", Logistics: "0", Commission: "100", Advertising: "0"},
+		Sources: map[string]string{"price": "Вручную", "logistics": "Начисления Ozon за период", "advertising": advertisingSource},
 	}
 	path := filepath.Join(t.TempDir(), "расчет.xlsx")
 	if err := writeUnitEconomicsExcel(path, req); err != nil {
@@ -117,6 +118,7 @@ func TestUnitEconomicsExcelSavesSelectedScenario(t *testing.T) {
 		"Начало периода":          {"Начало периода", "2026-11-01"},
 		"Конец периода":           {"Конец периода", "2026-11-07"},
 		"Логистика":               {"Логистика", "0", "₽ за штуку", "Начисления Ozon за период"},
+		"Реклама (ДРР)":           {"Реклама (ДРР)", "0", "% от цены", advertisingSource},
 		"Последняя миля отдельно": {"Последняя миля отдельно", "", "₽ за штуку", "Нет данных, в расчете 0"},
 		"ROI":                 {"ROI", "", "%", "себестоимость равна нулю"},
 		"Цена безубыточности": {"Цена безубыточности", "", "₽ за штуку", "сумма процентных расходов составляет 100% или больше"},

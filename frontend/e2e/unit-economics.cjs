@@ -48,7 +48,7 @@ async function open(browser, width, colorScheme) {
       Connections: async () => [
         seller, ...(window.unitExtraCabinet ? [otherSeller] : []), ...(window.unitAdSpend ? [advertiser] : []),
       ],
-      MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тестовая кампания' }],
+      MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания <Зимняя>' }],
       MarketsOzonAdsLast: async () => ({
         campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07', loadedAt: '2026-11-08T12:00:00Z',
         rows: [{ sku: '11', spend: String(window.unitAdSpend) }],
@@ -485,7 +485,15 @@ async function verifyCPCReportRevision(page, width, scheme) {
   await page.locator('.sh-unit > summary').click();
   await transfer.click();
   await expect(advertising).toHaveValue('10');
-  await expect(advertisingSource).toHaveText('Выбранная кампания CPC');
+  const exportedSource = 'Кабинет «Рекламный кабинет» (test-ads) · Кампания «Кампания <Зимняя>» (#42)';
+  const excel = page.getByRole('button', { name: 'Сохранить Excel' });
+  const calculate = page.getByRole('button', { name: 'Рассчитать', exact: true });
+  const exports = () => page.evaluate(() => window.unitExcelRequests);
+  await expect(advertisingSource).toHaveText(exportedSource);
+  await calculate.click();
+  await excel.click();
+  await expect.poll(exports).toHaveLength(1);
+  assert.equal((await exports())[0].sources.advertising, exportedSource);
 
   await page.evaluate(() => { window.unitAdSpend = 450; });
   await ads.click();
@@ -495,6 +503,13 @@ async function verifyCPCReportRevision(page, width, scheme) {
   await expect(advertisingSource).toHaveText('Нет данных');
   await transfer.click();
   await expect(advertising).toHaveValue('15');
+  await expect(excel).toBeDisabled();
+  await advertising.fill('7');
+  await expect(advertisingSource).toHaveText('Вручную');
+  await calculate.click();
+  await excel.click();
+  await expect.poll(exports).toHaveLength(2);
+  assert.equal((await exports())[1].sources.advertising, 'Вручную');
   console.log(`${width}px/${scheme}: старый ДРР сбрасывается после замены отчета, новый требует явного выбора — OK`);
 }
 
