@@ -77,6 +77,26 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(results.getByRole('heading', { name: 'Первый документ' })).toBeVisible();
       await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
       if (out) await page.screenshot({ path: join(out, `help-first-document-${width}.png`) });
+
+      await steps.click();
+      for (const [search, heading, text] of [
+        ['заменить ключ', 'Отчет по рекламе Ozon', 'Заменить ключ'],
+        ['тире заказы', 'Отчет по рекламе Ozon', 'Тире'],
+        ['сравнение ставок', 'Отчет по рекламе Ozon', 'Целевой ДРР'],
+        ['ориентир по ставке', 'Отчет по рекламе Ozon', '100 кликов'],
+        ['затраты на проданные модели', 'Отчет по рекламе Ozon', 'Рассчитать окупаемость'],
+        ['взять затраты из юнит-экономики', 'Отчет по рекламе Ozon', 'тот же SKU'],
+        ['дрр excel', 'Юнит-экономика Ozon', 'Основание'],
+        ['списание nano banana', 'Инфографика с Nano Banana', 'Статистика'],
+        ['iphone уведомления', 'Телефон', 'iOS 16.4'],
+        ['привязать телефон windows', 'Телефон', 'Диспетчере учётных данных'],
+      ]) {
+        await query.fill(search);
+        const section = results.locator('.hp-sec').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
+        await expect(section).toContainText(text);
+        await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+      }
+      if (out) await page.screenshot({ path: join(out, `help-devices-${width}.png`) });
       await query.fill('');
       if (compact) {
         await topic.focus();

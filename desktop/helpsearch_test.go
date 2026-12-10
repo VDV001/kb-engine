@@ -45,7 +45,7 @@ must("хранилище закрывается", "автозапирание х
 must("машина скан", "машины и их скан");
 must("обновить окно", "обновление окна");
 must("кнопка обновления", "кнопку обновления");
-for (const id of ["local-finance", "storage", "ozon-ads"]) {
+for (const id of ["local-finance", "storage", "ozon-ads", "unit-economics", "ozon-images", "phone"]) {
   const guide = helpGuide(id);
   if (guide?.items.length < 4 || !guide?.lead) fail("неполная справка по задаче: " + id);
   if (guide.items.some((item) => item.cmd)) fail("в пошаговой справке есть команды терминала: " + id);
@@ -57,6 +57,23 @@ must("журнал после перезапуска", "проверку сох�
 
 must("привязать телефон", "привязку телефона");
 must("nano banana ключ", "подключение Nano Banana своим ключом");
+for (const [id, q, text] of [
+  ["ozon-ads", "заменить ключ", "Заменить ключ"],
+  ["ozon-ads", "тире заказы", "Тире"],
+  ["ozon-ads", "сравнение ставок", "Целевой ДРР"],
+  ["ozon-ads", "ориентир по ставке", "100 кликов"],
+  ["ozon-ads", "затраты на проданные модели", "Затраты на проданные модели"],
+  ["ozon-ads", "взять затраты из юнит-экономики", "тот же SKU"],
+  ["unit-economics", "дрр excel", "Основание"],
+  ["ozon-images", "списание nano banana", "Статистика"],
+  ["phone", "iphone уведомления", "iOS 16.4"],
+  ["phone", "привязать телефон windows", "Диспетчере учётных данных"],
+]) {
+  const guide = helpGuide(id);
+  if (!guide || !helpHits(guide, helpTerms(q)).some((item) => item.d.includes(text))) {
+    fail(id + ": запрос «" + q + "» не находит «" + text + "» в нужной теме");
+  }
+}
 must("qr телефон", "QR для телефона");
 must("токен только добавлять", "область токена append");
 must("область токена", "области токенов");
