@@ -1036,6 +1036,7 @@ async function updateQueue(change, clearDraft) {
       s.put(serialState(next), "state");
       if (clearDraft) s.delete(clearDraft);
     });
+    if (clearDraft) draftWriteFailures.delete(clearDraft);
     if (st === state) Object.assign(state, next);
     return true;
   });
