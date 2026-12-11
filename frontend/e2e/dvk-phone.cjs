@@ -57,9 +57,11 @@ async function scenario(browser, width, wire) {
         window.finishPhoneDownload = () => {
           registration.waiting = { postMessage(message) {
             if (message !== "dvk-apply-update") return;
-            localStorage.setItem("test-update-applied", "yes");
-            workerContainer.controller = {};
-            workerContainer.dispatchEvent(new Event("controllerchange"));
+            window.finishPhoneActivation = () => {
+              localStorage.setItem("test-update-applied", "yes");
+              workerContainer.controller = {};
+              workerContainer.dispatchEvent(new Event("controllerchange"));
+            };
           } };
           registration.installing = null;
           installer.state = "installed";
@@ -626,7 +628,13 @@ async function scenario(browser, width, wire) {
     await expect(applyUpdate).toBeHidden();
     await page.evaluate(() => window.finishPhoneDownload());
     await expect(applyUpdate).toBeVisible();
-    await Promise.all([page.waitForEvent('load'), applyUpdate.click()]);
+    await applyUpdate.click();
+    await expect(updateResult).toHaveText('Обновляем…');
+    await expect(closeAppearance).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(appearance).toBeVisible();
+    await expect.poll(() => page.evaluate(() => typeof window.finishPhoneActivation)).toBe('function');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.finishPhoneActivation())]);
     await expect(page.locator('#show-appearance')).toBeVisible();
     assert.equal(await page.evaluate(() => localStorage.getItem('test-update-applied')), 'yes');
     assert.equal((await readPhoneStore('state')).pair.token, allowedPhoneToken);

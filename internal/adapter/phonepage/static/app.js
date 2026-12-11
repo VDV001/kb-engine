@@ -338,6 +338,7 @@ function showPhoneUpdate() {
   phoneUpdateCheck.disabled = checkingPhoneUpdate || applyingPhoneUpdate || !phoneWorkers;
   phoneUpdateApply.hidden = !available && !applyingPhoneUpdate;
   phoneUpdateApply.disabled = checkingPhoneUpdate || applyingPhoneUpdate;
+  $("phone-settings-close").disabled = applyingPhoneUpdate;
   if (available && !applyingPhoneUpdate) phoneUpdateResult.textContent = "Готова новая версия.";
   return available;
 }
@@ -401,14 +402,14 @@ phoneUpdateApply.addEventListener("click", async () => {
   showPhoneUpdate();
   phoneUpdateResult.textContent = "Обновляем…";
   let draftTimer;
-  const draftSaved = await Promise.race([draftWrites.then(() => true), new Promise((resolve) => {
+  const draftSaved = await Promise.race([draftWrites.then(() => draftWriteFailures.size === 0), new Promise((resolve) => {
     draftTimer = setTimeout(() => resolve(false), PHONE_REQUEST_TIMEOUT_MS);
   })]);
   clearTimeout(draftTimer);
   if (!draftSaved) {
     applyingPhoneUpdate = false;
     showPhoneUpdate();
-    phoneUpdateResult.textContent = "Черновик ещё сохраняется. Попробуйте снова.";
+    phoneUpdateResult.textContent = "Черновик не сохранён. Вернитесь в чат, проверьте текст и попробуйте снова.";
     return;
   }
   reloadingPhoneUpdate = true;
@@ -1268,6 +1269,7 @@ function openChat(id) {
 
 const draftKey = (state, chat) => "draft:" + hex(state.pair.keyId) + ":" + chat;
 let draftWrites = Promise.resolve();
+const draftWriteFailures = new Set();
 let draftRevision = 0;
 let restoringDraft = 0;
 const fitDraft = () => {
@@ -1287,8 +1289,12 @@ function saveDraft() {
       if (st !== state || !currentPair(state, await load("state"))) return;
       if (sealed) await save(key, sealed);
       else await kv("readwrite", (s) => s.delete(key));
+      draftWriteFailures.delete(key);
     });
-  }).catch((err) => note("Не удалось сохранить черновик: " + err.message));
+  }).catch((err) => {
+    draftWriteFailures.add(key);
+    note("Не удалось сохранить черновик: " + err.message);
+  });
 }
 
 async function restoreDraft(chat) {
@@ -1851,9 +1857,12 @@ let appearanceBackdropPressed = false;
 appearanceDialog.addEventListener("pointerdown", (event) => {
   appearanceBackdropPressed = event.isPrimary && event.button === 0 && clickedAppearanceBackdrop(event);
 });
+appearanceDialog.addEventListener("cancel", (event) => {
+  if (applyingPhoneUpdate) event.preventDefault();
+});
 appearanceDialog.addEventListener("pointercancel", () => { appearanceBackdropPressed = false; });
 appearanceDialog.addEventListener("click", (event) => {
-  if (appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
+  if (!applyingPhoneUpdate && appearanceBackdropPressed && clickedAppearanceBackdrop(event)) appearanceDialog.close();
   appearanceBackdropPressed = false;
 });
 function showAppearance() {
