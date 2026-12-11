@@ -24,12 +24,25 @@ func applyBuild(app *App, home string) func(context.Context, string, selfupdate.
 		switch goruntime.GOOS {
 		case "darwin":
 			if bundle, ok := bundleOf(exe); ok {
-				if err := installMac(path, bundle, func(candidate string) error { return verifyMacBundle(ctx, candidate) }); err != nil {
+				pid := os.Getpid()
+				managed := os.Getenv("XPC_SERVICE_NAME") == launchdLabel
+				if err := installMac(path, bundle, func(candidate string) error {
+					if err := verifyMacBundle(ctx, candidate); err != nil {
+						return err
+					}
+					if managed {
+						return scheduleAgentReload(ctx, home, bundle, os.Getuid(), pid)
+					}
+					return nil
+				}); err != nil {
 					return err
 				}
 				app.update.noteRestart(version)
-				service := os.Getenv("XPC_SERVICE_NAME")
-				restartLater(app, restartCommand(service, os.Getuid(), bundle, os.Getpid()), service == launchdLabel)
+				var restart *exec.Cmd
+				if !managed {
+					restart = restartCommand(bundle, pid)
+				}
+				restartLater(app, restart)
 				return nil
 			}
 		case "windows":
@@ -44,7 +57,7 @@ func applyBuild(app *App, home string) func(context.Context, string, selfupdate.
 			}
 			app.update.noteSaved(saved)
 			app.update.noteRestart(version)
-			restartLater(app, nil, false)
+			restartLater(app, nil)
 			return nil
 		}
 		saved, err := saveForManual(home, path, version)
@@ -69,16 +82,11 @@ func startVerifiedWindowsInstaller(path string, offer selfupdate.Offer, start fu
 	return start(path)
 }
 
-// restartLater restarts the window a moment later: человек успевает увидеть
-// шаг «Перезапускаюсь». Под launchd (launchd) команда сама перезапускает службу
-// и убивает это окно; иначе помощник стартует, окно закрывается.
-func restartLater(app *App, cmd *exec.Cmd, launchd bool) {
+// restartLater lets the user see the restart message before the window quits.
+func restartLater(app *App, cmd *exec.Cmd) {
 	go func() {
 		time.Sleep(1500 * time.Millisecond)
-		switch {
-		case cmd != nil && launchd:
-			_ = cmd.Run()
-		case cmd != nil:
+		if cmd != nil {
 			_ = cmd.Start()
 		}
 		time.Sleep(500 * time.Millisecond)

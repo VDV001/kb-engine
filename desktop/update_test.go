@@ -425,14 +425,8 @@ func TestUpdateDeskReportsAFailure(t *testing.T) {
 	}
 }
 
-// Перезапуск под launchd — kickstart -k (помощник-потомок умирает вместе с
-// окном, замер 17.11), без launchd — open -n после выхода по pid.
 func TestRestartCommand(t *testing.T) {
-	c := restartCommand("com.daniilvdovin.kb", 501, "/Users/x/Applications/kb.app", 1234)
-	if got := strings.Join(c.Args, " "); got != "launchctl kickstart -k gui/501/com.daniilvdovin.kb" {
-		t.Errorf("under launchd: %q", got)
-	}
-	c = restartCommand("", 501, "/Users/x/Applications/kb.app", 1234)
+	c := restartCommand("/Users/x/Applications/kb.app", 1234)
 	if len(c.Args) < 5 || c.Args[0] != "/bin/sh" || c.Args[len(c.Args)-2] != "/Users/x/Applications/kb.app" || c.Args[len(c.Args)-1] != "1234" {
 		t.Errorf("without launchd: %q", c.Args)
 	}

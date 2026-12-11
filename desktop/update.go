@@ -283,17 +283,8 @@ func (a *App) UpdateInstall() error {
 	return a.update.Install(a.ctx)
 }
 
-// launchdLabel — служба окна в launchd (scripts/desktop-install.sh).
-const launchdLabel = "com.daniilvdovin.kb"
-
-// restartCommand restarts the window on the new build. Под launchd —
-// `launchctl kickstart -k`: помощник-потомок умирает вместе с окном (замер
-// 17.11, обновление «закрылось и все»); без launchd — open -n после выхода
-// окна по pid.
-func restartCommand(service string, uid int, bundle string, pid int) *exec.Cmd {
-	if service == launchdLabel {
-		return exec.Command("launchctl", "kickstart", "-k", "gui/"+strconv.Itoa(uid)+"/"+launchdLabel)
-	}
+// restartCommand starts the bundle via Launch Services after an unmanaged window exits.
+func restartCommand(bundle string, pid int) *exec.Cmd {
 	return exec.Command("/bin/sh", "-c", `while kill -0 "$1" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -n "$0"`, bundle, strconv.Itoa(pid))
 }
 
