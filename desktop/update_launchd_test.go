@@ -27,18 +27,27 @@ func TestAgentReloadAfterReplacement(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("проверка сценария оболочки macOS")
 	}
-	for _, replaced := range []bool{false, true} {
-		t.Run(strconv.FormatBool(replaced), func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		replaced bool
+		running  bool
+	}{
+		{name: "unchanged"},
+		{name: "agent runs", replaced: true, running: true},
+		{name: "agent fails to run", replaced: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			actions := filepath.Join(dir, "actions")
 			retry := filepath.Join(dir, "retry")
 			t.Setenv("DVK_TEST_AGENT_ACTIONS", actions)
 			t.Setenv("DVK_TEST_AGENT_RETRY", retry)
 			inode := "1:42"
-			if replaced {
+			if tc.replaced {
 				inode = "1:43"
 			}
 			t.Setenv("DVK_TEST_AGENT_INODE", inode)
+			t.Setenv("DVK_TEST_AGENT_RUNNING", strconv.FormatBool(tc.running))
 			tools := map[string]string{
 				"stat": "#!/bin/sh\nprintf '%s\\n' \"$DVK_TEST_AGENT_INODE\"\n",
 				"launchctl": `#!/bin/sh
@@ -47,15 +56,22 @@ if [ "$1" = bootstrap ] && [ ! -f "$DVK_TEST_AGENT_RETRY" ]; then
   touch "$DVK_TEST_AGENT_RETRY"
   exit 1
 fi
+if [ "$1" = print ] && [ "$DVK_TEST_AGENT_RUNNING" = true ]; then
+  printf '\tstate = running\n'
+fi
+`,
+				"open": `#!/bin/sh
+printf 'open %s
+' "$1" >> "$DVK_TEST_AGENT_ACTIONS"
 `,
 			}
-			script := agentReloadScript
+			script := strings.ReplaceAll(agentReloadScript, "sleep 0.2", ":")
 			for name, contents := range tools {
 				path := filepath.Join(dir, name)
 				if err := os.WriteFile(path, []byte(contents), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				tokens := map[string]string{"stat": "/usr/bin/stat", "launchctl": "/bin/launchctl"}
+				tokens := map[string]string{"stat": "/usr/bin/stat", "launchctl": "/bin/launchctl", "open": "/usr/bin/open"}
 				script = strings.ReplaceAll(script, tokens[name], strconv.Quote(path))
 			}
 			cmd := exec.CommandContext(t.Context(), "/bin/sh", "-c", script, "dvk-reload",
@@ -69,9 +85,16 @@ fi
 				t.Fatal(err)
 			}
 			want := "remove " + launchdLabel + ".update.1234\n"
-			if replaced {
-				want = "bootout gui/501/" + launchdLabel + "\n" +
-					strings.Repeat("bootstrap gui/501 /tmp/Agent Folder/agent.plist\n", 2) + want
+			if tc.replaced {
+				prefix := "bootout gui/501/" + launchdLabel + "\n" +
+					strings.Repeat("bootstrap gui/501 /tmp/Agent Folder/agent.plist\n", 2)
+				status := "print gui/501/" + launchdLabel + "\n"
+				if tc.running {
+					prefix += status
+				} else {
+					prefix += strings.Repeat(status, 25) + "open /tmp/App Folder/kb.app\n"
+				}
+				want = prefix + want
 			}
 			if string(log) != want {
 				t.Fatalf("recorded operations:\n%s\nwanted:\n%s", log, want)

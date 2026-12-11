@@ -36,15 +36,24 @@ actual=$(/usr/bin/stat -f '%d:%i' "$bundle/Contents/MacOS/kb") || exit 0
 
 /bin/launchctl bootout "$domain/$service" 2>/dev/null || true
 n=0
-until /bin/launchctl bootstrap "$domain" "$plist"; do
-  n=$((n+1))
-  if [ "$n" -ge 25 ]; then
-    printf '%s\n' 'Не удалось перезарегистрировать агент DVK; открываем окно через Launch Services.' >&2
-    /usr/bin/open "$bundle"
-    exit 0
+while [ "$n" -lt 25 ]; do
+  if /bin/launchctl bootstrap "$domain" "$plist"; then
+    n=0
+    while [ "$n" -lt 25 ]; do
+      sleep 0.2
+      if /bin/launchctl print "$domain/$service" 2>/dev/null | /usr/bin/grep -Eq '^[[:space:]]*state = running$'; then
+        exit 0
+      fi
+      n=$((n+1))
+    done
+    break
   fi
+  n=$((n+1))
   sleep 0.2
 done
+printf '%s\n' 'Агент DVK не запустил окно; открываем пакет через Launch Services.' >&2
+/usr/bin/open "$bundle"
+exit 0
 `
 
 func scheduleAgentReload(ctx context.Context, home, bundle string, uid, pid int) error {
