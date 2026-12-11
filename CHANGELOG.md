@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.51.10] — 2026-12-11
+
 ### Fixed
 
 - Проверка обновлений окна KB использует строку во всю ширину боковой колонки. Подсказки появляются внизу слева и учитывают положение блока версии.
