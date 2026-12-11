@@ -388,11 +388,7 @@ button { font: inherit; color: inherit; }
 }
 .appearance-palette { display: flex; align-items: center; gap: 6px; }
 .appearance-swatch { width: 26px; height: 9px; border-radius: 99px; background: linear-gradient(90deg, var(--phone-gradient-colors)); }
-.appearance-reset {
-  align-self: flex-start; min-height: 36px; padding: 0; border: 0; background: none;
-  color: var(--z-muted); font-size: 12px; cursor: pointer;
-}
-.appearance-reset:hover { color: var(--z-ink); }
+#appearance-reset { align-self: flex-start; }
 .phone-updates { padding: 10px 10px 0; background: var(--z-bg); }
 .phone-updates .appearance-row { min-height: 36px; }
 .phone-updates .btn { min-height: 44px; }
