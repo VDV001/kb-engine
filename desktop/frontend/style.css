@@ -649,6 +649,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
   transition: opacity .28s var(--z-ease), transform .42s var(--z-ease);
 }
 .toast.show { opacity: 1; transform: none; pointer-events: auto; }
+.toast[data-placement="settings"] { inset: 60px 24px auto auto; }
 .toast[data-tone="del"] { --g1: var(--z-sp1); --g2: var(--z-sp2); --g3: var(--z-sp3); }
 .toast[data-tone="off"] { --g1: var(--z-rule-2); --g2: var(--z-faint); --g3: var(--z-muted); }
 .toast[data-tone="bad"] { --g1: var(--z-bad); --g2: var(--z-bad); --g3: var(--z-bad); }

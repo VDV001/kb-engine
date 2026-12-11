@@ -2442,10 +2442,11 @@ function showError(msg) {
 
 // --- Подсказка с «Вернуть» -------------------------------------------------------
 let toastT, undoFn = null;
-function toast(head, rest, undo, tone = "info") {
+function toast(head, rest, undo, tone = "info", placement = "") {
   const t = $("#toast");
   undoFn = undo;
   t.dataset.tone = tone;
+  t.dataset.placement = placement;
   t.classList.remove("show"); void t.offsetWidth; // перезапуск полоски
   const long = head.length + rest.length > CLAMP_AT + 20;
   t.innerHTML = `<span class="glow"></span><span class="toast-text${long ? " clamp-line" : ""}"><b>${esc(head)}</b>${esc(rest)}</span>` +
@@ -4525,17 +4526,18 @@ function paintVersion(st) {
 async function checkWindowUpdate() {
   if (upd.checking || updRunning(upd.st)) return;
   const button = $("#settings-update-check"), label = $("#settings-update-check-label");
+  const notify = (head, detail = "", tone = "info") => toast(head, detail, null, tone, "settings");
   upd.checking = button.disabled = true;
   label.textContent = "Проверяем…";
   try {
     const state = await native().UpdateCheck();
     paintUpdate(state);
-    if (state.dev) toast("Обновления доступны в выпущенной версии KB", "");
-    else if (state.error) toast("Не удалось проверить обновления", " · " + state.error, null, "bad");
-    else if (state.available) toast("Доступна версия " + state.version, "");
-    else toast("Версия актуальна", "");
+    if (state.dev) notify("Обновления доступны в выпущенной версии KB");
+    else if (state.error) notify("Не удалось проверить обновления", " · " + state.error, "bad");
+    else if (state.available) notify("Доступна версия " + state.version);
+    else notify("Версия актуальна");
   } catch {
-    toast("Не удалось проверить обновления", " · Попробуйте снова", null, "bad");
+    notify("Не удалось проверить обновления", " · Попробуйте снова", "bad");
   } finally {
     upd.checking = false;
     button.disabled = updRunning(upd.st);
