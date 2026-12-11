@@ -4524,23 +4524,25 @@ function paintVersion(st) {
 }
 async function checkWindowUpdate() {
   if (upd.checking || updRunning(upd.st)) return;
-  const button = $("#settings-update-check"), result = $("#settings-update-result");
+  const button = $("#settings-update-check"), label = $("#settings-update-check-label");
   upd.checking = button.disabled = true;
-  result.textContent = "Проверяем…";
+  label.textContent = "Проверяем…";
   try {
     const state = await native().UpdateCheck();
     paintUpdate(state);
-    result.textContent = state.dev ? "Проверка доступна в выпущенной версии DVK."
-      : state.error ? "Не удалось проверить обновления. " + state.error
-      : state.available ? "Доступна версия " + state.version + "."
-      : "Установлена актуальная версия.";
+    if (state.dev) toast("Обновления доступны в выпущенной версии KB", "");
+    else if (state.error) toast("Не удалось проверить обновления", " · " + state.error, null, "bad");
+    else if (state.available) toast("Доступна версия " + state.version, "");
+    else toast("Версия актуальна", "");
   } catch {
-    result.textContent = "Не удалось проверить обновления. Попробуйте снова.";
+    toast("Не удалось проверить обновления", " · Попробуйте снова", null, "bad");
   } finally {
     upd.checking = false;
     button.disabled = updRunning(upd.st);
+    label.textContent = "Проверить";
   }
 }
+
 function paintUpdateDlg() {
   const st = upd.st || {}, running = updRunning(st), bad = st.alert && !st.available && !running, failed = st.phase === "error";
   $("#upd-ver").innerHTML = st.version ? `Сейчас <b>${esc(st.current || "")}</b> → <b>${esc(st.version)}</b>` : `Сейчас <b>${esc(st.current || "")}</b>`;

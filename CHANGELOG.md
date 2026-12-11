@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Проверка обновлений окна KB использует компактную кнопку рядом с версией. Результат появляется во временной подсказке.
+
 ## [0.51.8] — 2026-12-11
 
 ### Added
