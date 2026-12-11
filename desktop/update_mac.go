@@ -2,10 +2,12 @@ package main
 
 import (
 	"archive/zip"
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 )
@@ -150,11 +152,20 @@ func copyEntry(root *os.Root, f *zip.File, dst string, perm os.FileMode, max int
 	return n, err
 }
 
+// verifyMacBundle проверяет исполняемый файл и ресурсы после распаковки.
+func verifyMacBundle(ctx context.Context, bundle string) error {
+	out, err := exec.CommandContext(ctx, "/usr/bin/codesign", "--verify", "--deep", "--strict", bundle).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("macOS не приняла подпись новой сборки: %w (%s)", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // installMac replaces the window bundle with the one in zipPath (#651): новый
 // собирается рядом (одна файловая система — rename атомарен), прежний уходит в
 // <бандл>.old, при сбое возвращается на место. Окно запущенным не трогается:
 // macOS держит бинарь открытым, перезапуск — отдельным шагом.
-func installMac(zipPath, bundle string) error {
+func installMac(zipPath, bundle string, verify func(string) error) error {
 	tmp, err := os.MkdirTemp(filepath.Dir(bundle), ".dvk-new-*")
 	if err != nil {
 		return err
@@ -170,6 +181,9 @@ func installMac(zipPath, bundle string) error {
 	bin, err := os.Stat(filepath.Join(apps[0], macBinary))
 	if err != nil || !bin.Mode().IsRegular() || bin.Mode()&0o111 == 0 {
 		return errors.New("в сборке нет исполняемого файла окна")
+	}
+	if err := verify(apps[0]); err != nil {
+		return err
 	}
 	old := bundle + ".old"
 	if err := os.RemoveAll(old); err != nil {

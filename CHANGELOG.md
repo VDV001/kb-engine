@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Сборка окна DVK содержит подпись пакета macOS и его ресурсов. Обновлятор проверяет её после распаковки, до замены установленного окна.
+
 ## [0.51.10] — 2026-12-11
 
 ### Fixed

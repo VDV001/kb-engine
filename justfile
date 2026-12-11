@@ -59,6 +59,13 @@ desktop: web
     mkdir -p bin/kb.app/Contents/Resources
     cp desktop/build/icon/icon.icns bin/kb.app/Contents/Resources/icon.icns
     cp desktop/build/icon/menubar.png bin/kb.app/Contents/Resources/menubar.png
+    # Подписываем помощников, затем весь пакет с Info.plist и ресурсами.
+    # Подпись пакета для macOS дополняет подпись манифеста выпуска DVK.
+    @for helper in kbengine kb-extract kb-listen kb-auth; do \
+      /usr/bin/codesign --force --sign - "bin/kb.app/Contents/MacOS/$helper" || exit; \
+    done
+    /usr/bin/codesign --force --sign - bin/kb.app
+    /usr/bin/codesign --verify --deep --strict bin/kb.app
     touch bin/kb.app  # Finder и Dock перечитывают иконку по времени изменения пакета
 
 # Окно DVK под Windows (#622, этап 5) — установщик bin/windows/DVK-Setup.exe,
@@ -100,6 +107,10 @@ window-release tag:
     just desktop-windows
     rm -rf dist/window && mkdir -p dist/window/manifest
     ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl bin/kb.app dist/window/DVK-mac-arm64.zip  # без ._* и xattr: AppleDouble в бандле лишний
+    @verify_dir="$(mktemp -d dist/window/.mac-verify.XXXXXX)"; \
+      trap 'rm -rf -- "$verify_dir"' EXIT; \
+      /usr/bin/ditto -x -k dist/window/DVK-mac-arm64.zip "$verify_dir" && \
+      /usr/bin/codesign --verify --deep --strict "$verify_dir/kb.app"
     cp bin/windows/DVK-Setup.exe dist/window/DVK-Setup.exe
     go run ./cmd/kbengine release sign --version {{tag}} --out dist/window/manifest darwin-arm64=dist/window/DVK-mac-arm64.zip windows-amd64=dist/window/DVK-Setup.exe
     gh release upload {{tag}} dist/window/DVK-mac-arm64.zip dist/window/DVK-Setup.exe -R VDV001/kb-engine
@@ -129,6 +140,8 @@ desktop-inspect: desktop
     rm -rf bin/kb-inspect.app
     cp -R bin/kb.app bin/kb-inspect.app
     cd desktop && CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production,devtools -ldflags "-s -w" -o ../bin/kb-inspect.app/Contents/MacOS/kb .
+    /usr/bin/codesign --force --sign - bin/kb-inspect.app
+    /usr/bin/codesign --verify --deep --strict bin/kb-inspect.app
     @echo "Закройте установленное окно (⌘Q в меню значка) и откройте bin/kb-inspect.app."
     @echo "Правый клик в любом поле ввода → Inspect Element → Console. После разбора — ⌘Q и снова обычное окно."
 
