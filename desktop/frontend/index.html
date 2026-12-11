@@ -727,8 +727,10 @@
         </button>
         <div class="sv-row"><span>Версия</span><b id="ver-current">—</b></div>
         <div class="sv-build" id="ver-build" hidden></div>
-        <button class="btn" id="settings-update-check" type="button">Проверить обновления</button>
-        <div id="settings-update-result" role="status"></div>
+        <button id="settings-update-check" type="button" aria-label="Проверить обновления" title="Проверить обновления">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
+          <span id="settings-update-check-label">Проверить</span>
+        </button>
       </div>
     </nav>
     <div class="settings-main">

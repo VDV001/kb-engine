@@ -45,16 +45,23 @@ async function scenario(width) {
     await page.goto(origin);
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
     const checkUpdate = page.getByRole('button', { name: 'Проверить обновления' });
-    const updateResult = page.locator('#settings-update-result');
+    const updateResult = page.locator('#toast.show');
     await expect(page.locator('#ver-current')).toHaveText('v0.51.7');
+    await expect(checkUpdate).toHaveCSS('white-space', 'nowrap');
+    if (process.env.DVK_PHONE_SCREENSHOTS) await page.locator('#settings-ver').screenshot({
+      path: join(process.env.DVK_PHONE_SCREENSHOTS, `desktop-version-${width}.png`),
+    });
+    await page.clock.install();
     await checkUpdate.click();
-    await expect(updateResult).toHaveText('Установлена актуальная версия.');
+    await expect(updateResult).toHaveText('Версия актуальна');
+    await page.clock.fastForward(4_100);
+    await expect(updateResult).toHaveCount(0);
     await page.evaluate(() => { window.testWindowUpdate = { error: 'Канал недоступен.' }; });
     await checkUpdate.click();
     await expect(updateResult).toContainText('Канал недоступен.');
     await page.evaluate(() => { window.testWindowUpdate = { available: true, version: 'v0.51.8' }; });
     await checkUpdate.click();
-    await expect(updateResult).toHaveText('Доступна версия v0.51.8.');
+    await expect(updateResult).toHaveText('Доступна версия v0.51.8');
     await page.locator('#settings-update').click();
     await expect(page.getByRole('dialog', { name: 'Обновление DVK' })).toBeVisible();
     await page.getByRole('button', { name: 'Позже', exact: true }).click();
@@ -77,7 +84,6 @@ async function scenario(width) {
     await page.getByRole('button', { name: 'Скрыть код' }).click();
     await expect(copy).toBeHidden();
     assert.deepEqual(await page.evaluate(() => window.phoneLinkDiscarded), [['test-server', 'test-phone']]);
-    await page.clock.install();
     await page.evaluate(() => { window.phoneSeenUnknown = true; });
     await page.getByRole('button', { name: 'Подключить телефон', exact: true }).click();
     await expect(copy).toBeVisible();

@@ -2442,10 +2442,11 @@ function showError(msg) {
 
 // --- Подсказка с «Вернуть» -------------------------------------------------------
 let toastT, undoFn = null;
-function toast(head, rest, undo, tone = "info") {
+function toast(head, rest, undo, tone = "info", placement = "") {
   const t = $("#toast");
   undoFn = undo;
   t.dataset.tone = tone;
+  t.dataset.placement = placement;
   t.classList.remove("show"); void t.offsetWidth; // перезапуск полоски
   const long = head.length + rest.length > CLAMP_AT + 20;
   t.innerHTML = `<span class="glow"></span><span class="toast-text${long ? " clamp-line" : ""}"><b>${esc(head)}</b>${esc(rest)}</span>` +
@@ -4524,23 +4525,26 @@ function paintVersion(st) {
 }
 async function checkWindowUpdate() {
   if (upd.checking || updRunning(upd.st)) return;
-  const button = $("#settings-update-check"), result = $("#settings-update-result");
+  const button = $("#settings-update-check"), label = $("#settings-update-check-label");
+  const notify = (head, detail = "", tone = "info") => toast(head, detail, null, tone, "settings");
   upd.checking = button.disabled = true;
-  result.textContent = "Проверяем…";
+  label.textContent = "Проверяем…";
   try {
     const state = await native().UpdateCheck();
     paintUpdate(state);
-    result.textContent = state.dev ? "Проверка доступна в выпущенной версии DVK."
-      : state.error ? "Не удалось проверить обновления. " + state.error
-      : state.available ? "Доступна версия " + state.version + "."
-      : "Установлена актуальная версия.";
+    if (state.dev) notify("Обновления доступны в выпущенной версии KB");
+    else if (state.error) notify("Не удалось проверить обновления", " · " + state.error, "bad");
+    else if (state.available) notify("Доступна версия " + state.version);
+    else notify("Версия актуальна");
   } catch {
-    result.textContent = "Не удалось проверить обновления. Попробуйте снова.";
+    notify("Не удалось проверить обновления", " · Попробуйте снова", "bad");
   } finally {
     upd.checking = false;
     button.disabled = updRunning(upd.st);
+    label.textContent = "Проверить";
   }
 }
+
 function paintUpdateDlg() {
   const st = upd.st || {}, running = updRunning(st), bad = st.alert && !st.available && !running, failed = st.phase === "error";
   $("#upd-ver").innerHTML = st.version ? `Сейчас <b>${esc(st.current || "")}</b> → <b>${esc(st.version)}</b>` : `Сейчас <b>${esc(st.current || "")}</b>`;
