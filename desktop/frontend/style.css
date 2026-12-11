@@ -640,7 +640,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
 .toast {
   --g1: var(--z-sp4); --g2: var(--z-sp5); --g3: var(--z-sp6);
   /* Слева внизу, вне панели: не закрывает ее подвал с кнопкой и счетом. */
-  position: fixed; z-index: 9; left: 24px; bottom: 24px; transform: translateY(14px);
+  position: fixed; z-index: 9; left: 24px; bottom: var(--toast-bottom, 24px); transform: translateY(14px);
   max-inline-size: calc(100% - 48px);
   display: flex; align-items: center; gap: 10px; padding: 8px 12px 10px; font-size: 12px;
   border: 1px solid transparent; border-radius: var(--z-radius);
@@ -649,7 +649,7 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
   transition: opacity .28s var(--z-ease), transform .42s var(--z-ease);
 }
 .toast.show { opacity: 1; transform: none; pointer-events: auto; }
-.toast[data-placement="settings"] { inset: 60px 24px auto auto; }
+.toast.show[data-placement="settings"]:not(:has(button)) { pointer-events: none; }
 .toast[data-tone="del"] { --g1: var(--z-sp1); --g2: var(--z-sp2); --g3: var(--z-sp3); }
 .toast[data-tone="off"] { --g1: var(--z-rule-2); --g2: var(--z-faint); --g3: var(--z-muted); }
 .toast[data-tone="bad"] { --g1: var(--z-bad); --g2: var(--z-bad); --g3: var(--z-bad); }
@@ -2357,17 +2357,17 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .upd-run:hover { filter: brightness(1.08); }
 .upd-run:disabled { opacity: .7; cursor: default; animation-play-state: paused; }
 @media (prefers-reduced-motion: reduce) { #update-cell.hot #update-btn, .upd-run { animation: none; } #update-cell.hot #update-btn svg { animation: none; } }
-.settings-ver { margin: auto 6px 0; padding: 12px 0 4px; border-top: 1px solid var(--z-rule); display: flex; flex-direction: column; gap: 8px; font: 11px var(--z-font); color: var(--z-muted); }
+.settings-ver { margin: auto 6px 0; padding: 12px 0 4px; display: flex; flex-direction: column; gap: 8px; font: 11px var(--z-font); color: var(--z-muted); }
 .settings-ver .upd-run { width: 100%; padding: 8px; justify-content: center; text-align: center; }
 .settings-ver .upd-run-t { display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 2px 5px; min-width: 0; }
 .settings-ver .upd-run-t b { font-size: 13px; }
 .settings-ver .upd-run-t small { font: 500 12px var(--z-font); overflow-wrap: anywhere; }
 #settings-update-check {
-  align-self: flex-start; justify-content: flex-start; gap: 6px; min-height: 30px; padding: 4px 8px;
-  border: 1px solid var(--z-rule-2); white-space: nowrap;
+  width: 100%; min-height: 34px; padding: 6px 8px; background: var(--z-bg-2); white-space: nowrap;
 }
+#settings-update-check:hover { background: var(--z-bg-3); }
 #settings-update-check svg {
-  flex: none; inline-size: 14px; block-size: 14px; fill: none; stroke: currentColor;
+  color: var(--z-accent-hi); flex: none; inline-size: 14px; block-size: 14px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
 }
 #settings-update-check:disabled { opacity: .65; cursor: default; }
