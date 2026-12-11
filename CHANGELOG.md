@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.51.12] — 2026-12-11
+
 ### Fixed
 
 - После обновления окна DVK на macOS агент автозапуска регистрируется заново с новым пакетом.
