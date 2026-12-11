@@ -25,6 +25,11 @@ self.addEventListener("install", (e) => {
     // Действующие вкладки остаются на прежней версии до их закрытия.
   })());
 });
+self.addEventListener("message", (event) => {
+  if (event.data !== "dvk-apply-update" || !event.source?.url?.startsWith(scope.href)) return;
+  event.waitUntil(self.skipWaiting());
+});
+
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     const older = (await caches.keys()).filter(key => key.startsWith(shellPrefix) && key !== cacheName);

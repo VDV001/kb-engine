@@ -21,7 +21,10 @@ async function scenario(width) {
       window.phoneLinkDiscarded = [];
       window.go = { main: { App: {
         Sources: async () => ({ sources: [], exclude: [] }), Tabs: async () => [], Modules: async () => [],
-        Accents: async () => ({ off: [] }), UpdateState: async () => ({}), ServerStates: async () => [],
+        Accents: async () => ({ off: [] }),
+        UpdateState: async () => ({ current: 'v0.51.7' }),
+        UpdateCheck: async () => ({ current: 'v0.51.7', ...(window.testWindowUpdate || {}) }),
+        ServerStates: async () => [],
         IndexStatus: async () => ({ indexed: 0, skipped: 0, building: false }),
         Connections: async () => [{ id: 'test-server', kind: 'kbserver', name: 'Тестовый сервер', ok: true, enabled: true, status: 'на связи', detail: 'тестовое подключение', section: 'sources', usedBy: [] }],
         MailPhones: async () => issued ? [{ device: 'test-phone', name: 'iPhone', at: '10.12.2026 23:01', seen: '', seenUnknown: !!window.phoneSeenUnknown }] : [],
@@ -41,6 +44,20 @@ async function scenario(width) {
     });
     await page.goto(origin);
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    const checkUpdate = page.getByRole('button', { name: 'Проверить обновления' });
+    const updateResult = page.locator('#settings-update-result');
+    await expect(page.locator('#ver-current')).toHaveText('v0.51.7');
+    await checkUpdate.click();
+    await expect(updateResult).toHaveText('Установлена актуальная версия.');
+    await page.evaluate(() => { window.testWindowUpdate = { error: 'Канал недоступен.' }; });
+    await checkUpdate.click();
+    await expect(updateResult).toContainText('Канал недоступен.');
+    await page.evaluate(() => { window.testWindowUpdate = { available: true, version: 'v0.51.8' }; });
+    await checkUpdate.click();
+    await expect(updateResult).toHaveText('Доступна версия v0.51.8.');
+    await page.locator('#settings-update').click();
+    await expect(page.getByRole('dialog', { name: 'Обновление DVK' })).toBeVisible();
+    await page.getByRole('button', { name: 'Позже', exact: true }).click();
     await page.locator('#settings [data-go="conn"]').click();
     await page.locator('[data-conn-phones="test-server"]').click({ timeout: 6000 });
     await expect(page.getByText('Привязанных телефонов нет.', { exact: true })).toBeVisible();

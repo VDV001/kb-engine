@@ -34,6 +34,11 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err)
 	}
+	page, err := fs.ReadFile(sub, "index.html")
+	if err != nil {
+		panic(err) // вшитая стартовая страница
+	}
+	index := strings.Replace(string(page), "__DVK_SHELL_VERSION__", version[:12], 1)
 	files := http.StripPrefix("/m/", http.FileServerFS(sub))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/m" {
@@ -49,6 +54,11 @@ func Handler() http.Handler {
 		h.Set("Accept-CH", "Sec-CH-UA-Model")
 		h.Set("Cache-Control", "no-cache") // HTTP-кэш перепроверяет файлы по сети
 		h.Set(shellVersionHeader, version)
+		if r.URL.Path == "/m/" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			http.ServeContent(w, r, "index.html", time.Time{}, strings.NewReader(index))
+			return
+		}
 		if r.URL.Path == "/m/sw.js" {
 			h.Set("Content-Type", "text/javascript; charset=utf-8")
 			http.ServeContent(w, r, "sw.js", time.Time{}, strings.NewReader(worker))
