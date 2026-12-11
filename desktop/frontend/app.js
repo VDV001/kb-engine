@@ -2280,6 +2280,7 @@ function closeSettings() {
   hideTip();
   maskConnKeys();
   panel.classList.remove("open");
+  $("#toast").style.removeProperty("--toast-bottom");
   panel.setAttribute("aria-hidden", "true");
   scrim.hidden = true;
   ui.editing = ui.replacing = ui.confirmDel = null;
@@ -2442,17 +2443,35 @@ function showError(msg) {
 
 // --- Подсказка с «Вернуть» -------------------------------------------------------
 let toastT, undoFn = null;
+function placeSettingsToast(t) {
+  t.style.removeProperty("--toast-bottom");
+  if (!settingsOpen()) return;
+  const { left, right } = t.getBoundingClientRect();
+  const footer = $("#settings-ver").getBoundingClientRect();
+  const bottomInset = parseFloat(getComputedStyle(t).bottom);
+  const bottom = innerHeight - bottomInset;
+  if (right <= footer.left || left >= footer.right || bottom <= footer.top || bottom - t.offsetHeight >= footer.bottom) return;
+  const clearance = Math.min(innerHeight - footer.top + 8, innerHeight - t.offsetHeight - 8);
+  if (clearance > bottomInset) t.style.setProperty("--toast-bottom", clearance + "px");
+}
+addEventListener("resize", () => {
+  const t = $("#toast.show[data-placement=settings]");
+  if (t) placeSettingsToast(t);
+});
+
 function toast(head, rest, undo, tone = "info", placement = "") {
   const t = $("#toast");
   undoFn = undo;
   t.dataset.tone = tone;
   t.dataset.placement = placement;
+  t.style.removeProperty("--toast-bottom");
   t.classList.remove("show"); void t.offsetWidth; // перезапуск полоски
   const long = head.length + rest.length > CLAMP_AT + 20;
   t.innerHTML = `<span class="glow"></span><span class="toast-text${long ? " clamp-line" : ""}"><b>${esc(head)}</b>${esc(rest)}</span>` +
     (long ? `<button id="toast-more">Подробнее</button>` : "") +
     (undo ? `<button id="undo">Вернуть</button>` : "") + `<span class="life"></span>`;
   if (long) t.querySelector("#toast-more").onclick = () => moreDialog(head, rest.replace(/^ · /, ""));
+  if (placement === "settings") placeSettingsToast(t);
   t.classList.add("show");
   clearTimeout(toastT);
   // Беда с советом читается дольше, чем «Сохранено».

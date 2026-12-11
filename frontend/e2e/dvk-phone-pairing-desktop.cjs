@@ -12,7 +12,7 @@ async function scenario(width) {
     args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
   });
   try {
-    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    const page = await browser.newPage({ viewport: { width, height: 900 }, colorScheme: width === 860 ? "dark" : "light" });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.addInitScript(() => {
@@ -48,17 +48,28 @@ async function scenario(width) {
     const updateResult = page.locator('#toast.show');
     await expect(page.locator('#ver-current')).toHaveText('v0.51.7');
     await expect(checkUpdate).toHaveCSS('white-space', 'nowrap');
+    assert.equal(await checkUpdate.evaluate(button => button.offsetWidth), await page.locator('#ver-current').evaluate(version => version.parentElement.offsetWidth));
+    await expect(page.locator('#settings-ver')).toHaveCSS('border-top-width', '0px');
     if (process.env.DVK_PHONE_SCREENSHOTS) await page.locator('#settings-ver').screenshot({
       path: join(process.env.DVK_PHONE_SCREENSHOTS, `desktop-version-${width}.png`),
     });
     await page.clock.install();
     await checkUpdate.click();
     await expect(updateResult).toHaveText('Версия актуальна');
+    await expect(updateResult).toHaveCSS('left', '24px');
+    const fitsAboveFooter = () => updateResult.evaluate(toast => {
+      const message = toast.getBoundingClientRect();
+      const footer = document.querySelector('#settings-ver').getBoundingClientRect();
+      return message.right <= footer.left || message.bottom <= footer.top || message.top >= footer.bottom;
+    });
+    await expect.poll(fitsAboveFooter).toBe(true);
+    if (width === 1280) await expect(updateResult).toHaveCSS('bottom', '24px');
     await page.clock.fastForward(4_100);
     await expect(updateResult).toHaveCount(0);
     await page.evaluate(() => { window.testWindowUpdate = { error: 'Канал недоступен.' }; });
     await checkUpdate.click();
     await expect(updateResult).toContainText('Канал недоступен.');
+    await expect.poll(fitsAboveFooter).toBe(true);
     await page.evaluate(() => { window.testWindowUpdate = { available: true, version: 'v0.51.8' }; });
     await checkUpdate.click();
     await expect(updateResult).toHaveText('Доступна версия v0.51.8');
@@ -99,5 +110,5 @@ async function scenario(width) {
 }
 
 (async () => {
-  for (const width of [390, 1280]) await scenario(width);
+  for (const width of [390, 860, 1280]) await scenario(width);
 })().catch(error => { console.error(error); process.exitCode = 1; });
