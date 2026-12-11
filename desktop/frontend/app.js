@@ -4490,7 +4490,7 @@ if (window.runtime) window.runtime.EventsOn("phone:turn", async (t) => {
 // Обновление окна (#651): плашка в шапке бегущим спектром, пока есть выпуск новее;
 // нажатие открывает окно с подтверждением, шагами и ходом скачивания (отзыв
 // владельца 17.11: окно закрылось молча). Ставится только по кнопке «Обновить».
-const upd = { st: null, open: false };
+const upd = { st: null, open: false, checking: false };
 const updMB = (n) => (n / 1048576).toFixed(1).replace(".", ",");
 const UPD_STEPS = ["Скачиваю сборку", "Проверяю подпись автора и контрольную сумму", "Устанавливаю", "Перезапускаю окно"];
 const updRunning = (st) => !!st && (st.busy || st.phase === "restart");
@@ -4520,6 +4520,26 @@ function paintVersion(st) {
   b.hidden = !st.available;
   $("#settings-update-v").textContent = st.version || "";
   b.disabled = updRunning(st);
+  $("#settings-update-check").disabled = upd.checking || updRunning(st);
+}
+async function checkWindowUpdate() {
+  if (upd.checking || updRunning(upd.st)) return;
+  const button = $("#settings-update-check"), result = $("#settings-update-result");
+  upd.checking = button.disabled = true;
+  result.textContent = "Проверяем…";
+  try {
+    const state = await native().UpdateCheck();
+    paintUpdate(state);
+    result.textContent = state.dev ? "Проверка доступна в выпущенной версии DVK."
+      : state.error ? "Не удалось проверить обновления. " + state.error
+      : state.available ? "Доступна версия " + state.version + "."
+      : "Установлена актуальная версия.";
+  } catch {
+    result.textContent = "Не удалось проверить обновления. Попробуйте снова.";
+  } finally {
+    upd.checking = false;
+    button.disabled = updRunning(upd.st);
+  }
 }
 function paintUpdateDlg() {
   const st = upd.st || {}, running = updRunning(st), bad = st.alert && !st.available && !running, failed = st.phase === "error";
@@ -4564,6 +4584,7 @@ function closeUpdateDlg() {
 if (window.runtime) window.runtime.EventsOn("update:state", paintUpdate);
 $("#update-btn")?.addEventListener("click", openUpdateDlg);
 $("#settings-update")?.addEventListener("click", openUpdateDlg);
+$("#settings-update-check")?.addEventListener("click", checkWindowUpdate);
 $("#upd-later")?.addEventListener("click", closeUpdateDlg);
 $("#upd-news")?.addEventListener("click", (e) => {
   e.preventDefault();

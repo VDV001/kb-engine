@@ -32,7 +32,7 @@ async function scenario(browser, width, wire) {
         get permission() { return permission; },
         async requestPermission() { return (permission = 'granted'); },
       } });
-      const registration = { active: {}, pushManager: {
+      const registration = Object.assign(new EventTarget(), { active: {}, pushManager: {
         async getSubscription() { return subscription; },
         async subscribe(options) {
           subscription = {
@@ -42,11 +42,34 @@ async function scenario(browser, width, wire) {
           };
           return subscription;
         },
-      } };
-      Object.defineProperty(navigator, 'serviceWorker', { value: {
+      } });
+      const workerContainer = Object.assign(new EventTarget(), {
         async register() { return registration; },
         ready: stuckWorker ? new Promise(() => {}) : Promise.resolve(registration),
-      } });
+        controller: {},
+      });
+      registration.update = async () => {
+        if (window.testUpdate === "offline") throw new Error("offline");
+        if (window.testUpdate !== "available") return registration;
+        const installer = new EventTarget();
+        registration.installing = installer;
+        registration.dispatchEvent(new Event("updatefound"));
+        window.finishPhoneDownload = () => {
+          registration.waiting = { postMessage(message) {
+            if (message !== "dvk-apply-update") return;
+            window.finishPhoneActivation = () => {
+              localStorage.setItem("test-update-applied", "yes");
+              workerContainer.controller = {};
+              workerContainer.dispatchEvent(new Event("controllerchange"));
+            };
+          } };
+          registration.installing = null;
+          installer.state = "installed";
+          installer.dispatchEvent(new Event("statechange"));
+        };
+        return registration;
+      };
+      Object.defineProperty(navigator, 'serviceWorker', { value: workerContainer });
     });
     const key = await wire.importKey(keyText);
     const wrongKeyText = Buffer.alloc(32, 21).toString('base64url');
@@ -79,6 +102,10 @@ async function scenario(browser, width, wire) {
         assert.equal(await req.headerValue('X-KB-Token'), null);
         const asset = resolve(staticRoot, url.pathname.slice(3) || 'index.html');
         if (!asset.startsWith(staticRoot + sep)) return route.abort();
+        if (url.pathname === "/m/") {
+          const html = await readFile(asset, 'utf8');
+          return route.fulfill({ contentType: 'text/html; charset=utf-8', body: html.replace('__DVK_SHELL_VERSION__', 'a11c0de8275f') });
+        }
         return route.fulfill({ path: asset });
       }
       if (!url.pathname.startsWith('/api/mail')) return route.fulfill({ status: 404 });
@@ -210,15 +237,17 @@ async function scenario(browser, width, wire) {
     };
     const openAppearance = async () => {
       await showChatList();
+      await page.getByRole('button', { name: 'Настройки', exact: true }).click();
       await page.getByRole('button', { name: 'Оформление', exact: true }).click();
     };
-    const appearance = page.getByRole('dialog', { name: 'Оформление' });
+    assert.equal(await page.locator('.top-tools #show-appearance svg circle').count(), 1);
+    const appearance = page.getByRole('dialog', { name: 'Настройки' });
     const frame = appearance.getByLabel('Мои сообщения', { exact: true });
     const marker = appearance.getByLabel('Активный чат', { exact: true });
     const chip = appearance.getByLabel('Автор ответа', { exact: true });
     const palette = appearance.getByLabel('Палитра градиента', { exact: true });
     const appearanceTheme = appearance.getByLabel('Тема', { exact: true });
-    const closeAppearance = appearance.getByRole('button', { name: 'Закрыть оформление', exact: true });
+    const closeAppearance = appearance.getByRole('button', { name: 'Закрыть настройки', exact: true });
     if (width === 390) {
       await page.evaluate(() => {
         document.documentElement.style.setProperty('--phone-safe-top', '59px');
@@ -235,25 +264,27 @@ async function scenario(browser, width, wire) {
     if (width === 390) {
       assert.ok((await closeAppearance.boundingBox()).y >= 71);
       const reset = appearance.getByRole('button', { name: 'Сбросить оформление' });
-      await reset.scrollIntoViewIfNeeded();
+      const scrollBody = appearance.locator('#phone-appearance-pane');
+      await scrollBody.evaluate(body => { body.scrollTop = body.scrollHeight; });
       const resetBox = await reset.boundingBox();
-      assert.ok(resetBox && resetBox.y + resetBox.height <= 810);
+      const bodyBox = await scrollBody.boundingBox();
+      assert.ok(resetBox && bodyBox && resetBox.y + resetBox.height <= bodyBox.y + bodyBox.height + 1);
       await page.setViewportSize({ width: 844, height: 390 });
       assert.ok((await closeAppearance.boundingBox()).x + 44 <= 844 - 47);
       assert.ok((await appearance.boundingBox()).height <= 390 - 59 - 34);
       await page.setViewportSize({ width, height: 860 });
-      await appearance.locator('.appearance-body').evaluate(body => { body.scrollTop = 0; });
+      await appearance.locator('#phone-appearance-pane').evaluate(body => { body.scrollTop = 0; });
     }
     const presets = appearance.getByRole('group', { name: 'Наборы акцентов' });
     const own = presets.getByRole('button', { name: /^Твой выбор \(\d+\)$/ });
-    const all = presets.getByRole('button', { name: 'Все 5', exact: true });
+    const all = presets.getByRole('button', { name: 'Все 6', exact: true });
     const none = presets.getByRole('button', { name: 'Ничего', exact: true });
-    await expect(own).toHaveText('Твой выбор (2)');
+    await expect(own).toHaveText('Твой выбор (3)');
     await all.click();
     await expect(marker).toBeChecked();
-    await expect(own).toHaveText('Твой выбор (2)');
+    await expect(own).toHaveText('Твой выбор (3)');
     await none.click();
-    await expect(own).toHaveText('Твой выбор (2)');
+    await expect(own).toHaveText('Твой выбор (3)');
     await expect(frame).not.toBeChecked();
     await expect(chip).not.toBeChecked();
     await own.click();
@@ -262,8 +293,15 @@ async function scenario(browser, width, wire) {
     await expect(chip).toBeChecked();
     await palette.selectOption('warm');
     await expect(appearance.locator('.appearance-swatch')).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
+    const headerAccent = appearance.getByRole('switch', { name: 'Цветные иконки' });
+    const density = appearance.getByLabel('Плотность');
+    await headerAccent.uncheck();
+    await expect(page.locator('html')).not.toHaveAttribute('data-phone-header-accent', '');
+    await headerAccent.check();
+    await density.selectOption('compact');
+    await expect(page.locator('html')).toHaveAttribute('data-phone-density', 'compact');
     await marker.check();
-    await expect(own).toHaveText('Твой выбор (3)');
+    await expect(own).toHaveText('Твой выбор (4)');
     await appearanceTheme.selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
@@ -275,7 +313,7 @@ async function scenario(browser, width, wire) {
       await expect(appearance).toBeVisible();
       await page.mouse.click(panel.x - 12, panel.y + 24);
       await expect(appearance).toBeHidden();
-      await expect(page.getByRole('button', { name: 'Оформление', exact: true })).toBeFocused();
+      await expect(page.getByRole('button', { name: 'Настройки', exact: true })).toBeFocused();
     }
     await expect(outgoing).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-answer-dark-${width}.png`) });
@@ -297,7 +335,7 @@ async function scenario(browser, width, wire) {
     await page.emulateMedia({ forcedColors: null });
     await page.emulateMedia({ contrast: 'more' });
     await openAppearance();
-    await expect(appearance.getByRole('heading', { name: 'Оформление' })).toHaveCSS('background-image', 'none');
+    await expect(appearance.getByRole('heading', { name: 'Настройки' })).toHaveCSS('background-image', 'none');
     await closeAppearance.click();
     await page.emulateMedia({ contrast: null });
 
@@ -314,6 +352,7 @@ async function scenario(browser, width, wire) {
     await expect.poll(selectedMarker).toMatch(/linear-gradient.*rgb\(232, 184, 74\)/);
     await openAppearance();
     await expect(palette).toHaveValue('warm');
+    await expect(density).toHaveValue('compact');
     await all.click();
     await expect(frame).toBeChecked();
     await expect(chip).toBeChecked();
@@ -329,6 +368,7 @@ async function scenario(browser, width, wire) {
     await expect(chip).toBeChecked();
     await expect(palette).toHaveValue('cool');
     await expect(appearanceTheme).toHaveValue('system');
+    await expect(density).toHaveValue('normal');
     await closeAppearance.click();
     assert.equal(questions.length, 1);
     if (width < 900) await chatRow.click();
@@ -347,10 +387,10 @@ async function scenario(browser, width, wire) {
     await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
     await expect(desk.locator('.desk-status')).toHaveCSS('border-top-style', 'solid');
     if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-default-${width}.png`) });
-    await expect(desk.getByRole('button', { name: 'Оформление', exact: true })).toHaveCount(0);
+    await expect(desk.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(0);
     if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
     await openAppearance();
-    const deskAppearance = page.getByRole('dialog', { name: 'Оформление' });
+    const deskAppearance = page.getByRole('dialog', { name: 'Настройки' });
     const deskFrame = deskAppearance.getByLabel('Рамки карточек');
     const deskAccent = deskAppearance.getByLabel('Статусы и кнопки');
     await expect(deskFrame).not.toBeChecked();
@@ -365,7 +405,7 @@ async function scenario(browser, width, wire) {
     await expect(page.locator('html')).toHaveAttribute('data-phone-desk-accent', '');
     await expect(page.locator('html')).toHaveAttribute('data-phone-desk-tone', 'bold');
     await expect(page.locator('html')).toHaveAttribute('data-phone-palette', 'warm');
-    await deskAppearance.getByRole('button', { name: 'Закрыть оформление' }).click();
+    await deskAppearance.getByRole('button', { name: 'Закрыть настройки' }).click();
     if (width < 900) await page.locator('#desk').click();
     await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
     await expect(desk.locator('#check-link')).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
@@ -558,6 +598,46 @@ async function scenario(browser, width, wire) {
     await page.clock.runFor(6_000);
     await expect(pushStatus).toHaveText('Уведомления не готовы');
     await expect(refreshPush).toBeEnabled();
+    if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
+    await openAppearance();
+    await appearance.getByRole('button', { name: 'Обновления', exact: true }).click();
+    if (width === 390) {
+      await page.setViewportSize({ width: 320, height: 640 });
+      await expect(appearance.locator('.phone-settings-nav')).toHaveCSS('grid-template-columns', /px .*px/);
+      const layout = appearance.locator('.phone-settings-layout');
+      assert.equal(await layout.evaluate(node => node.scrollWidth - node.clientWidth), 0);
+      await page.setViewportSize({ width, height: 860 });
+    } else {
+      await expect(appearance.locator('.phone-settings-layout')).toHaveCSS('display', 'grid');
+    }
+    await expect(appearance.locator('#phone-version')).toHaveText('a11c0de8275f');
+    if (screenshots) await page.screenshot({ path: join(screenshots, `phone-settings-${width}.png`) });
+    const checkUpdate = appearance.getByRole('button', { name: 'Проверить обновления' });
+    const applyUpdate = appearance.getByRole('button', { name: 'Обновить', exact: true });
+    const updateResult = appearance.locator('#phone-update-result');
+    assert.ok((await checkUpdate.boundingBox()).y < 300, 'check action is visible on opening settings');
+    await checkUpdate.click();
+    await expect(updateResult).toHaveText('Установлена актуальная версия.');
+    await expect(applyUpdate).toBeHidden();
+    await page.evaluate(() => { window.testUpdate = 'offline'; });
+    await checkUpdate.click();
+    await expect(updateResult).toContainText('Не удалось проверить');
+    await page.evaluate(() => { window.testUpdate = 'available'; });
+    await checkUpdate.click();
+    await expect(updateResult).toHaveText('Скачиваем обновление…');
+    await expect(applyUpdate).toBeHidden();
+    await page.evaluate(() => window.finishPhoneDownload());
+    await expect(applyUpdate).toBeVisible();
+    await applyUpdate.click();
+    await expect(updateResult).toHaveText('Обновляем…');
+    await expect(closeAppearance).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(appearance).toBeVisible();
+    await expect.poll(() => page.evaluate(() => typeof window.finishPhoneActivation)).toBe('function');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.finishPhoneActivation())]);
+    await expect(page.locator('#show-appearance')).toBeVisible();
+    assert.equal(await page.evaluate(() => localStorage.getItem('test-update-applied')), 'yes');
+    assert.equal((await readPhoneStore('state')).pair.token, allowedPhoneToken);
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: chat, connection check, push settings, denied access and in-app pairing — OK`);
   } finally {

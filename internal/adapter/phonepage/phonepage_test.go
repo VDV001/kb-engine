@@ -24,6 +24,13 @@ func TestPageServesWithStrictHeaders(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "text/html") || !strings.Contains(rec.Body.String(), "crypto.js") {
 		t.Fatalf("/m/: %d %s %.80s", rec.Code, rec.Header().Get("Content-Type"), rec.Body.String())
 	}
+	version := rec.Header().Get("X-DVK-Shell-Version")
+	if len(version) != 64 || !strings.Contains(rec.Body.String(), `id="phone-version">`+version[:12]+`</b>`) {
+		t.Fatalf("страница должна показывать версию выданной сборки: %q", version)
+	}
+	if strings.Contains(rec.Body.String(), "black-translucent") || strings.Contains(rec.Body.String(), "viewport-fit=cover") {
+		t.Fatal("веб-приложение должно использовать системные границы окна")
+	}
 	csp := rec.Header().Get("Content-Security-Policy")
 	for _, want := range []string{"default-src 'self'", "script-src 'self'", "frame-ancestors 'none'", "connect-src 'self'"} {
 		if !strings.Contains(csp, want) {
