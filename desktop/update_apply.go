@@ -17,14 +17,14 @@ import (
 // бандла и перезапуск окна, на Windows — запуск установщика (он ставит поверх
 // запущенного окна), иначе проверенный файл кладется в «Загрузки».
 func applyBuild(app *App, home string) func(context.Context, string, selfupdate.Offer) error {
-	return func(_ context.Context, path string, offer selfupdate.Offer) error {
+	return func(ctx context.Context, path string, offer selfupdate.Offer) error {
 		version := offer.Version().String()
 		exe, _ := os.Executable()
 		exe, _ = filepath.EvalSymlinks(exe)
 		switch goruntime.GOOS {
 		case "darwin":
 			if bundle, ok := bundleOf(exe); ok {
-				if err := installMac(path, bundle); err != nil {
+				if err := installMac(path, bundle, func(candidate string) error { return verifyMacBundle(ctx, candidate) }); err != nil {
 					return err
 				}
 				app.update.noteRestart(version)

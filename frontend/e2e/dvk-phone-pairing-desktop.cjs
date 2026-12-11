@@ -48,6 +48,8 @@ async function scenario(width) {
     const updateResult = page.locator('#toast.show');
     await expect(page.locator('#ver-current')).toHaveText('v0.51.7');
     await expect(checkUpdate).toHaveCSS('white-space', 'nowrap');
+    await expect(checkUpdate).toHaveCSS('border-top-style', 'solid');
+    await expect(checkUpdate).toHaveCSS('border-top-width', '1px');
     assert.equal(await checkUpdate.evaluate(button => button.offsetWidth), await page.locator('#ver-current').evaluate(version => version.parentElement.offsetWidth));
     await expect(page.locator('#settings-ver')).toHaveCSS('border-top-width', '0px');
     if (process.env.DVK_PHONE_SCREENSHOTS) await page.locator('#settings-ver').screenshot({

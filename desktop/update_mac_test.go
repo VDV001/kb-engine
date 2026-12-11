@@ -3,6 +3,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -114,8 +115,9 @@ func TestInstallMac(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(app, "Contents/MacOS/kb"), []byte("old"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	verifyOK := func(string) error { return nil }
 	bad := makeZip(t, zf{"kb.app/Contents/Info.plist", "no binary", 0o644})
-	if err := installMac(bad, app); err == nil {
+	if err := installMac(bad, app, verifyOK); err == nil {
 		t.Fatal("a bundle without the binary accepted")
 	}
 	if b, _ := os.ReadFile(filepath.Join(app, "Contents/MacOS/kb")); string(b) != "old" {
@@ -125,7 +127,25 @@ func TestInstallMac(t *testing.T) {
 		t.Errorf("litter after a bad archive: %v", left)
 	}
 	good := makeZip(t, zf{"kb.app/Contents/MacOS/kb", "new", 0o755})
-	if err := installMac(good, app); err != nil {
+	badSignature := errors.New("неверная подпись пакета")
+	if err := installMac(good, app, func(candidate string) error {
+		if candidate == app {
+			t.Fatal("expected verification of the unpacked candidate")
+		}
+		if b, err := os.ReadFile(filepath.Join(candidate, macBinary)); err != nil || string(b) != "new" {
+			t.Fatalf("candidate not fully extracted: %q, %v", b, err)
+		}
+		return badSignature
+	}); !errors.Is(err, badSignature) {
+		t.Fatalf("invalid signature accepted: %v", err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(app, macBinary)); string(b) != "old" {
+		t.Fatalf("installed bundle was changed: %q", b)
+	}
+	if left, _ := os.ReadDir(root); len(left) != 1 {
+		t.Fatalf("litter after a bad signature: %v", left)
+	}
+	if err := installMac(good, app, verifyOK); err != nil {
 		t.Fatal(err)
 	}
 	if b, _ := os.ReadFile(filepath.Join(app, "Contents/MacOS/kb")); string(b) != "new" {
@@ -134,7 +154,7 @@ func TestInstallMac(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(app+".old", "Contents/MacOS/kb")); string(b) != "old" {
 		t.Errorf("no backup: %q", b)
 	}
-	if err := installMac(good, app); err != nil { // повторная установка заменяет прежний .old
+	if err := installMac(good, app, verifyOK); err != nil { // повторная установка заменяет прежний .old
 		t.Errorf("second install: %v", err)
 	}
 }

@@ -2363,9 +2363,14 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .settings-ver .upd-run-t b { font-size: 13px; }
 .settings-ver .upd-run-t small { font: 500 12px var(--z-font); overflow-wrap: anywhere; }
 #settings-update-check {
-  width: 100%; min-height: 34px; padding: 6px 8px; background: var(--z-bg-2); white-space: nowrap;
+  width: 100%; min-height: 36px; padding: 6px 8px; white-space: nowrap;
+  border: 1px solid var(--z-accent); color: var(--z-ink);
+  background: color-mix(in srgb, var(--z-accent) 18%, var(--z-bg-2));
 }
-#settings-update-check:hover { background: var(--z-bg-3); }
+#settings-update-check:hover:not(:disabled) {
+  border-color: var(--z-accent-hi);
+  background: color-mix(in srgb, var(--z-accent) 28%, var(--z-bg-2));
+}
 #settings-update-check svg {
   color: var(--z-accent-hi); flex: none; inline-size: 14px; block-size: 14px; fill: none; stroke: currentColor;
   stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
