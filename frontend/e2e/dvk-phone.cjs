@@ -59,7 +59,10 @@ async function scenario(browser, width, wire) {
     let allowedPhoneToken = token;
     let finishOlderPair;
     let pollsWithOldToken = 0;
-    let pushSubscribed = false, pushTests = 0;
+    let pushSubscribed = false, pushTests = 0, pushWrites = 0;
+    let finishPush, finishPushTest;
+    let deferPushTest = false;
+    let deferPush = false, pushDeletes = 0;
     page.on('pageerror', err => errors.push(err.message));
 
     async function deskMessage(chat, payload, sealWith = key) {
@@ -92,17 +95,22 @@ async function scenario(browser, width, wire) {
       if (phoneToken !== allowedPhoneToken) return route.fulfill({ status: 401 });
       if (url.pathname === '/api/mail/push/key') return route.fulfill({ json: { key: 'BAECAw' } });
       if (url.pathname === '/api/mail/push' && req.method() === 'PUT') {
+        pushWrites++;
+        if (deferPush) await new Promise(resolve => { finishPush = resolve; });
         pushSubscribed = req.postDataJSON().endpoint === 'https://web.push.apple.com/synthetic';
         return route.fulfill({ status: 204 });
       }
       if (url.pathname === '/api/mail/push' && req.method() === 'DELETE') {
+        pushDeletes++;
         pushSubscribed = false;
         return route.fulfill({ status: 204 });
       }
       if (url.pathname === '/api/mail/push/test') {
         assert.equal(req.method(), 'POST');
         pushTests++;
-        return route.fulfill({ json: { sent: pushSubscribed } });
+        const sent = pushSubscribed;
+        if (deferPushTest) await new Promise(resolve => { finishPushTest = resolve; });
+        return route.fulfill({ json: { sent } });
       }
       if (req.method() === 'HEAD' && url.pathname === '/api/mail') return route.fulfill({ status: 204 });
       if (req.method() === 'GET' && url.pathname === '/api/mail') {
@@ -211,19 +219,41 @@ async function scenario(browser, width, wire) {
     const palette = appearance.getByLabel('Палитра градиента', { exact: true });
     const appearanceTheme = appearance.getByLabel('Тема', { exact: true });
     const closeAppearance = appearance.getByRole('button', { name: 'Закрыть оформление', exact: true });
+    if (width === 390) {
+      await page.evaluate(() => {
+        document.documentElement.style.setProperty('--phone-safe-top', '59px');
+        document.documentElement.style.setProperty('--phone-safe-bottom', '34px');
+        document.documentElement.style.setProperty('--phone-safe-right', '47px');
+      });
+    }
     await openAppearance();
     await expect(frame).toBeChecked();
     await expect(marker).not.toBeChecked();
     await expect(chip).toBeChecked();
     const panel = await appearance.boundingBox();
     assert.ok(panel && (width === 390 ? panel.x === 0 && panel.width === width : panel.x > width / 2));
+    if (width === 390) {
+      assert.ok((await closeAppearance.boundingBox()).y >= 71);
+      const reset = appearance.getByRole('button', { name: 'Сбросить оформление' });
+      await reset.scrollIntoViewIfNeeded();
+      const resetBox = await reset.boundingBox();
+      assert.ok(resetBox && resetBox.y + resetBox.height <= 810);
+      await page.setViewportSize({ width: 844, height: 390 });
+      assert.ok((await closeAppearance.boundingBox()).x + 44 <= 844 - 47);
+      assert.ok((await appearance.boundingBox()).height <= 390 - 59 - 34);
+      await page.setViewportSize({ width, height: 860 });
+      await appearance.locator('.appearance-body').evaluate(body => { body.scrollTop = 0; });
+    }
     const presets = appearance.getByRole('group', { name: 'Наборы акцентов' });
-    const own = presets.getByRole('button', { name: 'Твой выбор', exact: true });
-    const all = presets.getByRole('button', { name: 'Все', exact: true });
+    const own = presets.getByRole('button', { name: /^Твой выбор \(\d+\)$/ });
+    const all = presets.getByRole('button', { name: 'Все 5', exact: true });
     const none = presets.getByRole('button', { name: 'Ничего', exact: true });
+    await expect(own).toHaveText('Твой выбор (2)');
     await all.click();
     await expect(marker).toBeChecked();
+    await expect(own).toHaveText('Твой выбор (2)');
     await none.click();
+    await expect(own).toHaveText('Твой выбор (2)');
     await expect(frame).not.toBeChecked();
     await expect(chip).not.toBeChecked();
     await own.click();
@@ -233,6 +263,7 @@ async function scenario(browser, width, wire) {
     await palette.selectOption('warm');
     await expect(appearance.locator('.appearance-swatch')).toHaveCSS('background-image', /linear-gradient.*rgb\(232, 184, 74\)/);
     await marker.check();
+    await expect(own).toHaveText('Твой выбор (3)');
     await appearanceTheme.selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });
@@ -313,14 +344,20 @@ async function scenario(browser, width, wire) {
     await expect.poll(() => longChip.evaluate(node => node.scrollWidth - node.clientWidth)).toBe(0);
     await page.locator(width < 900 ? '#desk-main' : '#desk').click();
     const desk = page.locator('#desk-view');
-    await expect(desk.locator('.card').first()).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
+    await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
+    await expect(desk.locator('.desk-status')).toHaveCSS('border-top-style', 'solid');
     if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-default-${width}.png`) });
-    await desk.getByRole('button', { name: 'Оформление', exact: true }).click();
+    await expect(desk.getByRole('button', { name: 'Оформление', exact: true })).toHaveCount(0);
+    if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
+    await openAppearance();
     const deskAppearance = page.getByRole('dialog', { name: 'Оформление' });
     const deskFrame = deskAppearance.getByLabel('Рамки карточек');
     const deskAccent = deskAppearance.getByLabel('Статусы и кнопки');
-    await expect(deskFrame).toBeChecked();
-    await expect(deskAccent).toBeChecked();
+    await expect(deskFrame).not.toBeChecked();
+    await expect(deskAccent).not.toBeChecked();
+    await deskFrame.check();
+    await deskAccent.check();
+    await expect(page.locator('html')).toHaveAttribute('data-phone-desk-frame', '');
     await deskFrame.uncheck();
     await deskAppearance.getByLabel('Яркость акцентов').selectOption('bold');
     await deskAppearance.getByLabel('Палитра градиента').selectOption('warm');
@@ -329,6 +366,7 @@ async function scenario(browser, width, wire) {
     await expect(page.locator('html')).toHaveAttribute('data-phone-desk-tone', 'bold');
     await expect(page.locator('html')).toHaveAttribute('data-phone-palette', 'warm');
     await deskAppearance.getByRole('button', { name: 'Закрыть оформление' }).click();
+    if (width < 900) await page.locator('#desk').click();
     await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
     await expect(desk.locator('#check-link')).toHaveCSS('background-image', /linear-gradient.*linear-gradient/);
     if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-appearance-${width}.png`) });
@@ -365,15 +403,45 @@ async function scenario(browser, width, wire) {
     await page.evaluate(() => { navigator.standalone = true; });
     await push.getByRole('button', { name: 'Обновить статус' }).click();
     await expect(pushStatus).toHaveText('Выключены');
-    await push.getByRole('button', { name: 'Включить уведомления' }).click();
+    deferPush = true;
+    const enable = push.getByRole('button', { name: 'Включить уведомления' });
+    await enable.click();
+    await expect(pushStatus).toHaveText('Подключаем…');
+    await expect(enable).toBeDisabled();
+    await expect(push.getByRole('button', { name: 'Отправить тест' })).toBeHidden();
+    await expect.poll(() => pushWrites).toBe(1);
+    await page.evaluate(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('online'));
+    });
+    deferPush = false;
+    finishPush();
     await expect(pushStatus).toHaveText('Включены');
+    await expect(push.getByRole('status')).toContainText('Уведомления включены');
+    assert.equal(pushWrites, 1);
     assert.equal(await push.evaluate(node => node.scrollWidth - node.clientWidth), 0);
     if (screenshots) await push.screenshot({ path: join(screenshots, `phone-notifications-${width}.png`) });
     await push.getByRole('button', { name: 'Отправить тест' }).click();
-    await expect(push.getByRole('status')).toContainText('Тест отправлен');
+    await expect(push.getByRole('status')).toContainText('«Тест уведомлений»');
     assert.equal(pushTests, 1);
+    deferPushTest = true;
+    await push.getByRole('button', { name: 'Отправить тест' }).click();
+    await expect.poll(() => pushTests).toBe(2);
+    deferPush = true;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => pushWrites).toBe(2);
     await push.getByRole('button', { name: 'Выключить', exact: true }).click();
+    await expect(pushStatus).toHaveText('Отключаем…');
+    assert.equal(pushDeletes, 0);
+    deferPush = false;
+    finishPush();
     await expect(pushStatus).toHaveText('Выключены');
+    assert.equal(pushDeletes, 1);
+    const lateTest = page.waitForResponse(`${origin}/api/mail/push/test`);
+    finishPushTest();
+    await (await lateTest).finished();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(push.getByRole('status')).toHaveText('Уведомления выключены.');
     assert.equal(pushSubscribed, false);
 
     await page.getByText('Обновить привязку', { exact: true }).click();

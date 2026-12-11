@@ -15,7 +15,7 @@ try {
 globalThis.dvkPhoneAppearance = (() => {
   const storageKey = "dvk-phone-appearance";
   const defaults = Object.freeze({ mode: "mine", palette: "cool", frame: true, selection: false, author: true,
-    deskFrame: true, deskAccent: true, deskTone: "normal" });
+    deskFrame: false, deskAccent: false, deskTone: "normal" });
   const modes = new Set(["mine", "all", "none"]);
   const palettes = new Set(["cool", "warm", "spectrum"]);
   const tones = new Set(["soft", "normal", "bold"]);
