@@ -770,6 +770,13 @@ body:not(.no-hover) .hit:hover:not(.sel) { background: linear-gradient(90deg, va
   .app { padding-inline: 12px; }
   .bar .cell:not(.tabs) { padding-inline: 5px; }
   .bar #open-settings span { display: none; }
+  .app[data-hdr="side"],
+  .app[data-hdr="side"]:has(.bar[data-lbl="text"]) { padding-left: 92px; }
+  .app[data-hdr="side"] .tabs { left: 8px; width: 76px; }
+  .app[data-hdr="side"]:has(.bar[data-lbl="text"]) .tabs { left: 8px; width: 82px; }
+  .app[data-hdr="side"]:has(.bar[data-lbl="text"]) .tabs > button {
+    margin-inline: 2px; padding-inline: 3px; font-size: 11px;
+  }
   .settings { width: calc(100% - 24px); }
   .settings-main { padding-inline: 14px; }
   .accent-list { grid-template-columns: minmax(0, 1fr); }

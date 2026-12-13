@@ -1128,7 +1128,15 @@ if (IS_WIN) {
   w.lead = "Клавиши работают в окне; Ctrl+Alt+Space — из любой программы.";
   for (const i of w.items) {
     if (i.cmd?.startsWith("~/Library/Application Support/kb-desktop/")) i.cmd = i.cmd.replace("~/Library/Application Support/kb-desktop/", "%APPDATA%\\kb-desktop\\"); // appdir.Dir
-    if (i.k?.includes("⌥Space")) { i.k = ["Ctrl+Alt+Space"]; i.d = "открыть или спрятать окно из любой программы; окно живет в трее у часов"; } // у строки с путем конфига вместо k — cmd
+    if (i.k?.includes("⌥Space")) i.d = "открыть или спрятать окно из любой программы; окно живет в трее у часов";
+  }
+  // Переводим именно клавиши до поиска по справке. Пояснения о других ОС сохраняем.
+  const helpKeys = (s) => s.replace(/⌥\s*space\b/gi, "Ctrl+Alt+Space").replace(/[⌘⌥⇧]\s?/g, winKeys);
+  for (const section of HELP) {
+    for (const item of section.items) {
+      if (item.k) item.k = item.k.map(helpKeys);
+      item.d = helpKeys(item.d);
+    }
   }
 }
 
@@ -3235,11 +3243,14 @@ function renderAccentList() {
     const text = (title + " " + detail).toLowerCase().replace(/ё/g, "е");
     return words.every((word) => text.includes(word));
   });
-  $("#accent-list").innerHTML = matches.map(([id, t, w]) => {
+  const list = $("#accent-list");
+  const focus = list.contains(document.activeElement) ? document.activeElement.dataset.accent : null;
+  list.innerHTML = matches.map(([id, t, w]) => {
     const on = !off.includes(id);
     return `<li><span class="t">${esc(t)}</span><span class="w">${esc(w)}</span>
       <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(t)}" data-accent="${id}" ${editable ? "" : "disabled"}></button></li>`;
   }).join("");
+  if (focus) list.querySelector(`[data-accent="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   $("#accent-filter-status").textContent = words.length
     ? matches.length ? `Найдено ${matches.length} из ${ACCENTS.length}` : "Акцент по этому запросу не найден."
     : "";
