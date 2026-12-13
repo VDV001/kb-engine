@@ -734,6 +734,11 @@ function show(follow) {
   const pairForm = $("pair-form"), pairSlot = $(paired ? "pair-active-slot" : "pair-start-slot");
   if (pairForm.parentElement !== pairSlot) pairSlot.append(pairForm);
   if (!paired) return;
+  // A chat can disappear locally or in a message from the computer.
+  if (ui.attach && !st.chats[ui.attach.chat]) ui.attach = null;
+  if (ui.memEdit && !Object.values(st.chats).some(c => c.remember?.some(f => f.id === ui.memEdit))) {
+    Object.assign(ui, { memEdit: "", memDraft: null });
+  }
   const chat = ui.view === "chat" ? st.chats[ui.chat] : null;
   if (ui.view === "chat" && !chat) ui.view = "";
   // Телефон — один экран: список или содержимое; планшет — оба (style.css).

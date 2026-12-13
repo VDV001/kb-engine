@@ -161,7 +161,7 @@ body[data-view="desk"] #title { white-space: normal; line-height: 1.25; text-wra
 
 /* кнопка темы: значок как в шапке окна на Маке; на планшете — одна, в левой шапке */
 .theme { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: -4px; border: 0; background: none; color: var(--z-ink-2); cursor: pointer; }
-@media (min-width: 900px) { .main .theme { display: none; } }
+@media (min-width: 900px) { .main [data-theme-btn] { display: none; } }
 .top-tools { display: flex; flex: none; }
 .top-tools .theme { width: 44px; height: 44px; margin: 0; padding: 0; color: var(--z-muted); }
 :is(.top-tools .theme, .main [data-theme-btn]) svg { width: 16px; height: 16px; stroke-linecap: butt; }
