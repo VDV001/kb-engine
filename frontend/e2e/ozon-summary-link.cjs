@@ -118,7 +118,18 @@ async function scenario(browser, width) {
     await dialog.getByRole('button', { name: 'Передать в DVK' }).click();
     await expect(dialog).toBeHidden();
     await page.evaluate(qr => { location.hash = qr; }, 'pair=fixture-reissued.' + phoneKey);
-    await expect(page.getByText('Телефон привязан. Задачи выполнит компьютер с открытым окном DVK.')).toBeVisible();
+    // The phone no longer shows a success toast. Wait for the new pairing to persist.
+    await expect.poll(() => page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open('dvk-phone', 1);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const read = db.transaction('kv').objectStore('kv').get('state');
+        read.onsuccess = () => resolve(read.result?.pair?.token === 'fixture-reissued');
+        read.onerror = () => reject(read.error);
+        db.close();
+      };
+    }))).toBe(true);
     const afterRebind = page.waitForResponse(r => new URL(r.url()).pathname === '/api/mail' &&
       r.request().headers()['x-kb-token'] === 'fixture-reissued');
     await page.evaluate(() => {
