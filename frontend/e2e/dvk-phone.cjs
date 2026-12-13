@@ -721,6 +721,14 @@ async function scenario(browser, width, wire) {
     await page.evaluate(() => localStorage.setItem('test-no-worker', 'yes'));
     await page.reload();
     await expect(page.locator('#new-chat')).toBeVisible();
+    // Deleting a chat must discard its unsent attachment as well.
+    await page.locator('#new-chat').click();
+    await page.locator('#file').setInputFiles({ name: 'removed.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+    await expect(page.locator('#att')).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#chat-delete').click();
+    await expect(page.locator('#new-chat')).toBeVisible();
+    await expect.poll(async () => (await readPhoneStore('state')).outbox.length).toBe(0);
     // Background install never reloads an active conversation.
     await page.locator('#new-chat').click();
     const draft = page.locator('#q');
@@ -739,12 +747,6 @@ async function scenario(browser, width, wire) {
     if (width === 390) await page.setViewportSize({ width: 320, height: 640 });
     assert.equal(await banner.evaluate(b => b.scrollWidth - b.clientWidth), 0);
     if (screenshots) await page.screenshot({ path: join(screenshots, `update-ready-${width}.png`) });
-    await page.locator('#file').setInputFiles({ name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('sample') });
-    await now.click();
-    await expect(page.locator('#att')).toBeVisible();
-    await expect(page.locator('#note')).toContainText('файл');
-    assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
-    await page.locator('#att').click();
     // Another tab has replaced the pairing. A skipped write must not count as saved.
     const changeStoredPair = pairToken => editPhoneState({ pairToken });
     await changeStoredPair('synthetic-reissued');
@@ -754,6 +756,12 @@ async function scenario(browser, width, wire) {
     await expect(draft).toHaveValue('Текст из прежней привязки');
     assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
     await changeStoredPair(allowedPhoneToken);
+    await page.locator('#file').setInputFiles({ name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('sample') });
+    await now.click();
+    await expect(page.locator('#att')).toBeVisible();
+    await expect(page.locator('#note')).toContainText('файл');
+    assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
+    await page.locator('#att').click();
     // Fail a draft write, then verify the user can retry without losing the text.
     await page.evaluate(() => {
       const put = IDBObjectStore.prototype.put;
