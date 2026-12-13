@@ -9,13 +9,16 @@ const out = process.env.DVK_E2E_OUTPUT;
 if (out) mkdirSync(out, { recursive: true });
 
 (async () => {
-  for (const width of [320, 390, 1280]) {
+  for (const [width, win] of [[320, false], [390, false], [1280, false], [860, true]]) {
     const browser = await chromium.launch({
       executablePath: process.env.DVK_CHROMIUM_BIN,
       args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
     });
     try {
-      const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
+      const page = await browser.newPage({
+        viewport: { width, height: 900 }, reducedMotion: 'reduce',
+        ...(win ? { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' } : {}),
+      });
       const errors = [];
       page.on('pageerror', e => errors.push(e.stack || e.message));
       await page.addInitScript(() => {
@@ -73,9 +76,17 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(size).toBeFocused();
       await size.selectOption('large');
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fixture.accents'))?.look?.['help-text-size'])).toBe('large');
-      await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await page.locator('#close-settings').click();
       await expect(results.getByRole('button', { name: 'Настроить текст справки' })).toBeFocused();
       await expect.poll(() => results.locator('.d').first().evaluate(el => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThan(initialSize);
+      await query.fill('горячие клавиши');
+      await expect(results).toContainText(win ? 'Ctrl+Alt+Space' : '⌥Space');
+      await expect(results).toContainText(win ? 'Ctrl+,' : '⌘,');
+      if (win) {
+        await query.fill('Ctrl+Alt+Space');
+        await expect(results.getByRole('heading', { name: 'Окно DVK', exact: true })).toBeVisible();
+        await expect(results).toContainText('в трее');
+      }
       await query.fill('первый документ');
       await expect(results.getByRole('heading', { name: 'Первый документ' })).toBeVisible();
       await expect.poll(() => results.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
@@ -96,6 +107,11 @@ if (out) mkdirSync(out, { recursive: true });
         ['iphone уведомления', 'Телефон', 'iOS 16.4'],
         ['оформление телефона', 'Телефон', 'Выбор сохраняется в этом браузере'],
         ['привязать телефон windows', 'Телефон', 'Диспетчере учётных данных'],
+        ['проверить обновления', 'Окно DVK', 'Версия актуальна'],
+        ['окно не перезапустилось', 'Окно DVK', 'папки «Программы»'],
+        ['как поменять цвета', 'Окно DVK', 'Найти акцент'],
+        ['горячие клавиши', 'Окно DVK', win ? 'Ctrl+Alt+Space' : '⌥Space'],
+        ['проверить обновления dvk home', 'Телефон', 'Когда загрузка завершится'],
       ]) {
         await query.fill(search);
         const section = results.locator('.hp-sec').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
@@ -163,7 +179,7 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(navigation).toHaveValue('auto');
       await navigation.selectOption('compact');
       await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('fixture.accents'))?.look?.['help-navigation'])).toBe('compact');
-      await page.getByRole('button', { name: 'Закрыть', exact: true }).click();
+      await page.locator('#close-settings').click();
       await expect(topic).toBeVisible();
       await expect(sidebar).toBeHidden();
       await commands.click();
@@ -212,6 +228,28 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(guide).toBeHidden();
       await expect(telegramHelp).toBeFocused();
       if (out) await page.screenshot({ path: join(out, `help-views-${width}.png`) });
+      await page.keyboard.press(win ? 'Control+Comma' : 'Meta+Comma');
+      await expect(page.locator('#settings')).toHaveClass(/open/);
+      await page.locator('#settings [data-go=look]').click();
+      const accentList = page.locator('#accent-list');
+      const filter = page.getByRole('searchbox', { name: 'Найти акцент' });
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(40);
+      if (width <= 520) await expect(accentList).toHaveCSS('grid-template-columns', /^[\d.]+px$/);
+      await filter.fill('справка');
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(0);
+      await expect.poll(() => accentList.locator('li').count()).toBeLessThan(40);
+      await expect(filter).toBeFocused();
+      const accent = accentList.getByRole('switch').first();
+      const checked = await accent.getAttribute('aria-checked');
+      await accent.focus();
+      await page.keyboard.press('Space');
+      await expect(accent).toHaveAttribute('aria-checked', checked === 'true' ? 'false' : 'true');
+      await expect(accent).toBeFocused();
+      await filter.fill('нет такого акцента');
+      await expect(accentList.locator('li')).toHaveCount(0);
+      await expect(page.getByText('Акцент по этому запросу не найден.')).toBeVisible();
+      await filter.fill('');
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(40);
       if (errors.length) throw new Error(errors.join('\n'));
       console.log(`${width}px: first steps, keyboard, commands, retained query and restored preference — OK`);
     } finally {
