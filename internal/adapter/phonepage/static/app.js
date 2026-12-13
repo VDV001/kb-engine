@@ -145,7 +145,7 @@ $("pair-choice-copy").addEventListener("click", async () => {
   const status = $("pair-choice-status");
   try {
     await navigator.clipboard.writeText(location.origin + location.pathname + choice.match[0]);
-    if (offeredPair === choice) status.textContent = "Ссылка скопирована. Откройте DVK с экрана «Домой» и нажмите «Вставить ссылку». Если DVK уже подключён, сначала откройте «Компьютер» → «Обновить привязку».";
+    if (offeredPair === choice) status.textContent = "Ссылка скопирована. Откройте DVK с экрана «Домой» и нажмите «Вставить ссылку». Если DVK уже подключён, сначала откройте «Связь и уведомления» → «Обновить привязку».";
   } catch {
     if (offeredPair === choice) status.textContent = "Не удалось скопировать. Используйте кнопку копирования рядом с QR в окне DVK.";
   }
@@ -305,12 +305,27 @@ async function boot() {
 const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 const phoneWorkers = navigator.serviceWorker;
-const swRegistration = phoneWorkers
-  ? phoneWorkers.register("sw.js", { updateViaCache: "none" })
-    .catch(() => phoneWorkers.getRegistration())
-    .catch(() => null)
-  : null;
-const swReady = swRegistration?.then((registration) => registration ? phoneWorkers.ready : null);
+let registrationRequest;
+function registerPhoneWorker() {
+  if (!phoneWorkers) return Promise.resolve(null);
+  if (!registrationRequest) {
+    registrationRequest = phoneWorkers.register("sw.js", { updateViaCache: "none" })
+      .catch(() => phoneWorkers.getRegistration())
+      .catch(() => null)
+      .then(registration => {
+        if (!registration) {
+          registrationRequest = null; // retry after an offline first launch
+          return null;
+        }
+        updateRegistration = registration;
+        registration.addEventListener("updatefound", () => watchPhoneInstaller(registration));
+        watchPhoneInstaller(registration);
+        showPhoneUpdate();
+        return registration;
+      });
+  }
+  return registrationRequest;
+}
 let pushKey = null; // открытый ключ VAPID сервера; "" — на сервере push выключен
 let pushStatusRequest = 0;
 let pushActionPending = false;
@@ -329,12 +344,19 @@ let checkingPhoneUpdate = false;
 let applyingPhoneUpdate = false;
 let reloadingPhoneUpdate = false;
 let applyUpdateTimer;
+const updateNotice = $("update-notice");
+let dismissedUpdate;
+const UPDATE_INTERVAL_MS = 5 * 60_000;
 
 const phoneWorkerChanged = () => !!pageWorker && !!phoneWorkers.controller && phoneWorkers.controller !== pageWorker;
 const phoneUpdateAvailable = () => !!updateRegistration?.waiting || phoneWorkerChanged();
 
 function showPhoneUpdate() {
   const available = phoneUpdateAvailable();
+  const candidate = updateRegistration?.waiting || phoneWorkers?.controller;
+  updateNotice.hidden = !available || candidate === dismissedUpdate;
+  $("update-caption").textContent = applyingPhoneUpdate ? "Обновляем…" : "Обновление готово";
+  $("update-now").disabled = $("update-later").disabled = applyingPhoneUpdate;
   phoneUpdateCheck.disabled = checkingPhoneUpdate || applyingPhoneUpdate || !phoneWorkers;
   phoneUpdateApply.hidden = !available && !applyingPhoneUpdate;
   phoneUpdateApply.disabled = checkingPhoneUpdate || applyingPhoneUpdate;
@@ -353,82 +375,135 @@ function watchPhoneInstaller(registration) {
   });
 }
 
-swRegistration?.then((registration) => {
-  updateRegistration = registration;
-  if (!registration) return;
-  registration.addEventListener?.("updatefound", () => watchPhoneInstaller(registration));
-  watchPhoneInstaller(registration);
-  showPhoneUpdate();
-});
+registerPhoneWorker();
 
 phoneWorkers?.addEventListener?.("controllerchange", () => {
   if (reloadingPhoneUpdate) {
-    clearTimeout(applyUpdateTimer);
-    location.reload();
+    finishPhoneUpdate();
   } else {
     pageWorker ||= phoneWorkers.controller;
     showPhoneUpdate();
   }
 });
 
-phoneUpdateCheck.addEventListener("click", async () => {
+async function checkPhoneUpdate(manual = false) {
+  if (!phoneWorkers || checkingPhoneUpdate || applyingPhoneUpdate) return;
+  if (phoneUpdateAvailable()) {
+    if (manual) showPhoneUpdate();
+    return;
+  }
+  if (updateRegistration?.installing) {
+    if (manual) phoneUpdateResult.textContent = "Скачиваем обновление…";
+    return;
+  }
   checkingPhoneUpdate = true;
   showPhoneUpdate();
-  phoneUpdateResult.textContent = "Проверяем…";
+  if (manual) phoneUpdateResult.textContent = "Проверяем…";
   let timeout;
   try {
     const check = async () => {
-      const registration = await swRegistration;
+      const registration = await registerPhoneWorker();
       if (!registration) throw new Error();
       await registration.update();
     };
     await Promise.race([check(), new Promise((_, reject) => {
       timeout = setTimeout(reject, PHONE_REQUEST_TIMEOUT_MS);
     })]);
-    if (!showPhoneUpdate()) phoneUpdateResult.textContent = updateRegistration?.installing
+    if (!showPhoneUpdate() && manual) phoneUpdateResult.textContent = updateRegistration?.installing
       ? "Скачиваем обновление…" : "Установлена актуальная версия.";
   } catch {
-    if (!phoneUpdateAvailable()) phoneUpdateResult.textContent = "Не удалось проверить обновления. Проверьте интернет и попробуйте снова.";
+    if (manual && !phoneUpdateAvailable()) phoneUpdateResult.textContent = "Не удалось проверить обновления. Проверьте интернет и попробуйте снова.";
   } finally {
     clearTimeout(timeout);
     checkingPhoneUpdate = false;
     showPhoneUpdate();
   }
+}
+
+phoneUpdateCheck.addEventListener("click", () => checkPhoneUpdate(true));
+// Registration already checks on initial navigation. Restart one timer on resume.
+function checkWhileActive() {
+  if (!document.hidden && navigator.onLine) checkPhoneUpdate();
+}
+if (phoneWorkers) {
+  let timer;
+  function scheduleCheck() {
+    clearTimeout(timer);
+    if (document.hidden) return;
+    timer = setTimeout(() => { checkWhileActive(); scheduleCheck(); }, UPDATE_INTERVAL_MS);
+  }
+  scheduleCheck();
+  document.addEventListener("visibilitychange", () => { scheduleCheck(); checkWhileActive(); });
+  addEventListener("online", checkWhileActive);
+}
+
+$("update-later").addEventListener("click", () => {
+  dismissedUpdate = updateRegistration?.waiting || phoneWorkers.controller;
+  showPhoneUpdate();
 });
 
-phoneUpdateApply.addEventListener("click", async () => {
+function updateBlocker() {
+  if (rec || finishingVoice) return "Дождитесь завершения записи.";
+  if (ui.attach) return "Сначала отправьте или уберите файл.";
+  if ($("send").disabled || st?.outbox?.some(item => item.upload || (navigator.onLine && !item.drop))) return "Дождитесь окончания отправки.";
+  if (ui.memEdit) return "Завершите редактирование заметки.";
+  return "";
+}
+
+function stopPhoneUpdate(message) {
+  clearTimeout(applyUpdateTimer);
+  applyingPhoneUpdate = reloadingPhoneUpdate = false;
+  $("shell").inert = false;
+  showPhoneUpdate();
+  phoneUpdateResult.textContent = message;
+  if (!appearanceDialog.open) note(message, false);
+}
+
+let savedDraftRevision;
+function finishPhoneUpdate() {
+  clearTimeout(applyUpdateTimer);
+  const blocked = updateBlocker();
+  if (blocked) return stopPhoneUpdate(blocked);
+  if (draftRevision !== savedDraftRevision || draftWriteFailures.size) {
+    return stopPhoneUpdate("Черновик изменился. Проверьте текст и повторите обновление.");
+  }
+  location.reload();
+}
+
+async function applyPhoneUpdate() {
   if (applyingPhoneUpdate || !phoneUpdateAvailable()) return;
+  const blocked = updateBlocker();
+  if (blocked) return stopPhoneUpdate(blocked);
   applyingPhoneUpdate = true;
+  $("shell").inert = true;
   showPhoneUpdate();
   phoneUpdateResult.textContent = "Обновляем…";
+  // Every input is queued already. Rewriting here can overwrite another tab’s newer draft.
+  savedDraftRevision = draftRevision;
   let draftTimer;
   const draftSaved = await Promise.race([draftWrites.then(() => draftWriteFailures.size === 0), new Promise((resolve) => {
     draftTimer = setTimeout(() => resolve(false), PHONE_REQUEST_TIMEOUT_MS);
   })]);
   clearTimeout(draftTimer);
-  if (!draftSaved) {
-    applyingPhoneUpdate = false;
-    showPhoneUpdate();
-    phoneUpdateResult.textContent = "Черновик не сохранён. Вернитесь в чат, проверьте текст и попробуйте снова.";
-    return;
+  if (!draftSaved || draftRevision !== savedDraftRevision) {
+    return stopPhoneUpdate("Черновик не сохранён. Скопируйте текст перед перезапуском или исправьте его и повторите попытку.");
   }
+  if (phoneWorkerChanged() && !updateRegistration?.waiting) return finishPhoneUpdate();
   reloadingPhoneUpdate = true;
-  if (phoneWorkerChanged() && !updateRegistration?.waiting) {
-    location.reload();
-    return;
-  }
-  applyUpdateTimer = setTimeout(() => {
-    applyingPhoneUpdate = reloadingPhoneUpdate = false;
-    showPhoneUpdate();
-    phoneUpdateResult.textContent = "Не удалось применить обновление. Попробуйте снова.";
-  }, PHONE_REQUEST_TIMEOUT_MS);
-  updateRegistration?.waiting?.postMessage("dvk-apply-update");
-});
+  const failed = () => stopPhoneUpdate("Не удалось применить обновление. Попробуйте снова.");
+  applyUpdateTimer = setTimeout(failed, PHONE_REQUEST_TIMEOUT_MS);
+  try {
+    updateRegistration.waiting.postMessage("dvk-apply-update");
+  } catch { failed(); }
+}
+phoneUpdateApply.addEventListener("click", applyPhoneUpdate);
+$("update-now").addEventListener("click", applyPhoneUpdate);
 showPhoneUpdate();
 if (!phoneWorkers) phoneUpdateResult.textContent = "Проверка обновлений недоступна в этом браузере.";
 
 async function readyPushWorker() {
-  if (!swReady) return null;
+  if (!phoneWorkers) return null;
+  const swReady = registerPhoneWorker().then(registration => registration ? phoneWorkers.ready : null);
   let timeout;
   const deadline = new Promise((resolve) => { timeout = setTimeout(() => resolve(null), 5000); });
   try { return await Promise.race([swReady, deadline]); }
@@ -495,7 +570,7 @@ async function pushSync() {
   try {
     const key = await serverPushKey(), serverOn = key !== "";
     const appMode = standalone();
-    const canStart = serverOn && (!isIOS || appMode) && "Notification" in window && swReady;
+    const canStart = serverOn && (!isIOS || appMode) && "Notification" in window && phoneWorkers;
     const reg = canStart ? await readyPushWorker() : null;
     const supported = !!reg?.pushManager && "Notification" in window;
     let sub = supported && reg.active ? await reg.pushManager.getSubscription() : null;
@@ -517,7 +592,9 @@ async function pushSync() {
   } catch {
     view = { status: "Статус недоступен", text: "Проверьте связь с kb-сервером и обновите статус." };
   }
-  if (current()) paintPushView(view);
+  if (!current()) return;
+  paintPushView(view);
+  return view;
 }
 
 function paintPushView(view) {
@@ -602,14 +679,23 @@ $("push-btn").addEventListener("click", async () => {
 });
 
 $("push-refresh").addEventListener("click", async () => {
-  ++pushTestRequest;
-  $("push-test").disabled = false;
+  const request = ++pushTestRequest;
   const btn = $("push-refresh");
   btn.disabled = true;
-  pushResult("");
+  $("push-test").disabled = false;
+  pushResult("Проверяем уведомления…");
   pushKey = null;
-  try { await pushSync(); }
-  finally { if (!pushActionPending) btn.disabled = false; }
+  try {
+    const view = await pushSync();
+    if (request !== pushTestRequest) return;
+    if (!view) return pushResult("");
+    const time = new Date().toLocaleTimeString("ru-RU");
+    if (view.action === "off") pushResult("Подписка подтверждена · " + time);
+    else if (view.action === "on") pushResult("Уведомления выключены · " + time);
+    else pushResult(view.status + " · " + time, true);
+  } finally {
+    if (!pushActionPending) btn.disabled = false;
+  }
 });
 
 $("push-test").addEventListener("click", async () => {
@@ -648,10 +734,17 @@ function show(follow) {
   const pairForm = $("pair-form"), pairSlot = $(paired ? "pair-active-slot" : "pair-start-slot");
   if (pairForm.parentElement !== pairSlot) pairSlot.append(pairForm);
   if (!paired) return;
+  // A chat can disappear locally or in a message from the computer.
+  if (ui.attach && !st.chats[ui.attach.chat]) ui.attach = null;
+  if (ui.memEdit && !Object.values(st.chats).some(c => c.remember?.some(f => f.id === ui.memEdit))) {
+    Object.assign(ui, { memEdit: "", memDraft: null });
+  }
   const chat = ui.view === "chat" ? st.chats[ui.chat] : null;
   if (ui.view === "chat" && !chat) ui.view = "";
   // Телефон — один экран: список или содержимое; планшет — оба (style.css).
   $("shell").dataset.screen = ui.view ? "main" : "side";
+  const pane = $(ui.view && !wide.matches ? "main" : "side");
+  if (updateNotice.parentElement !== pane) pane.querySelector(".top").after(updateNotice);
   document.body.dataset.view = ui.view; // плашка ошибки над полем ввода чата (style.css)
   $("list-pane").hidden = ui.tab !== "list";
   $("search-pane").hidden = ui.tab !== "search";
@@ -665,7 +758,7 @@ function show(follow) {
   if (ui.tab === "list") paintList(); else paintSearch();
   if (ui.view === "chat") { $("chat").hidden = false; $("title").textContent = chat.title; paintChat(chat, follow); }
   if (ui.view === "doc") { $("doc").hidden = false; paintDoc(); }
-  if (ui.view === "desk") { $("desk-view").hidden = false; $("title").textContent = "Компьютер"; }
+  if (ui.view === "desk") { $("desk-view").hidden = false; $("title").textContent = "Связь и уведомления"; }
 }
 
 function row(cls, parts) {
@@ -997,7 +1090,7 @@ function paintDesk() {
   for (const pc of [$("desk"), $("desk-main")]) {
     pc.className = "pc" + (offline || since ? " off" : connected ? " on" : "");
     pc.textContent = offline ? "нет сети" : since ? "спит с " + hhmm(since) : connected ? "на связи" : last ? "ответ в " + when(last) : "компьютер";
-    pc.setAttribute("aria-label", offline ? "Компьютер: телефон без сети" : "Компьютер");
+    pc.setAttribute("aria-label", offline ? "Связь и уведомления, телефон без сети" : "Связь и уведомления");
   }
   $("desk-main").hidden = ui.view === "desk";
   $("kv-link").textContent = offline ? "телефон без сети" : since ? "не отвечает с " + hhmm(since) : last ? "последний ответ " + when(last, true) : "ответов еще не было";
@@ -1287,7 +1380,9 @@ function saveDraft() {
   draftWrites = draftWrites.then(async () => {
     const sealed = value ? await sealFile(state.pair, enc.encode(value)) : null;
     await locked(async () => {
-      if (st !== state || !currentPair(state, await load("state"))) return;
+      if (!currentPair(state, st) || !currentPair(state, await load("state"))) {
+        throw new Error("Привязка изменилась. Скопируйте текст перед перезапуском.");
+      }
       if (sealed) await save(key, sealed);
       else await kv("readwrite", (s) => s.delete(key));
       draftWriteFailures.delete(key);
@@ -1423,6 +1518,7 @@ $("check-link").addEventListener("click", async () => {
 const QUIET_MS = 1500; // вопрос голосом кончается тишиной
 const QUIET_LEVEL = 0.012; // как у kb-listen на Маке
 const SAY_FRESH_MS = 60_000; // ответ старше минуты вслух не читается: человек мог уйти к людям
+let finishingVoice = 0;
 let rec = null; // идущая запись: { mode, stop }; ставится до разрешения микрофона (ревью #660)
 
 const hexOf = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -1449,15 +1545,18 @@ async function startVoice(mode) {
     src?.disconnect();
     stream?.getTracks().forEach((t) => t.stop());
     const rate = ac.sampleRate;
-    await ac.close().catch(() => {});
-    show();
-    if (!send) return;
-    if (!spoke) { note("Не слышно речи: запись не ушла.", false); return; }
-    const all = new Float32Array(chunks.reduce((n, a) => n + a.length, 0));
-    let at = 0;
-    for (const a of chunks) { all.set(a, at); at += a.length; }
-    try { await sendVoice(chat, mode, wavOf(all, rate)); } catch (err) { note("Запись не сохранилась на телефоне: " + err.message); }
-    show();
+    finishingVoice++;
+    try {
+      await ac.close().catch(() => {});
+      show();
+      if (!send) return;
+      if (!spoke) { note("Не слышно речи: запись не ушла.", false); return; }
+      const all = new Float32Array(chunks.reduce((n, a) => n + a.length, 0));
+      let at = 0;
+      for (const a of chunks) { all.set(a, at); at += a.length; }
+      try { await sendVoice(chat, mode, wavOf(all, rate)); } catch (err) { note("Запись не сохранилась на телефоне: " + err.message); }
+      show();
+    } finally { finishingVoice--; }
   };
   const away = () => { if (document.hidden) stop(false); }; // ушел со страницы — микрофон закрывается, запись не уходит
   rec = { mode, stop };

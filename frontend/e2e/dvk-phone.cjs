@@ -44,11 +44,18 @@ async function scenario(browser, width, wire) {
         },
       } });
       const workerContainer = Object.assign(new EventTarget(), {
-        async register() { return registration; },
+        async register() {
+          if (localStorage.getItem('test-no-worker')) throw new Error('offline at launch');
+          return registration;
+        },
+        async getRegistration() { return undefined; },
         ready: stuckWorker ? new Promise(() => {}) : Promise.resolve(registration),
         controller: {},
       });
+      window.updateChecks = 0;
       registration.update = async () => {
+        window.updateChecks++;
+        if (window.testUpdate === "pending") await new Promise(resolve => { window.releaseCheck = resolve; });
         if (window.testUpdate === "offline") throw new Error("offline");
         if (window.testUpdate !== "available") return registration;
         const installer = new EventTarget();
@@ -399,7 +406,7 @@ async function scenario(browser, width, wire) {
     await page.locator(width < 900 ? '#desk-main' : '#desk').click();
     const desk = page.locator('#desk-view');
     await expect(desk.locator('.card').first()).toHaveCSS('background-image', 'none');
-    await expect(desk.locator('.desk-status')).toHaveCSS('border-top-style', 'solid');
+    await expect(desk.getByText('Привязан', { exact: true })).toHaveCSS('border-top-style', 'solid');
     if (screenshots) await desk.screenshot({ path: join(screenshots, `phone-desk-default-${width}.png`) });
     await expect(desk.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(0);
     if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
@@ -457,6 +464,7 @@ async function scenario(browser, width, wire) {
     await page.evaluate(() => { navigator.standalone = true; });
     await push.getByRole('button', { name: 'Обновить статус' }).click();
     await expect(pushStatus).toHaveText('Выключены');
+    await expect(push.getByRole('status')).toContainText('Уведомления выключены');
     deferPush = true;
     const enable = push.getByRole('button', { name: 'Включить уведомления' });
     await enable.click();
@@ -473,7 +481,33 @@ async function scenario(browser, width, wire) {
     await expect(pushStatus).toHaveText('Включены');
     await expect(push.getByRole('status')).toContainText('Уведомления включены');
     assert.equal(pushWrites, 1);
+    deferPush = true;
+    const refresh = push.locator('#push-refresh');
+    await refresh.click();
+    await expect(refresh).toBeDisabled();
+    await expect(push.getByRole('status')).toContainText('Проверяем');
+    await expect.poll(() => pushWrites).toBe(2);
+    deferPush = false;
+    finishPush();
+    await expect(refresh).toBeEnabled();
+    await expect(push.getByRole('status')).toContainText('Подписка подтверждена');
+    assert.equal(pushTests, 0);
     assert.equal(await push.evaluate(node => node.scrollWidth - node.clientWidth), 0);
+    const pairedBadge = desk.getByText('Привязан', { exact: true });
+    for (const w of width === 390 ? [320, 393, 390] : [width]) {
+      await page.setViewportSize({ width: w, height: 860 });
+      await expect(page.locator('#title')).toHaveText('Связь и уведомления');
+      await expect(desk.getByRole('heading', { name: 'Компьютер' })).toBeVisible();
+      assert.equal(await page.locator('#title').evaluate(node => node.scrollWidth - node.clientWidth), 0);
+      const pairBox = await pairedBadge.boundingBox(), pushBox = await pushStatus.boundingBox();
+      assert.equal(pairBox.x + pairBox.width, pushBox.x + pushBox.width, 'align status badges on the right');
+      assert.equal(pairBox.height, pushBox.height);
+      assert.equal(await desk.evaluate(node => node.scrollWidth - node.clientWidth), 0);
+      if (screenshots && w === 393) {
+        await desk.evaluate(node => { node.scrollTop = 0; });
+        await page.screenshot({ path: join(screenshots, 'desk-393.png') });
+      }
+    }
     if (screenshots) await push.screenshot({ path: join(screenshots, `phone-notifications-${width}.png`) });
     await push.getByRole('button', { name: 'Отправить тест' }).click();
     await expect(push.getByRole('status')).toContainText('«Тест уведомлений»');
@@ -483,7 +517,7 @@ async function scenario(browser, width, wire) {
     await expect.poll(() => pushTests).toBe(2);
     deferPush = true;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
-    await expect.poll(() => pushWrites).toBe(2);
+    await expect.poll(() => pushWrites).toBe(3);
     await push.getByRole('button', { name: 'Выключить', exact: true }).click();
     await expect(pushStatus).toHaveText('Отключаем…');
     assert.equal(pushDeletes, 0);
@@ -548,7 +582,7 @@ async function scenario(browser, width, wire) {
     await submitPairLink.click();
     await expect(page.locator('#pair-form-status')).toContainText('другого kb-сервера');
     await expect(pairing).toBeVisible();
-    const addOutboxItem = (item) => page.evaluate(item => new Promise((resolve, reject) => {
+    const editPhoneState = patch => page.evaluate(({ item, pairToken }) => new Promise((resolve, reject) => {
       const open = indexedDB.open('dvk-phone', 1);
       open.onerror = () => reject(open.error);
       open.onsuccess = () => {
@@ -556,12 +590,14 @@ async function scenario(browser, width, wire) {
         const value = store.get('state');
         value.onsuccess = () => {
           const state = value.result;
-          state.outbox.push(item);
+          if (item) state.outbox.push(item);
+          if (pairToken) state.pair.token = pairToken;
           store.put(state, 'state');
         };
         tx.oncomplete = () => { db.close(); resolve(); };
       };
-    }), item);
+    }), patch);
+    const addOutboxItem = item => editPhoneState({ item });
     await addOutboxItem({ chat: 'pending', counter: '1', sealed: 'pending', drop: true });
     const previousPair = await readPhoneStore('state');
     assert.ok(previousPair.outbox.some(item => item.chat === 'pending'));
@@ -612,6 +648,30 @@ async function scenario(browser, width, wire) {
     await page.clock.runFor(6_000);
     await expect(pushStatus).toHaveText('Уведомления не готовы');
     await expect(refreshPush).toBeEnabled();
+    const checks = () => page.evaluate(() => window.updateChecks);
+    const visibility = hidden => page.evaluate(value => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value });
+      document.dispatchEvent(new Event('visibilitychange'));
+    }, hidden);
+    const online = () => page.evaluate(() => window.dispatchEvent(new Event('online')));
+    const before = await checks();
+    await visibility(true);
+    await online();
+    await page.clock.fastForward(301_000);
+    assert.equal(await checks(), before);
+    await visibility(false);
+    await expect.poll(checks).toBe(before + 1);
+    await page.clock.fastForward(300_000);
+    await expect.poll(checks).toBe(before + 2);
+    await page.evaluate(() => { window.testUpdate = 'pending'; });
+    await online();
+    await online();
+    await expect.poll(checks).toBe(before + 3);
+    await page.evaluate(() => { window.testUpdate = ''; window.releaseCheck(); });
+    await page.evaluate(() => localStorage.setItem('test-offline', 'yes'));
+    await page.clock.fastForward(300_000);
+    assert.equal(await checks(), before + 3);
+    await page.evaluate(() => localStorage.removeItem('test-offline'));
     if (width < 900) await page.getByRole('button', { name: 'Назад', exact: true }).click();
     await openAppearance();
     await appearance.getByRole('button', { name: 'Обновления', exact: true }).click();
@@ -624,7 +684,13 @@ async function scenario(browser, width, wire) {
     } else {
       await expect(appearance.locator('.phone-settings-layout')).toHaveCSS('display', 'grid');
     }
+    await expect(appearance.locator('#phone-release')).toHaveText(/^v[0-9]+[.][0-9]+[.][0-9]+$/);
+    const details = appearance.getByText('Подробности', { exact: true });
+    await expect(appearance.locator('#phone-version')).toBeHidden();
+    await details.click();
+    await expect(appearance.locator('#phone-version')).toBeVisible();
     await expect(appearance.locator('#phone-version')).toHaveText('a11c0de8275f');
+    await details.click();
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-settings-${width}.png`) });
     const checkUpdate = appearance.getByRole('button', { name: 'Проверить обновления' });
     const applyUpdate = appearance.getByRole('button', { name: 'Обновить', exact: true });
@@ -652,6 +718,111 @@ async function scenario(browser, width, wire) {
     await expect(page.locator('#show-appearance')).toBeVisible();
     assert.equal(await page.evaluate(() => localStorage.getItem('test-update-applied')), 'yes');
     assert.equal((await readPhoneStore('state')).pair.token, allowedPhoneToken);
+    await page.evaluate(() => localStorage.setItem('test-no-worker', 'yes'));
+    await page.reload();
+    await expect(page.locator('#new-chat')).toBeVisible();
+    // Deleting a chat must discard its unsent attachment as well.
+    await page.locator('#new-chat').click();
+    await page.locator('#file').setInputFiles({ name: 'removed.txt', mimeType: 'text/plain', buffer: Buffer.from('test') });
+    await expect(page.locator('#att')).toBeVisible();
+    page.once('dialog', dialog => dialog.accept());
+    await page.locator('#chat-delete').click();
+    await expect(page.locator('#new-chat')).toBeVisible();
+    await expect.poll(async () => (await readPhoneStore('state')).outbox.length).toBe(0);
+    // Background install never reloads an active conversation.
+    await page.locator('#new-chat').click();
+    const draft = page.locator('#q');
+    await draft.fill('Черновик перед обновлением');
+    await page.evaluate(() => localStorage.removeItem('test-no-worker'));
+    await page.evaluate(() => { window.testUpdate = 'available'; });
+    await online();
+    const banner = page.locator('#update-notice');
+    const now = banner.getByRole('button', { name: 'Обновить сейчас' });
+    await expect.poll(() => page.evaluate(() => typeof window.finishPhoneDownload)).toBe('function');
+    await expect(banner).toBeHidden();
+    await page.evaluate(() => window.finishPhoneDownload());
+    await expect(now).toBeVisible();
+    await expect(draft).toHaveValue('Черновик перед обновлением');
+    await expect(draft).toBeFocused();
+    if (width === 390) await page.setViewportSize({ width: 320, height: 640 });
+    assert.equal(await banner.evaluate(b => b.scrollWidth - b.clientWidth), 0);
+    if (screenshots) await page.screenshot({ path: join(screenshots, `update-ready-${width}.png`) });
+    // Another tab has replaced the pairing. A skipped write must not count as saved.
+    const changeStoredPair = pairToken => editPhoneState({ pairToken });
+    await changeStoredPair('synthetic-reissued');
+    await draft.fill('Текст из прежней привязки');
+    await now.click();
+    await expect(page.locator('#note')).toContainText('Черновик не сохранён');
+    await expect(draft).toHaveValue('Текст из прежней привязки');
+    assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
+    await changeStoredPair(allowedPhoneToken);
+    await page.locator('#file').setInputFiles({ name: 'sample.txt', mimeType: 'text/plain', buffer: Buffer.from('sample') });
+    await now.click();
+    await expect(page.locator('#att')).toBeVisible();
+    await expect(page.locator('#note')).toContainText('файл');
+    assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
+    await page.locator('#att').click();
+    // Fail a draft write, then verify the user can retry without losing the text.
+    await page.evaluate(() => {
+      const put = IDBObjectStore.prototype.put;
+      IDBObjectStore.prototype.put = function (value, key) {
+        if (String(key).startsWith('draft:')) throw new Error('test storage full');
+        return put.call(this, value, key);
+      };
+      window.restoreDraftStore = () => { IDBObjectStore.prototype.put = put; };
+    });
+    await draft.fill('Изменённый черновик');
+    await expect(page.locator('#note')).toContainText('Не удалось сохранить черновик');
+    await now.click();
+    await expect(page.locator('#note')).toContainText('Черновик не сохранён');
+    await expect(draft).toHaveValue('Изменённый черновик');
+    await page.evaluate(() => window.restoreDraftStore());
+    await draft.fill('Черновик перед обновлением');
+    const firstChat = '#chat-list [data-chat]';
+    const chatId = await page.locator(firstChat).first().getAttribute('data-chat');
+    const storedDraft = async () => {
+      const bytes = await readPhoneStore('draft:' + Buffer.from(key.keyId).toString('hex') + ':' + chatId);
+      return bytes && dec.decode(await wire.openFile(key, bytes));
+    };
+    await expect.poll(storedDraft).toBe('Черновик перед обновлением');
+    if (width === 390) {
+      const other = await context.newPage();
+      await other.goto(home);
+      await other.locator(firstChat).first().click();
+      await expect(other.locator('#q')).toHaveValue('Черновик перед обновлением');
+      await other.locator('#q').fill('Новый текст из другой вкладки');
+      await expect.poll(storedDraft).toBe('Новый текст из другой вкладки');
+      await other.close();
+    }
+    // Simulate the permission prompt, without asking for a real microphone.
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'mediaDevices', { configurable: true,
+        value: { getUserMedia: () => new Promise(() => {}) } });
+      window.AudioContext = class {
+        async resume() {}
+        async close() {}
+      };
+      document.querySelector('#mic').click();
+    });
+    await now.click();
+    await expect(page.locator('#note')).toContainText('записи');
+    await page.evaluate(() => document.querySelector('#mic').click());
+    assert.equal(await page.evaluate(() => typeof window.finishPhoneActivation), 'undefined');
+    if (width === 1280) {
+      await banner.getByRole('button', { name: 'Позже' }).click();
+      await online();
+      await expect(banner).toBeHidden();
+      await page.locator('#show-appearance').click();
+      await expect(applyUpdate).toBeVisible();
+      await applyUpdate.click();
+    } else {
+      await now.click();
+    }
+    await expect.poll(() => page.evaluate(() => typeof window.finishPhoneActivation)).toBe('function');
+    await Promise.all([page.waitForEvent('load'), page.evaluate(() => window.finishPhoneActivation())]);
+    await page.locator(firstChat).first().click();
+    await expect(draft).toHaveValue(width === 390 ? 'Новый текст из другой вкладки' : 'Черновик перед обновлением');
+    await expect(banner).toBeHidden();
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: chat, connection check, push settings, denied access and in-app pairing — OK`);
   } finally {

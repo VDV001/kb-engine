@@ -127,12 +127,12 @@ button { font: inherit; color: inherit; }
 #pair-form-status { color: var(--z-bad); }
 #pair-form-status:empty, #push-text:empty, #push-result:empty { display: none; }
 .push-card { display: grid; gap: 12px; }
-.push-head, .push-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.push-head { justify-content: space-between; }
+.card-head, .push-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.card-head { justify-content: space-between; }
 #push-test { flex-basis: 100%; }
-.push-head h2 { margin: 0; font-size: 1rem; }
-.push-state { border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 2px 8px; color: var(--z-muted); font-size: 12px; }
-.push-state[data-state="on"], #push-result { color: var(--z-ok); }
+.card-head h2 { margin: 0; font-size: 1rem; }
+.card-state { margin-inline-start: auto; text-align: right; border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); padding: 2px 8px; color: var(--z-muted); font-size: 12px; }
+#push-result { color: var(--z-ok); }
 #push-result[data-error] { color: var(--z-bad); }
 #push-guide summary { min-height: 44px; align-content: center; cursor: pointer; color: var(--z-accent-hi); }
 #push-guide .steps { margin-top: 6px; }
@@ -143,21 +143,29 @@ button { font: inherit; color: inherit; }
 .shell[data-screen="main"] .side { display: none; }
 .shell[data-screen="side"] .main { display: none; }
 
+.update-notice {
+  flex: none; display: flex; align-items: center; gap: 4px; padding: 2px max(8px, env(safe-area-inset-right)) 2px max(12px, env(safe-area-inset-left));
+  font-size: 12px; line-height: 1.35; background: var(--z-accent-wash); border-bottom: 1px solid var(--z-rule);
+}
+.update-notice span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.update-notice button { min-height: 44px; padding: 0 6px; color: var(--z-ink-2); background: none; border: none; cursor: pointer; }
+#update-now { color: var(--z-accent-hi); font-weight: 700; }
 .top { position: sticky; top: 0; z-index: 2; flex: none; display: flex; align-items: center; gap: 10px;
   min-height: calc(var(--top) + env(safe-area-inset-top)); padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   background: var(--z-bg); border-bottom: 1px solid var(--z-rule); }
 .word { flex: none; margin-right: auto; font-size: 18px; font-weight: 700; letter-spacing: .02em; background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .top h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+body[data-view="desk"] #title { white-space: normal; line-height: 1.25; text-wrap: balance; }
 .back { display: inline-flex; align-items: center; gap: 2px; min-height: 44px; margin-left: -10px; padding: 0 6px; border: 0; background: none; color: var(--z-accent-hi); cursor: pointer; }
 .back svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* кнопка темы: значок как в шапке окна на Маке; на планшете — одна, в левой шапке */
 .theme { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: -4px; border: 0; background: none; color: var(--z-ink-2); cursor: pointer; }
-@media (min-width: 900px) { .main .theme { display: none; } }
+@media (min-width: 900px) { .main [data-theme-btn] { display: none; } }
 .top-tools { display: flex; flex: none; }
 .top-tools .theme { width: 44px; height: 44px; margin: 0; padding: 0; color: var(--z-muted); }
-.top-tools .theme svg { width: 16px; height: 16px; stroke-linecap: butt; }
-:root[data-phone-header-accent] .top-tools .theme svg { stroke: url(#icon-spec); }
+:is(.top-tools .theme, .main [data-theme-btn]) svg { width: 16px; height: 16px; stroke-linecap: butt; }
+:root[data-phone-header-accent] :is(.top-tools .theme, .main [data-theme-btn]) svg { stroke: url(#icon-spec); }
 .top-tools .theme:focus-visible { outline-offset: -2px; }
 .theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 
@@ -268,7 +276,7 @@ button { font: inherit; color: inherit; }
 /* документ и компьютер */
 .doc-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; color: var(--z-ink-2); }
 .card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
-/* Экран «Компьютер»: рамки и акценты используют выбранную палитру DVK. */
+/* Экран «Связь и уведомления»: рамки и акценты используют выбранную палитру DVK. */
 #desk-view {
   --desk-start: var(--z-sp4); --desk-middle: var(--z-sp5); --desk-end: var(--z-sp6);
   --desk-strength: 48%; --desk-tint: 10%;
@@ -284,23 +292,21 @@ button { font: inherit; color: inherit; }
 :root[data-phone-palette="spectrum"] #desk-view { --desk-start: var(--z-sp1); --desk-middle: var(--z-sp4); --desk-end: var(--z-sp6); }
 :root[data-phone-desk-tone="soft"] #desk-view { --desk-strength: 27%; --desk-tint: 6%; }
 :root[data-phone-desk-tone="bold"] #desk-view { --desk-strength: 76%; --desk-tint: 18%; }
-#desk-view .desk-status,
-#desk-view .push-state[data-state="on"] {
+#desk-view .card-state[data-state="on"] {
   border: 1px solid color-mix(in srgb, var(--z-ok) 62%, var(--z-rule-2));
   border-radius: var(--z-radius);
   color: var(--z-ink-2);
 }
-#desk-view .desk-status { align-self: flex-start; padding: 2px 8px; }
 :root[data-phone-desk-frame] #desk-view > .card {
   border-color: transparent;
   background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, var(--desk-edge) border-box;
 }
-:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) {
+:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .card-state) {
   border: 1px solid transparent;
   border-radius: var(--z-radius);
   background: var(--desk-wash) padding-box, var(--desk-edge) border-box;
 }
-:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .desk-status, .push-state) { color: var(--z-ink); }
+:root[data-phone-desk-accent] #desk-view :is(#check-link, #push-test, #push-btn.primary, .card-state) { color: var(--z-ink); }
 
 
 .appearance {
@@ -393,7 +399,12 @@ button { font: inherit; color: inherit; }
 .phone-updates .appearance-row { min-height: 36px; }
 .phone-updates .btn { min-height: 44px; }
 .phone-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-#phone-update-result { margin-block: 8px; }
+#phone-update-result { margin-block: 10px; }
+#phone-release { font-size: 17px; }
+.phone-updates time { color: var(--z-muted); }
+.phone-updates .phone-update-actions { margin-top: 8px; }
+.update-details { margin-top: 12px; border-top: 1px solid var(--z-rule); }
+.update-details summary { line-height: 44px; color: var(--z-ink-2); cursor: pointer; font-size: 12px; }
 
 @media (max-width: 720px) {
   .appearance {
