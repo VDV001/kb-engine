@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Changed
+
+- В шапке DVK HOME значки темы и настроек выглядят как в окне KB. Убраны фон, рамка и разделитель.
+
 ## [0.51.13] — 2026-12-13
 
 ### Fixed

@@ -202,6 +202,18 @@ async function scenario(browser, width, wire) {
     await expect(page.locator('#note')).toContainText('Ссылка привязки повреждена');
     await expect(recent).toBeVisible();
     assert.equal(pollsWithOldToken, 0);
+    const tools = page.locator('.top-tools');
+    const headerIcons = tools.locator('svg:visible');
+    for (const item of [tools, tools.locator('[data-theme-btn]'), tools.locator('#show-appearance')]) {
+      await expect(item).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expect(item).toHaveCSS('border-width', '0px');
+      await expect(item).toHaveCSS('height', '44px');
+    }
+    await expect(headerIcons).toHaveCount(2);
+    for (const icon of await headerIcons.all()) {
+      await expect(icon).toHaveCSS('width', '16px');
+      await expect(icon).toHaveCSS('stroke', /#icon-spec/);
+    }
     await page.locator('#side [data-theme-btn]').click();
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
     await recent.click();
@@ -297,7 +309,9 @@ async function scenario(browser, width, wire) {
     const density = appearance.getByLabel('Плотность');
     await headerAccent.uncheck();
     await expect(page.locator('html')).not.toHaveAttribute('data-phone-header-accent', '');
+    await expect(tools.locator('#show-appearance svg')).not.toHaveCSS('stroke', /#icon-spec/);
     await headerAccent.check();
+    await expect(tools.locator('#show-appearance svg')).toHaveCSS('stroke', /#icon-spec/);
     await density.selectOption('compact');
     await expect(page.locator('html')).toHaveAttribute('data-phone-density', 'compact');
     await marker.check();
