@@ -154,10 +154,10 @@ button { font: inherit; color: inherit; }
 /* кнопка темы: значок как в шапке окна на Маке; на планшете — одна, в левой шапке */
 .theme { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: -4px; border: 0; background: none; color: var(--z-ink-2); cursor: pointer; }
 @media (min-width: 900px) { .main .theme { display: none; } }
-.top-tools { display: flex; flex: none; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg-2); }
-.top-tools .theme { width: 44px; height: 44px; margin: 0; }
-:root[data-phone-header-accent] .top-tools .theme { color: var(--z-accent-hi); }
-.top-tools .theme + .theme { border-inline-start: 1px solid var(--z-rule); }
+.top-tools { display: flex; flex: none; }
+.top-tools .theme { width: 44px; height: 44px; margin: 0; padding: 0; color: var(--z-muted); }
+.top-tools .theme svg { width: 16px; height: 16px; stroke-linecap: butt; }
+:root[data-phone-header-accent] .top-tools .theme svg { stroke: url(#icon-spec); }
 .top-tools .theme:focus-visible { outline-offset: -2px; }
 .theme svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
 
