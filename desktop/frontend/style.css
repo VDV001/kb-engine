@@ -759,6 +759,24 @@ body:not(.no-hover) .hit:hover:not(.sel) { background: linear-gradient(90deg, va
 .accent-list .w { grid-column: 1; color: var(--z-faint); font-size: 11px; }
 .accent-list .sw { grid-column: 2; grid-row: 1 / span 2; }
 .accent-list.off-mode li { opacity: .55; }
+.accent-filter { display: grid; gap: 5px; max-width: 380px; }
+.accent-filter label { color: var(--z-ink-2); font-size: 12px; }
+.accent-filter input {
+  min-width: 0; width: 100%; padding: 7px 9px; border: 1px solid var(--z-rule-2);
+  border-radius: var(--z-radius); color: var(--z-ink); background: var(--z-bg); font: inherit;
+}
+.accent-filter-status:empty { display: none; }
+@media (max-width: 520px) {
+  .app { padding-inline: 12px; }
+  .bar .cell:not(.tabs) { padding-inline: 5px; }
+  .bar #open-settings span { display: none; }
+  .settings { width: calc(100% - 24px); }
+  .settings-main { padding-inline: 14px; }
+  .accent-list { grid-template-columns: minmax(0, 1fr); }
+  .accent-list li:nth-child(odd) { border-right: 0; }
+  .accent-list li:nth-last-child(-n+2):nth-child(odd):not(:last-child) { border-bottom: 1px solid var(--z-rule); }
+}
+
 
 /* Модуль окна (#435): витрина во фрейме на месте ветки, поиска и выдачи. */
 .app.module-open { grid-template-rows: auto 1fr; }

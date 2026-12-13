@@ -96,6 +96,11 @@ if (out) mkdirSync(out, { recursive: true });
         ['iphone уведомления', 'Телефон', 'iOS 16.4'],
         ['оформление телефона', 'Телефон', 'Выбор сохраняется в этом браузере'],
         ['привязать телефон windows', 'Телефон', 'Диспетчере учётных данных'],
+        ['проверить обновления', 'Окно DVK', 'Версия актуальна'],
+        ['окно не перезапустилось', 'Окно DVK', 'папки «Программы»'],
+        ['как поменять цвета', 'Окно DVK', 'Найти акцент'],
+        ['горячие клавиши', 'Окно DVK', '⌥Space'],
+        ['проверить обновления dvk home', 'Телефон', 'Когда загрузка завершится'],
       ]) {
         await query.fill(search);
         const section = results.locator('.hp-sec').filter({ has: page.getByRole('heading', { name: heading, exact: true }) });
@@ -212,6 +217,21 @@ if (out) mkdirSync(out, { recursive: true });
       await expect(guide).toBeHidden();
       await expect(telegramHelp).toBeFocused();
       if (out) await page.screenshot({ path: join(out, `help-views-${width}.png`) });
+      await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+      await page.locator('#settings [data-go=look]').click();
+      const accentList = page.locator('#accent-list');
+      const filter = page.getByRole('searchbox', { name: 'Найти акцент' });
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(40);
+      if (width <= 520) await expect(accentList).toHaveCSS('grid-template-columns', /^[\d.]+px$/);
+      await filter.fill('справка');
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(0);
+      await expect.poll(() => accentList.locator('li').count()).toBeLessThan(40);
+      await expect(filter).toBeFocused();
+      await filter.fill('нет такого акцента');
+      await expect(accentList.locator('li')).toHaveCount(0);
+      await expect(page.getByText('Акцент по этому запросу не найден.')).toBeVisible();
+      await filter.fill('');
+      await expect.poll(() => accentList.locator('li').count()).toBeGreaterThan(40);
       if (errors.length) throw new Error(errors.join('\n'));
       console.log(`${width}px: first steps, keyboard, commands, retained query and restored preference — OK`);
     } finally {

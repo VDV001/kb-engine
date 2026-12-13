@@ -794,6 +794,11 @@
       <button class="btn" data-preset="all" aria-pressed="false">Все <span id="accent-all-n">31</span></button>
       <button class="btn" data-preset="none" aria-pressed="false">Ничего</button>
     </div>
+    <div class="accent-filter" data-view="look">
+      <label for="accent-filter">Найти акцент</label>
+      <input id="accent-filter" type="search" placeholder="Например, кнопки или справка" aria-controls="accent-list">
+      <span class="muted accent-filter-status" id="accent-filter-status" role="status"></span>
+    </div>
     <ul class="accent-list" id="accent-list" data-view="look"></ul>
     <h3 class="look-h" data-view="look">Шапка</h3>
     <div class="look-access" id="look-header" data-view="look"></div>

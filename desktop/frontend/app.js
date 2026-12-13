@@ -3228,19 +3228,33 @@ function applyAccents() {
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
+function renderAccentList() {
+  const off = offNow(state.accents), editable = !!native();
+  const words = $("#accent-filter").value.toLowerCase().replace(/ё/g, "е").trim().split(/\s+/).filter(Boolean);
+  const matches = ACCENTS.filter(([, title, detail]) => {
+    const text = (title + " " + detail).toLowerCase().replace(/ё/g, "е");
+    return words.every((word) => text.includes(word));
+  });
+  $("#accent-list").innerHTML = matches.map(([id, t, w]) => {
+    const on = !off.includes(id);
+    return `<li><span class="t">${esc(t)}</span><span class="w">${esc(w)}</span>
+      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(t)}" data-accent="${id}" ${editable ? "" : "disabled"}></button></li>`;
+  }).join("");
+  $("#accent-filter-status").textContent = words.length
+    ? matches.length ? `Найдено ${matches.length} из ${ACCENTS.length}` : "Акцент по этому запросу не найден."
+    : "";
+}
+$("#accent-filter").addEventListener("input", renderAccentList);
+
 function renderAccents() {
-  const a = state.accents, off = offNow(a), editable = !!native();
+  const a = state.accents, editable = !!native();
   $("#accent-mine-n").textContent = ACCENT_IDS.filter((id) => !(a.off || []).includes(id)).length;
   $("#accent-all-n").textContent = ACCENT_IDS.length;
   for (const b of document.querySelectorAll("#accent-presets [data-preset]")) {
     b.setAttribute("aria-pressed", (b.dataset.preset === "mine" ? "" : b.dataset.preset) === (a.mode || ""));
     b.disabled = !editable;
   }
-  $("#accent-list").innerHTML = ACCENTS.map(([id, t, w]) => {
-    const on = !off.includes(id);
-    return `<li><span class="t">${esc(t)}</span><span class="w">${esc(w)}</span>
-      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(t)}" data-accent="${id}" ${editable ? "" : "disabled"}></button></li>`;
-  }).join("");
+  renderAccentList();
   renderLookAccess();
   renderLookHeader();
   renderLookSearch();
