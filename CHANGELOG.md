@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.51.13] — 2026-12-13
+
 ### Fixed
 
 - В узком окне DVK панель «Оформление» использует одну колонку. Поиск по названию и описанию помогает найти нужный акцент.
