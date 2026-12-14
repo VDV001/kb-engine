@@ -1359,6 +1359,12 @@ let settingsReturnFocus;
 let settingsOpening = 0;
 async function openSettings(view = "sources", returnFocus, connectionId) {
   if (["saving", "indexing"].includes(firstFolder.phase)) return;
+  if (panel.inert) return;
+  if (settingsOpen() && panel.dataset.view === "sources" &&
+      (ui.editing || ui.replacing || (ui.addKind && Array.from(panel.querySelectorAll("#add input")).some(input => input.value)))) {
+    showError("Сначала завершите редактирование или закройте форму источника.");
+    return;
+  }
   const opening = ++settingsOpening;
   if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
@@ -1401,6 +1407,8 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
     return;
   }
   if (view === "conn") {
+    ++folderRequest;
+    $("#sources").replaceChildren();
     const close = $("#close-settings");
     close.focus();
     await renderConnections(true);
@@ -1420,6 +1428,11 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
     $("#close-settings").focus();
     return;
   }
+  ++connSeq;
+  $("#conn-list").replaceChildren();
+  $("#sources").replaceChildren();
+  $("#add").replaceChildren();
+  $("#save-settings").disabled = true;
   const editable = !!native();
   for (const id of ["#add-exclude", "#exclude-input"]) $(id).disabled = !editable;
   if (!editable) {
@@ -1432,13 +1445,19 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
   // полчаса перестановок.
   if (!dirty()) {
     try {
-      load(await native().Sources());
+      const sources = await native().Sources();
+      if (opening !== settingsOpening) return;
+      load(sources);
     } catch (e) {
       showError("Не удалось прочитать настройки: " + errText(e));
       return;
     }
   }
-  if (native().Connections) googleConns = ((await native().Connections().catch(() => [])) || []).filter((c) => c.kind === "google" && c.enabled);
+  const connections = await native().Connections?.().catch(() => []);
+  if (opening !== settingsOpening) return;
+  googleConns = (connections || []).filter(c => c.kind === "google" && c.enabled);
+  await readFolderRights();
+  if (opening !== settingsOpening) return;
   const list = $("#sources");
   list.classList.add("enter");
   renderSources();
@@ -1692,17 +1711,19 @@ const capabilityStatus = {
 };
 function capabilityScope(op, row) {
   const allowed = row.agent.status === "available";
-  const editable = allowed || row.agent.status === "denied";
+  const editable = allowed || (!row.offline && row.agent.status === "denied");
   const id = row.connection_id || row.source_id;
-  const name = row.name ? `<strong>${esc(row.name)}</strong>` : "";
-  const human = capabilityStatus[row.human.status] || capabilityStatus.unsupported;
-  const agent = capabilityStatus[row.agent.status] || capabilityStatus.unsupported;
+  const name = row.name && !folderOperation(op) ? `<strong>${esc(row.name)}</strong>` : "";
+  const locate = row.agent.status !== "unsupported" && row.source_id && op.id === "search_google_drive"
+    ? `<button class="btn" type="button" data-go-sec="sources" data-go-id="${esc(row.source_id)}">К папке</button>` : "";
+  const human = row.offline ? "Папка недоступна" : capabilityStatus[row.human.status] || capabilityStatus.unsupported;
+  const agent = row.offline && allowed ? "Разрешено, папка недоступна" : capabilityStatus[row.agent.status] || capabilityStatus.unsupported;
   const chat = row.chat ? ` <span class="capability-divider">|</span> Автопоиск чата · ${capabilityStatus[row.chat.status] || capabilityStatus.unsupported}` : "";
   const allow = op.action === "plan" ? ["Разрешить предлагать", "Запретить предлагать"] : ["Разрешить агенту", "Запретить агенту"];
   const access = editable && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="${!allowed}">${allow[Number(allowed)]}</button>` : "";
   const revokeChat = row.chat?.status === "available" && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="false">Запретить автопоиск чату</button>` : "";
   const note = row.agent.next_action && !editable ? `<p class="d">${esc(row.agent.next_action)}</p>` : "";
-  return `<li class="capability-scope"><div>${name}<p class="d">Вы · ${human} <span class="capability-divider">|</span> Агент${row.chat ? " MCP" : ""} · ${agent}${chat}</p>${note}</div>${access || revokeChat ? `<div class="mk-cn-acts">${access}${revokeChat}</div>` : ""}</li>`;
+  return `<li class="capability-scope"><div>${name}<p class="d">Вы · ${human} <span class="capability-divider">|</span> Агент${row.chat ? " MCP" : ""} · ${agent}${chat}</p>${note}</div>${access || revokeChat || locate ? `<div class="mk-cn-acts">${access}${revokeChat}${locate}</div>` : ""}</li>`;
 }
 function capabilityProperties(schema) {
   return Object.entries(schema?.properties || {}).map(([name, p]) =>
@@ -1719,10 +1740,59 @@ function unsupportedCapabilityCard(operation) {
     </details>
   </section>`;
 }
-function capabilityCards(state, open) {
+let folderCatalog = {};
+let folderRequest = 0;
+
+async function readFolderRights() {
+  const app = native();
+  const request = ++folderRequest;
+  if (!app?.CapabilityCatalog) { folderCatalog = {}; return; }
+  try {
+    const rows = await app.CapabilityCatalog();
+    if (request === folderRequest) folderCatalog = { rows };
+  } catch (error) {
+    if (request === folderRequest) folderCatalog = { error: errText(error) };
+  }
+}
+
+const folderOperation = op => op.version === 1 && ["read_pdf_page", "copy_local_file"].includes(op.id);
+
+function sourceRights(source, open = new Set()) {
+  if (!native()?.CapabilityCatalog) return "";
+  if (source.kind === "server" || source.kind === "catalog") {
+    const text = source.kind === "server"
+      ? "При поиске агент передаёт запрос на включённый сервер. Доступ к результатам определяет сервер."
+      : "Агент может искать и читать записи. Если у него есть прямой доступ к каталогу, он сохранится и после выключения источника.";
+    const searchStatus = source.enabled !== source._was || source._orig !== target(source)
+      ? "изменится после сохранения" : source.enabled ? "включён" : "выключен";
+    return `<details class="source-rights"><summary>Права агента</summary>
+      <p>Поиск в DVK · ${searchStatus}</p><p class="muted">${text}</p></details>`;
+  }
+  if (source.kind === "gdrive") {
+    const drive = folderCatalog.rows?.find(entry => entry.operation.id === "search_google_drive");
+    const scope = drive?.scopes.find(row => row.source_id === source.id && row.connection_id === source.conn);
+    const status = scope && drive.operation.version === 1 ? capabilityStatus[scope.agent.status] : "";
+    return `<details class="source-rights"><summary>Права агента</summary><p class="muted">${status ? "Поиск · " + status + ". " : ""}Право поиска действует на все подключённые папки аккаунта Google.</p></details>`;
+  }
+  if (source.kind !== "folder") return "";
+  if (!source.id || source._orig !== target(source) || source.enabled !== source._was) {
+    return '<p class="source-rights muted">Права можно настроить после сохранения источника.</p>';
+  }
+  const rows = [];
+  for (const {operation, scopes} of folderCatalog.rows || []) {
+    if (!folderOperation(operation)) continue;
+    const scope = scopes.find(row => row.source_id === source.id);
+    if (scope) rows.push({operation, scopes: [{...scope, name: label(source), offline: source.state === "missing"}]});
+  }
+  const cards = capabilityCards({rows, error: folderCatalog.error}, open, true);
+  return cards ? `<details class="source-rights"><summary>Права агента</summary>${cards}</details>` : "";
+}
+
+function capabilityCards(state, open, local = false) {
   if (state.error) return `<section class="mk-cn-card capability-panel"><h4>Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry>Повторить</button></section>`;
   if (!state.rows?.length) return "";
-  return `<section class="capability-panel" aria-labelledby="capability-head"><div class="storage-actions capability-heading"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div><div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
+  const heading = local ? "" : '<div class="storage-actions capability-heading"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div>';
+  return `<section class="capability-panel">${heading}<div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
     if (op?.version !== 1) return unsupportedCapabilityCard(op);
     const network = op.action === "plan" ? "Агент может подготовить план для этой папки. Копирование запускаете вы в DVK." : op.network ? "В Google передается запрос. Разрешение действует для всех подключенных папок этого аккаунта." : "DVK читает файл на устройстве. Разрешение действует на эту папку.";
     const prerequisites = (op.prerequisites || []).map((step) => `<li>${esc(step)}</li>`).join("");
@@ -1745,8 +1815,31 @@ function capabilityCards(state, open) {
       </details></section>`;
   }).join("")}</div></section>`;
 }
+async function refreshFolderRights(button) {
+  const row = button.closest(".src-row");
+  const previous = row.querySelector(".source-rights");
+  const open = new Set(Array.from(previous.querySelectorAll("[data-capability-details][open]"), el => el.dataset.capabilityDetails));
+  await readFolderRights();
+  if (!previous.isConnected) return;
+  previous.outerHTML = sourceRights(byKey(row.dataset.key), open);
+  const details = row.querySelector("details.source-rights");
+  if (details) details.open = true;
+}
+
 async function setCapabilityAccess(button) {
-  const { capabilityAccess: operation, scope, source, on } = button.dataset;
+  setBusy(true);
+  try {
+    await updateCapabilityAccess(button);
+  } finally {
+    setBusy(false);
+  }
+  const { capabilityAccess: key, scope: id, source: sourceID } = button.dataset;
+  const controls = panel.querySelectorAll("[data-capability-access]");
+  Array.from(controls).find(x => x.dataset.capabilityAccess === key && x.dataset.scope === id && x.dataset.source === sourceID)?.focus();
+}
+async function updateCapabilityAccess(button) {
+  const view = panel.dataset.view;
+  const { capabilityAccess: operation, scope, on } = button.dataset;
   button.disabled = true;
   try {
     await native().SetCapabilityAccess(operation, scope, on === "true");
@@ -1755,9 +1848,11 @@ async function setCapabilityAccess(button) {
   } catch (error) {
     toast("Доступ не изменен", errText(error), null, "bad");
   }
-  await renderConnections();
-  const buttons = document.querySelectorAll("#conn-list [data-capability-access]");
-  Array.from(buttons).find((x) => x.dataset.capabilityAccess === operation && x.dataset.scope === scope && x.dataset.source === source)?.focus();
+  if (view === "sources") {
+    if (button.isConnected) await refreshFolderRights(button);
+  } else {
+    await renderConnections();
+  }
 }
 async function renderConnections(fresh) {
   const list = $("#conn-list"), seq = ++connSeq;
@@ -1767,6 +1862,7 @@ async function renderConnections(fresh) {
     native().CapabilityCatalog().then(rows => ({ rows }), error => ({ error: errText(error) })) : {};
   try { rows = (await native().Connections()) || []; } catch (e) { if (seq === connSeq) list.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
   const capabilities = await catalog;
+  if (capabilities.rows) capabilities.rows = capabilities.rows.filter(entry => !folderOperation(entry.operation));
   if (fresh && native().MarketsOzonLoadInfo) {
     const next = {};
     await Promise.all(rows.filter((r) => r.kind === "ozon").map(async (r) => { next[r.id] = await native().MarketsOzonLoadInfo(r.id).catch(() => null); }));
@@ -1807,7 +1903,8 @@ async function renderConnections(fresh) {
   const has = (k) => rows.some((r) => r.kind === k);
   const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}${add ? `<div class="mk-cn-acts">${add}</div>` : ""}</div>`;
   const openCaps = new Set(Array.from(list.querySelectorAll("details[open][data-capability-details]"), (el) => el.dataset.capabilityDetails));
-  list.innerHTML = capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
+  const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников ещё не применены. Здесь показаны сохранённые подключения. <button class="btn" data-capability-sources>К изменениям</button></p>' : "";
+  list.innerHTML = pending + capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
     (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
@@ -2327,6 +2424,8 @@ function stateOf(s) {
   }
 }
 
+const confirmIcon = '<svg class="confirm-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v6h12M10 5l4 4-4 4"/></svg>';
+
 function formOf(s, i) {
   const what = s.kind === "server" ? "адрес" : s.kind === "gdrive" ? "ссылка на папку" : "путь";
   // Подключение папки Диска меняется здесь же: удаленное подключение иначе
@@ -2340,11 +2439,11 @@ function formOf(s, i) {
       <div class="field"><label for="en-${s._key}">имя</label><input id="en-${s._key}" value="${esc(s.name || "")}" placeholder="${esc(label(s))}"></div>
       <div class="field"><label for="ea-${s._key}">${what}</label><input id="ea-${s._key}" value="${esc(target(s))}" spellcheck="false">${pick}</div>
       ${connField}${s.kind === "server" ? tokenField(`et-${s._key}`, s.hasToken || draft.tokens[s.id]) + checkBar(s._key) : ""}
-      <div class="formbar"><button class="btn primary" data-save="${s._key}">Готово</button><button class="btn" data-cancel>Отмена</button></div></div>`;
+      <div class="formbar"><button class="btn primary" data-save="${s._key}" aria-keyshortcuts="Enter">Готово ${confirmIcon}</button><button class="btn" data-cancel>Отмена</button></div></div>`;
   if (ui.replacing === s._key)
     return `<div class="form">
       <div class="field"><label for="ra-${s._key}">новый ${what}</label><input id="ra-${s._key}" placeholder="${s.kind === "server" ? "https://…" : "/Volumes/…"}" spellcheck="false">${pick}</div>
-      <div class="formbar"><button class="btn primary" data-doreplace="${s._key}">Заменить</button><button class="btn" data-cancel>Отмена</button>
+      <div class="formbar"><button class="btn primary" data-doreplace="${s._key}" aria-keyshortcuts="Enter">Заменить ${confirmIcon}</button><button class="btn" data-cancel>Отмена</button>
       <span class="muted">место ${i + 1}, имя и включенность сохранятся · было <s>${esc(tilde(target(s)))}</s></span></div></div>`;
   if (ui.confirmDel === s._key)
     return `<div class="form"><div class="formbar"><span>Убрать «${esc(label(s))}» из источников? Файлы на диске не трогаются.</span>
@@ -2386,7 +2485,9 @@ function renderSources() {
             <button data-down="${s._key}" aria-label="Ниже по приоритету" ${i < n - 1 ? "" : "disabled"}>↓</button>
             <button data-edit="${s._key}">изменить</button><button data-replace="${s._key}">заменить</button>
             <button class="danger" data-del="${s._key}">убрать</button></div>
-          ${formOf(s, i)}</li>`;
+          ${formOf(s, i)}
+          ${open ? "" : sourceRights(s)}
+          ${!open && s.id && s._orig === target(s) && ["server", "gdrive"].includes(s.kind) ? `<button type="button" class="source-connection" data-source-connection="${esc(s.kind === "server" ? s.id : s.conn)}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg>Подключение</button>` : ""}</li>`;
       }).join("")
     : `<li class="src-row"><span></span><span></span><span class="muted">Ни одного источника — добавьте папку ниже</span></li>`;
 
@@ -2561,6 +2662,11 @@ panel.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b || !panel.contains(b)) return;
   const d = b.dataset;
+  if (b.closest("#sources")) {
+    if (d.capabilityAccess) return setCapabilityAccess(b);
+    if ("capabilityRetry" in d) return refreshFolderRights(b);
+    if (d.sourceConnection) return openSettings("conn", undefined, d.sourceConnection);
+  }
   if (d.toggle) {
     const s = byKey(d.toggle);
     const undo = change(() => { s.enabled = !s.enabled; });
@@ -2601,6 +2707,31 @@ panel.addEventListener("click", async (e) => {
     const tok = s.kind === "server" ? $(`#et-${s._key}`).value.trim() : "";
     const conn = s.kind === "gdrive" ? $(`#ec-${s._key}`).value : s.conn;
     ui.verdict = null;
+    if (s.id && !dirty() && name !== (s.name || "") && v === target(s) && !tok && conn === s.conn) {
+      const next = payload();
+      next.sources.find(row => row.id === s.id).name = name;
+      showError("");
+      setBusy(true);
+      try {
+        await native().SetSources(next.sources, next.exclude, {});
+        s.name = name;
+        draft.saved = JSON.stringify(next);
+        state.known = state.known.map(row => row.id === s.id ? {...row, name} : row);
+        ui.editing = null;
+        renderSources();
+        refreshTabs();
+        renderFinServer();
+        if (!$("#chat-view").hidden) renderChatSources();
+        if (state.q) search(state.q);
+        toast("Название сохранено", " · " + label(s));
+      } catch (error) {
+        showError(errText(error));
+      } finally {
+        setBusy(false);
+        focusSoon(ui.editing ? `#en-${s._key}` : `[data-edit="${s._key}"]`);
+      }
+      return;
+    }
     const undo = change(() => { s.name = name; setTarget(s, v); if (s.kind === "gdrive") s.conn = conn; if (tok) draft.tokens[s.id] = { url: v, token: tok }; });
     return toast("Изменено", ` · «${label(s)}»`, undo);
   }
@@ -2629,7 +2760,7 @@ panel.addEventListener("click", async (e) => {
     if (d.pick === "new") $("[data-addok]").click();
     return;
   }
-  if (d.goSec) return openSettings(d.goSec);
+  if (d.goSec && !b.closest("#conn-list")) return openSettings(d.goSec);
   if ("addshare" in d) {
     const addr = $("#ns").value.trim();
     if (!addr) return focusSoon("#ns");
@@ -2963,6 +3094,7 @@ $("#save-settings").onclick = async () => {
     await refreshProblems(true);
     setIndexed(st.indexed, st.skipped, st.recognizing, st.error);
     load(await native().Sources()); // id новых источников и свежий счет
+    await readFolderRights();
     // PDF появляются после фонового распознавания и повторной сборки.
     pendingSourceSearch = !st.error && st.extracting ? st : null;
     if (pendingSourceSearch && indexPollTimer !== null) scheduleIndexPoll(0);

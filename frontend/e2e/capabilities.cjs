@@ -24,12 +24,16 @@ async function run(browser, width, theme) {
     });
     const policy = () => JSON.parse(sessionStorage.getItem('policy') || '{"read_pdf_page":true,"search_google_drive":false,"copy_local_file":false}');
     window.go = {main: {App: {
-      Sources: async () => ({ sources: [{id: 'docs', name: sessionStorage.getItem('name') || localName, kind: 'folder', enabled: true, path: '/docs', count: 5, state: sessionStorage.getItem('missing') ? 'missing' : 'ok'}] }),
+      Sources: async () => ({ sources: [
+        {id: 'docs', name: sessionStorage.getItem('name') || localName, kind: 'folder', enabled: true, path: '/docs', count: 5, state: sessionStorage.getItem('missing') ? 'missing' : 'ok'},
+        {id: 'catalog', kind: 'catalog', enabled: true, path: '/catalog.json', count: 7, state: 'ok'},
+        {id: 'srv', kind: 'server', enabled: true, url: 'https://example.invalid', count: 0, state: 'ok'},
+      ] }),
       SetSources: async sources => sessionStorage.setItem('name', sources[0].name),
       Modules: async () => [], Tabs: async () => [],
       Accents: async () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}'),
       SetAccents: async accents => sessionStorage.setItem('accents', JSON.stringify(accents)),
-      Connections: async () => [], UpdateState: async () => ({}), ServerStates: async () => [],
+      Connections: async () => [{id: 'srv', kind: 'kbserver', name: 'Server', section: 'sources', detail: 'https://example.invalid', status: 'OK', ok: true}], UpdateState: async () => ({}), ServerStates: async () => [],
       IndexStatus: async () => ({indexed: 0, skipped: 0, building: false}),
       CapabilityCatalog: async () => {
         const p = policy();
@@ -94,11 +98,22 @@ async function run(browser, width, theme) {
   await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeFocused();
   await page.evaluate(() => openSettings('sources'));
   await expect(drive).toHaveCount(0);
-  await page.locator('#sources [data-edit]').click();
+  const folder = page.locator('#sources .src-row').first();
+  await expect(page.locator('#sources .source-rights')).toHaveCount(3);
+  const link = page.locator('#sources .source-connection');
+  await expect(link).toHaveCSS('text-decoration-line', 'none');
+  await link.click();
+  await expect(page.locator('[data-conn-check="srv"]')).toBeFocused();
+  await page.evaluate(() => openSettings('sources'));
+  await folder.locator('[data-edit]').click();
   await page.locator('#sources input[id^=en-]').fill('Новая подпись');
-  await page.locator('#sources [data-save]').click();
+  await link.click();
+  await expect(folder.locator('input[id^=en-]')).toHaveValue('Новая подпись');
+  await expect(folder.locator('[data-save] .confirm-icon')).toBeVisible();
+  await folder.locator('input[id^=en-]').press('Enter');
+  await expect(folder.locator('[data-edit]')).toBeFocused();
   await expect(page.locator('#save-settings')).toBeDisabled();
-  await page.locator('#sources .source-rights > summary').click();
+  await folder.locator('.source-rights > summary').click();
   await expect(pdf).toBeVisible();
   await expect(pdf).toHaveCSS('background-image', /linear-gradient/);
   await expect(pdf.locator('details')).toHaveJSProperty('open', false);
@@ -122,7 +137,7 @@ async function run(browser, width, theme) {
   if (screenshots) await page.screenshot({path: path.join(screenshots, `capabilities-${width}-${theme}.png`)});
   const openFolder = async () => {
     await page.evaluate(() => openSettings('sources'));
-    await page.locator('#sources .source-rights > summary').click();
+    await folder.locator('.source-rights > summary').click();
   };
   await page.reload();
   await openFolder();
@@ -131,7 +146,7 @@ async function run(browser, width, theme) {
   await page.evaluate(() => sessionStorage.setItem('missing', '1'));
   await page.reload();
   await openFolder();
-  await expect(page.locator('.source-rights')).toContainText('Папка недоступна');
+  await expect(folder.locator('.source-rights')).toContainText('Папка недоступна');
   await expect(pdf.getByRole('button', {name: 'Разрешить агенту'})).toHaveCount(0);
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
   await page.evaluate(() => sessionStorage.setItem('futureDrivePolicy', 'true'));

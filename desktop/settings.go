@@ -244,6 +244,20 @@ func (f *folderSettings) SetSources(list []desktopconfig.Source, exclude []strin
 	if err := checkDriveConns(f.cfg, next); err != nil {
 		return err
 	}
+	next.Exclude = dedupeFold(exclude, true)
+	// A label is presentation metadata. Keep the live index and credentials intact.
+	current := f.cfg.WithSources()
+	if len(tokens) == 0 && slices.Equal(current.Exclude, next.Exclude) && onlySourceNamesChanged(current.Sources, next.Sources) {
+		current.Sources = next.Sources
+		return filelock.With(f.path, func() error {
+			if err := desktopconfig.Write(f.path, current); err != nil {
+				return err
+			}
+			f.cfg = current
+			f.publishLocked(false)
+			return nil
+		})
+	}
 	roots, missing, err := f.openableFolders(next)
 	if err != nil {
 		return err
@@ -252,7 +266,6 @@ func (f *folderSettings) SetSources(list []desktopconfig.Source, exclude []strin
 	if err != nil {
 		return err
 	}
-	next.Exclude = dedupeFold(exclude, true)
 
 	// Токены — до apply: отказ Связки ключей не должен оставить индекс на новых
 	// источниках при старом конфиге. Откат токенов — при любом отказе дальше.
@@ -271,6 +284,21 @@ func (f *folderSettings) SetSources(list []desktopconfig.Source, exclude []strin
 		defer f.publishLocked(false) // итог — новый конфиг или прежний при отказе; до Unlock
 		return f.commit(next, roots, missing, catalog, tokens)
 	})
+}
+
+func onlySourceNamesChanged(old, next []desktopconfig.Source) bool {
+	if len(old) != len(next) {
+		return false
+	}
+	changed := false
+	for i, source := range old {
+		changed = changed || source.Name != next[i].Name
+		source.Name = next[i].Name
+		if source != next[i] {
+			return false
+		}
+	}
+	return changed
 }
 
 // Однобуквенный префикс может быть диском Windows, например C://notes.
