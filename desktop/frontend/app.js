@@ -1875,7 +1875,8 @@ async function renderConnections(fresh) {
   const chips = (xs, off) => (xs.length ? `<div class="mk-cn-chips">${xs.map((x) => `<span class="mk-cn-chip${off ? " off" : ""}">${esc(x)}</span>`).join("")}</div>` : "");
   const pill = (t, cls) => `<span class="mk-cn-st ${cls}">${esc(t)}</span>`;
   const card = (r) => {
-    const on = r.ok && (!r.own || r.enabled);
+    const server = r.kind === "kbserver";
+    const on = !server && r.ok && (!r.own || r.enabled);
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
       : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
     const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : r.kind === "yandex-market" ? "сводка заказов и остатки по SKU" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
@@ -1888,14 +1889,18 @@ async function renderConnections(fresh) {
     const acts = r.own
       ? `${chk}${share}${go}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
-    const ck = connChecks[r.id];
+    const ck = server ? null : connChecks[r.id];
+    const status = server
+      ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
+      : `<span class="mk-cn-st ${r.ok ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(r.ok ? "подключен" : r.status)}</span>`;
+    const access = server ? `<p class="d">Авторизация · ${esc(r.status)}</p>` : "";
     const ckLine = ck ? `<p class="mk-cn-last conn-check${ck.busy ? "" : ck.ok ? " ok" : " bad"}" role="status">${ck.busy ? "проверяю…" : (ck.ok ? "✓ " : "✕ ") + esc(ck.note)}</p>` : "";
     const l = last[r.id];
     const ex = r.kind !== "ozon" || !l ? "" : `<p class="mk-cn-last">${l.loadedAt ? `Последний обмен: ${esc(l.loadedAt)} · ${fmt(l.products)} ${plural(l.products, "товар", "товара", "товаров")}${l.windowFrom ? " с " + esc(l.windowFrom.split("-").reverse().join(".")) : ""}` : "Еще не загружался: «Маркеты» → «Магазин» → «Загрузить из Ozon»"}</p>`;
     const confirm = connConfirm === r.id ? `<p class="conn-confirm">Удалить «${esc(r.name)}»? ${CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google}
       <button class="btn" data-conn-del-yes="${esc(r.id)}">Удалить</button><button class="btn" data-conn-del-no>Отмена</button></p>` : "";
     return `<div class="mk-cn-card${on ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}">
-    <h4><i class="dot ${on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} <span class="mk-cn-st ${r.ok ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(r.ok ? "подключен" : r.status)}</span></h4>
+    <h4><i class="dot ${on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} ${status}</h4>${access}
     <p class="d${CONN_ABOUT[r.kind] ? "" : " clip"}">${esc(CONN_ABOUT[r.kind] || r.detail)}</p>${chips(CONN_GIVES[r.kind] || [])}
     <p class="d conn-uses clip">${CONN_ABOUT[r.kind] && /Client-Id \S+/.test(r.detail) ? esc(r.detail.match(/Client-Id \S+/)[0]) + " · " : ""}использует: ${esc((r.usedBy || []).join(", ") || "—")}</p>${ex}${ckLine}
     <div class="mk-cn-acts">${acts}</div>${phonesPanel(r.id)}${!r.own ? "" : `<div class="conn-quiet"><button class="lnk" data-conn-toggle="${esc(r.id)}" data-on="${!r.enabled}"${mkTip(r.enabled ? "Выключить" : "Включить", r.enabled ? "окно перестанет ходить сюда; ключ останется в Связке ключей" : "окно снова будет пользоваться подключением")}>${r.enabled ? "Выключить" : "Включить"}</button><button class="lnk bad" data-conn-del="${esc(r.id)}"${mkTip("Удалить", "подключение и его ключ сотрутся из Связки ключей; спросим еще раз")}>Удалить</button></div>`}${confirm}</div>`;
@@ -1912,6 +1917,7 @@ async function renderConnections(fresh) {
     (has("yandex-market") ? "" : stub("Яндекс Маркет", "не подключен", "", "ID кампании и API-ключ с правами на чтение", CONN_GIVES["yandex-market"],
       `<button class="btn primary" type="button" data-conn-yandex-add>Подключить Яндекс Маркет</button>`)) +
     (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
+  if (list.querySelector("[data-server-state]")) loadServerStates();
   connClipTips();
   dropStaleTip();
 }
@@ -2166,6 +2172,11 @@ $("#conn-list").addEventListener("click", async (e) => {
   if (ck) {
     const id = ck.dataset.connCheck;
     hideTip();
+    if (ck.closest(".mk-cn-card").querySelector("[data-server-state]")) {
+      ck.disabled = true;
+      try { await loadServerStates(true); } finally { ck.disabled = false; }
+      return;
+    }
     const pending = { busy: true };
     connChecks[id] = pending;
     renderConnections();
@@ -2361,24 +2372,54 @@ $("#conn-google").addEventListener("submit", async (e) => {
     renderConnections();
   }
 });
-// Состояние серверов приходит после списка: панель не ждет сеть. Сливается в
-// черновик по id — поля состояния в сохранение не входят и dirty не трогают.
-async function loadServerStates() {
-  if (!native() || !native().ServerStates) return;
-  const seq = ++ui.statesSeq;
-  let rows, failed = false;
-  try { rows = await native().ServerStates(); } catch { failed = true; }
-  if (seq !== ui.statesSeq) return; // поздний ответ прежнего открытия или сохранения
+// Both settings views share the same probe. Refresh on focus once the snapshot expires.
+let serverSnapshot = null;
+let serverProbe = null;
+function invalidateServers() {
+  ++ui.statesSeq;
+  serverSnapshot = serverProbe = null;
+}
+async function loadServerStates(force = false) {
+  const app = native();
+  if (!app?.ServerStates) return;
+  if (force || !serverSnapshot || Date.now() - serverSnapshot.at >= 30000) {
+    if (!serverProbe) {
+      const revision = ui.statesSeq;
+      serverProbe = app.ServerStates().then(rows => ({rows: rows || [], at: Date.now()}),
+        () => ({rows: [], at: Date.now()})).then(snapshot => {
+          if (revision !== ui.statesSeq) return;
+          serverSnapshot = snapshot;
+          serverProbe = null;
+        });
+    }
+    await serverProbe;
+    if (!serverSnapshot) return;
+  }
+  const {rows, at} = serverSnapshot;
+  for (const badge of document.querySelectorAll("#conn-list [data-server-state]")) {
+    const row = rows.find(r => r.id === badge.dataset.serverState && r.url === badge.dataset.address);
+    const online = row?.state === "ok";
+    const card = badge.closest(".mk-cn-card");
+    card.classList.toggle("on", online);
+    card.querySelector(".dot").classList.toggle("ok", online);
+    badge.classList.toggle("ok", online);
+    badge.textContent = online ? `на связи · ${fmt(row.count ?? 0)} ${plural(row.count ?? 0, "запись", "записи", "записей")}`
+      : row?.state === "off" ? "выключен" : row ? "нет связи" : "статус неизвестен";
+    badge.title = [row?.note, "Проверено " + new Date(at).toLocaleTimeString("ru-RU")].filter(Boolean).join(" · ");
+  }
   for (const s of draft.sources) {
     if (s.kind !== "server") continue;
-    const r = (rows || []).find((x) => x.id === s.id);
+    const r = rows.find(x => x.id === s.id);
     // Состояние относится к сохраненному адресу: строке с уже другим адресом
     // в черновике оно не подходит.
-    if (r && r.url === s.url) Object.assign(s, { state: r.state, count: r.count, note: r.note, hasToken: r.hasToken });
-    else if (s.state === "checking") Object.assign(s, { state: "missing", note: failed ? "состояние серверов не получено" : "" });
+    if (r && r.url === s.url) Object.assign(s, { state: r.state, count: r.count ?? 0, note: r.note, hasToken: r.hasToken });
+    else if (s._orig === s.url) Object.assign(s, { state: "pending", note: "Состояние сервера не получено" });
   }
-  if (settingsOpen()) patchStates();
+  if (settingsOpen() && panel.dataset.view === "sources") patchStates();
 }
+window.addEventListener("focus", () => {
+  if (settingsOpen() && ["sources", "conn"].includes(panel.dataset.view)) loadServerStates();
+});
 
 function closeSettings() {
   ++settingsOpening;
@@ -2415,6 +2456,9 @@ function stateOf(s) {
         : `<span class="state ok"><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
     case "indexing":
       return `<span class="state pending"${note}><span class="sdot"></span>индексируется</span>`;
+    case "pending":
+      if (s.kind === "server") return `<span class="state pending"${note}><span class="sdot"></span>статус неизвестен</span>`;
+      return `<span class="state pending"${note}><span class="sdot"></span>ждет</span>`;
     case "checking":
       return `<span class="state pending"><span class="sdot"></span>проверяется</span>`;
     case "missing":
@@ -2495,22 +2539,22 @@ function renderSources() {
   let form = "";
   if (ui.addKind === "folder")
     form = `<div class="row">${native() ? `<button class="btn primary" data-pick="new">Выбрать папку…</button>` : ""}
-      <input id="na" placeholder="или путь: ~/Documents, /Volumes/team" spellcheck="false"><button class="btn" data-addok>Добавить</button></div>
-      <div class="row"><input id="ns" placeholder="или сетевая: smb://сервер/папка · Яндекс Диск: https://webdav.yandex.ru" spellcheck="false"><button class="btn" data-addshare>Подключить</button></div>
+      <input id="na" placeholder="или путь: ~/Documents, /Volumes/team" spellcheck="false"><button class="btn" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
+      <div class="row"><input id="ns" placeholder="или сетевая: smb://сервер/папка · Яндекс Диск: https://webdav.yandex.ru" spellcheck="false"><button class="btn" data-addshare aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button></div>
       <span class="hint">сетевая папка подключается сама после сна и перезагрузки; пароль спросит macOS и запомнит в Связке ключей (для Яндекс Диска — пароль приложения из Яндекс ID)</span>`;
   else if (ui.addKind === "catalog")
-    form = `<div class="row"><input id="na" placeholder="~/…/knowledge-base/_data/catalog.json" spellcheck="false"><button class="btn" data-addok>Добавить</button></div>
+    form = `<div class="row"><input id="na" placeholder="~/…/knowledge-base/_data/catalog.json" spellcheck="false"><button class="btn" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
       <span class="hint">читается первый включенный каталог списка</span>`;
   else if (ui.addKind === "server")
     form = `<div class="field"><label for="na">адрес</label><input id="na" placeholder="https://kb.example.ru" spellcheck="false"></div>
       ${tokenField("nt", false)}${checkBar("new")}
-      <div class="row"><button class="btn primary" data-addok>Подключить</button>
+      <div class="row"><button class="btn primary" data-addok aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button>
       <span class="hint">http — только для этого Mac; токен уйдет в Связку ключей macOS, не в config.json</span></div>`;
   else if (ui.addKind === "gdrive")
     form = googleConns.length
       ? `<div class="field"><label for="na">ссылка на папку</label><input id="na" placeholder="https://drive.google.com/drive/folders/…" spellcheck="false"></div>
         <div class="row"><select id="nc" aria-label="Подключение Google">${googleConns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
-        <input id="nn" placeholder="название, например Тендеры" spellcheck="false"><button class="btn primary" data-addok>Добавить</button></div>
+        <input id="nn" placeholder="название, например Тендеры" spellcheck="false"><button class="btn primary" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
         <span class="hint">ищет сам Google Диск, файлы на Мак не скачиваются; только файлы прямо в этой папке</span>`
       : `<div class="row"><span class="muted">Сначала подключите Google — вход один на все папки Диска.</span><button class="btn" data-go-sec="conn">Подключения</button></div>`;
   dropStaleTip();
@@ -2839,8 +2883,8 @@ panel.addEventListener("input", (e) => {
 
 // Enter в поле формы — главная кнопка этой формы.
 panel.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter" || e.target.tagName !== "INPUT") return;
-  const btn = e.target.closest(".form, .add, .add-row")?.querySelector(".btn.primary:not([data-pick]), [data-addok], #add-exclude");
+  if (e.key !== "Enter" || e.isComposing || e.target.tagName !== "INPUT") return;
+  const btn = e.target.id === "ns" ? $("[data-addshare]") : e.target.closest(".form, .add, .add-row")?.querySelector(".btn.primary:not([data-pick]), [data-addok], #add-exclude");
   if (btn) { e.preventDefault(); btn.click(); }
 });
 
@@ -3037,6 +3081,7 @@ async function connectFirstFolder(retry) {
     const next = sources.map((s) => sourcePayload(s === existing ? { ...s, enabled: true } : s));
     if (!existing) next.push(sourcePayload({ id: "", kind: "folder", path, enabled: true }));
     await app.SetSources(next, exclude || [], {});
+    invalidateServers();
     committed = true;
     showFirstFolder("indexing");
     const st = await waitForSourceIndex(app);
@@ -3079,6 +3124,7 @@ $("#save-settings").onclick = async () => {
     // Проверку делает Go: новая папка обязана существовать, иначе отказ с ее
     // именем и без изменений — ни конфига, ни индекса.
     await native().SetSources(p.sources, p.exclude, liveTokens());
+    invalidateServers();
   } catch (e) {
     setBusy(false);
     showError(errText(e));
