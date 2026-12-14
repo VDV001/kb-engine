@@ -1761,10 +1761,10 @@ function sourceRights(source, open = new Set()) {
   if (!native()?.CapabilityCatalog) return "";
   if (source.kind === "server" || source.kind === "catalog") {
     const text = source.kind === "server"
-      ? "При поиске агент передаёт запрос на включённый сервер. Доступ к результатам определяет сервер."
+      ? "При поиске агент передает запрос на включенный сервер. Доступ к результатам определяет сервер."
       : "Агент может искать и читать записи. Если у него есть прямой доступ к каталогу, он сохранится и после выключения источника.";
     const searchStatus = source.enabled !== source._was || source._orig !== target(source)
-      ? "изменится после сохранения" : source.enabled ? "включён" : "выключен";
+      ? "изменится после сохранения" : source.enabled ? "включен" : "выключен";
     return `<details class="source-rights"><summary>Права агента</summary>
       <p>Поиск в DVK · ${searchStatus}</p><p class="muted">${text}</p></details>`;
   }
@@ -1772,7 +1772,7 @@ function sourceRights(source, open = new Set()) {
     const drive = folderCatalog.rows?.find(entry => entry.operation.id === "search_google_drive");
     const scope = drive?.scopes.find(row => row.source_id === source.id && row.connection_id === source.conn);
     const status = scope && drive.operation.version === 1 ? capabilityStatus[scope.agent.status] : "";
-    return `<details class="source-rights"><summary>Права агента</summary><p class="muted">${status ? "Поиск · " + status + ". " : ""}Право поиска действует на все подключённые папки аккаунта Google.</p></details>`;
+    return `<details class="source-rights"><summary>Права агента</summary><p class="muted">${status ? "Поиск · " + status + ". " : ""}Право поиска действует на все подключенные папки аккаунта Google.</p></details>`;
   }
   if (source.kind !== "folder") return "";
   if (!source.id || source._orig !== target(source) || source.enabled !== source._was) {
@@ -1903,7 +1903,7 @@ async function renderConnections(fresh) {
   const has = (k) => rows.some((r) => r.kind === k);
   const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}${add ? `<div class="mk-cn-acts">${add}</div>` : ""}</div>`;
   const openCaps = new Set(Array.from(list.querySelectorAll("details[open][data-capability-details]"), (el) => el.dataset.capabilityDetails));
-  const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников ещё не применены. Здесь показаны сохранённые подключения. <button class="btn" data-capability-sources>К изменениям</button></p>' : "";
+  const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников еще не применены. Здесь показаны сохраненные подключения. <button class="btn" data-capability-sources>К изменениям</button></p>' : "";
   list.innerHTML = pending + capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
     (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
