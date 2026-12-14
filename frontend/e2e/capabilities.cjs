@@ -33,7 +33,10 @@ async function run(browser, width, theme) {
       Modules: async () => [], Tabs: async () => [],
       Accents: async () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}'),
       SetAccents: async accents => sessionStorage.setItem('accents', JSON.stringify(accents)),
-      Connections: async () => [{id: 'srv', kind: 'kbserver', name: 'Server', section: 'sources', detail: 'https://example.invalid', status: 'OK', ok: true}], UpdateState: async () => ({}), ServerStates: async () => [],
+      Connections: async () => [{id: 'srv', kind: 'kbserver', name: 'Server', section: 'sources', detail: 'https://example.invalid', status: 'OK', ok: true}], UpdateState: async () => ({}), ServerStates: async () => [{
+        id: 'srv', enabled: true, url: 'https://example.invalid', count: 0,
+        state: sessionStorage.getItem('online') ? 'ok' : 'missing', hasToken: true,
+      }],
       IndexStatus: async () => ({indexed: 0, skipped: 0, building: false}),
       CapabilityCatalog: async () => {
         const p = policy();
@@ -104,7 +107,13 @@ async function run(browser, width, theme) {
   await expect(link).toHaveCSS('text-decoration-line', 'none');
   await link.click();
   await expect(page.locator('[data-conn-check="srv"]')).toBeFocused();
+  const serverStatus = page.locator('[data-server-state="srv"]');
+  await expect(serverStatus).toContainText('нет связи');
+  await page.evaluate(() => sessionStorage.setItem('online', '1'));
+  await page.locator('[data-conn-check="srv"]').click();
+  await expect(serverStatus).toContainText('0 записей');
   await page.evaluate(() => openSettings('sources'));
+  await expect(page.locator('#sources .src-row').last()).toContainText('0 записей');
   await folder.locator('[data-edit]').click();
   await page.locator('#sources input[id^=en-]').fill('Новая подпись');
   await link.click();
