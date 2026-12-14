@@ -370,3 +370,23 @@ func TestReconcile_NeverAppliesEmpty(t *testing.T) {
 		t.Fatal("reconcile применил пустой набор")
 	}
 }
+
+func TestSourceNameChangePublishesWithoutReindex(t *testing.T) {
+	settings, applied, _ := newSourcesSettings(t)
+	app := &App{settings: settings}
+	list := []desktopconfig.Source{src("docs", desktopconfig.KindFolder, "~/notes", true)}
+	if err := settings.SetSources(list, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	list[0].Name = "Документы"
+	if err := settings.SetSources(list, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if applied.calls != 1 || app.CapabilityCatalog()[0].Scopes[0].Name != "Документы" {
+		t.Fatalf("rename: index calls %d, catalog %v", applied.calls, app.CapabilityCatalog()[0].Scopes)
+	}
+	list[0].Path = "~/work"
+	if err := settings.SetSources(list, nil, nil); err != nil || applied.calls != 2 {
+		t.Fatalf("path change: %v, calls %d", err, applied.calls)
+	}
+}

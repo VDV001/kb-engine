@@ -24,7 +24,8 @@ async function run(browser, width, theme) {
     });
     const policy = () => JSON.parse(sessionStorage.getItem('policy') || '{"read_pdf_page":true,"search_google_drive":false,"copy_local_file":false}');
     window.go = {main: {App: {
-      Sources: async () => ({ sources: [] }),
+      Sources: async () => ({ sources: [{id: 'docs', name: sessionStorage.getItem('name') || localName, kind: 'folder', enabled: true, path: '/docs', count: 5, state: sessionStorage.getItem('missing') ? 'missing' : 'ok'}] }),
+      SetSources: async sources => sessionStorage.setItem('name', sources[0].name),
       Modules: async () => [], Tabs: async () => [],
       Accents: async () => JSON.parse(sessionStorage.getItem('accents') || '{"off":[]}'),
       SetAccents: async accents => sessionStorage.setItem('accents', JSON.stringify(accents)),
@@ -78,27 +79,10 @@ async function run(browser, width, theme) {
     assert.ok(helpBox.x > titleBox.x, 'help button belongs on the heading row');
     assert.ok(Math.abs(titleBox.y + titleBox.height / 2 - helpBox.y - helpBox.height / 2) <= 1);
   }
-  await expect(pdf).toHaveCSS('background-image', /linear-gradient/);
-  const pdfDetails = pdf.locator('details');
-  const driveDetails = drive.locator('details');
-  const height = card => card.evaluate(el => el.getBoundingClientRect().height);
-  await expect(pdfDetails).toHaveJSProperty('open', false);
-  await expect(driveDetails).toHaveJSProperty('open', false);
-  const collapsedPdfHeight = await height(pdf);
-  await driveDetails.locator('summary').click();
-  await expect(driveDetails).toHaveJSProperty('open', true);
-  await expect(pdfDetails).toHaveJSProperty('open', false);
-  assert.equal(await height(pdf), collapsedPdfHeight, 'opening Google Drive stretched the collapsed PDF card');
-  if (screenshots) await page.screenshot({path: path.join(screenshots, `capabilities-independent-${width}-${theme}.png`)});
-  const expandedDriveHeight = await height(drive);
-  await pdfDetails.locator('summary').click();
-  await expect(pdfDetails).toHaveJSProperty('open', true);
-  assert.equal(await height(drive), expandedDriveHeight, 'opening PDF changed the expanded Google Drive card');
-  await driveDetails.locator('summary').click();
-  await expect(driveDetails).toHaveJSProperty('open', false);
-  await expect(pdfDetails).toHaveJSProperty('open', true);
-  await pdfDetails.locator('summary').click();
-  await expect(pdfDetails).toHaveJSProperty('open', false);
+  await expect(pdf).toHaveCount(0);
+  await expect(copy).toHaveCount(0);
+  await drive.locator('summary').click();
+  await expect(drive.locator('details')).toHaveJSProperty('open', true);
   await expect(future.getByRole('status')).toContainText('Требуется обновление DVK');
   await expect(future.getByRole('button')).toHaveCount(0);
   await expect(future).not.toContainText('Папка из новой версии');
@@ -106,7 +90,20 @@ async function run(browser, width, theme) {
   await expect(future).toContainText('future_action');
   await expect(future).toContainText('99');
   if (screenshots) await future.screenshot({path: path.join(screenshots, `capability-schema-${width}-${theme}.png`)});
+  await drive.getByRole('button', {name: 'Разрешить агенту'}).click();
+  await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeFocused();
+  await page.evaluate(() => openSettings('sources'));
+  await expect(drive).toHaveCount(0);
+  await page.locator('#sources [data-edit]').click();
+  await page.locator('#sources input[id^=en-]').fill('Новая подпись');
+  await page.locator('#sources [data-save]').click();
+  await expect(page.locator('#save-settings')).toBeDisabled();
+  await page.locator('#sources .source-rights > summary').click();
   await expect(pdf).toBeVisible();
+  await expect(pdf).toHaveCSS('background-image', /linear-gradient/);
+  await expect(pdf.locator('details')).toHaveJSProperty('open', false);
+  await expect(page.locator('#sources')).toContainText('Новая подпись');
+  await expect(page.locator('#sources')).not.toContainText('Материалы');
   await pdf.locator('summary').focus();
   await page.keyboard.press('Enter');
   await expect(pdf.getByText('application/pdf')).toBeVisible();
@@ -117,34 +114,38 @@ async function run(browser, width, theme) {
   await expect(pdf).toContainText('Агент · Без доступа');
   await expect(pdf).toContainText('Вы · Доступно');
   await expect(pdf.getByText('application/pdf')).toBeVisible();
-  await drive.getByRole('button', {name: 'Разрешить агенту'}).click();
-  await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeFocused();
-  await expect(drive).toContainText('Вы · Доступно');
   await copy.getByRole('button', {name: 'Разрешить предлагать'}).click();
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeFocused();
   assert.equal(await page.locator('.capability-card').evaluateAll(els => els.some(el => el.scrollWidth > el.clientWidth)), false);
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
-  await page.locator('#capability-head').scrollIntoViewIfNeeded();
+  await pdf.scrollIntoViewIfNeeded();
   if (screenshots) await page.screenshot({path: path.join(screenshots, `capabilities-${width}-${theme}.png`)});
+  const openFolder = async () => {
+    await page.evaluate(() => openSettings('sources'));
+    await page.locator('#sources .source-rights > summary').click();
+  };
   await page.reload();
-  await page.evaluate(() => openSettings('conn'));
+  await openFolder();
   await expect(pdf.getByRole('button', {name: 'Разрешить агенту'})).toBeVisible();
   await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
-  await expect(drive.getByRole('button', {name: 'Запретить агенту'})).toBeVisible();
-  await page.evaluate(() => sessionStorage.setItem('futureDrivePolicy', 'true'));
+  await page.evaluate(() => sessionStorage.setItem('missing', '1'));
   await page.reload();
+  await openFolder();
+  await expect(page.locator('.source-rights')).toContainText('Папка недоступна');
+  await expect(pdf.getByRole('button', {name: 'Разрешить агенту'})).toHaveCount(0);
+  await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
+  await page.evaluate(() => sessionStorage.setItem('futureDrivePolicy', 'true'));
   await page.evaluate(() => openSettings('conn'));
   await expect(drive).toContainText('Агент · Не поддерживается');
   await expect(drive).toContainText('Обновите DVK для этой версии разрешений');
   await expect(drive.getByRole('button')).toHaveCount(0);
-  await expect(copy.getByRole('button', {name: 'Запретить предлагать'})).toBeVisible();
   await page.evaluate(() => openSettings('look'));
   await page.getByRole('switch', {name: 'Выключить: Подключения: линии возможностей'}).click();
   await expect(page.locator('body')).toHaveClass(/no-capability-edge/);
-  await page.evaluate(() => openSettings('conn'));
+  await openFolder();
   await expect(pdf).toHaveCSS('background-image', 'none');
   await page.reload();
-  await page.evaluate(() => openSettings('conn'));
+  await openFolder();
   await expect(pdf).toHaveCSS('background-image', 'none');
   assert.deepEqual(errors, []);
   await page.close();
