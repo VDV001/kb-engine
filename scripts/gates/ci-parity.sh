@@ -38,6 +38,7 @@ TABLE=(
 	"ci.yml:windows-catalog|absent|нужна Windows для нативного прогона TestAdd, блокировок файлов и ротации снимков"
 	"ci.yml:home-browser|local|DVK HOME в Chromium, нужен Playwright из frontend/e2e/README.md и доступный loopback"
 	"ci.yml:frontend|local|npm ci, oxlint, гейт слоев данных, vitest, сборка бандла"
+	"bundle-profile.yml:bundle-profile|local|профиль загрузки при изменении рендера Now, нужен Playwright и loopback"
 	"ci.yml:bench|local|бенчмарки горячих путей с -benchmem и проверкой, что хоть один прогнан"
 	"ci.yml:dep-age|local|самопроверка гейта возраста и он сам против origin/main"
 	"ci.yml:timezones|local|самопроверка матрицы поясов и тесты в UTC+14 и UTC-11"
@@ -115,6 +116,9 @@ trivy_scan() {
 
 run_job() {
 	case $1 in
+	bundle-profile.yml:bundle-profile)
+		bash scripts/gates/bundle-profile.sh
+		;;
 	ci.yml:bench)
 		[[ -d frontend/dist ]] || (cd frontend && npm ci && npm run build)
 		go test -run '^$' -bench . -benchmem -benchtime 200x ./... | tee /tmp/kbengine-bench.txt
