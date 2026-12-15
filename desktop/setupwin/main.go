@@ -25,10 +25,11 @@ var payload embed.FS
 var files = []string{"kb.exe", "kbengine.exe", "kb-listen.exe", "kb-extract.exe", "dvk.ico"}
 
 const (
-	appName   = "DVK"
-	publisher = "Daniil Vdovin"
-	uninstKey = `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK`
-	runKey    = `Software\Microsoft\Windows\CurrentVersion\Run`
+	appName     = "DVK"
+	displayName = "DVK Desktop"
+	publisher   = "Daniil Vdovin"
+	uninstKey   = `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK`
+	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
 )
 
 // version — подставляет рецепт: -ldflags "-X main.version=…".
@@ -44,7 +45,7 @@ func main() {
 		err = install()
 	}
 	if err != nil && !errors.Is(err, errCancelled) {
-		message("DVK", err.Error(), mbError)
+		message(displayName, err.Error(), mbError)
 		os.Exit(1)
 	}
 }
@@ -73,18 +74,24 @@ func install() error {
 	if !webView2Installed() {
 		note = "\n\nВ Windows нет WebView2 Runtime — без него окно не откроется. Поставьте его с https://go.microsoft.com/fwlink/p/?LinkId=2124703 (бесплатно, от Microsoft)."
 	}
-	if !confirm("Установка DVK "+version, "Установить DVK в "+dir+"?\n\nDVK будет запускаться при входе в Windows и жить в трее у часов: так окно отвечает телефону. Отключить — Параметры → Приложения → Автозагрузка."+note) {
+	if !confirm("Установка "+displayName+" "+version, "Установить "+displayName+" в "+dir+"?\n\n"+displayName+" будет запускаться при входе в Windows и жить в трее у часов: так окно отвечает телефону. Отключить — Параметры → Приложения → Автозагрузка."+note) {
 		return errCancelled
 	}
 	// Обновление поверх: DVK в трее держит kb.exe открытым, запись упала бы на
 	// каждом обновлении (ревью #637).
-	stopRunning(filepath.Join(dir, "kb.exe"))
+	exe := filepath.Join(dir, "kb.exe")
+	needsShortcut, err := prepareShortcut(exe)
+	if err != nil {
+		return err
+	}
+	stopRunning(exe)
 	if err := place(dir); err != nil {
 		return err
 	}
-	exe := filepath.Join(dir, "kb.exe")
-	if err := shortcut(startMenuLink(), exe, filepath.Join(dir, "dvk.ico")); err != nil {
-		return fmt.Errorf("ярлык в «Пуск» не создан: %w", err)
+	if needsShortcut {
+		if err := saveShortcut(startMenuLink(), exe, filepath.Join(dir, "dvk.ico")); err != nil {
+			return fmt.Errorf("ярлык в «Пуск» не создан: %w", err)
+		}
 	}
 	if err := register(dir, exe); err != nil {
 		return err
@@ -92,7 +99,7 @@ func install() error {
 	if err := start(exe); err != nil {
 		return err
 	}
-	message("DVK установлен", "Готово. DVK открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
+	message(displayName+" установлен", "Готово. "+displayName+" открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
 	return nil
 }
 
@@ -107,7 +114,7 @@ func place(dir string) error {
 			return err
 		}
 		if err := os.WriteFile(filepath.Join(dir, f), b, 0o755); err != nil {
-			return fmt.Errorf("не записал %s: %w — если DVK запущен, закройте его (значок в трее → Выйти) и запустите установку снова", f, err)
+			return fmt.Errorf("не записал %s: %w — если "+displayName+" запущен, закройте его (значок в трее → Выйти) и запустите установку снова", f, err)
 		}
 	}
 	self, err := os.Executable()
@@ -123,7 +130,7 @@ func uninstall(args []string) error {
 	// перезапускается и уже оттуда убирает папку установки.
 	self, _ := os.Executable()
 	if !slices.Contains(args, "/fromtemp") {
-		if !confirm("Удаление DVK", "Удалить DVK из "+dir+"?\n\nНастройки, доступы и память окна (%APPDATA%\\kb-desktop) и ключи в Диспетчере учетных данных останутся.") {
+		if !confirm("Удаление "+displayName, "Удалить "+displayName+" из "+dir+"?\n\nНастройки, доступы и память окна (%APPDATA%\\kb-desktop) и ключи в Диспетчере учетных данных останутся.") {
 			return errCancelled
 		}
 		tmp := filepath.Join(os.TempDir(), "DVK-Uninstall.exe")
@@ -133,12 +140,15 @@ func uninstall(args []string) error {
 		return startArgs(tmp, "/uninstall", "/fromtemp")
 	}
 	stopRunning(filepath.Join(dir, "kb.exe"))
+	note := ""
+	if err := uninstallShortcuts(filepath.Join(dir, "kb.exe")); err != nil {
+		note = "\n\nНе удалось убрать ярлык в «Пуск» — " + err.Error()
+	}
 	unregister()
-	_ = os.Remove(startMenuLink())
 	if err := os.RemoveAll(dir); err != nil && !strings.Contains(err.Error(), "cannot find") {
 		return fmt.Errorf("папка %s удалена не вся: %w", dir, err)
 	}
-	message("DVK удален", "DVK удален.", mbInfo)
+	message(displayName+" удален", displayName+" удален."+note, mbInfo)
 	return nil
 }
 

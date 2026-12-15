@@ -14,11 +14,13 @@ const (
 	mbError = 1
 )
 
-var errNotWindows = errors.New("установщик DVK работает только на Windows")
+var errNotWindows = errors.New("установщик " + displayName + " работает только на Windows")
 
 func message(title, text string, _ uintptr) uintptr { fmt.Println(title+":", text); return 0 }
 func confirm(string, string) bool                   { return false }
-func shortcut(string, string, string) error         { return errNotWindows }
+func prepareShortcut(string) (bool, error)          { return false, errNotWindows }
+func saveShortcut(string, string, string) error     { return errNotWindows }
+func uninstallShortcuts(string) error               { return errNotWindows }
 func register(string, string) error                 { return errNotWindows }
 func unregister()                                   {}
 func webView2Installed() bool                       { return false }

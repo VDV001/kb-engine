@@ -44,11 +44,25 @@ func hidden(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
-// shortcut makes a .lnk через WScript.Shell; пути — переменными, не текстом скрипта.
-func shortcut(link, target, icon string) error {
-	cmd := hidden(exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-		`$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK); $s.TargetPath = $env:KB_TARGET; $s.IconLocation = $env:KB_ICON; $s.WorkingDirectory = Split-Path $env:KB_TARGET; $s.Save()`))
-	cmd.Env = append(os.Environ(), "KB_LINK="+link, "KB_TARGET="+target, "KB_ICON="+icon)
+// An empty icon means refresh only the description of an owned shortcut.
+// Recheck ownership on the same COM object that will be saved.
+func saveShortcut(link, target, icon string) error {
+	cmd := hidden(exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-Command", `
+$ErrorActionPreference = "Stop"
+$exists = Test-Path -LiteralPath $env:KB_LINK
+$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK)
+if ($env:KB_ICON) {
+    if ($exists) { throw "Shortcut already exists" }
+    $s.TargetPath = $env:KB_TARGET
+    $s.IconLocation = $env:KB_ICON
+    $s.WorkingDirectory = Split-Path -LiteralPath $env:KB_TARGET
+} else {
+    if (!$exists -or $s.TargetPath -ne $env:KB_TARGET -or $s.Arguments) { throw "Shortcut changed" }
+    if ($s.Description -ceq $env:KB_DESCRIPTION) { exit 0 }
+}
+$s.Description = $env:KB_DESCRIPTION
+$s.Save()`))
+	cmd.Env = append(os.Environ(), "KB_LINK="+link, "KB_TARGET="+target, "KB_ICON="+icon, "KB_DESCRIPTION="+displayName)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
 	}
@@ -62,7 +76,7 @@ func register(dir, exe string) error {
 	}
 	defer k.Close() //nolint:errcheck
 	for name, v := range map[string]string{
-		"DisplayName": appName, "DisplayVersion": version, "Publisher": publisher,
+		"DisplayName": displayName, "DisplayVersion": version, "Publisher": publisher,
 		"DisplayIcon": filepath.Join(dir, "dvk.ico"), "InstallLocation": dir,
 		"UninstallString": `"` + filepath.Join(dir, "DVK-Uninstall.exe") + `" /uninstall`,
 	} {
