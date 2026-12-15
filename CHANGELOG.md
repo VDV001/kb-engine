@@ -12,6 +12,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 - CI проверяет обновление DVK HOME в Chromium с настоящим Service Worker. Повреждённая сборка должна отклоняться, а черновик сохраняться после применения и повторного запуска (#902).
 
+### Fixed
+
+- Выкладка в Yandex Cloud и `--verify` проверяют всю оболочку DVK HOME по локальной сборке и указывают путь устаревшего или недоступного ресурса (#900).
+
 ## [0.51.14] — 2026-12-14
 
 ### Added

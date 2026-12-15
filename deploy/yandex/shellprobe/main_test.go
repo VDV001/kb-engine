@@ -51,7 +51,8 @@ func TestProbe(t *testing.T) {
 						old := strings.Repeat("a", 64)
 						v := w.Header().Get(version)
 						w.Header().Set(version, old)
-						body := strings.ReplaceAll(w.Body.String(), v[:12], old[:12])
+						body := strings.ReplaceAll(w.Body.String(), v, old)
+						body = strings.ReplaceAll(body, v[:12], old[:12])
 						w.Body.Reset()
 						w.Body.WriteString(body)
 					} else if p == tc.path && (!tc.transient || hits[p] == 1) {
@@ -93,4 +94,12 @@ func TestOverallTimeout(t *testing.T) {
 			t.Fatalf("elapsed=%s error=%v", time.Since(start), err)
 		}
 	})
+}
+
+func TestFontMediaType(t *testing.T) {
+	for _, typ := range []string{"application/octet-stream", "font/woff2"} {
+		if got := mediaType("/m/fonts/test.woff2", http.Header{"Content-Type": {typ}}); got != "font/woff2" {
+			t.Errorf("%s: %s", typ, got)
+		}
+	}
 }

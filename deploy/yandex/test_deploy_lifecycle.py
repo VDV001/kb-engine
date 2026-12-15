@@ -61,6 +61,9 @@ esac
 
 GO = r'''#!/usr/bin/env bash
 set -eu
+if [[ "$MODE" == deploy ]]; then
+  [[ -f fixture-snapshot ]] || exit 4
+fi
 [[ "$1 $2 $4" == "build -o ./deploy/yandex/shellprobe" ]] || exit 2
 cat > "$3" <<'PROBE'
 #!/usr/bin/env bash
@@ -73,6 +76,7 @@ chmod +x "$3"
 '''
 
 DOCKER = '''#!/usr/bin/env bash
+[[ -f "${!#}/fixture-snapshot" ]] || exit 4
 while [[ $# -gt 0 ]]; do
   if [[ "$1" == --metadata-file ]]; then
     echo '{"containerimage.digest":"sha256:fixture"}' > "$2"
@@ -87,6 +91,7 @@ GIT = '''#!/usr/bin/env bash
 case "$1 $2" in
   "rev-parse --show-toplevel") pwd ;;
   "status --porcelain") exit 0 ;;
+  "archive 0123456789ab") tar -cf - -C "$FIXTURE" fixture-snapshot ;;
   "rev-parse --short=12") echo 0123456789ab ;;
   *) exit 1 ;;
 esac
@@ -122,12 +127,14 @@ class LifecycleTest(unittest.TestCase):
                 stub = Path(directory) / name
                 stub.write_text(script)
                 stub.chmod(0o700)
+            (Path(directory) / "fixture-snapshot").touch()
             return subprocess.run(
                 ["bash", str(DEPLOYS)] + ([] if deploy else ["--verify"]),
                 cwd=DEPLOYS.parents[2],
                 env={
                     "PATH": f"{directory}:{os.environ['PATH']}",
                     "BUCKET": BUCKET,
+                    "FIXTURE": directory,
                     "MODE": "deploy" if deploy else "verify",
                     "DEPLOYED": str(Path(directory) / "deployed"),
                     "PROBE_STATUS": str(probe_status),

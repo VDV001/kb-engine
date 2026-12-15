@@ -104,6 +104,8 @@ assert.equal(claimed, true);
 assert.equal(cached.size, 3, "the current shell and unrelated scopes are preserved");
 assert.equal(cached.has("dvk-phone-shell:" + scope + ":old"), false);
 assert.ok(fetched.every(url => url.startsWith(scope)));
+const probed = new Set(process.argv.slice(2).map(path => new URL(path.slice(3), scope).href));
+for (const url of fetched) assert.ok(probed.has(url), "deployment probe misses " + url);
 for (const path of ["", "app.js", "state.js", "crypto.js", "outbound.js", "choicepanel.js", "style.css", "theme.js",
   "manifest.webmanifest", "fonts/JetBrainsMono-Regular.woff2", "fonts/JetBrainsMono-Bold.woff2"]) {
   assert.ok(fetched.includes(scope + path), "missing asset " + path);
@@ -137,6 +139,7 @@ func TestOfflineShellWorker(t *testing.T) {
 	}
 	worker := get(phonepage.Handler(), "/m/sw.js")
 	cmd := exec.CommandContext(t.Context(), node, "--input-type=module", "-e", shellCacheCheck, worker.Header().Get("X-DVK-Shell-Version"))
+	cmd.Args = append(cmd.Args, phonepage.ShellPaths()...)
 	cmd.Stdin = strings.NewReader(worker.Body.String())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)

@@ -917,12 +917,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
+      - name: Check deployment verification with local fixtures
+        run: python3 -B -m unittest -v deploy.yandex.test_deploy_lifecycle
       - name: Install isolated Chromium runner
         run: |
           npm install --prefix "$RUNNER_TEMP/home" playwright@1.58.2
           "$RUNNER_TEMP/home/node_modules/.bin/playwright" install --with-deps chromium
           echo "NODE_PATH=$RUNNER_TEMP/home/node_modules" >> "$GITHUB_ENV"
       - name: HOME with controlled events and clocks
+        env:
+          DVK_HOME_ARTIFACTS: ${{ runner.temp }}/home-diagnostics
         run: node frontend/e2e/dvk-phone.cjs
       - name: HOME real worker and negative control
         if: success() || failure()

@@ -132,6 +132,7 @@ run_job() {
 		./scripts/gates/cross-build.sh
 		;;
 	ci.yml:home-browser)
+		python3 -B -m unittest -v deploy.yandex.test_deploy_lifecycle
 		node frontend/e2e/dvk-phone.cjs
 		bash scripts/gates/home-browser.sh
 		;;

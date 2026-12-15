@@ -44,16 +44,16 @@ async function lifecycle(browser, choice) {
   };
   let tracing = false;
   try {
+    if (artifacts) {
+      await context.tracing.start({ screenshots: true, snapshots: true });
+      tracing = true;
+    }
     stage('install A');
     await revision('a');
     a = await version();
     await page.goto(home + '#pair=fixture-only.' + Buffer.alloc(32, 41).toString('base64url'));
     await expect(page.locator('#new-chat')).toBeVisible({ timeout });
     await build(a);
-    if (artifacts) {
-      await context.tracing.start({ screenshots: true, snapshots: true });
-      tracing = true;
-    }
     stage('offline A');
     await offline(a);
     await revision('a');
@@ -69,7 +69,16 @@ async function lifecycle(browser, choice) {
       };
     }));
 
+    let navigations = 0;
+    page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
     if (choice === 'now') {
+      await page.evaluate(() => {
+        const banner = document.querySelector('#update-notice');
+        window.offeredBrokenBuild = !banner.hidden;
+        new MutationObserver(records => {
+          if (!banner.hidden || records.some(r => r.oldValue === null)) window.offeredBrokenBuild = true;
+        }).observe(banner, { attributes: true, attributeFilter: ['hidden'], attributeOldValue: true });
+      });
       stage('reject B with stale app.js');
       await revision('broken');
       b = await version();
@@ -82,17 +91,20 @@ async function lifecycle(browser, choice) {
         document.querySelector('#phone-update-result').textContent.includes('Не удалось скачать'));
       assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), false,
         'mixed shell accepted as an update');
+      assert.equal(navigations, 0, 'unexpected navigation during broken install');
+      assert.equal(await page.evaluate(() => window.offeredBrokenBuild), false);
       await expect(page.locator('#update-notice')).toBeHidden();
       await build(a);
       stage('offline A after failed B');
       await offline(a);
+      assert.equal(navigations, 1, 'only the deliberate offline navigation is expected');
+      navigations = 0;
       await page.locator('#chat-list [data-chat]').first().click();
       await expect(page.locator('#q')).toHaveValue(draft);
     }
 
     stage('install B without reloading A');
-    let navigations = 0;
-    page.on('framenavigated', frame => { if (frame === page.mainFrame()) navigations++; });
+    const controller = await page.evaluateHandle(() => navigator.serviceWorker.controller);
     await revision('b');
     const repaired = await version();
     if (b) assert.equal(repaired, b);
@@ -103,6 +115,12 @@ async function lifecycle(browser, choice) {
     else await page.evaluate(async () => { await (await navigator.serviceWorker.ready).update(); });
     await expect(page.locator('#update-notice')).toBeVisible({ timeout });
     await build(a);
+    const awaitingConsent = () => page.evaluate(async original => {
+      const reg = await navigator.serviceWorker.ready;
+      return navigator.serviceWorker.controller === original && reg.active === original &&
+        reg.waiting?.state === 'installed';
+    }, controller);
+    assert.equal(await awaitingConsent(), true);
     assert.equal(navigations, 0);
     await expect(page.locator('#q')).toHaveValue(draft);
     if (choice === 'now') {
@@ -115,6 +133,7 @@ async function lifecycle(browser, choice) {
       await expect(page.locator('#update-notice')).toBeHidden();
       await build(a);
       assert.equal(navigations, 0);
+      assert.equal(await awaitingConsent(), true, 'Later must leave A in control and B waiting');
       await page.close();
       assert.equal(context.pages().length, 0);
       page = await context.newPage();
