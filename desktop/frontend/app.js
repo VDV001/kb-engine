@@ -315,7 +315,15 @@ async function pollIndex() {
   scheduleIndexPoll(next);
 }
 if (native()) scheduleIndexPoll(3000);
-if (native()) native().Tabs().then((t) => { state.tabs = t || []; refreshTabs(); }).catch(() => {});
+let confirmedTabs = [];
+let tabLoad = native() ? "loading" : "unavailable";
+if (native()) Promise.resolve().then(() => native().Tabs()).then(t => {
+  state.tabs = confirmedTabs = t || [];
+  tabLoad = "ready";
+  refreshTabs();
+}, () => { tabLoad = "failed"; }).then(() => {
+  if (settingsOpen()) renderTabSettings();
+});
 
 // --- Поиск ---------------------------------------------------------------------
 let timer;
@@ -3183,10 +3191,18 @@ document.addEventListener("keydown", (e) => {
 // --- Вкладки поиска в панели ----------------------------------------------------
 // Правка сохраняется сразу (SetTabs, без переиндексации) и сразу видна в
 // полосе. В браузере (dev-режим) раздел только показывает набор.
-function renderTabSettings() {
+function canEditTabs() {
+  return tabLoad === "ready" && typeof native()?.SetTabs === "function";
+}
+// The native validator can retain a stale source or future tab, but
+// cannot recreate it once removed. Preserve these during a reset.
+function standardTabs() {
+  return [...DEFAULT_TABS, ...state.tabs.filter(t => !visibleTab(t) || (t.kind === "source" && !sourceOf(t)))];
+}
+function renderTabSettings(force = false) {
   // Имя печатается в поле — не перерисовывать список под рукой: ввод пропал бы.
-  if ($("#tab-list").contains(document.activeElement) && document.activeElement.matches("input")) return;
-  const editable = !!native(), n = state.tabs.length;
+  if (!force && $("#tab-list").contains(document.activeElement) && document.activeElement.matches("input")) return;
+  const editable = canEditTabs(), n = state.tabs.length;
   const what = (t) => {
     if (!visibleTab(t)) return `<span class="what gone">из новой версии окна</span>`;
     if (t.kind === "type") return `<span class="what">тип · ${esc(TYPE_NAME[t.value])}</span>`;
@@ -3212,22 +3228,73 @@ function renderTabSettings() {
   $("#tab-add-source").innerHTML = `<option value="">по источнику…</option>` + srcs.map((x) => `<option value="${esc(x.id)}">${esc(label(x))}</option>`).join("");
   $("#tab-add-type").disabled = !editable || !types.length;
   $("#tab-add-source").disabled = !editable || !srcs.length;
-  $("#tab-reset").disabled = !editable || JSON.stringify(state.tabs) === JSON.stringify(DEFAULT_TABS);
+  const defaults = standardTabs();
+  const standard = n === defaults.length && state.tabs.every((tab, i) =>
+    ["kind", "value", "name"].every(key => tab[key] === defaults[i][key]));
+  $("#tab-reset").disabled = !editable || standard;
+  $("#tab-status").textContent = tabLoad === "loading" ? "Загружаем вкладки…" :
+    tabLoad === "failed" ? "Не удалось загрузить вкладки. Перезапустите DVK Desktop, чтобы изменить их." :
+    !editable ? "Здесь доступен только просмотр. Чтобы менять вкладки, откройте DVK Desktop." :
+    tabNotice || (standard ? "Стандартные вкладки уже включены." : n ? "" :
+      "Сейчас открыта только «Все». Кнопка «Вернуть стандартные» добавит ещё пять вкладок. Файлы останутся на месте.");
   dropStaleTip();
 }
 // Сохранения идут строго по очереди: Wails зовет привязки параллельно, и
 // быстрые ↓↓ могли бы прийти в Go в обратном порядке. При отказе набор
 // перечитывается из окна — откат к «прежнему» стер бы уже сохраненную правку.
 let tabSaves = Promise.resolve();
-function saveTabs(next) {
+let tabNotice = "";
+let tabUndo;
+function restoreTabEditor(next) {
+  const field = $("#tab-list").querySelector("input:focus");
+  const previous = field && next[Number(field.dataset.tabName)];
+  const index = previous ? state.tabs.findIndex(t => tabKey(t) === tabKey(previous)) : -1;
+  // Chromium can fire change synchronously when replacing a focused editor.
+  // Detach it from delegated saves before the old row disappears.
+  field?.removeAttribute("data-tab-name");
+  renderTabSettings(true);
+  if (!field) return;
+  const replacement = $("#tab-list").querySelector('[data-tab-name="' + index + '"]');
+  if (!replacement) { $("#tab-status").focus(); return; }
+  if (field.value !== previous.name) replacement.value = field.value;
+  replacement.focus();
+  replacement.setSelectionRange(field.selectionStart, field.selectionEnd);
+}
+function saveTabs(next, head, rest = "", tone = "info") {
+  if (!canEditTabs()) { renderTabSettings(); return; }
+  if (tabUndo && undoFn === tabUndo) {
+    undoFn = null;
+    $("#toast").classList.remove("show");
+  }
+  tabNotice = "Сохраняем вкладки…";
   state.tabs = next;
   refreshTabs();
   renderTabSettings();
-  tabSaves = tabSaves.then(() => native().SetTabs(next)).then(() => showError("")).catch(async (e) => {
-    showError("Вкладки не сохранены: " + errText(e));
-    try { state.tabs = (await native().Tabs()) || []; } catch { /* остается то, что на экране */ }
-    refreshTabs();
+  tabSaves = tabSaves.then(async () => {
+    const before = confirmedTabs;
+    try {
+      await native().SetTabs(next);
+    } catch {
+      if (state.tabs !== next) return;
+      let saved;
+      try { saved = (await native().Tabs()) || []; } catch { /* keep the last known selection */ }
+      if (state.tabs !== next) return;
+      if (saved) confirmedTabs = saved;
+      state.tabs = confirmedTabs;
+      tabNotice = saved ? "Не удалось сохранить вкладки. Показан последний сохранённый набор. Попробуйте ещё раз." :
+        "Не удалось сохранить вкладки и проверить настройки. Откройте DVK Desktop заново.";
+      refreshTabs();
+      restoreTabEditor(next);
+      return;
+    }
+    confirmedTabs = next;
+    if (state.tabs !== next) return;
+    tabNotice = head === "Стандартные вкладки восстановлены" ? head + "." : "";
     renderTabSettings();
+    if (head) {
+      tabUndo = () => saveTabs(before);
+      toast(head, rest, tabUndo, tone, "settings");
+    }
   });
 }
 // Имена «+ по типу» — из набора по умолчанию: одна копия, а не вторая.
@@ -3235,14 +3302,13 @@ const TYPE_TITLE = Object.fromEntries(DEFAULT_TABS.map((t) => [t.kind + ":" + t.
 $("#tab-list").addEventListener("click", (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  const next = state.tabs.slice(), before = state.tabs.slice();
+  const next = state.tabs.slice();
   let head, rest, tone;
   if (b.dataset.tabDel !== undefined) { const [gone] = next.splice(Number(b.dataset.tabDel), 1); head = "Вкладка убрана"; rest = ` · «${gone.name}»`; tone = "del"; }
   else if (b.dataset.tabUp !== undefined) { const i = Number(b.dataset.tabUp); [next[i - 1], next[i]] = [next[i], next[i - 1]]; head = `${i + 1}-я вкладка`; rest = ` · «${next[i - 1].name}»`; }
   else if (b.dataset.tabDown !== undefined) { const i = Number(b.dataset.tabDown); [next[i], next[i + 1]] = [next[i + 1], next[i]]; head = `${i + 3}-я вкладка`; rest = ` · «${next[i + 1].name}»`; }
   else return;
-  saveTabs(next);
-  toast(head, rest, () => saveTabs(before), tone);
+  saveTabs(next, head, rest, tone);
 });
 // Имя — по уходу из поля или Enter; пустое имя не сохраняется, поле
 // возвращает прежнее.
@@ -3250,18 +3316,18 @@ $("#tab-list").addEventListener("change", (e) => {
   const inp = e.target.closest("[data-tab-name]");
   if (!inp) return;
   const i = Number(inp.dataset.tabName), name = inp.value.trim();
+  if (!state.tabs[i]) return;
   if (!name) { inp.value = state.tabs[i].name; return; }
   if (name === state.tabs[i].name) return;
-  const before = state.tabs.slice(), old = state.tabs[i].name;
-  saveTabs(state.tabs.map((t, k) => (k === i ? { ...t, name } : t)));
-  toast("Переименовано", ` · «${old}» → «${name}»`, () => saveTabs(before));
+  const old = state.tabs[i].name;
+  saveTabs(state.tabs.map((t, k) => (k === i ? { ...t, name } : t)), "Переименовано", ` · «${old}» → «${name}»`);
 });
 $("#tab-list").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-tab-name]")) e.target.blur(); });
 // «По умолчанию» — набор DEFAULT_TABS; прежний возвращается из подсказки.
 $("#tab-reset").addEventListener("click", () => {
-  const before = state.tabs;
-  saveTabs(DEFAULT_TABS.map((t) => ({ ...t })));
-  toast("Вкладки по умолчанию", " · прежний набор можно вернуть", () => saveTabs(before));
+  const defaults = standardTabs();
+  saveTabs(defaults.map(t => ({ ...t })), "Стандартные вкладки восстановлены",
+    defaults.length > DEFAULT_TABS.length ? " · недоступные вкладки сохранены" : " · можно вернуть прежний набор");
 });
 // Перетаскивание ⠿, как у источников: линия над или под строкой показывает,
 // куда встанет вкладка; «Вернуть» в подсказке — прежний порядок.
@@ -3269,7 +3335,7 @@ const tabList = $("#tab-list");
 let tabDrag = null;
 tabList.addEventListener("dragstart", (e) => {
   const row = e.target.closest?.(".handle") && e.target.closest("li[data-tab-i]");
-  if (!row || !native()) return;
+  if (!row || !canEditTabs()) return;
   tabDrag = Number(row.dataset.tabI);
   row.classList.add("dragging");
   e.dataTransfer.effectAllowed = "move";
@@ -3299,22 +3365,18 @@ tabList.addEventListener("drop", (e) => {
   let to = next.indexOf(before[over]);
   if (below) to++;
   next.splice(to, 0, moved);
-  saveTabs(next);
-  toast(`${to + 2}-я вкладка`, ` · «${moved.name}»`, () => saveTabs(before));
+  saveTabs(next, `${to + 2}-я вкладка`, ` · «${moved.name}»`);
 });
 $("#tab-add-type").addEventListener("change", (e) => {
   const [kind, v] = e.target.value.split(":");
   if (!v) return;
-  const before = state.tabs.slice(), name = TYPE_TITLE[kind + ":" + v];
-  saveTabs([...state.tabs, { name, kind, value: v }]);
-  toast("Вкладка добавлена", ` · «${name}»`, () => saveTabs(before));
+  const name = TYPE_TITLE[kind + ":" + v];
+  saveTabs([...state.tabs, { name, kind, value: v }], "Вкладка добавлена", ` · «${name}»`);
 });
 $("#tab-add-source").addEventListener("change", (e) => {
   const s = state.known.find((x) => x.id === e.target.value);
   if (!s) return;
-  const before = state.tabs.slice();
-  saveTabs([...state.tabs, { name: label(s), kind: "source", value: s.id }]);
-  toast("Вкладка добавлена", ` · «${label(s)}»`, () => saveTabs(before));
+  saveTabs([...state.tabs, { name: label(s), kind: "source", value: s.id }], "Вкладка добавлена", ` · «${label(s)}»`);
 });
 
 function hideIndexingScreen() {

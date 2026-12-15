@@ -762,14 +762,16 @@
       </div>
     </div>
     <h3 data-view="prefs">Вкладки поиска</h3>
-    <p class="muted" data-view="prefs">«Все» всегда первая. Вкладка отбирает выдачу по типу или по источнику. Порядок — перетащите <b>⠿</b> или ↑↓; меняется сразу, без переиндексации.</p>
+    <p class="muted" data-view="prefs">«Все» показывает результаты из всех источников. Добавьте вкладку для отдельного типа файлов или папки. Менять порядок можно стрелками ↑↓.</p>
     <ol class="tab-list" id="tab-list" data-view="prefs"></ol>
     <div class="add-row" id="tab-add" data-view="prefs">
       <span class="muted">+ вкладка</span>
       <select id="tab-add-type" aria-label="Вкладка по типу"><option value="">по типу…</option></select>
       <select id="tab-add-source" aria-label="Вкладка по источнику"><option value="">по источнику…</option></select>
-      <button class="btn reset" id="tab-reset" data-tip="Вкладки по умолчанию" data-tip-b="База знаний, Документы, Код, Картинки; прежний набор можно вернуть">по умолчанию</button>
+      <button class="btn reset" id="tab-reset" data-tip="Вкладки по умолчанию" data-tip-b="База знаний, Документы, Код, Картинки и Артефакты">Вернуть стандартные</button>
     </div>
+
+    <p id="tab-status" tabindex="-1" class="muted" role="status" data-view="prefs"></p>
 
     <h3 data-view="prefs">Модули</h3>
     <p class="muted" data-view="prefs">Включенные модули видны рядом с поиском.</p>
