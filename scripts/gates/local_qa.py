@@ -26,7 +26,7 @@ def run(args, cwd="."):
                 if name.startswith(("KB_", "KBENGINE_", "DVK_")) or name == "LEDGER":
                     del env[name]
         p = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, text=True, env=env)
-        return p.returncode, p.stdout.strip()
+        return p.returncode, p.stdout.rstrip("\r\n")
     except OSError as exc:
         return 127, str(exc)
 
@@ -61,7 +61,7 @@ def version(value):
 def filters_tests(flags):
     # cmd/internal/quoted.Split accepts quotes at the start of a field,
     # with no shell escapes. A quoted field may be followed immediately by another.
-    for token in re.findall(r"""'[^']*'|"[^"]*"|\S+""", flags):
+    for token in re.findall(r"""'[^']*'|"[^"]*"|[^ \t\r\n]+""", flags):
         if token.startswith(("'", '"')):
             token = token[1:-1]
         name = token.partition("=")[0].lstrip("-").removeprefix("test.")
