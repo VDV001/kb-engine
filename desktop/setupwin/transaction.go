@@ -170,7 +170,18 @@ func recoverUpdate(dir string) error {
 	if err != nil || json.Unmarshal(data, &tx.entries) != nil {
 		return errors.New("повреждён журнал обновления")
 	}
+	return tx.rollback()
+}
+
+func (tx *transaction) rollback() error {
 	names := bundle()
+	// Do not take a runnable launcher offline until the entire recovery set
+	// has been checked. The move operations still recheck each file.
+	for _, name := range names {
+		if err := tx.checkRecovery(name); err != nil {
+			return err
+		}
+	}
 	// A published file has left staging and either has a backup or was
 	// absent originally. Neither a lost staged file nor a second interruption
 	// during rollback should prevent restoration of an intact backup.
@@ -202,6 +213,37 @@ func (tx *transaction) stage(read func(string) ([]byte, error)) error {
 			return err
 		}
 		tx.entries[name] = revision{old, fmt.Sprintf("%x", sha256.Sum256(data))}
+	}
+	return nil
+}
+
+func (tx *transaction) checkRecovery(name string) error {
+	rev := tx.entries[name]
+	if len(rev.New) != 64 {
+		return errors.New("неверный журнал обновления")
+	}
+	live, err := digest(filepath.Join(tx.dir, name))
+	if err != nil {
+		return err
+	}
+	backup, err := digest(filepath.Join(tx.root, "old", name))
+	if err != nil {
+		return err
+	}
+	if backup == "" && live == rev.Old {
+		return nil
+	}
+	if backup != rev.Old {
+		return fmt.Errorf("повреждён резерв %s", name)
+	}
+	if live == "" {
+		return nil
+	}
+	if live != rev.New {
+		return fmt.Errorf("неизвестная версия %s", name)
+	}
+	if _, err := os.Lstat(filepath.Join(tx.root, "new", name)); !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("занято место для возврата %s", name)
 	}
 	return nil
 }

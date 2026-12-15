@@ -197,3 +197,38 @@ func TestPrepareFailureDiscardsOnlyStage(t *testing.T) {
 		t.Fatalf("unexpected stages: %v %v", stages, err)
 	}
 }
+
+func TestRecoveryChecksWholeBackupBeforeWithdrawingLauncher(t *testing.T) {
+	for _, mode := range []string{"damaged backup", "changed live helper", "blocked stage"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := fixture(t)
+			tx, err := prepare(dir, candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.replace(); err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "damaged backup":
+				put(t, filepath.Join(tx.root, "old"), "dvk.ico", "damaged")
+			case "changed live helper":
+				put(t, dir, "kbengine.exe", "foreign")
+			case "blocked stage":
+				put(t, filepath.Join(tx.root, "new"), "dvk.ico", "foreign")
+			}
+			if recoverUpdate(dir) == nil {
+				t.Fatal("accepted broken recovery set")
+			}
+			for _, name := range bundle() {
+				want := "new " + name
+				if mode == "changed live helper" && name == "kbengine.exe" {
+					want = "foreign"
+				}
+				if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(got) != want {
+					t.Errorf("%s changed during failed preflight", name)
+				}
+			}
+		})
+	}
+}
