@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
+	"github.com/daniil/kb-engine/desktop/internal/setupready"
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
 	"github.com/daniil/kb-engine/internal/adapter/ghrelease"
@@ -193,6 +194,9 @@ func run() error {
 		HideWindowOnClose:  true,
 		SingleInstanceLock: singleInstance(&app.ozonPreview),
 		OnDomReady: func(ctx context.Context) {
+			if ctx.Err() == nil {
+				setupready.Signal()
+			}
 			app.ozonPreview.Ready(func() {
 				if ctx.Err() != nil {
 					return

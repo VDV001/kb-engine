@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"syscall"
-	"time"
+
 	"unsafe"
 
 	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
@@ -181,18 +181,8 @@ func webView2Installed() bool {
 	return false
 }
 
-func start(exe string) error { return startArgs(exe) }
-
 func startArgs(exe string, args ...string) error {
 	cmd := exec.Command(exe, args...)
 	cmd.Dir = filepath.Dir(exe)
 	return cmd.Start()
-}
-
-// stopRunning closes the installed DVK before its files are removed.
-func stopRunning(exe string) {
-	// /T — с потомками: kbengine.exe кнопки «Браузер» иначе пережил бы окно и
-	// держал свой файл при удалении (ревью #637).
-	_ = hidden(exec.Command("taskkill", "/F", "/T", "/IM", filepath.Base(exe))).Run()
-	time.Sleep(500 * time.Millisecond)
 }
