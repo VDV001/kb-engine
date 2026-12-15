@@ -12,15 +12,34 @@ class DockerRelease(unittest.TestCase):
     def test_workflow(self):
         job = (ROOT / ".github/workflows/release.yml").read_text().split("\n  docker:\n")[1]
         self.assertIn("needs: goreleaser", job)
+        self.assertIn("needs: [goreleaser, docker]", job)
+        self.assertIn("if: success() && needs.docker.outputs.digest", job)
         self.assertIn("fetch-depth: 0", job)
         self.assertIn("queue: max", job)
         self.assertIn("platforms: linux/amd64,linux/arm64", job)
         self.assertNotIn("steps.meta.outputs.tags", job)
         self.assertNotIn("value=latest", job)
         self.assertIn("tags: ${{ steps.plan.outputs.image }}", job)
-        self.assertIn("DIGEST: ${{ steps.build.outputs.digest }}", job)
+        self.assertIn("DIGEST: ${{ needs.docker.outputs.digest }}", job)
         self.assertLess(job.index("docker/build-push-action"), job.index("imagetools create"))
         self.assertIn("needs.goreleaser.result", job)
+
+    def test_promotion_commands(self):
+        workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn("if: success() && steps.plan.outputs.minor", workflow)
+        commands = workflow.rsplit("run: |", 1)[1]
+        # No executable search path, credentials or daemon. Fail the first
+        # alias write and ensure latest is never attempted in that case.
+        stub = 'docker() { echo "$*"; return "$FAIL"; }\n'
+        for fail in (0, 1):
+            env = dict(PATH="", FAIL=str(fail), IMAGE="repo:0.52.0", MINOR="0.52", DIGEST="sha256:abc")
+            result = subprocess.run(["/bin/bash", "-ec", stub + commands], env=env,
+                                    text=True, capture_output=True)
+            self.assertEqual(result.returncode, fail, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), [
+                f"buildx imagetools create --tag repo:{tag} repo@sha256:abc"
+                for tag in (["0.52"] if fail else ["0.52", "latest"])
+            ])
 
     def test_matrix(self):
         full = "0.52.0"

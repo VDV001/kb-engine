@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Только успешный выпуск по старшему стабильному тегу обновляет Docker-образы `latest` и `MAJOR.MINOR`. Предварительные версии получают отдельные полные теги.
+
 ## [0.51.14] — 2026-12-14
 
 ### Added
