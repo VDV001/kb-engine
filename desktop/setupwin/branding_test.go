@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -14,7 +15,7 @@ func TestDesktopName(t *testing.T) {
 		uninstKey != `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK` {
 		t.Fatal("installation identity changed")
 	}
-	if filepath.Base(startMenuLink()) != "DVK Desktop.lnk" {
+	if startMenuLink() != filepath.Join("roaming", "Microsoft", "Windows", "Start Menu", "Programs", "DVK.lnk") || displayName != "DVK Desktop" {
 		t.Error(startMenuLink())
 	}
 	for path, want := range map[string][]string{
@@ -22,7 +23,7 @@ func TestDesktopName(t *testing.T) {
 		"../frontend/index.html": {"<title>DVK Desktop</title>", `aria-label="DVK"`},
 		"../menubar_darwin.m":    {"Выйти из DVK Desktop", "DVK Desktop — поиск"},
 		"../menubar_windows.go":  {"Открыть DVK Desktop", "DVK Desktop · Ctrl"},
-		"sys_windows.go":         {`"DisplayName": displayName`, "run.SetStringValue(appName,"},
+		"sys_windows.go":         {`"DisplayName": displayName`, "run.SetStringValue(appName,", `$s.Description = $env:KB_DESCRIPTION`, `"KB_DESCRIPTION="+displayName`},
 	} {
 		data, err := os.ReadFile(path)
 		if err != nil {
@@ -36,27 +37,26 @@ func TestDesktopName(t *testing.T) {
 	}
 }
 
-func TestStartMenuTransition(t *testing.T) {
-	for _, tc := range []struct {
-		name         string
-		old, current linkState
-		want         linkAction
-	}{
-		{"fresh", absent, absent, createLink},
-		{"upgrade", owned, absent, moveLink},
-		{"repeat", absent, owned, keepLink},
-		{"duplicate", owned, owned, retireOldLink},
-		{"foreign legacy", foreign, absent, createLink},
-		{"foreign legacy after install", foreign, owned, keepLink},
-		{"occupied", absent, foreign, conflictLink},
-		{"occupied upgrade", owned, foreign, conflictLink},
-		{"both foreign", foreign, foreign, conflictLink},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := planLink(tc.old, tc.current); got != tc.want {
-				t.Fatalf("got %v, want %v", got, tc.want)
-			}
-		})
+func TestNoStartMenuMigration(t *testing.T) {
+	data, err := os.ReadFile("links_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"legacyLink(", "windows.MoveFile(", "os.Rename("} {
+		if strings.Contains(string(data), forbidden) {
+			t.Errorf("shortcut must keep its original path: %s", forbidden)
+		}
+	}
+}
+
+func TestUnreadableShortcutDoesNotBlockUninstall(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses non-Windows stubs to simulate a shortcut read failure")
+	}
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+	if err := uninstall([]string{"/fromtemp"}); err != nil {
+		t.Fatal(err)
 	}
 }
 
