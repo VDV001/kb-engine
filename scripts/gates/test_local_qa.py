@@ -1,0 +1,73 @@
+"""Offline controls. Never invoke a real tool or system service."""
+import contextlib
+import io
+import unittest
+from unittest.mock import patch
+
+import local_qa as qa
+
+
+class LocalQA(unittest.TestCase):
+    def exercise(self, mode, denied=(), broken=False, compiler="1.27.4"):
+        calls = []
+
+        def run(args, cwd="."):
+            calls.append((cwd, args))
+            if args == ["go", "version"]:
+                return 0, "go version go1.27.4 darwin/arm64"
+            if args == ["golangci-lint", "version"]:
+                return 0, f"golangci-lint has version 2.16.0 built with go{compiler}"
+            if args == ["node", "-v"]:
+                return 0, "v24.22.3"
+            if args[:2] == ["go", "list"]:
+                return 0, ("." if cwd == "desktop" else
+                           "./internal/domain\n./internal/adapter/httpapi\n"
+                           "./cmd/kbengine\n./internal/adapter/keychain")
+            self.assertEqual(args[:2], ["go", "test"])
+            return (1, "FAIL bind: permission denied") if broken and cwd == "." and ("./internal/domain" in args or "./..." in args) else (0, "ok")
+
+        out = io.StringIO()
+        with patch.object(qa, "run", run), patch.object(qa, "probe", lambda k: "denied" if k in denied else ""), \
+                patch.object(qa.shutil, "which", lambda k: "/fixture/" + k), \
+                patch.object(qa.Path, "is_file", return_value=True), contextlib.redirect_stdout(out):
+            code = qa.main(mode)
+        return code, out.getvalue(), [(d, a) for d, a in calls if a[:2] == ["go", "test"]]
+
+    def test_old_lint_stops_gate(self):
+        code, out, calls = self.exercise("gate", compiler="1.26.2")
+        self.assertEqual((code, calls), (2, []))
+        for detail in ("PATH", "/fixture/golangci-lint", "1.26.2", "1.27"):
+            self.assertIn(detail, out)
+
+    def test_complete(self):
+        code, out, calls = self.exercise("diagnose")
+        self.assertEqual(code, 0)
+        for directory in (".", "desktop"):
+            self.assertIn((directory, ["go", "test", "-count=1", "./..."]), calls)
+        self.assertIn("skipped=0", out)
+
+    def test_restricted(self):
+        code, out, calls = self.exercise("diagnose", ("tcp", "unix", "keychain"))
+        self.assertEqual(code, 3)
+        for name in ("tcp", "unix", "keychain", "./internal/adapter/httpapi", "./cmd/kbengine", "desktop"):
+            self.assertIn(name, out)
+        self.assertIn("./internal/domain", str(calls))
+        self.assertIn("^TestKbAuth_Copy$", str(calls))
+        self.assertNotIn("./...", str(calls))
+        self.assertNotIn("./internal/adapter/keychain", str(calls))
+
+    def test_unix_only(self):
+        code, _, calls = self.exercise("diagnose", ("unix",))
+        self.assertEqual(code, 3)
+        self.assertIn("./internal/adapter/httpapi", str(calls))
+        self.assertNotIn("./cmd/kbengine", str(calls))
+
+    def test_failure_wins_even_with_bind_message(self):
+        for denied in ((), ("tcp",)):
+            code, out, _ = self.exercise("diagnose", denied, broken=True)
+            self.assertEqual(code, 1)
+            self.assertIn("FAIL", out)
+
+
+if __name__ == "__main__":
+    unittest.main()
