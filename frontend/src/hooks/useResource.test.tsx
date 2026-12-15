@@ -108,3 +108,16 @@ describe('useResource', () => {
     expect(screen.getByText('данные: июнь')).toBeTruthy()
   })
 })
+
+it('скрывает данные старого ключа до включения нового загрузчика', async () => {
+  const first = vi.fn().mockResolvedValue('июль')
+  const next = vi.fn().mockResolvedValue('август')
+  const { rerender } = render(<Probe resourceKey="07" load={first} />)
+  await screen.findByText('данные: июль')
+  rerender(<Probe resourceKey="08" enabled={false} load={first} />)
+  expect(screen.getByText('загрузка')).toBeTruthy()
+  expect(first).toHaveBeenCalledTimes(1)
+  rerender(<Probe resourceKey="08" load={next} />)
+  await screen.findByText('данные: август')
+  expect(next).toHaveBeenCalledTimes(1)
+})

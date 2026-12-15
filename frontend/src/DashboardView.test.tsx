@@ -42,3 +42,14 @@ it('повторный рендер панели сохраняет сектор
   expect(container.textContent).toBe(content)
   expect(api.graph).toHaveBeenCalledTimes(1)
 })
+
+it('учитывает запись нового местного дня сразу после полуночи', async () => {
+  vi.useFakeTimers()
+  vi.setSystemTime(new Date(2026, 2, 25, 23, 59, 59))
+  const { container } = render(<DashboardView stats={stats} entries={entries.map(e => ({ ...e, date_added: '2026-03-26' }))} onPickTag={vi.fn()} />)
+  const last = () => container.querySelectorAll('div[title="2026-03-26: 2"]')
+  const previous = last().length
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+  expect(last().length).toBeGreaterThan(previous)
+  expect(api.graph).toHaveBeenCalledTimes(1)
+})
