@@ -9,7 +9,7 @@ import local_qa as qa
 
 
 class LocalQA(unittest.TestCase):
-    def exercise(self, mode, denied=(), broken=False, compiler="1.27.4"):
+    def exercise(self, mode, denied=(), broken=False, compiler="1.27.4", lint="2.16.0"):
         calls = []
 
         def run(args, cwd="."):
@@ -17,7 +17,7 @@ class LocalQA(unittest.TestCase):
             if args == ["go", "version"]:
                 return 0, "go version go1.27.4 darwin/arm64"
             if args == ["golangci-lint", "version"]:
-                return 0, f"golangci-lint has version 2.16.0 built with go{compiler}"
+                return 0, f"golangci-lint has version {lint} built with go{compiler}"
             if args == ["go", "env", "GOFLAGS"]:
                 return 0, os.getenv("GOFLAGS", "")
             if args == ["node", "-v"]:
@@ -64,6 +64,10 @@ class LocalQA(unittest.TestCase):
                 code, out, calls = self.exercise("diagnose")
                 self.assertEqual((code, calls), (2, []))
                 self.assertIn("GOFLAGS", out)
+
+    def test_old_lint_rebuilt_on_new_go(self):
+        code, _, calls = self.exercise("gate", lint="2.12.2")
+        self.assertEqual((code, calls), (2, []))
 
     def test_old_lint_stops_gate(self):
         code, out, calls = self.exercise("gate", compiler="1.26.2")

@@ -19,7 +19,13 @@ TCP = {"./cmd/kbengine-mcp"} | {
 
 def run(args, cwd="."):
     try:
-        p = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, text=True)
+        env = os.environ.copy()
+        if args[:2] == ["go", "test"]:
+            # Never opt into a live service or a subprocess helper by inheritance.
+            for name in list(env):
+                if name.startswith(("KB_", "KBENGINE_", "DVK_")) or name == "LEDGER":
+                    del env[name]
+        p = subprocess.run(args, cwd=cwd, stdout=subprocess.PIPE, text=True, env=env)
         return p.returncode, p.stdout.strip()
     except OSError as exc:
         return 127, str(exc)
@@ -64,13 +70,19 @@ def tools():
         match = re.search(r"\bgo(\d+\.\d+\.\d+)\b", output)
         if rc or not match or version(match[1]) < required[-1]:
             errors.add("go")
+        rc, flags = run(["go", "env", "GOFLAGS"], cwd)
+        if rc or re.search(r"(?:^|\s)--?(?:test\.)?(?:run|skip|list|exec|short|c|help)(?:=|\s|$)", flags):
+            print("TOOLCHAIN: check go env GOFLAGS for test filters or execution overrides")
+            errors.add("go")
 
     rc, output = run(["golangci-lint", "version"])
     print(shutil.which("golangci-lint"), output)
     compiler = re.search(r"built with go(\d+\.\d+)", output)
     target = max(required)[:2]
-    if rc or not re.search(r"version v?2\.", output) or not compiler or version(compiler[1]) < target:
-        print("TOOLCHAIN: put golangci-lint v2 built with Go >= %d.%d first in PATH" % target)
+    release = re.search(r"version v?(2\.\d+)", output)
+    if (rc or not release or not compiler or version(compiler[1]) < target
+            or (target >= (1, 27) and version(release[1]) < (2, 13))):
+        print("TOOLCHAIN: put golangci-lint v2.13+ built with Go >= %d.%d first in PATH" % target)
         errors.add("lint")
     rc, output = run(["node", "-v"])
     print(shutil.which("node"), output, "(CI: Node 24)")
@@ -92,8 +104,6 @@ def needs(cwd, pkg):
         return {"tcp", "unix"}
     if pkg == "./internal/adapter/keychain":
         return {"keychain"}
-    if pkg == "./internal/adapter/cdpbrowser" and os.getenv("KB_BROWSER_E2E") == "1":
-        return {"tcp"}
     return {"tcp"} if pkg in TCP else set()
 
 

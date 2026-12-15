@@ -73,7 +73,7 @@ just ci          # everything CI runs
 Use Bash, Python 3.9+, Node 24 and Go 1.27.4 or newer (check **both**
 `go.mod` files). CI currently selects the latest Go 1.27 patch and
 golangci-lint v2.15.0. Check the **compiler used to build** the v2 linter.
-It must support the target Go minor version. For example, 2.12.2 built with
+For Go 1.27 use v2.13 or newer, built with Go 1.27 or newer. For example, 2.12.2 built with
 Go 1.26.2 fails preflight, 2.16.0 built with Go 1.27.4 passes that check.
 Select a compatible installation for one invocation with
 `PATH="/path/to/compatible/bin:$PATH" just qa-preflight`.
@@ -97,7 +97,10 @@ intentional. A passing sample does not establish why an earlier run timed out.
 
 `just ci` checks prerequisites before the existing parity checks and jobs.
 It retains automatic bundle creation when the dist directory is absent.
-Diagnostics require a built bundle and do not install dependencies. The
+Diagnostics require a built bundle and do not install dependencies.
+The diagnostic test processes drop LEDGER and KB_, KBENGINE_ and DVK_ settings
+so live workbooks, storage and browser tests are not activated by inheritance.
+Remove test-selection overrides from GOFLAGS before running the checks. The
 socket probes listen locally without connecting to external hosts. On macOS
 the probe creates and disposes of a uniquely located temporary keychain only.
 
