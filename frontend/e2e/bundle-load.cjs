@@ -63,6 +63,7 @@ async function sample(browser, origin, path, dir, candidate) {
       assert.equal(scripts.length, 1)
       if (cache === 'repeat' && path === '/') assert.equal(scripts[0][1], 0, 'web JS cache miss')
       const entry = readFileSync(join(dir, 'assets', scripts[0][0]))
+      if (candidate) assert.ok(entry.length < 500000, 'review initial JS size before raising the budget')
       const start = await page.evaluate(() => {
         const button = [...document.querySelectorAll('nav button')].find(b => b.textContent === 'Now')
         const t = performance.now()
@@ -78,15 +79,24 @@ async function sample(browser, origin, path, dir, candidate) {
         transfer: scripts[0][1], resources, requested })
       await page.close()
     }
-    const direct = await ctx.newPage()
-    direct.setDefaultTimeout(10000)
-    await direct.goto(origin + path.split('?')[0] + '?tab=now')
-    await direct.waitForSelector('.now-prose td')
-    await direct.reload()
-    await direct.waitForSelector('.now-prose td')
     assert.deepEqual(errors, [])
     return results
   } finally { await ctx.close() }
+}
+
+async function directOpen(browser, origin, path) {
+  // No cache or cookies from the timings. A fresh profile must fetch both scripts.
+  const page = await browser.newPage()
+  try {
+    page.setDefaultTimeout(10000)
+    const external = []
+    page.on('request', r => { if (new URL(r.url()).origin !== origin) external.push(r.url()) })
+    await page.goto(origin + path.split('?')[0] + '?tab=now')
+    await page.waitForSelector('.now-prose td')
+    await page.reload()
+    await page.waitForSelector('.now-prose td')
+    assert.deepEqual(external, [])
+  } finally { await page.close() }
 }
 
 async function run() {
@@ -103,6 +113,7 @@ async function run() {
     console.log('Environment', process.version, browser.version())
     const samples = []
     for (const path of ['/', '/app/?tab=finances']) {
+      for (const origin of origins) await directOpen(browser, origin, path)
       for (let i = 0; i < 7; i++) {
         for (const v of i % 2 ? [1, 0] : [0, 1]) {
           for (const row of await sample(browser, origins[v], path, dirs[v], v === 1)) {
