@@ -57,6 +57,7 @@ TABLE=(
 	"dependabot-auto-merge.yml:auto-merge|n/a|автомерж обновлений бота, изменения не проверяет"
 	"release.yml:goreleaser|n/a|сборка выпуска по тегу"
 	"release.yml:docker|n/a|публикация образа выпуска"
+	"release.yml:promote|n/a|продвижение стабильного образа по digest"
 )
 
 # Джобы читаются с диска: ключи с отступом в два пробела внутри секции jobs:.
@@ -157,6 +158,7 @@ run_job() {
 		done
 		;;
 	ci.yml:changelog-scope)
+		python3 -B scripts/gates/test_docker_release.py
 		./scripts/gates/changelog-scope.sh --self-test
 		# Гейт хочет диапазон: в CI это база PR, здесь — точка расхождения с main.
 		# Он отвечает «какой путь требует записи» (код 1 — «никакой»), а не

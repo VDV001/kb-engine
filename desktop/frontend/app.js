@@ -7397,16 +7397,44 @@ function mkScoreTip(s) {
   return mkTip(`Оценка ${s.score} из 100`, parts + (miss.length ? ` · без ${miss.join(", ")}: веса поделены заново` : "") + " · подсказка, а не решение");
 }
 function mkErr(t) { $("#mk-err").textContent = t; $("#mk-err").hidden = !t; }
-async function mkRead(path, picks) {
+// Файл, категория и сезон делят один экран. Только последнее чтение
+// меняет его. В хранилище попадает лишь успешно прочитанный выбор.
+function mkBeginSource() {
+  clearTimeout(mkMpsDateT);
+  mk.busy = "";
+  mk.seasonBusy = false;
+  mk.wanted = null;
+  mk.pendingMps = null;
+  mk.fileFailed = false;
+  $("#mk-file-error").hidden = true;
   mkErr("");
+  return ++mkSourceSeq;
+}
+async function mkRead(path, picks) {
+  const seq = mkBeginSource();
+  mk.preview = null;
+  mk.wanted = { path, picks };
+  mk.mps = null;
+  mk.mpsOpen = false;
+  $("#mk-mps-bar").hidden = true;
+  mkMpsRender();
   try {
-    mk.tb = await native().MarketsRead(path, picks);
+    const tb = await native().MarketsRead(path, picks);
+    if (seq !== mkSourceSeq) return;
+    mk.tb = tb;
     mk.picks = picks;
-    mk.cmp = mk.cmp.filter((i) => i < mk.tb.niches.length);
+    mk.cmp = mk.cmp.filter((i) => i < tb.niches.length);
     mkSave();
-  } catch (e) { mkErr("Не прочитал файл: " + errText(e)); }
+  } catch (e) {
+    if (seq !== mkSourceSeq) return;
+    $("#mk-file-message").textContent = "Не прочитал файл: " + errText(e);
+    mk.fileFailed = true;
+  }
   mkRender();
 }
+$("#mk-retry").addEventListener("click", () => {
+  if (mk.wanted) mkRead(mk.wanted.path, mk.wanted.picks);
+});
 async function openMarkets() {
   if (!mk.first) return;
   mk.first = false;
@@ -7418,7 +7446,7 @@ async function openMarkets() {
   if (last && last.mps && last.path && last.path.startsWith("mpstats:")) {
     const d = last.mps.days;
     mk.mps = { path: last.mps.path, from: d ? mkDaysBack(d) : last.mps.from, to: d ? mkYesterday() : last.mps.to, days: d };
-    mk.mpsOpen = true; $("#mk-mps-bar").hidden = false; mkMpsRender(false);
+    mk.mpsOpen = true; $("#mk-mps-bar").hidden = false; mkMpsRender();
     return mkErr("Ниши из MPStats: нажмите «Показать» — окно загрузит их за выбранные дни");
   }
   if (last && last.path) await mkRead(last.path, last.picks || []);
@@ -7429,7 +7457,7 @@ const MK_MPS_PRESETS = [[30, "30 дн."], [90, "90 дн."], [180, "180 дн."], 
 const mkYesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return isoDay(d); };
 const mkDaysBack = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
 const mkIsMPS = () => !!(mk.tb && mk.tb.path && mk.tb.path.startsWith("mpstats:"));
-let mkMpsSeq = 0, mkNichePathsRequest;
+let mkSourceSeq = 0, mkNichePathsRequest;
 
 function mkReadNichePaths() {
   const app = native();
@@ -7462,19 +7490,27 @@ async function mkReadMPS(path, from, to, days, inside) {
   if (!native() || !native().MarketsNichesMPStats) return mkErr("Экран «Ниша» работает в окне приложения.");
   if (!from) days = 30;
   from = from || mkDaysBack(30); to = to || mkYesterday();
-  const seq = ++mkMpsSeq, prev = { mps: mk.mps, tb: mk.tb };
-  mk.mps = { path: (path || "").split("/").map((x) => x.trim()).filter(Boolean).join("/"), from, to, days }; // «A / B» → «A/B»
-  mkErr("");
+  // Предпросмотр всех категорий не становится точкой отката.
+  if (mk.preview) {
+    mk.tb = mk.preview.previous;
+    mk.preview = null;
+  }
+  const seq = mkBeginSource(), prev = mk.tb;
+  // Период таблицы меняется только вместе с цифрами. Пока ответ в пути,
+  // новые даты видны лишь в панели запроса.
+  const request = { path: (path || "").split("/").map((x) => x.trim()).filter(Boolean).join("/"), from, to, days }; // «A / B» → «A/B»
   $("#mk-mps-bar").hidden = false;
-  mk.busy = inside ? mk.mps.path : "";
-  mkMpsRender(true);
-  if (inside) mkRender(); // кнопка «загружаю…», таблица приглушена
+  mk.pendingMps = request;
+  mk.busy = inside ? request.path : "";
+  mkMpsRender();
+  mkRender(); // кнопка «загружаю…», таблица приглушена
   // Все категории: имена сразу из списка путей, цифры MPStats — следом (3-4 минуты, замер 14.11).
-  if (!mk.mps.path) {
+  if (!request.path) {
     await mkLoadCats();
-    if (seq !== mkMpsSeq) return;
+    if (seq !== mkSourceSeq) return;
     const tops = [...new Set((mk.cats || []).map((p) => p.split("/")[0]).filter(Boolean))];
     if (tops.length) {
+      mk.preview = { previous: prev };
       Object.assign(mk, { tb: { path: "mpstats:", file: "MPStats · все категории · цифры загружаются, 3-4 минуты", fields: (mk.tb && mk.tb.fields) || [], columns: [], problems: [],
         niches: tops.map((name) => ({ name, values: {}, months: [], markets: [], score: { ok: false, score: 0, missing: [], parts: [] } })) }, picks: [], sel: 0, sort: "", q: "", mp: "all", season: false, cmp: [] });
       $("#mk-q").value = "";
@@ -7482,61 +7518,63 @@ async function mkReadMPS(path, from, to, days, inside) {
     }
   }
   try {
-    const tb = await native().MarketsNichesMPStats(mk.mps.path, from, to);
-    if (seq !== mkMpsSeq) return;
+    const tb = await native().MarketsNichesMPStats(request.path, from, to);
+    if (seq !== mkSourceSeq) return;
     mk.busy = "";
-    if (tb.leaf) mkLeaves.add(mk.mps.path);
-    if (tb.leaf && inside && prev.tb) {
-      mk.mps = prev.mps;
+    if (tb.leaf) mkLeaves.add(request.path);
+    if (tb.leaf && inside && prev) {
+      mk.pendingMps = null;
       toast("Внутри ниш нет", ` · «${path.split("/").pop()}» — конечная категория MPStats`, null, "info");
-      mkMpsRender(false); mkRender();
+      mkMpsRender(); mkRender();
       return;
     }
-    Object.assign(mk, { tb, picks: [], sel: 0, sort: "", q: "", mp: "all", season: false, cmp: [] });
+    Object.assign(mk, { tb, preview: null, mps: request, pendingMps: null, picks: [], sel: 0, sort: "", q: "", mp: "all", season: false, cmp: [] });
     $("#mk-q").value = "";
     mkSave();
     mkLoadCats(); // пути MPStats — для поиска по всем категориям
-    mkSeasonLoad(seq, mk.mps.path, from, to);
+    mkSeasonLoad(seq, request.path, from, to);
   } catch (e) {
-    if (seq !== mkMpsSeq) return;
+    if (seq !== mkSourceSeq) return;
     mk.busy = "";
     // Отказ: панель — к тому, что на экране (ревью #606); таблица из файла под
     // ошибкой MPStats читалась бы как ответ MPStats (живая проверка 13.11) — убираем.
-    if (prev.tb && prev.tb.path && prev.tb.path.startsWith("mpstats:")) mk.mps = prev.mps;
-    else { mk.tb = null; mk.picks = []; }
+    mk.pendingMps = null;
+    mk.preview = null;
+    if (prev?.path?.startsWith("mpstats:")) mk.tb = prev;
+    else { mk.tb = null; mk.picks = []; mk.mps = request; }
     mkErr("Ниши из MPStats не загружены: " + errText(e));
   }
-  if (seq === mkMpsSeq) { mkMpsRender(false); mkRender(); }
+  if (seq === mkSourceSeq) { mkMpsRender(); mkRender(); }
 }
 // mkSeasonLoad — сезон ниш вторым вызовом (отзыв 14.11): таблица уже на
 // экране, месяцы MPStats отдает ≈ 13 с на нишу; выбор и фильтры остаются.
 async function mkSeasonLoad(seq, path, from, to) {
   if (!native() || !native().MarketsNichesMPStatsSeason || !mk.tb || !mk.tb.niches.length || !path) return; // у верхних категорий сезон не грузится: 34 тяжелых запроса
-  mk.seasonBusy = true; mkMpsRender(false);
+  mk.seasonBusy = true; mkMpsRender();
   try {
     const tb = await native().MarketsNichesMPStatsSeason(path, from, to);
-    if (seq !== mkMpsSeq) return;
+    if (seq !== mkSourceSeq) return;
     const selName = mk.tb.niches[mk.sel] && mk.tb.niches[mk.sel].name;
     const cmp = mk.cmp.map((i) => mk.tb.niches[i] && mk.tb.niches[i].name);
     mk.tb = tb;
     mk.sel = Math.max(0, tb.niches.findIndex((n) => n.name === selName));
     mk.cmp = cmp.map((nm) => tb.niches.findIndex((n) => n.name === nm)).filter((i) => i >= 0);
   } catch (e) {
-    if (seq !== mkMpsSeq) return;
+    if (seq !== mkSourceSeq) return;
     toast("Сезон не загружен", " · " + errText(e), null, "bad");
   }
-  if (seq !== mkMpsSeq) return;
-  mk.seasonBusy = false; mkMpsRender(false); mkRender();
+  if (seq !== mkSourceSeq) return;
+  mk.seasonBusy = false; mkMpsRender(); mkRender();
 }
-function mkMpsRender(busy) {
-  const m = mk.mps || { path: "", from: mkDaysBack(30), to: mkYesterday() };
+function mkMpsRender() {
+  const m = mk.pendingMps || mk.mps || { path: "", from: mkDaysBack(30), to: mkYesterday() };
   if (document.activeElement !== $("#mk-mps-path")) $("#mk-mps-path").value = m.path;
   const parts = m.path ? m.path.split("/") : [];
   $("#mk-mps-crumbs").innerHTML = `<button type="button" class="lnk" data-mk-crumb=""${mkTip("Все категории", "верхние категории Ozon с цифрами MPStats; дальше — «Внутрь» или поиск")}>Все категории</button>` + (parts.length ? " / " : "") + parts.map((p, i) => `<button type="button" class="lnk" data-mk-crumb="${esc(parts.slice(0, i + 1).join("/"))}"${mkTip("Подняться", "показать ниши этой категории")}>${esc(p)}</button>`).join(" / ") +
-    (busy ? ` <span class="muted">загружаю из MPStats…</span>` : mk.seasonBusy ? ` <span class="muted">· сезон по месяцам загружается из MPStats, до минуты</span>` : "");
+    (mk.pendingMps ? ` <span class="muted">загружаю из MPStats…</span>` : mk.seasonBusy ? ` <span class="muted">· сезон по месяцам загружается из MPStats, до минуты</span>` : "");
   $("#mk-mps-presets").innerHTML = MK_MPS_PRESETS.map(([n, l]) => `<button type="button" data-mk-days="${n}" aria-pressed="${m.to === mkYesterday() && m.from === mkDaysBack(n)}"${mkTip(l, `последние ${n} дней до вчера`)}>${l}</button>`).join("");
   for (const [id, v] of [["#mk-mps-d1", m.from], ["#mk-mps-d2", m.to]]) { const i = $(id); i.max = mkYesterday(); if (document.activeElement !== i) i.value = v; }
-  $("#mk-mps-go").disabled = !!busy;
+  $("#mk-mps-go").disabled = !!mk.pendingMps;
   $("#mk-mps-go").textContent = $("#mk-mps-path").value.trim() ? "Показать" : "Показать все";
 }
 $("#mk-mps").addEventListener("click", async () => {
@@ -7545,32 +7583,34 @@ $("#mk-mps").addEventListener("click", async () => {
   const bar = $("#mk-mps-bar");
   mk.mpsOpen = mkIsMPS() || !mk.mpsOpen; // при нишах из MPStats панель остается
   bar.hidden = !mk.mpsOpen;
-  mkMpsRender(false);
+  mkMpsRender();
   if (bar.hidden) return;
   focusSoon("#mk-mps-path");
   if (mk.cats) return;
+  const seq = mkSourceSeq;
   try {
     await mkLoadCats(true);
   } catch (e) {
+    if (seq !== mkSourceSeq || bar.hidden) return;
     mkErr(errText(e));
     if (/подключения MPStats нет/.test(errText(e))) { await openSettings("conn"); $("#conn-mpstats").hidden = false; $("#conn-add-mpstats").setAttribute("aria-expanded", "true"); focusSoon("#conn-m-key"); }
   }
 });
-$("#mk-mps-go").addEventListener("click", () => { hideTip(); const m = mk.mps || {}; mkReadMPS($("#mk-mps-path").value, m.from, m.to, m.days); });
+$("#mk-mps-go").addEventListener("click", () => { hideTip(); const m = mk.pendingMps || mk.mps || {}; mkReadMPS($("#mk-mps-path").value, m.from, m.to, m.days); });
 $("#mk-mps-path").addEventListener("input", () => { $("#mk-mps-go").textContent = $("#mk-mps-path").value.trim() ? "Показать" : "Показать все"; });
 $("#mk-mps-path").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#mk-mps-go").click(); } });
 $("#mk-mps-bar").addEventListener("click", (e) => {
   const c = e.target.closest("[data-mk-crumb]");
-  if (c) { hideTip(); const m = mk.mps || {}; return mkReadMPS(c.dataset.mkCrumb, m.from, m.to, m.days); }
+  if (c) { hideTip(); const m = mk.pendingMps || mk.mps || {}; return mkReadMPS(c.dataset.mkCrumb, m.from, m.to, m.days); }
   const d = e.target.closest("[data-mk-days]");
-  if (d) { hideTip(); return mkReadMPS((mk.mps || {}).path || $("#mk-mps-path").value, mkDaysBack(+d.dataset.mkDays), mkYesterday(), +d.dataset.mkDays); }
+  if (d) { hideTip(); return mkReadMPS((mk.pendingMps || mk.mps || {}).path || $("#mk-mps-path").value, mkDaysBack(+d.dataset.mkDays), mkYesterday(), +d.dataset.mkDays); }
 });
 let mkMpsDateT = 0;
 for (const id of ["#mk-mps-d1", "#mk-mps-d2"]) $(id).addEventListener("change", () => {
   clearTimeout(mkMpsDateT);
   mkMpsDateT = setTimeout(() => {
     const a = $("#mk-mps-d1").value, b = $("#mk-mps-d2").value;
-    if (a && b && /^\d{4}-/.test(a) && a.slice(0, 2) === "20" && b <= mkYesterday()) mkReadMPS((mk.mps || {}).path || $("#mk-mps-path").value, a, b);
+    if (a && b && /^\d{4}-/.test(a) && a.slice(0, 2) === "20" && b <= mkYesterday()) mkReadMPS((mk.pendingMps || mk.mps || {}).path || $("#mk-mps-path").value, a, b);
   }, 500);
 });
 $("#mk-open").addEventListener("click", async () => {
@@ -7579,9 +7619,10 @@ $("#mk-open").addEventListener("click", async () => {
   let p = "";
   try { p = await native().MarketsPickFile(); } catch (e) { return mkErr("Файл не выбран: " + errText(e)); }
   if (!p) return;
-  Object.assign(mk, { sel: 0, sort: "", q: "", mp: "all", season: false, cmp: [], mps: null });
-  $("#mk-mps-bar").hidden = true; mk.mpsOpen = false; mkMpsSeq++; // файл вместо MPStats: запоздавший ответ MPStats не перетрет его
+  Object.assign(mk, { tb: null, picks: [], sel: 0, sort: "", q: "", mp: "all", season: false, cmp: [] });
   $("#mk-q").value = "";
+  $("#mk-paths").hidden = true;
+  mkRender();
   await mkRead(p, []);
 });
 // mkSeasonLabel — «пик в ноябре-январе»: этот месяц и два следующих, как в оценке.
@@ -7592,8 +7633,9 @@ function mkSeasonLabel() {
 function mkRender() {
   if ($('[data-mk-tab="niche"]').getAttribute("aria-selected") !== "true") return; // «Ниша» нарисуется при возвращении на вкладку
   const tb = mk.tb;
+  $("#mk-file-error").hidden = !mk.fileFailed;
   $("#mk-empty").hidden = !!tb;
-  $("#mk-file").textContent = tb ? `${mkIsMPS() ? tb.file : "Выгрузка " + tb.file} · ${fmt(tb.niches.length)} ${plural(tb.niches.length, "ниша", "ниши", "ниш")}${mkIsMPS() && mk.mps ? ` · ${mk.mps.from.split("-").reverse().join(".")} – ${mk.mps.to.split("-").reverse().join(".")}` : ""}` : "";
+  $("#mk-file").textContent = tb ? `${mkIsMPS() ? tb.file : "Выгрузка " + tb.file} · ${fmt(tb.niches.length)} ${plural(tb.niches.length, "ниша", "ниши", "ниш")}${mkIsMPS() && !mk.preview && mk.mps ? ` · ${mk.mps.from.split("-").reverse().join(".")} – ${mk.mps.to.split("-").reverse().join(".")}` : ""}` : "";
   if (mkIsMPS()) $("#mk-mps-bar").hidden = false;
   // Откуда ниши — ярлыком и словами (отзыв владельца 13.11: «непонятно, откуда»).
   srcTag("#mk-src-tag", !tb ? "" : mkIsMPS() ? "mps" : "file");
@@ -7624,14 +7666,16 @@ function mkRenderCols() {
   $("#mk-cols-b").innerHTML = tb.columns.map((c) => {
     const head = `<label for="mk-c${c.index}" class="${c.field || c.month ? "" : "unk"}">${esc(c.header || "колонка " + (c.index + 1))}</label>`;
     if (c.month) return head + `<span class="mon"${mkTip("Продажи за месяц", "из таких колонок строится график сезона и ищется пик")}>продажи за месяц</span>`;
-    return head + `<select id="mk-c${c.index}" data-mk-col="${c.index}"${mkTip("Что в колонке", c.field ? MK_TIP[c.field] || "" : "окно не узнало колонку: выберите, что в ней, или оставьте «не нужна»")}>${opts(c.field)}</select>`;
+    const pick = mk.wanted?.picks.find(p => p.index === c.index);
+    return head + `<select id="mk-c${c.index}" data-mk-col="${c.index}"${mkTip("Что в колонке", c.field ? MK_TIP[c.field] || "" : "окно не узнало колонку: выберите, что в ней, или оставьте «не нужна»")}>${opts(pick?.field ?? c.field)}</select>`;
   }).join("");
 }
 $("#mk-cols-b").addEventListener("change", (e) => {
   const s = e.target.closest("[data-mk-col]");
   if (!s || !mk.tb) return;
   const i = +s.dataset.mkCol;
-  mkRead(mk.tb.path, [...mk.picks.filter((p) => p.index !== i), { index: i, field: s.value }]);
+  const picks = mk.wanted?.picks ?? mk.picks;
+  mkRead(mk.tb.path, [...picks.filter((p) => p.index !== i), { index: i, field: s.value }]);
 });
 // mkShown: величины для таблицы по макету — из тех, что есть хоть у одной ниши.
 function mkShown() {
@@ -7692,7 +7736,7 @@ function mkSeasonTip(n) {
 const MK_HEAD_TIP = { ...MK_TIP, season: "продажи ниши по месяцам; точка — пик", score: "0-100: рост, выручка на продавца, свобода от топ-10 и сезон; подробнее — наведите на число в строке" };
 // mkShort — имя ниши без общего пути категории MPStats (как в макете); полностью — в подсказке.
 function mkShort(name) {
-  const p = mkIsMPS() && mk.mps && mk.mps.path;
+  const p = mkIsMPS() && !mk.preview && mk.mps && mk.mps.path;
   return p && name.startsWith(p + "/") ? name.slice(p.length + 1) : name;
 }
 function mkRenderTable() {
@@ -7829,7 +7873,7 @@ function mkPaths() {
 $("#mk-paths").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mk-path]");
   if (!b) return;
-  hideTip(); const m = mk.mps || {};
+  hideTip(); const m = mk.pendingMps || mk.mps || {};
   mk.q = ""; $("#mk-q").value = ""; mkPaths();
   mkReadMPS(b.dataset.mkPath, m.from, m.to, m.days);
 });
@@ -7938,7 +7982,7 @@ $("#markets-view").addEventListener("click", (e) => {
   if (t) { hideTip(); mkTab(t.dataset.mkTab); return; }
   if (e.target.closest("[data-mk-conn]")) { hideTip(); return void openSettings("conn"); }
   const inn = e.target.closest("[data-mk-in]");
-  if (inn) { hideTip(); const m = mk.mps || {}; return void mkReadMPS(inn.dataset.mkIn, m.from, m.to, m.days, true); }
+  if (inn) { hideTip(); const m = (mk.preview ? mk.pendingMps : mk.mps) || {}; return void mkReadMPS(inn.dataset.mkIn, m.from, m.to, m.days, true); }
   const go = e.target.closest("[data-mk-go-fc]");
   if (go) {
     hideTip();

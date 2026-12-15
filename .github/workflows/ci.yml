@@ -205,6 +205,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Docker release tag matrix (no registry)
+        run: python3 -B scripts/gates/test_docker_release.py
+
       # Гейт живет в pre-push, то есть на машине разработчика, и до сих пор
       # никто не проверял, что его правило вообще работает. Самопроверка идет
       # по настоящим коммитам истории и требует ОБЕИХ сторон: падать на PR

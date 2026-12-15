@@ -22,6 +22,10 @@ import (
 // timestamp. Bumping everything on every sync would make the counter
 // meaningless and rewrite the whole file to record one edit.
 func ApplyToLedger(recs []Record, workbook []domain.Transaction, at time.Time) ([]Record, error) {
+	workbookFP, err := fingerprintTransactions(workbook)
+	if err != nil {
+		return nil, err
+	}
 	existing := make(map[string]Record, len(recs))
 	for _, r := range recs {
 		existing[r.Transaction().ID()] = r
@@ -37,7 +41,7 @@ func ApplyToLedger(recs []Record, workbook []domain.Transaction, at time.Time) (
 				return nil, fmt.Errorf("adopt %s: %w", tx.ID(), err)
 			}
 			out = append(out, rec)
-		case Fingerprint(prev.Transaction()) != Fingerprint(tx):
+		case Fingerprint(prev.Transaction()) != workbookFP[tx.ID()]:
 			rec, err := NewRecord(tx, prev.Rev()+1, at)
 			if err != nil {
 				return nil, fmt.Errorf("update %s: %w", tx.ID(), err)
