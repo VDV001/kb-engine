@@ -3194,6 +3194,11 @@ document.addEventListener("keydown", (e) => {
 function canEditTabs() {
   return tabLoad === "ready" && typeof native()?.SetTabs === "function";
 }
+// The native validator can retain a stale source or future tab, but
+// cannot recreate it once removed. Preserve these during a reset.
+function standardTabs() {
+  return [...DEFAULT_TABS, ...state.tabs.filter(t => !visibleTab(t) || (t.kind === "source" && !sourceOf(t)))];
+}
 function renderTabSettings(force = false) {
   // Имя печатается в поле — не перерисовывать список под рукой: ввод пропал бы.
   if (!force && $("#tab-list").contains(document.activeElement) && document.activeElement.matches("input")) return;
@@ -3223,8 +3228,9 @@ function renderTabSettings(force = false) {
   $("#tab-add-source").innerHTML = `<option value="">по источнику…</option>` + srcs.map((x) => `<option value="${esc(x.id)}">${esc(label(x))}</option>`).join("");
   $("#tab-add-type").disabled = !editable || !types.length;
   $("#tab-add-source").disabled = !editable || !srcs.length;
-  const standard = n === DEFAULT_TABS.length && state.tabs.every((tab, i) =>
-    ["kind", "value", "name"].every(key => tab[key] === DEFAULT_TABS[i][key]));
+  const defaults = standardTabs();
+  const standard = n === defaults.length && state.tabs.every((tab, i) =>
+    ["kind", "value", "name"].every(key => tab[key] === defaults[i][key]));
   $("#tab-reset").disabled = !editable || standard;
   $("#tab-status").textContent = tabLoad === "loading" ? "Загружаем вкладки…" :
     tabLoad === "failed" ? "Не удалось загрузить вкладки. Перезапустите DVK Desktop, чтобы изменить их." :
@@ -3239,6 +3245,18 @@ function renderTabSettings(force = false) {
 let tabSaves = Promise.resolve();
 let tabNotice = "";
 let tabUndo;
+function restoreTabEditor(next) {
+  const field = $("#tab-list").querySelector("input:focus");
+  const previous = field && next[Number(field.dataset.tabName)];
+  const index = previous ? state.tabs.findIndex(t => tabKey(t) === tabKey(previous)) : -1;
+  renderTabSettings(true);
+  if (!field) return;
+  const replacement = $("#tab-list").querySelector('[data-tab-name="' + index + '"]');
+  if (!replacement) { $("#tab-status").focus(); return; }
+  if (field.value !== previous.name) replacement.value = field.value;
+  replacement.focus();
+  replacement.setSelectionRange(field.selectionStart, field.selectionEnd);
+}
 function saveTabs(next, head, rest = "", tone = "info") {
   if (!canEditTabs()) { renderTabSettings(); return; }
   if (tabUndo && undoFn === tabUndo) {
@@ -3262,10 +3280,8 @@ function saveTabs(next, head, rest = "", tone = "info") {
       state.tabs = confirmedTabs;
       tabNotice = saved ? "Не удалось сохранить вкладки. Показан последний сохранённый набор. Попробуйте ещё раз." :
         "Не удалось сохранить вкладки и проверить настройки. Откройте DVK Desktop заново.";
-      const editing = $("#tab-list").contains(document.activeElement);
       refreshTabs();
-      renderTabSettings(true);
-      if (editing) $("#tab-status").focus();
+      restoreTabEditor(next);
       return;
     }
     confirmedTabs = next;
@@ -3306,7 +3322,9 @@ $("#tab-list").addEventListener("change", (e) => {
 $("#tab-list").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.matches("[data-tab-name]")) e.target.blur(); });
 // «По умолчанию» — набор DEFAULT_TABS; прежний возвращается из подсказки.
 $("#tab-reset").addEventListener("click", () => {
-  saveTabs(DEFAULT_TABS.map(t => ({ ...t })), "Стандартные вкладки восстановлены", " · можно вернуть прежний набор");
+  const defaults = standardTabs();
+  saveTabs(defaults.map(t => ({ ...t })), "Стандартные вкладки восстановлены",
+    defaults.length > DEFAULT_TABS.length ? " · недоступные вкладки сохранены" : " · можно вернуть прежний набор");
 });
 // Перетаскивание ⠿, как у источников: линия над или под строкой показывает,
 // куда встанет вкладка; «Вернуть» в подсказке — прежний порядок.

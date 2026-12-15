@@ -93,3 +93,35 @@ it('две неудачные записи и отказ чтения остав
   expect(get('tab-list').children).toHaveLength(1)
   expect(get('tab-status').textContent).toContain('Не удалось сохранить')
 })
+
+it('сохраняет ввод в соседней вкладке при отказе предыдущей записи', async () => {
+  const original = [{ name: 'Код', kind: 'type', value: 'code' }, { name: 'Документы', kind: 'type', value: 'doc' }]
+  let reject
+  const get = await tabs({ Tabs: async () => original, SetTabs: () => new Promise((_, fail) => { reject = fail }) })
+  const list = get('tab-list')
+  const a = list.querySelector('input')
+  a.value = 'Новый код'
+  a.dispatchEvent(new a.ownerDocument.defaultView.Event('change', { bubbles: true }))
+  const b = list.querySelector('[data-tab-name="1"]')
+  b.focus()
+  b.value = 'Черновик'
+  b.setSelectionRange(2, 5)
+  await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
+  reject(Error('failed'))
+  await vi.waitFor(() => expect(get('tab-status').textContent).toContain('Не удалось сохранить'))
+  const active = list.ownerDocument.activeElement
+  expect(active.value).toBe('Черновик')
+  expect([active.selectionStart, active.selectionEnd]).toEqual([2, 5])
+})
+
+it('не теряет вкладки, которые нельзя добавить заново, при сбросе и отмене', async () => {
+  const old = [{ name: 'Архив', kind: 'source', value: 'gone' }, { name: 'Видео', kind: 'type', value: 'video' }]
+  const SetTabs = vi.fn().mockResolvedValue(undefined)
+  const get = await tabs({ Tabs: async () => old, SetTabs })
+  get('tab-reset').click()
+  await vi.waitFor(() => expect(get('undo')).toBeTruthy())
+  expect(SetTabs.mock.calls[0][0].slice(5)).toEqual(old)
+  expect(get('tab-reset').disabled).toBe(true)
+  get('undo').click()
+  await vi.waitFor(() => expect(SetTabs).toHaveBeenLastCalledWith(old))
+})
