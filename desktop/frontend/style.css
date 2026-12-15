@@ -2613,3 +2613,45 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 #attention-telegram-form input[name="timeZone"] { width: 190px; text-align: left; }
 #attention-telegram-form .attention-telegram-opt-in { display: flex; align-items: center; min-height: 30px; }
 #attention-telegram-form input[type="checkbox"] { width: auto; height: auto; margin: 0; }
+
+/* Обучение использует цвета окна, поле поиска и встроенную справку. */
+.tour-setting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 14px 0; border-bottom: 1px solid var(--z-rule); }
+.tour-setting h3, .tour-setting p { margin: 0; }
+.tour { width: min(32rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem); overflow: auto; }
+.tour .task-guide-header { z-index: 1; }
+.tour .task-guide-header::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--sp-all); }
+#tour-progress { color: var(--z-ink-2); font: 12px var(--z-mono, monospace); }
+.tour h2 { margin: 0 0 6px; font-size: 1.3rem; line-height: 1.3; }
+.tour #tour-hint { color: var(--z-ink-2); }
+.tour .btn { white-space: normal; height: auto; min-height: 36px; padding: 6px 12px; }
+.tour-paper, .tour-hit { display: grid; gap: 8px; justify-items: start; text-align: left; font: inherit; padding: 14px; width: 100%; background: var(--z-bg); color: var(--z-ink); border: 1px solid var(--z-rule); border-radius: var(--z-radius); }
+.tour-paper { margin-bottom: 14px; }
+.tour-paper span, .tour-hit span { color: var(--z-ink-2); font-size: 12px; }
+.tour mark { color: inherit; padding-inline: 2px; border-radius: 2px; }
+.tour-hit { cursor: pointer; border-inline-start: 3px solid var(--z-accent); }
+.tour-hit:hover { background: var(--z-bg-3); }
+.tour-buttons { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tour footer { padding: 12px 18px; border-top: 1px solid var(--z-rule); justify-content: space-between; font-size: 11px; }
+.tour button:focus-visible, #tour-repeat:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+#tour [hidden] { display: none; }
+#tour { width: min(39rem, calc(100% - 1rem)); font: 14px/1.45 system-ui, sans-serif; scroll-padding-top: 9rem; }
+#tour[data-large="true"] { font-size: 18px; }
+#tour :is(p, .btn, input, h3, .tour-paper span, .tour-hit span) { font-size: inherit; line-height: inherit; }
+#tour h2 { font-size: 1.35em; }
+#tour .btn { font-size: .96em; padding: .4em .8em; min-height: 38px; }
+#tour .tour-paper { gap: .35em; padding: .85em 1em; }
+#tour .tour-paper strong:not(:first-child) { margin-top: .35em; }
+#tour input { min-height: 44px; max-width: 100%; }
+#tour .task-guide-header { padding: .65rem 1rem; gap: .4rem; }
+#tour-progress { flex: 1 1 8rem; font: inherit; font-size: .92em; }
+#tour-list, #tour-matches { display: grid; gap: .5em; }
+#tour-list h3, #tour-question { margin: .8em 0 .4em; }
+#tour-list .tour-hit { display: flex; flex-wrap: wrap; justify-content: space-between; }
+#tour-reference summary { cursor: pointer; padding-block: .6em; text-decoration: underline; }
+#tour-practice { display: block; width: 100%; color: inherit; background: var(--z-bg); border: 1px solid var(--z-rule-2); padding: .4em; margin-block: .5em; }
+#tour .search { display: flex; flex-wrap: wrap; height: auto; margin-bottom: .5em; }
+#tour-query { min-width: 0; flex: 1 1 9em; }
+@media (max-width: 520px), (max-height: 450px) {
+  #tour .task-guide-header { position: relative; }
+  #tour-progress { flex-basis: 100%; }
+}

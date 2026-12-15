@@ -85,7 +85,7 @@ func run() error {
 		return err
 	}
 	cfgPath := desktopconfig.Path(home)
-	cfg, err := desktopconfig.Load(cfgPath, home)
+	cfg, firstRun, err := desktopconfig.LoadProfile(cfgPath, home)
 	if err != nil {
 		return err
 	}
@@ -137,6 +137,7 @@ func run() error {
 	settings.localFinances = &localFinanceHost{home: home}
 	defer settings.localFinances.stop()
 	app := newApp(idx.files, settings, idx)
+	app.firstLaunch = firstRun && !protocol
 	app.ozonPreview.OfferLink(ozonLink)
 	app.ozonTelegram = &ozonTelegramDesk{settings: settings, send: (telegram.Client{}).SendMessage,
 		sendWithLink: (telegram.Client{}).SendMessageWithLink,

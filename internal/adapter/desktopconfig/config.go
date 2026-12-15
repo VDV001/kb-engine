@@ -122,12 +122,20 @@ func Read(path string) (Config, error) {
 // Load reads the config, writing the defaults on first run so the person
 // has a file to edit. A file that exists but does not parse is an error.
 func Load(path, home string) (Config, error) {
-	cfg, err := Read(path)
-	if errors.Is(err, fs.ErrNotExist) {
-		cfg = Default(home)
-		return cfg, Write(path, cfg)
-	}
+	cfg, _, err := LoadProfile(path, home)
 	return cfg, err
+}
+
+// LoadProfile also reports whether this launch created the profile. Existing
+// profiles without any sources still belong to returning users.
+func LoadProfile(path, home string) (Config, bool, error) {
+	cfg, err := Read(path)
+	if !errors.Is(err, fs.ErrNotExist) {
+		return cfg, false, err
+	}
+	cfg = Default(home)
+	err = Write(path, cfg)
+	return cfg, err == nil, err
 }
 
 // Write saves the config with owner-only permissions.
