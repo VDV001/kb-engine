@@ -7873,7 +7873,7 @@ function mkPaths() {
 $("#mk-paths").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mk-path]");
   if (!b) return;
-  hideTip(); const m = mk.mps || {};
+  hideTip(); const m = mk.pendingMps || mk.mps || {};
   mk.q = ""; $("#mk-q").value = ""; mkPaths();
   mkReadMPS(b.dataset.mkPath, m.from, m.to, m.days);
 });
