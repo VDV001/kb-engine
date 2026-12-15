@@ -133,3 +133,30 @@ it('не открывает настоящие настройки под уро�
     expect.soft(get('tour-result').hidden).toBe(false)
   }
 })
+
+it('объединяет действия и ищет урок во всех разделах, сохраняя выбранную тему', async () => {
+  const { get, click, w } = await profile(false)
+  click('open-prefs')
+  click('tour-library')
+  expect(get('tour-library').parentElement).toBe(get('tour-repeat').parentElement)
+  const groups = get('tour-sections').querySelectorAll('button')
+  const visible = () => [...get('tour-list').querySelectorAll('[data-topic]')].filter(row => !row.hidden)
+  expect(groups.length).toBe(6)
+  expect(visible()).toHaveLength(5)
+  groups[1].click()
+  expect(visible().some(row => row.dataset.topic === 'chat-stats')).toBe(true)
+  const field = get('tour-filter')
+  function search(value) {
+    field.value = value
+    field.dispatchEvent(new w.Event('input'))
+  }
+  search('  ПЛАВАНИЕ-404  ')
+  expect(get('tour-empty').hidden).toBe(false)
+  search('ПЕРВЫЙ ПОИСК')
+  expect(visible().map(row => row.dataset.topic)).toEqual(['first-document'])
+  search('')
+  expect(groups[1].getAttribute('aria-current')).toBe('true')
+  visible()[0].click()
+  click('tour-catalog')
+  expect(get('tour-section').value).toBe('Документы и ответы')
+})

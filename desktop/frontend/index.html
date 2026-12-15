@@ -755,9 +755,11 @@
     </div>
 
     <div class="tour-setting" data-view="prefs">
-      <div><h3>Обучение</h3><p class="muted">Повторите первый поиск или выберите другую тему.</p></div>
-      <button class="btn" id="tour-library" type="button">Все уроки</button>
-      <button class="btn" id="tour-repeat" type="button">Пройти обучение</button>
+      <div><h3>Обучение</h3><p class="muted">Поиск, документы и другие возможности DVK.</p></div>
+      <div class="tour-actions">
+        <button class="btn" id="tour-repeat" type="button">Первый поиск</button>
+        <button class="btn" id="tour-library" type="button">Все уроки</button>
+      </div>
     </div>
     <h3 data-view="prefs">Вкладки поиска</h3>
     <p class="muted" data-view="prefs">«Все» всегда первая. Вкладка отбирает выдачу по типу или по источнику. Порядок — перетащите <b>⠿</b> или ↑↓; меняется сразу, без переиндексации.</p>
@@ -1140,11 +1142,12 @@
   </dialog>
 
   <dialog class="task-guide tour" id="tour" data-esc-own aria-labelledby="tour-title" aria-describedby="tour-hint">
-    <header class="task-guide-header">
+    <header class="task-guide-header hp-bar">
+      <span class="hp-title">Обучение</span>
       <span id="tour-progress"></span>
       <button type="button" class="btn" id="tour-catalog">Все уроки</button>
       <button type="button" class="btn" id="tour-size" aria-pressed="false">Крупнее</button>
-      <button type="button" class="btn" id="tour-dismiss">Закрыть</button>
+      <button type="button" class="tour-close" id="tour-dismiss" aria-label="Закрыть обучение" title="Закрыть (Esc)">×</button>
     </header>
     <div class="task-guide-content">
       <h2 id="tour-title" tabindex="-1" aria-live="polite"></h2>
@@ -1211,15 +1214,26 @@
         <button type="button" class="btn" id="tour-more">К другим урокам</button>
       </div>
       <div data-lesson="7" hidden>
-        <div id="tour-list"></div>
+        <div class="hp-find">
+        <div class="hp-box">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5"/><path d="M10 10l4 4"/></svg>
+          <input type="search" id="tour-filter" aria-label="Поиск по всем урокам" placeholder="Найти урок" autocomplete="off">
+          <button id="tour-clear" type="button" class="hp-clear" aria-label="Очистить поиск уроков" hidden>×</button>
+        </div>
+        <label class="hp-topic">Разделы обучения<select id="tour-section" aria-controls="tour-list"></select></label>
+        </div>
+        <div class="hp-cols">
+          <nav class="hp-nav" aria-label="Разделы обучения"><div class="hp-cap">РАЗДЕЛЫ</div><div id="tour-sections"></div></nav>
+          <div class="hp-main hp-sec">
+            <h3 id="tour-group" aria-live="polite"></h3>
+            <div id="tour-list"></div>
+            <p id="tour-empty" hidden>Ничего не найдено. Попробуйте другое слово.</p>
+          </div>
+        </div>
       </div>
       <div data-lesson="8" hidden>
-        <div class="tour-paper">
-          <strong>Как это сделать</strong>
-          <div id="tour-action"></div>
-          <strong>Что получится</strong>
-          <div id="tour-outcome"></div>
-        </div>
+        <div class="tour-instruction"><strong>Как это сделать</strong><p class="hp-lead" id="tour-action"></p></div>
+        <div class="tour-instruction"><strong>Что получится</strong><p class="hp-lead" id="tour-outcome"></p></div>
         <details id="tour-reference"><summary>Все шаги из справки</summary><ol id="tour-details"></ol></details>
         <h3 id="tour-question"></h3>
         <div class="tour-buttons" id="tour-answers"></div>

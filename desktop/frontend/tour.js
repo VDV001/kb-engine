@@ -23,22 +23,23 @@
     try { return localStorage.getItem("dvk.tour"); } catch { return null; }
   }
   function refreshLabel() {
-    repeat.textContent = choice() === "completed" ? "Повторить обучение" : "Пройти обучение";
+    repeat.textContent = choice() === "completed" ? "Повторить поиск" : "Первый поиск";
   }
   function show(index, lesson) {
     step = index;
     const [title, hint, target] = steps[index] || (lesson
       ? [lesson.title, lesson.goal, "title"]
-      : ["Все уроки", "Выбирайте любую тему. Можно возвращаться и повторять. Все примеры учебные.", "title"]);
+      : ["Все уроки", "", "filter"]);
+    dialog.classList.toggle("is-library", index === 7);
     $("#tour-title").textContent = title;
     $("#tour-hint").textContent = hint;
-    $("#tour-progress").textContent = index === 0 ? "DVK · Знакомство" :
+    $("#tour-progress").textContent = index === 0 ? "Знакомство" :
       index === 6 ? "Первый поиск пройден" : index === 7 ? "Пройдено " + done.size + " из " + ids.length :
       lesson ? lesson.group : "Первый поиск · " + index + " из 5";
     $("#tour-catalog").hidden = index === 7;
     for (const pane of dialog.querySelectorAll("[data-lesson]")) pane.hidden = +pane.dataset.lesson !== index;
     $("#tour-back").hidden = index <= 1 || index >= 7;
-    dialog.querySelector("footer").hidden = !index;
+    dialog.querySelector("footer").hidden = !index || index === 7;
     dialog.scrollTop = 0;
     $("#tour-" + target).focus();
   }
@@ -105,24 +106,82 @@
     b.onclick = action;
     return b;
   }
-  function catalog() {
-    const list = $("#tour-list");
-    list.replaceChildren();
-    let group;
-    for (const id of ids) {
-      const lesson = TOUR_LESSONS[id] || { group: "Попробуйте сами", title: "Первый поиск" };
-      if (lesson.group !== group) {
-        group = lesson.group;
-        list.append(element("h3", group));
-      }
-      const row = button(lesson.title, () => study(id), "tour-hit");
-      row.dataset.topic = id;
-      if (done.has(id)) row.append(element("span", "Пройдено · Повторить"));
-      list.append(row);
+  const topics = { "first-document": { group: TOUR_LESSONS.start.group, title: "Первый поиск" }, ...TOUR_LESSONS };
+  const groups = [...new Set(ids.map(id => topics[id].group))];
+  const filter = $("#tour-filter");
+  const section = $("#tour-section");
+  const list = $("#tour-list");
+  const sections = $("#tour-sections");
+  const normalize = value => value.trim().toLowerCase().replaceAll("ё", "е");
+  let selected = groups[0];
+
+  function filterLessons() {
+    const term = normalize(filter.value);
+    $("#tour-clear").hidden = !term;
+    for (const tab of sections.children) {
+      tab.setAttribute("aria-current", String(!term && tab.dataset.group === selected));
     }
+    let count = 0;
+    for (const row of list.children) {
+      const lesson = topics[row.dataset.topic];
+      row.hidden = term ? !normalize([lesson.title, lesson.group, lesson.goal].join(" ")).includes(term)
+        : lesson.group !== selected;
+      if (!row.hidden) count++;
+    }
+    $("#tour-group").textContent = term ? "Найдено уроков: " + count : selected;
+    $("#tour-empty").hidden = count > 0;
+    section.value = term ? "" : selected;
+  }
+  function chooseGroup(group) {
+    selected = group;
+    filter.value = "";
+    filterLessons();
+  }
+  filter.oninput = filterLessons;
+  section.onchange = () => chooseGroup(section.value);
+  $("#tour-clear").onclick = () => { chooseGroup(selected); filter.focus(); };
+
+  function catalog() {
+    sections.replaceChildren();
+    const placeholder = element("option", "Поиск по всем разделам");
+    placeholder.value = "";
+    placeholder.disabled = true;
+    section.replaceChildren(placeholder);
+    for (const group of groups) {
+      const members = ids.filter(id => topics[id].group === group);
+      const tab = button(group, () => chooseGroup(group), "tour-section-btn");
+      tab.dataset.group = group;
+      const dot = element("span", "");
+      dot.className = "hp-dot";
+      dot.style.background = "var(--z-sp" + (groups.indexOf(group) + 1) + ")";
+      const count = element("span", members.filter(id => done.has(id)).length + "/" + members.length);
+      count.className = "n";
+      tab.prepend(dot);
+      tab.append(count);
+      sections.append(tab);
+      section.append(element("option", group));
+    }
+    list.replaceChildren(...ids.map((id, i) => {
+      const row = button("", () => study(id), "tour-row");
+      row.dataset.topic = id;
+      const number = element("span", String(i + 1).padStart(2, "0"));
+      number.setAttribute("aria-hidden", "true");
+      const status = element("span", done.has(id) ? "✓" : "›");
+      status.setAttribute("aria-hidden", "true");
+      if (done.has(id)) {
+        row.classList.add("is-done");
+        row.title = "Повторить урок";
+        row.append(element("span", "Пройдено. Повторить урок. "));
+        row.firstChild.className = "tour-sr";
+      }
+      row.append(number, element("span", topics[id].title), status);
+      return row;
+    }));
+    filterLessons();
     show(7);
   }
   function study(id) {
+    selected = topics[id].group;
     if (id === ids[0]) {
       reset();
       show(1);
@@ -187,7 +246,7 @@
   $("#tour-example").onclick = () => { practice.value = "плавание"; findNotes(); $("#tour-matches button").focus(); };
   practice.oninput = findNotes;
   $("#tour-fill").onclick = () => { query.value = "атлас"; search(); result.focus(); };
-  library.onclick = () => open(library, 7);
+  library.onclick = () => { filter.value = ""; open(library, 7); };
   $("#tour-catalog").onclick = $("#tour-more").onclick = catalog;
 
   $("#tour-start").onclick = () => show(1);

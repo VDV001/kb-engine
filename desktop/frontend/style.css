@@ -2634,19 +2634,18 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 .tour footer { padding: 12px 18px; border-top: 1px solid var(--z-rule); justify-content: space-between; font-size: 11px; }
 .tour button:focus-visible, #tour-repeat:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
 #tour [hidden] { display: none; }
-#tour { width: min(39rem, calc(100% - 1rem)); font: 14px/1.45 system-ui, sans-serif; scroll-padding-top: 9rem; }
+#tour { width: min(39rem, calc(100% - 1rem)); font: 13px/1.55 var(--z-font); scroll-padding-top: 9rem; }
 #tour[data-large="true"] { font-size: 18px; }
-#tour :is(p, .btn, input, h3, .tour-paper span, .tour-hit span) { font-size: inherit; line-height: inherit; }
+#tour :is(p, .btn, #tour-practice, #tour-query, h3, .tour-paper span, .tour-hit span) { font-size: inherit; line-height: inherit; }
 #tour h2 { font-size: 1.35em; }
 #tour .btn { font-size: .96em; padding: .4em .8em; min-height: 38px; }
 #tour .tour-paper { gap: .35em; padding: .85em 1em; }
 #tour .tour-paper strong:not(:first-child) { margin-top: .35em; }
-#tour input { min-height: 44px; max-width: 100%; }
+#tour :is(#tour-practice, #tour-query) { min-height: 44px; max-width: 100%; }
 #tour .task-guide-header { padding: .65rem 1rem; gap: .4rem; }
 #tour-progress { flex: 1 1 8rem; font: inherit; font-size: .92em; }
-#tour-list, #tour-matches { display: grid; gap: .5em; }
-#tour-list h3, #tour-question { margin: .8em 0 .4em; }
-#tour-list .tour-hit { display: flex; flex-wrap: wrap; justify-content: space-between; }
+#tour-matches { display: grid; gap: .5em; }
+#tour-question { margin: .8em 0 .4em; }
 #tour-reference summary { cursor: pointer; padding-block: .6em; text-decoration: underline; }
 #tour-practice { display: block; width: 100%; color: inherit; background: var(--z-bg); border: 1px solid var(--z-rule-2); padding: .4em; margin-block: .5em; }
 #tour .search { display: flex; flex-wrap: wrap; height: auto; margin-bottom: .5em; }
@@ -2654,4 +2653,40 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 @media (max-width: 520px), (max-height: 450px) {
   #tour .task-guide-header { position: relative; }
   #tour-progress { flex-basis: 100%; }
+}
+
+/* Каталог повторяет навигацию настроек и поиск справки. */
+.tour-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.tour-actions .btn { padding-inline: 10px; }
+#tour-library { color: var(--z-ink); background: var(--z-accent-wash); border-color: var(--z-accent); }
+#tour-library:hover { color: var(--z-accent); }
+#tour .task-guide-header .hp-title { margin-right: 6px; }
+#tour .task-guide-header { gap: 6px; padding: 8px 14px; }
+#tour .task-guide-header button { font: 12px var(--z-font); min-height: 32px; padding: 0 10px; }
+#tour .task-guide-header .tour-close { color: var(--z-ink-2); border: 0; background: none; font-size: 19px; cursor: pointer; }
+#tour .tour-close:hover { color: var(--z-ink); }
+#tour.is-library { width: min(52rem, calc(100% - 1rem)); }
+#tour.is-library .task-guide-content { padding: 0; }
+#tour.is-library #tour-title, #tour.is-library #tour-hint { display: none; }
+#tour.is-library .hp-box { color: var(--z-ink-2); }
+#tour-filter::placeholder { color: var(--z-ink-2); }
+#tour .hp-cols { min-height: 23em; }
+#tour .hp-main { overflow: visible; }
+#tour .hp-nav button { font-size: 1em; }
+#tour .hp-nav .n { flex: none; white-space: nowrap; color: var(--z-ink-2); }
+#tour #tour-group { margin-bottom: .7em; font-size: 1.15em; }
+#tour .tour-instruction { padding-block: .8em; border-block-start: 1px solid var(--z-rule); }
+#tour .tour-instruction p { margin: .3em 0 0; color: var(--z-ink-2); }
+#tour .tour-row { width: 100%; min-height: 42px; padding: .65em .4em; color: var(--z-ink); background: none; border: 0; border-top: 1px solid var(--z-rule); text-align: left; font: inherit; cursor: pointer; display: grid; grid-template-columns: 2em minmax(0, 1fr) 1em; align-items: center; gap: 10px; }
+#tour .tour-row:hover { background: var(--z-bg-3); }
+.tour-row span:nth-last-child(3) { font-size: .9em; color: var(--z-ink-2); }
+.tour-row span:last-child { color: var(--z-ink-2); font-size: 1.15em; }
+.tour-row.is-done span:last-child { color: var(--z-ok); }
+.tour-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (min-width: 721px) {
+  body:not([data-help-nav="compact"]) #tour .hp-cols { grid-template-columns: 33% minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  #tour .task-guide-header .hp-title { display: none; }
+  #tour .task-guide-header button { padding-inline: 6px; }
 }
