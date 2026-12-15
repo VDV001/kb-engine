@@ -3249,6 +3249,9 @@ function restoreTabEditor(next) {
   const field = $("#tab-list").querySelector("input:focus");
   const previous = field && next[Number(field.dataset.tabName)];
   const index = previous ? state.tabs.findIndex(t => tabKey(t) === tabKey(previous)) : -1;
+  // Chromium can fire change synchronously when replacing a focused editor.
+  // Detach it from delegated saves before the old row disappears.
+  field?.removeAttribute("data-tab-name");
   renderTabSettings(true);
   if (!field) return;
   const replacement = $("#tab-list").querySelector('[data-tab-name="' + index + '"]');

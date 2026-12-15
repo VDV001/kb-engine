@@ -97,7 +97,8 @@ it('две неудачные записи и отказ чтения остав
 it('сохраняет ввод в соседней вкладке при отказе предыдущей записи', async () => {
   const original = [{ name: 'Код', kind: 'type', value: 'code' }, { name: 'Документы', kind: 'type', value: 'doc' }]
   let reject
-  const get = await tabs({ Tabs: async () => original, SetTabs: () => new Promise((_, fail) => { reject = fail }) })
+  const SetTabs = vi.fn(() => new Promise((_, fail) => { reject = fail }))
+  const get = await tabs({ Tabs: async () => original, SetTabs })
   const list = get('tab-list')
   const a = list.querySelector('input')
   a.value = 'Новый код'
@@ -106,10 +107,21 @@ it('сохраняет ввод в соседней вкладке при отк
   b.focus()
   b.value = 'Черновик'
   b.setSelectionRange(2, 5)
+  // Chromium commits a dirty input as the list is replaced. JSDOM omits this event.
+  const win = list.ownerDocument.defaultView
+  const html = Object.getOwnPropertyDescriptor(win.Element.prototype, 'innerHTML')
+  Object.defineProperty(list, 'innerHTML', {
+    configurable: true,
+    set(value) {
+      if (b.isConnected && list.ownerDocument.activeElement === b) b.dispatchEvent(new win.Event('change', { bubbles: true }))
+      html.set.call(this, value)
+    },
+  })
   await vi.waitFor(() => expect(reject).toBeTypeOf('function'))
   reject(Error('failed'))
   await vi.waitFor(() => expect(get('tab-status').textContent).toContain('Не удалось сохранить'))
   const active = list.ownerDocument.activeElement
+  expect(SetTabs).toHaveBeenCalledOnce()
   expect(active.value).toBe('Черновик')
   expect([active.selectionStart, active.selectionEnd]).toEqual([2, 5])
 })
