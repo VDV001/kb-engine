@@ -22,7 +22,7 @@
 <body>
 <dialog class="phone-dialog" id="ozon-handoff" aria-labelledby="ozon-handoff-title" aria-describedby="ozon-handoff-text">
   <h2 id="ozon-handoff-title">Передать сводку Ozon в DVK</h2>
-  <p id="ozon-handoff-text">Откроем исходную сводку в привязанном окне DVK.</p>
+  <p id="ozon-handoff-text">Откроем исходную сводку в привязанном окне DVK Desktop.</p>
   <p id="ozon-handoff-error" role="alert" hidden></p>
   <div class="phone-dialog-actions">
     <button type="button" class="btn" id="ozon-handoff-cancel" autofocus>Отмена</button>
@@ -71,7 +71,7 @@
   <h1 class="pair-title" id="pair-title">Подключите телефон к DVK</h1>
   <p class="pair-state" id="pair-state" role="status" hidden>kb-сервер отклонил доступ этого телефона. Если вы отвязали его на компьютере, подключите телефон заново.</p>
   <ol class="steps">
-    <li>На компьютере откройте DVK: Настройки → Подключения → kb-сервер</li>
+    <li>На компьютере откройте DVK Desktop: Настройки → Подключения → kb-сервер</li>
     <li>В карточке «Телефоны» нажмите «Подключить телефон»</li>
     <li>Отсканируйте QR и выберите способ подключения. Для push на iPhone завершите привязку в DVK с экрана «Домой».</li>
   </ol>
@@ -79,7 +79,7 @@
   <form id="pair-form" class="pair-form" aria-label="Подключение по ссылке">
     <label for="pair-link">Ссылка привязки</label>
     <span class="field"><input id="pair-link" type="password" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="pair-link-help"></span>
-    <p id="pair-link-help" class="muted">В окне DVK нажмите «Скопировать ссылку привязки» рядом с QR. Для push на iPhone вставьте ссылку в DVK, открытый с экрана «Домой».</p>
+    <p id="pair-link-help" class="muted">В окне DVK Desktop нажмите «Скопировать ссылку привязки» рядом с QR. Для push на iPhone вставьте ссылку в DVK, открытый с экрана «Домой».</p>
     <div class="pair-actions">
       <button type="button" class="btn" id="pair-paste">Вставить ссылку</button>
       <button type="submit" class="btn primary" id="pair-submit">Подключить по ссылке</button>
@@ -118,7 +118,7 @@
       <button type="button" class="btn primary wide" id="new-chat">+ Новый чат</button>
       <span class="eyebrow">Недавние</span>
       <ul class="rows" id="chat-list"></ul>
-      <p class="muted" id="chats-empty">Чатов пока нет. Задачу выполнит компьютер с открытым окном DVK.</p>
+      <p class="muted" id="chats-empty">Чатов пока нет. Задачу выполнит компьютер с открытым окном DVK Desktop.</p>
     </section>
 
     <section class="pane" id="search-pane" hidden>
@@ -128,7 +128,7 @@
       </form>
       <nav class="chips-row" id="kinds" aria-label="Вид найденного"></nav>
       <ul class="rows res" id="hits"></ul>
-      <p class="muted" id="find-note">Ищет компьютер: база знаний, kb-серверы и папки окна DVK. Пароли «Доступов» сюда не попадают.</p>
+      <p class="muted" id="find-note">Ищет компьютер: база знаний, kb-серверы и папки окна DVK Desktop. Пароли «Доступов» сюда не попадают.</p>
     </section>
 
     <nav class="tabs" aria-label="Разделы">
@@ -181,7 +181,7 @@
           <dt>сервер</dt><dd id="kv-server">—</dd>
           <dt>ключ</dt><dd id="kv-key">—</dd>
         </dl>
-        <p class="muted">Если компьютер не отвечает, проверьте, что на нем запущен DVK и он подключен к этому же kb-серверу.</p>
+        <p class="muted">Если компьютер не отвечает, проверьте, что на нем запущен DVK Desktop и он подключен к этому же kb-серверу.</p>
         <button type="button" class="btn wide" id="check-link">Проверить связь</button>
         <div class="muted" id="check-link-status" role="status"></div>
       </div>
@@ -211,7 +211,7 @@
         <div id="pair-active-slot"></div>
       </details>
       <button type="button" class="btn bad wide" id="unpair">Забыть привязку на этом телефоне</button>
-      <p class="muted">Отвязать телефон насовсем — в окне DVK: Настройки → Подключения → kb-сервер → «Телефоны».</p>
+      <p class="muted">Отвязать телефон насовсем — в окне DVK Desktop: Настройки → Подключения → kb-сервер → «Телефоны».</p>
     </section>
 
     <section class="view empty-main" id="empty-main">
@@ -233,15 +233,15 @@
     </nav>
     <div id="phone-update-pane" class="appearance-body">
       <section class="appearance-fields phone-updates" aria-labelledby="phone-update-title">
-          <h3 id="phone-update-title">Обновления DVK HOME</h3>
-          <!-- Independent DVK HOME release. Bump the version and date together for each phone release. -->
-          <div class="appearance-row"><b id="phone-release">v0.1.0</b><time datetime="2026-12-13">13 декабря 2026</time></div>
+          <h3 id="phone-update-title">Обновления DVK</h3>
+          <!-- Independent DVK release. Bump the version and date together for each phone release. -->
+          <div class="appearance-row"><b id="phone-release">v0.1.1</b><time datetime="2026-12-15">15 декабря 2026</time></div>
           <div class="phone-update-actions">
             <button type="button" class="btn" id="phone-update-check">Проверить обновления</button>
             <button type="button" class="btn primary" id="phone-update-apply" hidden>Обновить</button>
           </div>
           <p class="muted" id="phone-update-result" role="status"></p>
-          <p class="muted">Проверяем каждые 5 минут, при возврате и после восстановления связи. Новая версия скачается сама. Можно обновиться сразу или полностью закрыть и снова открыть DVK HOME.</p>
+          <p class="muted">Проверяем каждые 5 минут, при возврате и после восстановления связи. Новая версия скачается сама. Можно обновиться сразу или полностью закрыть и снова открыть DVK.</p>
           <details class="update-details">
             <summary>Подробности</summary>
             <div class="appearance-row"><span>Код сборки</span><b id="phone-version">__DVK_SHELL_VERSION__</b></div>
