@@ -75,6 +75,17 @@ notes 1.2.0 '  '
 git tag -a v1.2.0 -m empty
 check empty 1.2.0 "$(ref v1.2.0 refs/tags/v1.2.0)"
 git checkout -q --detach "$product"
+notes 1.2.1 '<!-- TODO -->'
+check comment-only 1.2.1 "$(ref HEAD refs/tags/v1.2.1)"
+git checkout -q --detach "$product"
+notes 1.2.2 '[1.2.2]: https://example.invalid'
+check link-only 1.2.2 "$(ref HEAD refs/tags/v1.2.2)"
+git checkout -q --detach "$product"
+notes 1.2.3 '<!--
+- placeholder
+-->'
+check multiline-comment 1.2.3 "$(ref HEAD refs/tags/v1.2.3)"
+git checkout -q --detach "$product"
 notes 1.3.0 '- Fixed'
 git tag -a v1.3.0 -m valid
 annotated="$(ref v1.3.0 refs/tags/v1.3.0)"
