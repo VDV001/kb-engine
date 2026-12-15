@@ -98,3 +98,23 @@ describe('useSearch', () => {
     }
   })
 })
+
+it('снимает ошибку старого запроса сразу при вводе и не возвращает прежнюю выдачу после очистки', async () => {
+  vi.useFakeTimers()
+  try {
+    search.mockRejectedValueOnce(new Error('сбой')).mockResolvedValue([{ id: 3 }, { id: 7 }])
+    const { result, rerender } = renderHook((q: string) => useSearch(q), { initialProps: 'один' })
+    await act(async () => { await vi.advanceTimersByTimeAsync(201) })
+    expect(result.current.error).toBe('сбой')
+    rerender('два')
+    expect(result.current.error).toBe('')
+    expect(result.current.loading).toBe(true)
+    rerender('')
+    expect(result.current).toEqual({ found: null, error: '', loading: false })
+    rerender('один')
+    await act(async () => { await vi.advanceTimersByTimeAsync(201) })
+    expect(result.current.found).toEqual(new Set([3, 7]))
+  } finally {
+    vi.useRealTimers()
+  }
+})
