@@ -22,6 +22,7 @@
 #
 # Использование:
 #   changelog-scope.sh <base>..<head>   → 0 «запись нужна», 1 «не нужна»
+#   changelog-scope.sh --release <vX.Y.Z> <sha> → проверка заметок тега
 #   changelog-scope.sh --self-test      → прогон на настоящих коммитах истории
 set -euo pipefail
 
@@ -54,6 +55,80 @@ needs_entry() {
   return 1
 }
 
+# Линейная история выпусков проекта. Имя назначения задаёт версию, а
+# содержимое берём по SHA из stdin, даже если локальный тег смотрит иначе.
+check_release() {
+  local tag="$1" commit tags candidate previous="" journal old
+  commit="$(git rev-parse --verify "$2^{commit}")"
+  if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
+    echo "✘ $tag: shallow clone — нужна полная история с тегами" >&2
+    return 1
+  fi
+  if ! journal="$(git show "$commit:CHANGELOG.md" 2>/dev/null)"; then
+    echo "✘ $tag: в $commit отсутствует CHANGELOG.md" >&2
+    return 1
+  fi
+
+  tags="$(git tag --merged "$commit" --sort=-version:refname --list 'v[0-9]*')"
+  while IFS= read -r candidate; do
+    [[ "$candidate" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || continue
+    if [ "$candidate" = "$tag" ] && [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$commit" ]; then
+      continue
+    fi
+    previous="$candidate"
+    break
+  done <<< "$tags"
+
+  if [ -n "$previous" ]; then
+    if ! old="$(git show "refs/tags/$previous:CHANGELOG.md" 2>/dev/null)"; then
+      echo "✘ $tag: недоступен CHANGELOG.md предыдущего выпуска $previous" >&2
+      return 1
+    fi
+    if awk -v heading="[${tag#v}]" '$1 == "##" && $2 == heading { seen=1 } END { exit !seen }' <<< "$old"; then
+      echo "✘ $tag: раздел уже был в CHANGELOG.md на $previous" >&2
+      return 1
+    fi
+  fi
+
+  # Заголовки категорий сами по себе не являются заметками. Не засчитываем
+  # текст Unreleased и соседних версий. У первого выпуска нет предшественника.
+  awk -v version="${tag#v}" -v prev="${previous#v}" '
+    {
+      # Ignore Markdown comments, including multiline placeholders.
+      if (comment) {
+        if (!sub(/^.*-->/, "")) next
+        comment=0
+      }
+      while (match($0, /<!--/)) {
+        prefix=substr($0, 1, RSTART-1)
+        rest=substr($0, RSTART+RLENGTH)
+        if (!match(rest, /-->/)) { comment=1; $0=prefix; break }
+        $0=prefix substr(rest, RSTART+RLENGTH)
+      }
+    }
+    /^##[[:space:]]/ {
+      active=0
+      if ($2 ~ /^\[[0-9]+\.[0-9]+\.[0-9]+\]$/) {
+        count++
+        if (count == 1) active=($2 == "[" version "]")
+        if (count == 2) prior=$2
+      }
+      next
+    }
+    active && /^[-*+][[:space:]]+/ && /[^[:space:]*+-]/ { note=1 }
+    END {
+      if (!note) {
+        print "✘ CHANGELOG.md: нужен непустой верхний раздел [" version "]"
+        exit 1
+      }
+      if (prior && prior != "[" prev "]") {
+        print "✘ CHANGELOG.md: проверьте историю и тег предыдущего выпуска " prior
+        exit 1
+      }
+    }
+  ' <<< "$journal" >&2
+}
+
 self_test() {
   local fail=0
 
@@ -65,10 +140,19 @@ self_test() {
   )
   local -a must_stay_silent=(
     "172b6da chore(deps): только package.json и лок"
-    "36f119e восстановление тестов: только *_test.go"
+    "bc18e85 синхронизация тестового сервера: только *_test.go"
   )
 
-  local entry sha why
+  # Ошибка git diff в подстановке процесса выглядит как пустой дифф.
+  # Проверяем наличие истории до оценки молчаливых путей.
+  local entry sha why c
+  for c in "${must_require[@]}" "${must_stay_silent[@]}"; do
+    sha="${c%% *}"
+    if ! git rev-parse --verify --quiet "$sha^" >/dev/null; then
+      echo "✘ self-test: нет истории для $sha" >&2
+      exit 1
+    fi
+  done
   for c in "${must_require[@]}"; do
     sha="${c%% *}"; why="${c#* }"
     if entry="$(needs_entry "$sha^..$sha")"; then
@@ -100,8 +184,13 @@ if [ "${1:-}" = "--self-test" ]; then
   exit 0
 fi
 
+if [ "$#" -eq 3 ] && [ "$1" = --release ]; then
+  check_release "$2" "$3"
+  exit 0
+fi
+
 if [ $# -ne 1 ]; then
-  echo "usage: changelog-scope.sh <base>..<head> | --self-test" >&2
+  echo "usage: changelog-scope.sh <base>..<head> | --release <vX.Y.Z> <sha> | --self-test" >&2
   exit 2
 fi
 
