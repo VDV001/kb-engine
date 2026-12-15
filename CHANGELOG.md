@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Если в книге Excel один ID встречается дважды, `fin sync` указывает обе строки и останавливается до изменения файлов, в том числе с `--resolve` и `--dry-run`.
+
 ## [0.51.14] — 2026-12-14
 
 ### Added
