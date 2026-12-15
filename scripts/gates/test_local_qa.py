@@ -59,11 +59,15 @@ class LocalQA(unittest.TestCase):
             self.assertIn("PATH", child)
 
     def test_filters_are_rejected_before_testing(self):
-        for value in ("-run=^NoSuchTest$", "-skip=.", "-test.run=^X$", "-list=."):
+        for value in ("-run=^NoSuchTest$", "-skip=.", "-test.run=^X$", "-list=.", '"-skip=."', "'--run=X'", '"-v""-skip=."'):
             with self.subTest(value=value), patch.dict(os.environ, GOFLAGS=value):
                 code, out, calls = self.exercise("diagnose")
                 self.assertEqual((code, calls), (2, []))
                 self.assertIn("GOFLAGS", out)
+
+    def test_build_flags_do_not_filter_tests(self):
+        with patch.dict(os.environ, GOFLAGS='"-ldflags=-s -w" -mod=readonly'):
+            self.assertEqual(self.exercise("gate")[0], 0)
 
     def test_old_lint_rebuilt_on_new_go(self):
         code, _, calls = self.exercise("gate", lint="2.12.2")
