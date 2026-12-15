@@ -1,5 +1,4 @@
-import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { lazy, Suspense } from 'react'
 import { api } from './api'
 import type { DocCard, DocSection, Document } from './api'
 import { useResource } from './hooks/useResource'
@@ -397,8 +396,16 @@ export function NowView() {
       {/* prose-стили руками: tailwind typography — еще одна зависимость ради
           одного view, а нужных правил здесь полтора десятка. */}
       <div className="now-prose max-w-4xl">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{now.markdown}</ReactMarkdown>
+        <Suspense fallback={<p>Загрузка…</p>}>
+          <NowMarkdown text={now.markdown} />
+        </Suspense>
       </div>
     </div>
   )
 }
+
+// An open tab can outlive a deployment and point at an older chunk.
+// In that case keep the document readable as plain text.
+const NowMarkdown = lazy(() => import('./NowMarkdown').catch(() => ({
+  default: ({ text }: { text: string }) => <pre className="whitespace-pre-wrap">{text}</pre>,
+})))
