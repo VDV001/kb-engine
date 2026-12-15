@@ -230,9 +230,14 @@ fi
 # работающего, и CHANGELOG_SKIP=1 для него честнее, чем запись о том, чего
 # пользователь не увидит.
 check_branch_journal() {
-  local base=origin/main tip="$1" culprit subjects
+  local base=origin/main tip="$1" culprit subjects fork
   git rev-parse --verify --quiet "$base" >/dev/null || return 0
-  culprit="$(./scripts/gates/changelog-scope.sh "$base..$tip")" || {
+  # A newer main may contain unrelated changes absent from this branch.
+  fork="$(git merge-base "$base" "$tip")" || {
+    echo "✘ нет общей базы с $base для $tip"
+    return 1
+  }
+  culprit="$(./scripts/gates/changelog-scope.sh "$fork..$tip")" || {
     [ "$?" -eq 1 ] && return 0
     return 2
   }
