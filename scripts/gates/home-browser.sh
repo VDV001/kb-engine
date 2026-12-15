@@ -3,12 +3,13 @@
 set -euo pipefail
 export DVK_HOME_E2E=1
 run_worker() {
-  go test ./internal/adapter/phonepage -run '^TestHomeChromium$' -count=1 -v -timeout=3m
+  DVK_HOME_MUTATE="$1" go test ./internal/adapter/phonepage -run '^TestHomeChromium$' -count=1 -v -timeout=3m
 }
 
 # Check the test itself. A missing browser, a port error or a timeout must never
 # be mistaken for the intended rejection of a deliberately weakened worker.
-if output="$(DVK_HOME_MUTATE=1 DVK_HOME_ARTIFACTS='' run_worker 2>&1)"; then
+if output="$(DVK_HOME_ARTIFACTS='' run_worker 1 2>&1)"; then
+  printf '%s\n' "$output"
   echo "ERROR: the broken worker passed"
   exit 1
 fi
@@ -17,4 +18,4 @@ if ! grep -Fq 'mixed shell accepted as an update' <<< "$output"; then
   exit 1
 fi
 echo "Negative control caught: mixed shell accepted as an update"
-DVK_HOME_MUTATE=0 run_worker
+run_worker 0

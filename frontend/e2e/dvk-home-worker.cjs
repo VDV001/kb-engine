@@ -83,14 +83,24 @@ async function lifecycle(browser, choice) {
       await revision('broken');
       b = await version();
       assert.notEqual(a, b);
+      const script = await (await context.request.get(home + 'sw.js')).text();
+      const weakened = process.env.DVK_HOME_MUTATE === '1';
+      assert.equal(script.includes('if (!res.ok || false)'), weakened, 'unexpected test worker');
+      const asset = await context.request.get(home + 'app.js');
+      assert.equal(asset.headers()['x-dvk-shell-version'], a);
+      console.log('mixed installation', { a, b, weakened });
+      // A status message may refer to an earlier check. Follow this installer.
       await page.evaluate(async () => {
         const reg = await navigator.serviceWorker.ready;
+        window.fixtureInstaller = null;
+        reg.addEventListener('updatefound', () => { window.fixtureInstaller = reg.installing; }, { once: true });
         await reg.update();
       });
-      await page.waitForFunction(async () => (await navigator.serviceWorker.ready).waiting != null ||
-        document.querySelector('#phone-update-result').textContent.includes('Не удалось скачать'));
-      assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), false,
-        'mixed shell accepted as an update');
+      await page.waitForFunction(() => ['installed', 'activating', 'activated', 'redundant'].includes(window.fixtureInstaller?.state));
+      const state = await page.evaluate(() => window.fixtureInstaller.state);
+      console.log('mixed installer state', state);
+      assert.equal(state, 'redundant', 'mixed shell accepted as an update');
+      assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), false);
       assert.equal(navigations, 0, 'unexpected navigation during broken install');
       assert.equal(await page.evaluate(() => window.offeredBrokenBuild), false);
       await expect(page.locator('#update-notice')).toBeHidden();
