@@ -3,16 +3,29 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from itertools import product
 
 ROOT = Path(__file__).resolve().parents[2]
 PLAN = ROOT / "scripts/docker_release.py"
+
+
+DIGEST = "sha256:" + "a" * 64
 
 
 class DockerRelease(unittest.TestCase):
     def test_workflow(self):
         job = (ROOT / ".github/workflows/release.yml").read_text().split("\n  docker:\n")[1]
         self.assertIn("needs: goreleaser", job)
-        self.assertIn("needs: [goreleaser, docker]", job)
+        promote = job.split("\n  promote:\n")[1]
+        self.assertIn("needs: [goreleaser, docker]", promote)
+        self.assertEqual([line.strip() for line in promote.splitlines() if line.strip().startswith("if:")], [
+            "if: success() && needs.docker.outputs.digest",
+            "if: steps.plan.outputs.minor",
+            "if: steps.plan.outputs.minor",
+            "if: success() && steps.plan.outputs.minor",
+        ])
+        self.assertIn("BUILD_RESULT: ${{ needs.docker.result }}", promote)
+        self.assertIn('"$BUILD_RESULT" "$DIGEST"', promote)
         self.assertIn("if: success() && needs.docker.outputs.digest", job)
         self.assertIn("fetch-depth: 0", job)
         self.assertIn("queue: max", job)
@@ -41,6 +54,16 @@ class DockerRelease(unittest.TestCase):
                 for tag in (["0.52"] if fail else ["0.52", "latest"])
             ])
 
+    def test_required_jobs(self):
+        outcomes = ["success", "failure", "cancelled", "skipped"]
+        for release, build, digest in product(outcomes, outcomes, [DIGEST, ""]):
+            with self.subTest(release=release, build=build, digest=bool(digest)):
+                proc = subprocess.run(
+                    [sys.executable, str(PLAN), "v0.52.0", release, "Test/KB", build, digest],
+                    input="v0.52.0\n", text=True, capture_output=True, check=True,
+                )
+                self.assertEqual(release == build == "success" and bool(digest), "minor=" in proc.stdout)
+
     def test_matrix(self):
         full = "0.52.0"
         for tag, result, other, expected in [
@@ -51,6 +74,7 @@ class DockerRelease(unittest.TestCase):
             ("v0.52.0", "success", "v0.52.1", [full]),
             ("v0.52.0-rc.1", "success", "v0.51.0", ["0.52.0-rc.1"]),
             ("v0.52.0-beta.2", "success", "v0.51.0", ["0.52.0-beta.2"]),
+            ("v0.52.0", "success", "v" + "9" * 125 + ".0.0", [full, "0.52", "latest"]),
             ("vtest", "success", "", []),
             ("v01.2.3", "success", "", []),
             ("v0.52.0", "failure", "", []),
@@ -59,7 +83,7 @@ class DockerRelease(unittest.TestCase):
         ]:
             with self.subTest(tag=tag, result=result, other=other):
                 proc = subprocess.run(
-                    [sys.executable, str(PLAN), tag, result, "Test/KB"],
+                    [sys.executable, str(PLAN), tag, result, "Test/KB", "success", DIGEST],
                     input=f"{tag}\n{other}\n", text=True, capture_output=True, check=True,
                 )
                 outputs = dict(line.split("=", 1) for line in proc.stdout.splitlines())
