@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- При смене дня аналитика обновляет дату и расчёты вместе. При вводе нового запроса исчезает сообщение об ошибке предыдущего поиска (#906).
+
 ## [0.51.14] — 2026-12-14
 
 ### Added

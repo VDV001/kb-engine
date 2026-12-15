@@ -29,7 +29,7 @@ export interface ResourceOptions {
  */
 export function useResource<T>(load: () => Promise<T>, opts: ResourceOptions = {}): Resource<T> {
   const { enabled = true, key = '' } = opts
-  const [resource, setResource] = useState<Resource<T>>({ status: 'loading' })
+  const [result, setResult] = useState<{ key: string; resource: Resource<T> }>()
 
   // Use the committed loader without resubscribing to every inline function.
   const loadCurrent = useEffectEvent(load)
@@ -44,15 +44,15 @@ export function useResource<T>(load: () => Promise<T>, opts: ResourceOptions = {
     if (!enabled || fetchedKey.current === key) return
     fetchedKey.current = key
     const id = ++request.current
-    setResource({ status: 'loading' })
+    setResult({ key, resource: { status: 'loading' } })
     loadCurrent()
       .then((data) => {
-        if (request.current === id) setResource({ status: 'ready', data })
+        if (request.current === id) setResult({ key, resource: { status: 'ready', data } })
       })
       .catch((e: unknown) => {
-        if (request.current === id) setResource({ status: 'failed', error: errorMessage(e) })
+        if (request.current === id) setResult({ key, resource: { status: 'failed', error: errorMessage(e) } })
       })
   }, [enabled, key])
 
-  return resource
+  return enabled && result?.key === key ? result.resource : { status: 'loading' }
 }

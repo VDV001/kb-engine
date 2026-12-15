@@ -35,7 +35,10 @@ export function DashboardView({
         : null
 
   const labels = stats.category_labels ?? {}
-  const activity = buildActivity(entries, { weeks: WEEKS, today: useDay('utc') })
+  const date = useDay()
+  // buildActivity uses UTC arithmetic for dates without a time.
+  const today = new Date(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()))
+  const activity = buildActivity(entries, { weeks: WEEKS, today })
   const days = activity.columns.flatMap((c) => c.days).filter((d) => !d.isFuture)
   const recent = days.slice(-BAR_DAYS)
   const categories = Object.entries(stats.by_category).sort((a, b) => b[1] - a[1])

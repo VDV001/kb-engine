@@ -300,9 +300,6 @@ function GapCard({ gap }: { gap: Gap }) {
   )
 }
 
-
-const emptyGraph: Graph = { nodes: [], edges: [] }
-
 export function AnalyticsView({
   config,
   stats,
@@ -317,8 +314,7 @@ export function AnalyticsView({
   const [tab, setTab] = useState<TabId>('манифест')
   const [chainOpen, setChainOpen] = useState(false)
   const [supportsOpen, setSupportsOpen] = useState(false)
-  // Граф грузится сразу: на нем держится не только вкладка, но и «центральные
-  // узлы» в сайдбаре, который виден со всех вкладок.
+  // «Центральные узлы» в боковой панели требуют граф на любой вкладке.
   // Падение запроса рендерится как пустой граф: подпись рядом обещает связи из
   // каталога, и пустая картинка честнее ошибки на весь экран.
   const res = useResource(api.graph)
@@ -345,7 +341,7 @@ export function AnalyticsView({
   const amplify = config.amplify_clusters ?? []
   const replace = config.replace_clusters ?? []
   const neutral = config.neutral_clusters ?? []
-  const now = useDay('local')
+  const now = useDay()
   const stale = useMemo(() => staleCategories(entries, now, 6), [entries, now])
   const growth = useMemo(() => weeklyGrowth(entries, now, 12), [entries, now])
   // Центральный узел — тот, у кого больше связей. Считаем по ребрам графа,
@@ -708,3 +704,5 @@ export function AnalyticsView({
     </div>
   )
 }
+
+const emptyGraph: Graph = { nodes: [], edges: [] }
