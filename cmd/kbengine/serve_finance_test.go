@@ -513,3 +513,160 @@ func awayFromMidnight(t *testing.T, tz string) {
 		time.Sleep(left + 100*time.Millisecond)
 	}
 }
+
+// journalFaults counts only non-empty writes. The store creates an empty
+// document before the first conditional update.
+type journalFaults struct {
+	blob.Store
+	puts, failures int
+	lost           bool
+	before         func()
+}
+
+func (s *journalFaults) Put(ctx context.Context, key string, data []byte, etag string) (string, error) {
+	if len(data) > 0 {
+		s.puts++
+		if s.before != nil {
+			fn := s.before
+			s.before = nil
+			fn()
+		}
+		if s.failures > 0 {
+			s.failures--
+			if s.lost {
+				if _, err := s.Store.Put(ctx, key, data, etag); err != nil {
+					return "", err
+				}
+			}
+			return "", blob.ErrTransient
+		}
+	}
+	return s.Store.Put(ctx, key, data, etag)
+}
+
+type transactionFixture struct {
+	storeFinances
+	faults *journalFaults
+	at     time.Time
+}
+
+func newTransactionFixture(t *testing.T, hour int) *transactionFixture {
+	t.Helper()
+	s, err := blobfs.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &transactionFixture{faults: &journalFaults{Store: s}, at: time.Date(2000, 1, 1, hour, 30, 0, 0, time.UTC)}
+	f.storeFinances = storeFinances{ctx: t.Context(), store: f.faults, journalKey: "journal.jsonl", vocabKey: "aliases.json", accountsKey: "accounts.json", now: func() time.Time { return f.at }}
+	return f
+}
+func (f *transactionFixture) post(t *testing.T, zone, date string, force bool, status, count int) string {
+	t.Helper()
+	h := httpapi.NewServer(nil, nil, nil, nil, nil, nil, httpapi.Documents{}, httpapi.EngineInfo{}, nil, httpapi.WithFinanceWriter(f.storeFinances))
+	body := fmt.Sprintf(`{"kind":"expense","amount":"418","category":"Еда","tz":%q,"force":%t%s}`, zone, force, date)
+	r := do(h, http.MethodPost, "/api/finances/transactions", body, "")
+	rows, err := f.records(t.Context())
+	if err != nil || r.Code != status || len(rows) != count {
+		t.Fatalf("HTTP %d, rows %d, err %v, body %s", r.Code, len(rows), err, r.Body.String())
+	}
+	if status != http.StatusCreated {
+		return ""
+	}
+	var result struct{ ID, Date string }
+	if err := json.Unmarshal(r.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		tx := row.Transaction()
+		if tx.ID() == result.ID && tx.Date().Format(time.DateOnly) == result.Date {
+			return result.ID
+		}
+	}
+	t.Fatal("response does not match stored transaction")
+	return ""
+}
+
+func TestTransactionRetry(t *testing.T) {
+	const zone = "Asia/Yekaterinburg"
+	const date = `,"date":"2000-01-02"`
+	for _, tc := range []struct {
+		name           string
+		lost           bool
+		failures, puts int
+	}{
+		{"lost response", true, 1, 1}, {"before write", false, 2, 3},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTransactionFixture(t, 20)
+			first := f.post(t, zone, date, false, 201, 1)
+			f.post(t, zone, date, false, 409, 1)
+			f.faults.puts = 0
+			f.faults.lost, f.faults.failures = tc.lost, tc.failures
+			id := f.post(t, zone, date, true, 201, 2)
+			rows, err := f.records(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			linked := false
+			for _, row := range rows {
+				tx := row.Transaction()
+				if tx.ID() == id && tx.RepeatOf() == first {
+					linked = true
+				}
+			}
+			if !linked || id == first || f.faults.puts != tc.puts {
+				t.Fatalf("linked %t, puts %d", linked, f.faults.puts)
+			}
+			if next := f.post(t, zone, date, true, 201, 3); next == id || next == first {
+				t.Fatal("reused ID")
+			}
+		})
+	}
+	t.Run("lost first response", func(t *testing.T) {
+		f := newTransactionFixture(t, 20)
+		f.faults.lost, f.faults.failures = true, 1
+		f.post(t, zone, date, false, 201, 1)
+	})
+	t.Run("exhaustion", func(t *testing.T) {
+		f := newTransactionFixture(t, 20)
+		f.faults.failures = 100
+		f.post(t, zone, date, false, 503, 0)
+	})
+	t.Run("conflict", func(t *testing.T) {
+		f := newTransactionFixture(t, 20)
+		f.faults.before = func() { f.post(t, zone, `,"date":"2000-01-01"`, false, 201, 1) }
+		f.post(t, zone, date, false, 201, 2)
+	})
+	t.Run("midnight", func(t *testing.T) {
+		f := newTransactionFixture(t, 18)
+		f.faults.failures = 1
+		f.faults.before = func() { f.at = f.at.Add(time.Hour) }
+		f.post(t, zone, "", false, 201, 1)
+		f.post(t, zone, `,"date":"2000-01-01"`, false, 409, 1)
+	})
+}
+
+func TestTransactionDuplicateLocalDay(t *testing.T) {
+	for _, tc := range []struct {
+		zone string
+		hour int
+		day  string
+	}{
+		{"Asia/Yekaterinburg", 20, "2000-01-02"}, {"Pacific/Midway", 5, "1999-12-31"}, {"UTC", 20, "2000-01-01"},
+	} {
+		for _, date := range []string{"", `,"date":""`, fmt.Sprintf(`,"date":%q`, tc.day)} {
+			t.Run(tc.zone+date, func(t *testing.T) {
+				f := newTransactionFixture(t, tc.hour)
+				f.post(t, tc.zone, date, false, 201, 1)
+				f.post(t, tc.zone, date, false, 409, 1)
+				rows, err := f.records(t.Context())
+				if err != nil || rows[0].Transaction().Date().Format(time.DateOnly) != tc.day {
+					t.Fatalf("want %s, err %v", tc.day, err)
+				}
+			})
+		}
+	}
+	f := newTransactionFixture(t, 20)
+	f.post(t, "Asia/Yekaterinburg", `,"date":"2000-01-01"`, false, 201, 1)
+	f.post(t, "Asia/Yekaterinburg", "", false, 201, 2)
+}
