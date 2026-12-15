@@ -418,3 +418,19 @@ describe('полоса контекста над архивом', () => {
     expect(onSearchChange).toHaveBeenCalledWith('')
   })
 })
+
+it('во время следующего запроса не раскрывает весь каталог', async () => {
+  let finish!: (value: Entry[]) => void
+  const pending = new Promise<Entry[]>(resolve => { finish = resolve })
+  found.mockReset().mockResolvedValueOnce([many[0]]).mockReturnValueOnce(pending)
+  const ui = view('Go')
+  await screen.findByText('Единственная про Go')
+  ui.rerender(<CatalogView entries={many} labels={{}} tagLabels={{}} pickedTag="" onPickedTagChange={() => {}}
+    pickedCategory="" onPickedCategoryChange={() => {}} health={health} search="Go 2" onSearchChange={() => {}} linkedQuery="" />)
+  expect(screen.getByText('ищу…')).toBeDefined()
+  expect(screen.queryByText('Показано 1–15 из 40')).toBeNull()
+  expect(screen.queryByText('Запись 27')).toBeNull()
+  finish([many[1]])
+  await screen.findByText('Запись 2')
+  expect(screen.getByText('Показано 1–1 из 1')).toBeDefined()
+})

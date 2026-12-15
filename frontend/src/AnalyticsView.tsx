@@ -1,3 +1,4 @@
+import { useDay } from './hooks/useDay'
 import { useMemo, useState } from 'react'
 import { api } from './api'
 import type { AnalyticsConfig, Contradiction, Entry, Gap, Graph, ManifestoQuote, Pattern, Stats, Support } from './api'
@@ -299,7 +300,6 @@ function GapCard({ gap }: { gap: Gap }) {
   )
 }
 
-
 export function AnalyticsView({
   config,
   stats,
@@ -314,13 +314,12 @@ export function AnalyticsView({
   const [tab, setTab] = useState<TabId>('манифест')
   const [chainOpen, setChainOpen] = useState(false)
   const [supportsOpen, setSupportsOpen] = useState(false)
-  // Граф грузится сразу: на нем держится не только вкладка, но и «центральные
-  // узлы» в сайдбаре, который виден со всех вкладок.
+  // «Центральные узлы» в боковой панели требуют граф на любой вкладке.
   // Падение запроса рендерится как пустой граф: подпись рядом обещает связи из
   // каталога, и пустая картинка честнее ошибки на весь экран.
   const res = useResource(api.graph)
   const graph: Graph | null =
-    res.status === 'ready' ? res.data : res.status === 'failed' ? { nodes: [], edges: [] } : null
+    res.status === 'ready' ? res.data : res.status === 'failed' ? emptyGraph : null
 
   // Подключен ли семантический слой — знает только движок: страница о флагах
   // командной строки не осведомлена. null означает «ответа еще нет либо сборка
@@ -342,7 +341,7 @@ export function AnalyticsView({
   const amplify = config.amplify_clusters ?? []
   const replace = config.replace_clusters ?? []
   const neutral = config.neutral_clusters ?? []
-  const now = useMemo(() => new Date(), [])
+  const now = useDay()
   const stale = useMemo(() => staleCategories(entries, now, 6), [entries, now])
   const growth = useMemo(() => weeklyGrowth(entries, now, 12), [entries, now])
   // Центральный узел — тот, у кого больше связей. Считаем по ребрам графа,
@@ -361,7 +360,7 @@ export function AnalyticsView({
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
   // Дата берется при отрисовке: панель обещает срез на сегодня.
-  const today = new Date().toLocaleDateString('ru-RU')
+  const today = now.toLocaleDateString('ru-RU')
 
   return (
     <div className="space-y-6">
@@ -705,3 +704,5 @@ export function AnalyticsView({
     </div>
   )
 }
+
+const emptyGraph: Graph = { nodes: [], edges: [] }

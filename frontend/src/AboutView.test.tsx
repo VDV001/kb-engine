@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AboutView, engineVersionLabel } from './AboutView'
+import { AboutView } from './AboutView'
+
+const engine = vi.hoisted(() => ({ version: '0.4.1' }))
 
 const changelog = vi.hoisted(() => ({
   value: {
@@ -17,7 +19,7 @@ const changelog = vi.hoisted(() => ({
 vi.mock('./api', () => ({
   api: {
     changelog: async () => changelog.value,
-    engine: async () => ({ version: '0.4.1', commit: '665868a195ab', built: '2026-07-31T17:21:48Z' }),
+    engine: async () => ({ version: engine.version, commit: '665868a195ab', built: '2026-07-31T17:21:48Z' }),
     capabilities: async () => [
       { name: 'Каталог знаний', status: 'stable', note: 'записи и аудит' },
       { name: 'MCP-сервер над каталогом', status: 'roadmap', note: 'задача #273' },
@@ -25,7 +27,10 @@ vi.mock('./api', () => ({
   },
 }))
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  engine.version = '0.4.1'
+})
 
 const stats = {
   total: 1340,
@@ -131,8 +136,11 @@ describe('engineVersionLabel', () => {
     ['dev', 'dev'],
     ['', '—'],
   ]
-  it.each(cases)('%s → %s', (raw, want) => {
-    expect(engineVersionLabel(raw)).toBe(want)
+  it.each(cases)('%s → %s', async (raw, want) => {
+    engine.version = raw
+    render(<AboutView stats={stats} onPickCategory={() => {}} />)
+    await screen.findByText('665868a')
+    expect(screen.getByText('Версия').nextElementSibling?.textContent).toBe(want)
   })
 })
 

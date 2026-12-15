@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useRef, useState } from 'react'
 import { errorMessage } from '../resource'
 import type { Resource } from '../resource'
 
@@ -29,13 +29,10 @@ export interface ResourceOptions {
  */
 export function useResource<T>(load: () => Promise<T>, opts: ResourceOptions = {}): Resource<T> {
   const { enabled = true, key = '' } = opts
-  const [resource, setResource] = useState<Resource<T>>({ status: 'loading' })
+  const [result, setResult] = useState<{ key: string; resource: Resource<T> }>()
 
-  // Ссылка на загрузчик обновляется без перезапроса: вызывающие часто передают
-  // инлайновую стрелку, и реагировать на ее идентичность значило бы бить по
-  // сети на каждый рендер родителя.
-  const latest = useRef(load)
-  latest.current = load
+  // Use the committed loader without resubscribing to every inline function.
+  const loadCurrent = useEffectEvent(load)
 
   // Последний ключ, который уже грузили. null — не грузили еще ничего.
   const fetchedKey = useRef<string | null>(null)
@@ -47,16 +44,15 @@ export function useResource<T>(load: () => Promise<T>, opts: ResourceOptions = {
     if (!enabled || fetchedKey.current === key) return
     fetchedKey.current = key
     const id = ++request.current
-    setResource({ status: 'loading' })
-    latest
-      .current()
+    setResult({ key, resource: { status: 'loading' } })
+    loadCurrent()
       .then((data) => {
-        if (request.current === id) setResource({ status: 'ready', data })
+        if (request.current === id) setResult({ key, resource: { status: 'ready', data } })
       })
       .catch((e: unknown) => {
-        if (request.current === id) setResource({ status: 'failed', error: errorMessage(e) })
+        if (request.current === id) setResult({ key, resource: { status: 'failed', error: errorMessage(e) } })
       })
   }, [enabled, key])
 
-  return resource
+  return enabled && result?.key === key ? result.resource : { status: 'loading' }
 }

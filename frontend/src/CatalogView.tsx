@@ -305,8 +305,8 @@ export function CatalogView({
   // и «кубернетес» давал 10 записей в терминале при нуле в браузере.
   const { found, loading: searching, error: searchError } = useSearch(search)
   const filtered = useMemo(
-    () => sortByDate(filterEntries(entries, active, found)),
-    [entries, active, found],
+    () => searching ? [] : sortByDate(filterEntries(entries, active, found)),
+    [entries, active, found, searching],
   )
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const current = Math.min(page, pages)
@@ -655,7 +655,7 @@ export function CatalogView({
             <span className="label">
               {filtered.length > 0
                 ? `Показано ${(current - 1) * PAGE_SIZE + 1}–${Math.min(current * PAGE_SIZE, filtered.length)} из ${filtered.length}`
-                : 'Нет записей'}
+                : searching ? '' : 'Нет записей'}
             </span>
             <Pagination page={current} pages={pages} onPage={setPage} />
           </div>

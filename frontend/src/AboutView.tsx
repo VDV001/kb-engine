@@ -21,7 +21,7 @@ import { Card, Label, Stat } from './components/ui'
  * Для релиза это неважно, но движок открытый: собирать его из исходников будут
  * постоянно, и именно такую строку люди увидят первой.
  */
-export function engineVersionLabel(raw: string): string {
+function engineVersionLabel(raw: string): string {
   if (raw === '') return '—'
   const dirty = raw.endsWith('+dirty')
   const base = dirty ? raw.slice(0, -'+dirty'.length) : raw
