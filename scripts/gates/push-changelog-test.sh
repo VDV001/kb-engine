@@ -65,6 +65,13 @@ check() {
 }
 git checkout -q --detach v1.1.0
 check behind-main pass "$release"
+check mixed-behind pass "$release" "$(ref HEAD refs/heads/old)"
+echo notes > README.md
+commit 'docs only'
+check behind-docs pass "$(ref HEAD refs/heads/docs)"
+echo behavior > own.js
+commit feature
+check behind-product own.js "$release" "$(ref HEAD refs/heads/feature)"
 git checkout -q --detach origin/main
 check other-head pass "$release"
 check first pass "$(ref v1.0.0 refs/tags/v1.0.0)"
