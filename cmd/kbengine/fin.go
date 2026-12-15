@@ -368,7 +368,7 @@ func appendUnderLock(ledgerPath string, p finance.AddParams, force bool,
 		return finance.Record{}, err
 	}
 	voc, vocErr := financevocab.Load(financevocab.PathNextTo(ledgerPath))
-	rec, recs, err := planAdd(recs, voc, vocErr, p, force, time.Now, note, warn)
+	rec, recs, err := planAdd(recs, voc, vocErr, newAddition(p, time.Now()), force, note, warn)
 	if err != nil {
 		return finance.Record{}, err
 	}
@@ -378,13 +378,28 @@ func appendUnderLock(ledgerPath string, p finance.AddParams, force bool,
 	return rec, nil
 }
 
+// An addition keeps its identity and local day across conditional writes.
+// Canonical spelling and repeat checks still use the latest ledger.
+type addition struct {
+	params finance.AddParams
+	id     string
+	at     time.Time
+}
+
+func newAddition(p finance.AddParams, at time.Time) addition {
+	if p.Date.IsZero() {
+		p.Date = domain.Day(at)
+	}
+	return addition{params: p, id: newULID(), at: at}
+}
+
 // planAdd decides what fin add writes: написание по словарю и частоте,
 // проверка повтора, новая запись, порядок журнала. Чистая функция над уже
 // прочитанным журналом — одно правило для файла (appendUnderLock) и для
-// хранилища (storeFinances), куда бы журнал ни лег. Часы now решают, какой
+// хранилища (storeFinances), куда бы журнал ни лег. Время операции определяет, какой
 // сегодня день: у команды — часы Мака, у API — в поясе человека.
-func planAdd(recs []finance.Record, voc finance.Vocabulary, vocErr error, p finance.AddParams, force bool,
-	now func() time.Time, note func(finance.Correction), warn func(string),
+func planAdd(recs []finance.Record, voc finance.Vocabulary, vocErr error, op addition, force bool,
+	note func(finance.Correction), warn func(string),
 ) (finance.Record, []finance.Record, error) {
 	// Написание приводится к тому, что в базе уже есть, до проверки на повтор:
 	// иначе «транспорт» и «Транспорт» считались бы разными тратами.
@@ -399,7 +414,7 @@ func planAdd(recs []finance.Record, voc finance.Vocabulary, vocErr error, p fina
 	if warn != nil && errors.Is(vocErr, finance.ErrVocabularyConflict) {
 		warn(vocErr.Error())
 	}
-	p, fixed := finance.CanonicalWith(recs, voc, p)
+	p, fixed := finance.CanonicalWith(recs, voc, op.params)
 	for _, c := range fixed {
 		if note != nil {
 			note(c)
@@ -418,7 +433,7 @@ func planAdd(recs []finance.Record, voc finance.Vocabulary, vocErr error, p fina
 		}
 		p.RepeatOf = tx.ID()
 	}
-	rec, err := finance.Add(p, newULID, now)
+	rec, err := finance.Add(p, func() string { return op.id }, func() time.Time { return op.at })
 	if err != nil {
 		return finance.Record{}, nil, err
 	}
