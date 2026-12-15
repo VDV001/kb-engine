@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/daniil/kb-engine/internal/domain"
+	"github.com/daniil/kb-engine/internal/usecase/finance"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -60,11 +61,12 @@ func Read(path string, now func() time.Time) (Ledger, error) {
 		known[a.Bank()] = struct{}{}
 	}
 
-	expenses, err := readTransactions(f, sheetExpenses, domain.KindExpense, known, now)
+	ids := make(map[string]rowLocation)
+	expenses, err := readTransactions(f, sheetExpenses, domain.KindExpense, known, ids, now)
 	if err != nil {
 		return Ledger{}, err
 	}
-	income, err := readTransactions(f, sheetIncome, domain.KindIncome, known, now)
+	income, err := readTransactions(f, sheetIncome, domain.KindIncome, known, ids, now)
 	if err != nil {
 		return Ledger{}, err
 	}
@@ -72,8 +74,13 @@ func Read(path string, now func() time.Time) (Ledger, error) {
 	return led, nil
 }
 
+type rowLocation struct {
+	sheet string
+	row   int
+}
+
 // column indexes differ per sheet; expenses carry the richer layout.
-func readTransactions(f *excelize.File, sheet, kind string, accounts map[string]struct{}, now func() time.Time) ([]domain.Transaction, error) {
+func readTransactions(f *excelize.File, sheet, kind string, accounts map[string]struct{}, ids map[string]rowLocation, now func() time.Time) ([]domain.Transaction, error) {
 	// RawCellValue: the workbook applies a display format (thousands separator,
 	// currency suffix, locale-dependent dates), and reading formatted values
 	// hands that presentation to the parser. Raw values are the numbers Excel
@@ -97,23 +104,18 @@ func readTransactions(f *excelize.File, sheet, kind string, accounts map[string]
 			continue
 		}
 
-		p := domain.TransactionParams{Kind: kind, Now: now}
-		var rawAmount string
-		if kind == domain.KindExpense {
-			// Дата | Категория | Подкатегория | Место | Описание | Сумма | Источник
-			p.Category, p.Subcategory = cell(row, 1), cell(row, 2)
-			p.Place, p.Description = cell(row, 3), cell(row, 4)
-			rawAmount = cell(row, 5)
-			p.Account, p.Source = splitAccount(row, accounts)
-		} else {
-			// Дата | Источник | Описание | Сумма
-			p.Source, p.Description = cell(row, 1), cell(row, 2)
-			rawAmount = cell(row, 3)
+		p, rawAmount, blank := transactionFields(row, kind, accounts, now)
+		// The writer indexes stored IDs even when all visible cells have
+		// been cleared. Never let such a row shadow another transaction.
+		p.ID = rowID(row, idCol, kind, rowNum, blank)
+		if p.ID == "" {
+			continue
 		}
-
-		// A blank row mid-sheet is normal in a hand-kept ledger — skip it rather
-		// than importing a zero transaction.
-		if rawAmount == "" && p.Category == "" && p.Source == "" {
+		if first, dup := ids[p.ID]; dup {
+			return nil, fmt.Errorf("%w: %s row %d, %s row %d", finance.ErrDuplicateID, first.sheet, first.row, sheet, rowNum)
+		}
+		ids[p.ID] = rowLocation{sheet, rowNum}
+		if blank {
 			continue
 		}
 
@@ -124,7 +126,6 @@ func readTransactions(f *excelize.File, sheet, kind string, accounts map[string]
 			return nil, fmt.Errorf("%s row %d: date: %w", sheet, rowNum, err)
 		}
 
-		p.ID = rowID(row, idCol, kind, rowNum)
 		if p.Currency, p.Received, err = readCurrencies(row, curCol, recCols); err != nil {
 			return nil, fmt.Errorf("%s row %d: %w", sheet, rowNum, err)
 		}
@@ -136,6 +137,25 @@ func readTransactions(f *excelize.File, sheet, kind string, accounts map[string]
 		out = append(out, tx)
 	}
 	return out, nil
+}
+
+func transactionFields(row []string, kind string, accounts map[string]struct{}, now func() time.Time) (domain.TransactionParams, string, bool) {
+	p := domain.TransactionParams{Kind: kind, Now: now}
+	var rawAmount string
+	if kind == domain.KindExpense {
+		// Дата | Категория | Подкатегория | Место | Описание | Сумма | Источник
+		p.Category, p.Subcategory = cell(row, 1), cell(row, 2)
+		p.Place, p.Description = cell(row, 3), cell(row, 4)
+		rawAmount = cell(row, 5)
+		p.Account, p.Source = splitAccount(row, accounts)
+	} else {
+		// Дата | Источник | Описание | Сумма
+		p.Source, p.Description = cell(row, 1), cell(row, 2)
+		rawAmount = cell(row, 3)
+	}
+
+	blank := rawAmount == "" && p.Category == "" && p.Source == ""
+	return p, rawAmount, blank
 }
 
 // splitAccount separates the two things the Источник column has been holding:
@@ -162,17 +182,20 @@ func splitAccount(row []string, accounts map[string]struct{}) (account, source s
 }
 
 // rowID returns the identity of a row: the stored id when the workbook has an
-// id column, and a positional one otherwise.
+// id column, and a positional one for nonempty rows otherwise.
 //
 // Positional identity is the fallback, not the plan: inserting a row above
 // shifts every id below it, which is stable enough to read and report but not
 // to diff two sides of a sync. AssignIDs replaces it with a stored ULID, and
 // from then on that column wins.
-func rowID(row []string, idCol int, kind string, rowNum int) string {
+func rowID(row []string, idCol int, kind string, rowNum int, blank bool) string {
 	if idCol != 0 {
 		if stored := cell(row, idCol-1); stored != "" {
 			return stored
 		}
+	}
+	if blank {
+		return ""
 	}
 	return fmt.Sprintf("%s-r%d", kind, rowNum)
 }
