@@ -107,9 +107,11 @@ jobs:
         name: Plan version and stable aliases
         shell: bash
         env:
+          BUILD_RESULT: ${{ needs.docker.result }}
+          DIGEST: ${{ needs.docker.outputs.digest }}
           RELEASE_RESULT: ${{ needs.goreleaser.result }}
         run: |
-          git tag --list | python3 scripts/docker_release.py "$GITHUB_REF_NAME" "$RELEASE_RESULT" "$GITHUB_REPOSITORY" >> "$GITHUB_OUTPUT"
+          git tag --list | python3 scripts/docker_release.py "$GITHUB_REF_NAME" "$RELEASE_RESULT" "$GITHUB_REPOSITORY" "$BUILD_RESULT" "$DIGEST" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.plan.outputs.minor

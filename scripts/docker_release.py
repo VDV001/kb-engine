@@ -14,7 +14,7 @@ def version(match):
     return tuple(map(int, match.groups()))
 
 
-def plan(tag, result, repository, tags):
+def plan(tag, result, repository, build="", digest=""):
     if result != "success" or len(tag) > 129:
         return
     stable = STABLE.fullmatch(tag)
@@ -22,13 +22,13 @@ def plan(tag, result, repository, tags):
         return
     name = "ghcr.io/" + repository.lower()
     print(f"image={name}:{tag[1:]}")
-    if not stable:
+    if not stable or build != "success" or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         return
     # A rerun must see its tag in the full history and no newer stable tag.
-    versions = [version(m) for line in tags if (m := STABLE.fullmatch(line.strip()))]
+    versions = [version(m) for tag in map(str.strip, sys.stdin) if len(tag) <= 129 and (m := STABLE.fullmatch(tag))]
     if max(versions, default=None) == version(stable):
         print(f"minor={stable[1]}.{stable[2]}")
 
 
 if __name__ == "__main__":
-    plan(*sys.argv[1:], sys.stdin)
+    plan(*sys.argv[1:])
