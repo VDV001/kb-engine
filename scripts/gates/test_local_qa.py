@@ -65,6 +65,16 @@ class LocalQA(unittest.TestCase):
                 self.assertEqual((code, calls), (2, []))
                 self.assertIn("GOFLAGS", out)
 
+    def test_only_go_space_bytes_separate_flags(self):
+        # Python whitespace also includes NBSP and VT. Go keeps these inside
+        # the tags value, so the quote after them does not start a new field.
+        for ws in ("\u00a0", "\v", "\f"):
+            with self.subTest(ws=ws):
+                self.assertTrue(qa.filters_tests(f'-tags=x{ws}" -skip=.*|"'))
+        for ws in (" ", "\t", "\n", "\r"):
+            with self.subTest(ws=ws):
+                self.assertTrue(qa.filters_tests(f'-mod=readonly{ws}"-skip=."'))
+
     def test_build_flags_do_not_filter_tests(self):
         with patch.dict(os.environ, GOFLAGS='"-ldflags=-s -w" -mod=readonly'):
             self.assertEqual(self.exercise("gate")[0], 0)
