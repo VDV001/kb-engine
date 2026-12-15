@@ -22,6 +22,17 @@ function openFirstFolder(overrides = {}) {
   return { bindings, window, document, button, shown, choose: async () => (await shown('Добавить папку')).click() }
 }
 
+it('выбирает кнопку в приглашении, даже если снаружи есть одноимённая', async () => {
+  const ui = openFirstFolder()
+  const other = ui.document.createElement('button')
+  other.textContent = 'Добавить папку'
+  ui.document.body.prepend(other)
+
+  await ui.choose()
+  expect(ui.bindings.PickFolder).toHaveBeenCalledTimes(1)
+  expect(ui.bindings.SetSources).not.toHaveBeenCalled()
+})
+
 it('отмена системного выбора оставляет начальный экран и конфигурацию', async () => {
   const ui = openFirstFolder({ PickFolder: vi.fn(async () => '') })
   await ui.choose()
