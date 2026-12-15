@@ -87,3 +87,57 @@ using their outgoing commits. With no ref input the branch check uses HEAD.
 Run `scripts/gates/push-changelog-test.sh` for the offline regression suite.
 It creates a temporary local bare remote, prints the fixture directory and
 invokes the hook directly with unrelated build and scanning tools stubbed.
+
+### Diagnosing local Go checks (#904)
+
+Use Bash, Python 3.9+, Node 24 and Go 1.27.4 or newer (check **both**
+`go.mod` files). CI currently selects the latest Go 1.27 patch and
+golangci-lint v2.15.0. Check the **compiler used to build** the v2 linter.
+For Go 1.27 use v2.13 or newer, built with Go 1.27 or newer. For example, 2.12.2 built with
+Go 1.26.2 fails preflight, 2.16.0 built with Go 1.27.4 passes that check.
+Select a compatible installation for one invocation with
+`PATH="/path/to/compatible/bin:$PATH" just qa-preflight`.
+
+```sh
+just qa-preflight    # versions, paths, frontend/dist/index.html, TCP, Unix, macOS test keychain
+just qa-diagnose     # uncached Go tests in both modules, continuing after failures
+python3 -B scripts/gates/test_local_qa.py  # offline runner fixtures
+
+# Independent reruns from the repository root
+go test -count=1 ./...
+(cd desktop && go test -count=1 ./...)
+go test -count=1 ./internal/adapter/keychain  # on macOS uses temporary test stores
+(cd desktop && go test -json -count=20 -run '^TestKbAuth_Copy$' .)
+```
+
+For the last command compare `Elapsed` on the individual test pass/fail
+events. The shell helper in `desktop/access_test.go` simulates success, an
+unexpected response and silence. The 300 ms timeout in the last case is
+intentional. A passing sample does not establish why an earlier run timed out.
+
+`just ci` checks prerequisites before the existing parity checks and jobs.
+It retains automatic bundle creation when the dist directory is absent.
+Diagnostics require a built bundle and do not install dependencies.
+The diagnostic test processes drop LEDGER and KB_, KBENGINE_ and DVK_ settings
+so live workbooks, storage and browser tests are not activated by inheritance.
+Remove test-selection overrides from GOFLAGS before running the checks. The
+socket probes listen locally without connecting to external hosts. On macOS
+the probe creates and disposes of a uniquely located temporary keychain only.
+
+Exit codes are 0 for completed checks, 1 for failed tests or discovery,
+2 for incompatible tools or missing prerequisites, 3 for incomplete coverage
+due to unavailable capabilities. A failed test always wins over skips, even
+if its output mentions bind. A bad linter or Node version still allows Go
+diagnostics to run. Only the full gate checks race, coverage and other CI jobs.
+
+With all probes available, diagnostics run both unfiltered module commands.
+Otherwise `go list` supplies the package inventory. Each SKIP names a module,
+package and missing capability. The summary counts test commands and omitted
+packages (or whole modules on discovery failure). The isolated helper is
+still run when the main desktop package is omitted.
+
+ponytail: classification is per package, so independent tests in a mixed
+package may remain unchecked. Keep `needs()` and `TCP` in
+`scripts/gates/local_qa.py` in sync with new listeners. Unclassified packages
+run by default. Split mixed packages or add explicit test groups if finer
+diagnostics become necessary.

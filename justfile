@@ -225,12 +225,21 @@ release-scope-self-test:
 ci-parity:
     ./scripts/gates/ci-parity.sh
 
+# Проверить инструменты, бандл, локальные сокеты и временную связку
+qa-preflight:
+    python3 scripts/gates/local_qa.py preflight
+
+# Независимый прогон Go без подмены полного гейта
+qa-diagnose:
+    python3 scripts/gates/local_qa.py diagnose
+
 # Список джоб берется из .github/workflows, а не переписан сюда: подпись
 # «same as CI» стояла над рецептом, покрывавшим три джобы из двенадцати.
 # ⚠️ Зеленый ответ НЕ равен зеленому CI: terraform, k8s и CodeQL здесь не
 # воспроизводятся — гейт называет их вслух.
 # Все, что CI проверяет и что можно прогнать здесь
 ci:
+    python3 scripts/gates/local_qa.py gate
     ./scripts/gates/ci-parity.sh --self-test
     ./scripts/gates/ci-parity.sh --run
 

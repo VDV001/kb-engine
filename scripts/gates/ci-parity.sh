@@ -52,6 +52,7 @@ TABLE=(
 	"ci.yml:docker|local|сборка образа, verify-claims и скан trivy той же версии, что в CI (нужен докер; образ здесь arm64, в CI amd64: модули Go те же, пакеты ОС и размер могут отличаться; без скана — TRIVY_SKIP=1)"
 	"ci.yml:terraform|absent|нет opentofu и tflint, а джоба поднимает LocalStack в докере"
 	"ci.yml:k8s|absent|нужен kind (только через nix-shell -p kind), джоба поднимает кластер"
+	"local-qa.yml:diagnostic|local|независимые проверки ядра и desktop для локальной ОС"
 	"codeql.yml:analyze|absent|для Go нужен CodeQL CLI, на машине его нет"
 	"codeql.yml:analyze-web|absent|для JavaScript и TypeScript нужен CodeQL CLI, на машине его нет"
 	"dependabot-auto-merge.yml:auto-merge|n/a|автомерж обновлений бота, изменения не проверяет"
@@ -175,6 +176,10 @@ run_job() {
 		;;
 	ci.yml:ci-parity)
 		./scripts/gates/ci-parity.sh --self-test
+		;;
+	local-qa.yml:diagnostic)
+		python3 -B scripts/gates/test_local_qa.py
+		python3 -B scripts/gates/local_qa.py diagnose
 		;;
 	ci.yml:arch-map)
 		./scripts/gates/arch-map.sh --self-test
