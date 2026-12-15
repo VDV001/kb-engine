@@ -45,9 +45,9 @@ func hidden(cmd *exec.Cmd) *exec.Cmd {
 }
 
 // shortcut makes a .lnk через WScript.Shell; пути — переменными, не текстом скрипта.
-func shortcut(link, target, icon string) error {
+func createShortcut(link, target, icon string) error {
 	cmd := hidden(exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
-		`$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK); $s.TargetPath = $env:KB_TARGET; $s.IconLocation = $env:KB_ICON; $s.WorkingDirectory = Split-Path $env:KB_TARGET; $s.Save()`))
+		`$ErrorActionPreference = "Stop"; if (Test-Path -LiteralPath $env:KB_LINK) { throw "Shortcut already exists" }; $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK); $s.TargetPath = $env:KB_TARGET; $s.IconLocation = $env:KB_ICON; $s.WorkingDirectory = Split-Path $env:KB_TARGET; $s.Save()`))
 	cmd.Env = append(os.Environ(), "KB_LINK="+link, "KB_TARGET="+target, "KB_ICON="+icon)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
@@ -62,7 +62,7 @@ func register(dir, exe string) error {
 	}
 	defer k.Close() //nolint:errcheck
 	for name, v := range map[string]string{
-		"DisplayName": appName, "DisplayVersion": version, "Publisher": publisher,
+		"DisplayName": displayName, "DisplayVersion": version, "Publisher": publisher,
 		"DisplayIcon": filepath.Join(dir, "dvk.ico"), "InstallLocation": dir,
 		"UninstallString": `"` + filepath.Join(dir, "DVK-Uninstall.exe") + `" /uninstall`,
 	} {

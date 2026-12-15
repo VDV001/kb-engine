@@ -170,7 +170,7 @@ func addTrayIcon(hwnd, inst uintptr) {
 	}
 	nid := notifyIconData{hwnd: hwnd, id: 1, flags: nifMsg | nifIcon | nifTip, cbMsg: wmTray, icon: icon}
 	nid.size = uint32(unsafe.Sizeof(nid))
-	if tip, err := syscall.UTF16FromString("DVK · Ctrl+Alt+Space"); err == nil {
+	if tip, err := syscall.UTF16FromString("DVK Desktop · Ctrl+Alt+Space"); err == nil {
 		copy(nid.tip[:len(nid.tip)-1], tip)
 	}
 	if r, _, err := shellNotifyIcon.Call(nimAdd, uintptr(unsafe.Pointer(&nid))); r == 0 {
@@ -224,7 +224,7 @@ func trayMenu(hwnd uintptr) {
 		return
 	}
 	defer destroyMenu.Call(menu) //nolint:errcheck
-	show, _ := syscall.UTF16PtrFromString("Открыть DVK\tCtrl+Alt+Space")
+	show, _ := syscall.UTF16PtrFromString("Открыть DVK Desktop\tCtrl+Alt+Space")
 	quit, _ := syscall.UTF16PtrFromString("Выйти")
 	appendMenu.Call(menu, mfString, menuShow, uintptr(unsafe.Pointer(show))) //nolint:errcheck
 	appendMenu.Call(menu, mfSeparator, 0, 0)                                 //nolint:errcheck

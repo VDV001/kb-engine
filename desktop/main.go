@@ -168,7 +168,7 @@ func run() error {
 		app.memory.auth = app.access.auth
 	}
 	return wails.Run(&options.App{
-		Title:     "DVK",
+		Title:     "DVK Desktop",
 		Width:     1180,
 		Height:    760,
 		MinWidth:  760,
@@ -232,7 +232,7 @@ func run() error {
 				app.ozonPreview.OfferLink(ozonhandoff.ParseLink(link))
 			},
 			About: &mac.AboutInfo{
-				Title:   "DVK",
+				Title:   "DVK Desktop",
 				Message: fmt.Sprintf("Поиск по базе знаний и файлам.\nКонфиг: %s", cfgPath),
 			},
 		},

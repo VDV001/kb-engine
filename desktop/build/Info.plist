@@ -2,8 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>DVK</string>
-  <key>CFBundleDisplayName</key><string>DVK</string>
+  <key>CFBundleName</key><string>DVK Desktop</string>
+  <key>CFBundleDisplayName</key><string>DVK Desktop</string>
   <key>CFBundleIdentifier</key><string>com.daniilvdovin.kb</string>
   <key>CFBundleExecutable</key><string>kb</string>
   <key>CFBundleIconFile</key><string>icon</string>
@@ -20,7 +20,7 @@
   </array>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>NSHighResolutionCapable</key><true/>
-  <key>NSMicrophoneUsageDescription</key><string>Диктовка в чате: DVK слушает микрофон, пока вы держите диктовку включенной. Звук никуда не пишется.</string>
+  <key>NSMicrophoneUsageDescription</key><string>Диктовка в чате: DVK Desktop слушает микрофон, пока вы держите диктовку включенной. Звук никуда не пишется.</string>
   <key>NSSpeechRecognitionUsageDescription</key><string>Диктовка в чате: речь превращается в текст на этом Маке.</string>
 </dict>
 </plist>
