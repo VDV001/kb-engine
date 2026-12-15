@@ -30,6 +30,10 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err) // каталог вшит при сборке
 	}
+	return shellHandler(sub)
+}
+
+func shellHandler(sub fs.FS) http.Handler {
 	version, worker, err := versionedWorker(sub)
 	if err != nil {
 		panic(err)

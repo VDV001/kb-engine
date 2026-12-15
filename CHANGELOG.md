@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Added
+
+- CI проверяет обновление DVK HOME в Chromium с настоящим Service Worker. Повреждённая сборка должна отклоняться, а черновик сохраняться после применения и повторного запуска (#902).
+
 ## [0.51.14] — 2026-12-14
 
 ### Added

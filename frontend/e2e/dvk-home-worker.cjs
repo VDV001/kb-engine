@@ -78,8 +78,10 @@ async function lifecycle(browser, choice) {
         const reg = await navigator.serviceWorker.ready;
         await reg.update();
       });
-      await expect(page.locator('#phone-update-result')).toContainText('Не удалось скачать', { timeout });
-      assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), false);
+      await page.waitForFunction(async () => (await navigator.serviceWorker.ready).waiting != null ||
+        document.querySelector('#phone-update-result').textContent.includes('Не удалось скачать'));
+      assert.equal(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting), false,
+        'mixed shell accepted as an update');
       await expect(page.locator('#update-notice')).toBeHidden();
       await build(a);
       stage('offline A after failed B');

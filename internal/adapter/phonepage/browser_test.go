@@ -1,6 +1,7 @@
 package phonepage
 
 import (
+	"bytes"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -14,7 +15,7 @@ import (
 
 // Two real shells share an origin. Only the mailbox and the choice of revision
 // are synthetic. The browser installs the embedded sw.js without interception.
-func browserShell(t *testing.T) http.Handler {
+func browserShell(t *testing.T, mutate bool) http.Handler {
 	t.Helper()
 	files := fstest.MapFS{}
 	err := fs.WalkDir(static, "static", func(path string, entry fs.DirEntry, err error) error {
@@ -32,6 +33,15 @@ func browserShell(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	files["app.js"].Data = append(files["app.js"].Data, []byte("\n// Second browser fixture revision\n")...)
+	if mutate {
+		// Negative control: only the test copy of B accepts stale dependencies.
+		sw := files["sw.js"]
+		guard := []byte(`res.headers.get("X-DVK-Shell-Version") !== shellVersion`)
+		if !bytes.Contains(sw.Data, guard) {
+			t.Fatal("worker version guard changed")
+		}
+		sw.Data = bytes.Replace(sw.Data, guard, []byte("false"), 1)
+	}
 	a, b := Handler(), shellHandler(files)
 	var revision atomic.Value
 	revision.Store("a")
@@ -72,7 +82,7 @@ func browserShell(t *testing.T) http.Handler {
 }
 
 func TestBrowserShellFixture(t *testing.T) {
-	h := browserShell(t)
+	h := browserShell(t, false)
 	get := func(path string) string {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
@@ -98,7 +108,7 @@ func TestHomeChromium(t *testing.T) {
 	if os.Getenv("DVK_HOME_E2E") != "1" {
 		t.Skip("set DVK_HOME_E2E=1 to run the Chromium integration")
 	}
-	server := httptest.NewServer(browserShell(t))
+	server := httptest.NewServer(browserShell(t, os.Getenv("DVK_HOME_MUTATE") == "1"))
 	defer server.Close()
 	cmd := exec.CommandContext(t.Context(), "node", "../../../frontend/e2e/dvk-home-worker.cjs", server.URL)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr

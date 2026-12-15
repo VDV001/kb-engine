@@ -36,6 +36,7 @@ TRIVY_IMAGE=aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310
 TABLE=(
 	"ci.yml:build|local|форматирование, линтер, тесты с гонками, порог покрытия 80%, сборка под каждую ОС выпуска"
 	"ci.yml:windows-catalog|absent|нужна Windows для нативного прогона TestAdd, блокировок файлов и ротации снимков"
+	"ci.yml:home-browser|local|DVK HOME в Chromium, нужен Playwright из frontend/e2e/README.md и доступный loopback"
 	"ci.yml:frontend|local|npm ci, oxlint, гейт слоев данных, vitest, сборка бандла"
 	"ci.yml:bench|local|бенчмарки горячих путей с -benchmem и проверкой, что хоть один прогнан"
 	"ci.yml:dep-age|local|самопроверка гейта возраста и он сам против origin/main"
@@ -129,6 +130,10 @@ run_job() {
 		}'
 		./scripts/gates/cross-build.sh --self-test
 		./scripts/gates/cross-build.sh
+		;;
+	ci.yml:home-browser)
+		node frontend/e2e/dvk-phone.cjs
+		bash scripts/gates/home-browser.sh
 		;;
 	ci.yml:frontend)
 		(cd frontend && npm ci && npx oxlint src && npx vitest run && npm run build)
