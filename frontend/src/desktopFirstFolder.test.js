@@ -1,4 +1,4 @@
-import { getByRole, queryByRole } from '@testing-library/dom'
+import { getByRole, queryByRole, waitFor, within } from '@testing-library/dom'
 import { expect, it, vi } from 'vitest'
 import { openDesktopPage } from './desktopTestPage.js'
 
@@ -17,8 +17,15 @@ function openFirstFolder(overrides = {}) {
   }
   const window = openDesktopPage(async () => Response.json({ indexed: 20, skipped: 0, hits: [] }), bindings)
   const { document } = window
-  const button = name => getByRole(document.body, 'button', { name })
-  const shown = name => vi.waitFor(() => button(name))
+  const panel = document.getElementById('first-folder')
+  const actions = within(panel)
+  const button = name => actions.getByRole('button', { name })
+  // Пока меняется hidden, не строим диагностику всего документа на каждой попытке.
+  const shown = name => waitFor(() => {
+    const action = actions.queryByRole('button', { name })
+    if (!action) throw new Error(`В приглашении нет кнопки «${name}»`)
+    return action
+  }, { container: panel })
   return { bindings, window, document, button, shown, choose: async () => (await shown('Добавить папку')).click() }
 }
 
