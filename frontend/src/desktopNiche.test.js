@@ -31,9 +31,9 @@ function setup() {
     MarketsMPStatsCategories: async () => [],
   }
   const toast = vi.fn()
-  const mount = new Function('$', 'native', 'fmt', 'esc', 'plural', 'isoDay', 'errText', 'toast', 'hideTip', 'srcTag',
+  const mount = new Function('$', 'native', 'fmt', 'esc', 'plural', 'isoDay', 'errText', 'toast', 'hideTip', 'srcTag', 'focusSoon',
     niche + '\nreturn {mk, mkRead, mkReadMPS, mkLoad, openMarkets}')
-  const view = mount($, () => api, String, String, () => 'ниши', d => d.toISOString().slice(0, 10), String, toast, vi.fn(), vi.fn())
+  const view = mount($, () => api, String, String, () => 'ниши', d => d.toISOString().slice(0, 10), String, toast, vi.fn(), vi.fn(), vi.fn())
   return { ...view, api, files, remote, seasons, toast }
 }
 function change(index, field) {
@@ -144,4 +144,37 @@ it('отмена диалога оставляет текущий запрос �
   await tick()
   expect(v.mk.tb.path).toBe('mpstats:A')
   expect(v.mk.busy).toBeFalsy()
+})
+
+it('показывает период загруженных данных до успеха следующего чтения', async () => {
+  const v = setup()
+  v.mkReadMPS('A', '2026-01-01', '2026-01-31')
+  v.remote[0].resolve(table('mpstats:A'))
+  await tick()
+  v.mkReadMPS('A', '2026-02-01', '2026-02-28')
+  expect($('#mk-file').textContent).toContain('01.01.2026')
+  v.mkReadMPS('A', '2026-03-01', '2026-03-31')
+  v.remote[1].resolve(table('mpstats:old'))
+  await tick()
+  expect($('#mk-mps-go').disabled).toBe(true)
+  v.remote[2].reject(new Error('отказ'))
+  await tick()
+  expect($('#mk-mps-d1').value).toBe('2026-01-01')
+  expect($('#mk-file').textContent).toContain('01.01.2026')
+})
+it('после ошибки справочника MPStats можно повторить открытие файла B', async () => {
+  const v = await opened()
+  $('#mk-open').click()
+  await tick()
+  v.files[1].reject(new Error('ошибка файла'))
+  await tick()
+  expect(v.mkLoad().path).toBe('A.csv')
+  v.api.MarketsMPStatsCategories = async () => { throw new Error('ошибка справочника') }
+  $('#mk-mps').click()
+  await tick()
+  $('#mk-retry').click()
+  expect(v.files[2].path).toBe('B.csv')
+  v.files[2].finish()
+  await tick()
+  expect(v.mkLoad().path).toBe('B.csv')
 })
