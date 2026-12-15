@@ -1,3 +1,4 @@
+import { useDay } from './hooks/useDay'
 import { useState } from 'react'
 import { api } from './api'
 import type { Entry, Graph, Stats } from './api'
@@ -34,7 +35,7 @@ export function DashboardView({
         : null
 
   const labels = stats.category_labels ?? {}
-  const activity = buildActivity(entries, { weeks: WEEKS, today: new Date() })
+  const activity = buildActivity(entries, { weeks: WEEKS, today: useDay('utc') })
   const days = activity.columns.flatMap((c) => c.days).filter((d) => !d.isFuture)
   const recent = days.slice(-BAR_DAYS)
   const categories = Object.entries(stats.by_category).sort((a, b) => b[1] - a[1])
@@ -218,7 +219,7 @@ function Donut({
 
   const R = 60
   const C = 2 * Math.PI * R
-  let offset = 0
+
 
   return (
     <div className="flex min-w-0 flex-1 flex-col items-center">
@@ -231,7 +232,8 @@ function Donut({
         {slices.map(([key, n], i) => {
           const len = total > 0 ? (n / total) * C : 0
           const dash = `${len} ${C - len}`
-          const el = (
+          const before = slices.slice(0, i).reduce((sum, [, count]) => sum + count, 0)
+          return (
             <circle
               key={key}
               cx={80}
@@ -241,12 +243,10 @@ function Donut({
               stroke="var(--secondary)"
               strokeWidth={16}
               strokeDasharray={dash}
-              strokeDashoffset={-offset}
+              strokeDashoffset={total ? -(before / total) * C : 0}
               opacity={1 - i * 0.15}
             />
           )
-          offset += len
-          return el
         })}
         </g>
         <text
