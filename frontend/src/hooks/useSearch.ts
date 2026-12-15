@@ -26,36 +26,20 @@ export function useSearch(query: string): {
   // не набрали, список не должен схлопываться в пустоту.
   const asked = q !== '' && q !== '#'
 
-  const [found, setFound] = useState<Set<number> | null>(null)
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  // A new query invalidates the old error before the debounce starts.
+  const [result, setResult] = useState<{ query: string; found: Set<number>; error: string } | null>(null)
+  if (result && result.query !== q) setResult(null)
 
   useEffect(() => {
-    if (!asked) {
-      setFound(null)
-      setLoading(false)
-      setError('')
-      return
-    }
-    // Отменяется не запрос, а его ПОСЛЕДСТВИЯ: пока ответ летит, человек уже
-    // набрал следующую букву, а порядок ответов сетью не гарантирован.
+    if (!asked) return
     let live = true
-    setLoading(true)
     const timer = setTimeout(() => {
-      api
-        .search(q)
-        .then((entries) => {
-          if (!live) return
-          setFound(new Set(entries.map((e) => e.id)))
-          setError('')
+      api.search(q)
+        .then(entries => {
+          if (live) setResult({ query: q, found: new Set(entries.map(e => e.id)), error: '' })
         })
         .catch((err: unknown) => {
-          if (!live) return
-          setFound(new Set())
-          setError(err instanceof Error ? err.message : String(err))
-        })
-        .finally(() => {
-          if (live) setLoading(false)
+          if (live) setResult({ query: q, found: new Set(), error: err instanceof Error ? err.message : String(err) })
         })
     }, DEBOUNCE_MS)
     return () => {
@@ -64,5 +48,6 @@ export function useSearch(query: string): {
     }
   }, [q, asked])
 
-  return { found, loading, error }
+  if (!asked || result?.query !== q) return { found: null, loading: asked, error: '' }
+  return { found: result.found, loading: false, error: result.error }
 }
