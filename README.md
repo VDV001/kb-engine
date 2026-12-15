@@ -403,8 +403,19 @@ docker run --rm -p 127.0.0.1:8080:8080 -v "$PWD/data:/data:ro" \
   kbengine:dev serve --catalog /data/catalog.json --addr :8080 --allow-open
 ```
 
-Released tags (`v*`) publish `linux/amd64` + `linux/arm64` images to
-`ghcr.io/vdv001/kb-engine` (`latest`, `MAJOR.MINOR`, and the full version).
+After GoReleaser succeeds, a tag like `v0.52.0` publishes a full-version
+`linux/amd64` + `linux/arm64` image to `ghcr.io/vdv001/kb-engine`.
+Prereleases get only their full version (for example `0.52.0-rc.1`).
+Only the highest stable Git tag can promote its published digest to
+`MAJOR.MINOR` and then `latest`. Rerunning that version may refresh both aliases.
+Older reruns publish only the exact version, even if a newer stable tag failed.
+Malformed tags and versions with build metadata do not publish images.
+
+Promotion starts only after both release jobs succeed. It uses the exact
+multi-platform digest returned by the build. The registry writes are separate.
+If promotion stops after the minor alias changes, check both aliases and rerun
+the promotion job for the newest stable version to reconcile them. A failed
+minor write stops promotion before the command for `latest`.
 
 The server exposes `GET /healthz` (liveness, always 200) and `GET /readyz`
 (readiness, 503 until the catalog loads) for container/orchestrator probes.

@@ -36,6 +36,7 @@ TRIVY_IMAGE=aquasec/trivy@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310
 TABLE=(
 	"ci.yml:build|local|форматирование, линтер, тесты с гонками, порог покрытия 80%, сборка под каждую ОС выпуска"
 	"ci.yml:windows-catalog|absent|нужна Windows для нативного прогона TestAdd, блокировок файлов и ротации снимков"
+	"ci.yml:home-browser|local|DVK HOME в Chromium, нужен Playwright из frontend/e2e/README.md и доступный loopback"
 	"ci.yml:frontend|local|npm ci, oxlint, гейт слоев данных, vitest, сборка бандла"
 	"ci.yml:bench|local|бенчмарки горячих путей с -benchmem и проверкой, что хоть один прогнан"
 	"ci.yml:dep-age|local|самопроверка гейта возраста и он сам против origin/main"
@@ -56,6 +57,7 @@ TABLE=(
 	"dependabot-auto-merge.yml:auto-merge|n/a|автомерж обновлений бота, изменения не проверяет"
 	"release.yml:goreleaser|n/a|сборка выпуска по тегу"
 	"release.yml:docker|n/a|публикация образа выпуска"
+	"release.yml:promote|n/a|продвижение стабильного образа по digest"
 )
 
 # Джобы читаются с диска: ключи с отступом в два пробела внутри секции jobs:.
@@ -130,6 +132,11 @@ run_job() {
 		./scripts/gates/cross-build.sh --self-test
 		./scripts/gates/cross-build.sh
 		;;
+	ci.yml:home-browser)
+		python3 -B -m unittest -v deploy.yandex.test_deploy_lifecycle
+		node frontend/e2e/dvk-phone.cjs
+		bash scripts/gates/home-browser.sh
+		;;
 	ci.yml:frontend)
 		(cd frontend && npm ci && npx oxlint src && npx vitest run && npm run build)
 		./scripts/gates/web-data-layer.sh
@@ -151,6 +158,7 @@ run_job() {
 		done
 		;;
 	ci.yml:changelog-scope)
+		python3 -B scripts/gates/test_docker_release.py
 		./scripts/gates/changelog-scope.sh --self-test
 		# Гейт хочет диапазон: в CI это база PR, здесь — точка расхождения с main.
 		# Он отвечает «какой путь требует записи» (код 1 — «никакой»), а не

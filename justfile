@@ -110,6 +110,7 @@ window-release tag:
     @verify_dir="$(mktemp -d dist/window/.mac-verify.XXXXXX)"; \
       trap 'rm -rf -- "$verify_dir"' EXIT; \
       /usr/bin/ditto -x -k dist/window/DVK-mac-arm64.zip "$verify_dir" && \
+      bash scripts/window-arch.sh "$verify_dir/kb.app" && \
       /usr/bin/codesign --verify --deep --strict "$verify_dir/kb.app"
     cp bin/windows/DVK-Setup.exe dist/window/DVK-Setup.exe
     go run ./cmd/kbengine release sign --version {{tag}} --out dist/window/manifest darwin-arm64=dist/window/DVK-mac-arm64.zip windows-amd64=dist/window/DVK-Setup.exe

@@ -38,11 +38,12 @@ branch="$(git rev-parse --abbrev-ref HEAD)"
 saw_refspec=0
 protected_ref=""
 pushed_shas=()
+pushed_refs=()
 while read -r _local_ref local_sha remote_ref _remote_sha; do
   [ -z "$remote_ref" ] && continue
   saw_refspec=1
   # Удаление ветки приходит нулевым SHA: проверять в нем нечего.
-  case "$local_sha" in *[!0]*) pushed_shas+=("$local_sha") ;; esac
+  case "$local_sha" in *[!0]*) pushed_shas+=("$local_sha"); pushed_refs+=("$remote_ref") ;; esac
   case "$remote_ref" in
     refs/heads/main|refs/heads/master) protected_ref="${remote_ref#refs/heads/}" ;;
   esac
@@ -228,31 +229,39 @@ fi
 # код, у которого еще нет ни одного вызывающего: диффом он неотличим от
 # работающего, и CHANGELOG_SKIP=1 для него честнее, чем запись о том, чего
 # пользователь не увидит.
-if [ "${CHANGELOG_SKIP:-0}" != "1" ]; then
-  base="origin/main"
-  if git rev-parse --verify --quiet "$base" >/dev/null; then
-    # Признак — СОСТАВ ДИФФА, а не префикс заголовка (issue #228). Решение
-    # вынесено в отдельный скрипт, потому что у него есть --self-test на
-    # настоящих коммитах истории: правило внутри монолитного pre-push никто
-    # прогнать не может, а непрогоняемая проверка проверяет себя сама.
-    culprit="$("$(dirname "$0")/changelog-scope.sh" "$base..HEAD" || true)"
-    # Counted as commits touching the file, not as a diff against the base, and
-    # release commits do not count.
-    #
-    # Both parts are measured, not assumed. A branch cut from a release branch
-    # carries that release's changelog commit along, and a plain diff then shows
-    # CHANGELOG.md as "touched" — the health screen branch passed this gate that
-    # way while carrying no entry of its own.
-    touched="$(git log "$base..HEAD" --format=%s -- CHANGELOG.md | grep -cvE '^docs\(changelog\): релиз' || true)"
-    if [ -n "$culprit" ] && [ "$touched" -eq 0 ]; then
-      echo "✘ ветка меняет поведение (тронут $culprit), но CHANGELOG.md не тронут"
-      echo "  Допишите абзац в раздел [Unreleased] здесь, на этой ветке,"
-      echo "  пока помните, что именно изменилось."
-      echo "  Если поведение не менялось: CHANGELOG_SKIP=1 git push"
-      exit 1
-    fi
+check_branch_journal() {
+  local base=origin/main tip="$1" culprit subjects fork
+  git rev-parse --verify --quiet "$base" >/dev/null || return 0
+  # A newer main may contain unrelated changes absent from this branch.
+  fork="$(git merge-base "$base" "$tip")" || {
+    echo "✘ нет общей базы с $base для $tip"
+    return 1
+  }
+  culprit="$(./scripts/gates/changelog-scope.sh "$fork..$tip")" || {
+    [ "$?" -eq 1 ] && return 0
+    return 2
+  }
+  # A release commit inherited from another branch is not this branch's entry.
+  subjects="$(git log "$base..$tip" --format=%s -- CHANGELOG.md)"
+  if ! grep -qvE '^(docs\(changelog\): релиз|$)' <<< "$subjects"; then
+    echo "✘ ветка меняет поведение (тронут $culprit), но CHANGELOG.md не тронут"
+    echo "  Допишите абзац в раздел [Unreleased] здесь, на этой ветке."
+    echo "  Если поведение не менялось: CHANGELOG_SKIP=1 git push"
+    return 1
   fi
+}
+
+if [ "$saw_refspec" -eq 0 ]; then
+  pushed_refs=(HEAD)
 fi
+for ((i=0; i<${#pushed_refs[@]}; i++)); do
+  ref="${pushed_refs[i]}"
+  if [[ "$ref" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    ./scripts/gates/changelog-scope.sh --release "${ref#refs/tags/}" "${pushed_shas[i]}"
+  elif [ "${CHANGELOG_SKIP:-0}" != "1" ]; then
+    check_branch_journal "${pushed_shas[i]}"
+  fi
+done
 
 # ------------------------------------------- 7. настоящие имена людей
 # Соседний гейт выше стережет ДЕНЬГИ владельца и работал три недели, честно
