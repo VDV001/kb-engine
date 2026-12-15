@@ -213,7 +213,7 @@ it('не восстанавливает временные строки всех
   expect(v.mkLoad().mps.path).toBe('A')
 })
 
-it.each(['inside', 'crumb'])('переход %s в незавершённом запросе использует показанный период', async kind => {
+it.each(['inside', 'crumb', 'search'])('переход %s в незавершённом запросе использует показанный период', async kind => {
   const v = setup()
   v.api.MarketsMPStatsCategories = async () => ['Зонты/Складные']
   const calls = vi.spyOn(v.api, 'MarketsNichesMPStats')
@@ -222,8 +222,14 @@ it.each(['inside', 'crumb'])('переход %s в незавершённом з
   await tick()
   v.mkReadMPS(kind === 'inside' ? '' : 'Зонты/Складные', '2026-02-01', '2026-02-28')
   await tick()
-  $(kind === 'inside' ? '[data-mk-in]' : '[data-mk-crumb="Зонты"]').click()
-  expect(calls).toHaveBeenLastCalledWith('Зонты', '2026-02-01', '2026-02-28')
+  if (kind === 'search') {
+    $('#mk-q').value = 'Зонты'
+    $('#mk-q').dispatchEvent(new Event('input', { bubbles: true }))
+    $('[data-mk-path]').click()
+  } else {
+    $(kind === 'inside' ? '[data-mk-in]' : '[data-mk-crumb="Зонты"]').click()
+  }
+  expect(calls).toHaveBeenLastCalledWith(kind === 'search' ? 'Зонты/Складные' : 'Зонты', '2026-02-01', '2026-02-28')
   v.remote[2].resolve(table('mpstats:Зонты'))
   v.remote[1].resolve(table('mpstats:old'))
   await tick()
