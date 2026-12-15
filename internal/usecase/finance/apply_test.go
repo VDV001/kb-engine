@@ -164,3 +164,16 @@ func TestBaselineOf(t *testing.T) {
 		t.Error("baseline does not carry the row's fingerprint")
 	}
 }
+
+func TestApplyToLedgerDuplicateID(t *testing.T) {
+	a := expenseTx(t, "01A", 29, 20245, "Еда", "хлеб")
+	b := expenseTx(t, "01B", 29, 20245, "Еда", "хлеб")
+	for _, ledger := range [][]finance.Record{nil, {recordOf(t, a, 1)}} {
+		if out, err := finance.ApplyToLedger(ledger, []domain.Transaction{a, a}, syncedAt); err == nil || out != nil {
+			t.Error("accepted duplicate ID")
+		}
+		if out, err := finance.ApplyToLedger(ledger, []domain.Transaction{a, b}, syncedAt); err != nil || len(out) != 2 {
+			t.Errorf("distinct IDs: %d records, %v", len(out), err)
+		}
+	}
+}
