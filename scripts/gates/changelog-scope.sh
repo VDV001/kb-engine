@@ -93,6 +93,19 @@ check_release() {
   # Заголовки категорий сами по себе не являются заметками. Не засчитываем
   # текст Unreleased и соседних версий. У первого выпуска нет предшественника.
   awk -v version="${tag#v}" -v prev="${previous#v}" '
+    {
+      # Ignore Markdown comments, including multiline placeholders.
+      if (comment) {
+        if (!sub(/^.*-->/, "")) next
+        comment=0
+      }
+      while (match($0, /<!--/)) {
+        prefix=substr($0, 1, RSTART-1)
+        rest=substr($0, RSTART+RLENGTH)
+        if (!match(rest, /-->/)) { comment=1; $0=prefix; break }
+        $0=prefix substr(rest, RSTART+RLENGTH)
+      }
+    }
     /^##[[:space:]]/ {
       active=0
       if ($2 ~ /^\[[0-9]+\.[0-9]+\.[0-9]+\]$/) {
@@ -102,7 +115,7 @@ check_release() {
       }
       next
     }
-    active && !/^[[:space:]]*#/ && /[^[:space:]*+-]/ { note=1 }
+    active && /^[-*+][[:space:]]+/ && /[^[:space:]*+-]/ { note=1 }
     END {
       if (!note) {
         print "✘ CHANGELOG.md: нужен непустой верхний раздел [" version "]"

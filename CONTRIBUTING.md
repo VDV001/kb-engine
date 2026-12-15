@@ -72,8 +72,8 @@ just ci          # everything CI runs
 
 For each destination tag `vX.Y.Z`, the hook reads `CHANGELOG.md` from the
 commit sent by Git (lightweight and annotated tags both work). The first
-version section below Unreleased must match `[X.Y.Z]` and contain text beyond
-category headings. It must be new since the highest reachable previous
+version section below Unreleased must match `[X.Y.Z]` and contain a nonempty list item.
+HTML comments and reference definitions do not count. It must be new since the highest reachable previous
 version tag on the project's linear release history. If the journal lists a
 preceding version, its tag must agree with that history.
 
