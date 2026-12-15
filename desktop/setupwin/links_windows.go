@@ -5,15 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
-
-	"golang.org/x/sys/windows"
 )
-
-func legacyLink() string {
-	return filepath.Join(filepath.Dir(startMenuLink()), appName+".lnk")
-}
 
 func inspectLink(path, exe string) (linkState, error) {
 	info, err := os.Lstat(path)
@@ -45,60 +38,29 @@ $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK)
 	return foreign, nil
 }
 
-// Check before stopping the running app or replacing its files. Inspect both
-// names again at install time because the Start menu may have changed.
-func checkShortcutDestination(exe string) error {
+// Refresh an existing shortcut before stopping the app. Only a fresh
+// install needs a new shortcut once the executable is in place.
+func prepareShortcut(exe string) (needsCreation bool, err error) {
 	path := startMenuLink()
 	state, err := inspectLink(path, exe)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if state == foreign {
-		return fmt.Errorf("имя %s занято другим ярлыком", path)
+	switch state {
+	case absent:
+		return true, nil
+	case owned:
+		return false, saveShortcut(path, exe, "")
+	default:
+		return false, fmt.Errorf("имя %s занято другим ярлыком", path)
 	}
-	return nil
 }
 
-func installShortcut(exe, icon string) error {
-	old, current := legacyLink(), startMenuLink()
-	before, err := inspectLink(old, exe)
-	if err != nil {
-		return err
-	}
-	now, err := inspectLink(current, exe)
-	if err != nil {
-		return err
-	}
-	switch planLink(before, now) {
-	case createLink:
-		return createShortcut(current, exe, icon)
-	case moveLink:
-		// Unlike os.Rename on Windows, MoveFile refuses to replace a destination.
-		from, err := windows.UTF16PtrFromString(old)
-		if err != nil {
-			return err
-		}
-		to, err := windows.UTF16PtrFromString(current)
-		if err != nil {
-			return err
-		}
-		return windows.MoveFile(from, to)
-	case retireOldLink:
-		return removeOwnedLink(old, exe)
-	case conflictLink:
-		return fmt.Errorf("имя %s занято другим ярлыком", current)
-	}
-	return nil
-}
-
-func removeOwnedLink(path, exe string) error {
+func uninstallShortcuts(exe string) error {
+	path := startMenuLink()
 	state, err := inspectLink(path, exe)
 	if err != nil || state != owned {
 		return err
 	}
 	return os.Remove(path)
-}
-
-func uninstallShortcuts(exe string) error {
-	return errors.Join(removeOwnedLink(startMenuLink(), exe), removeOwnedLink(legacyLink(), exe))
 }

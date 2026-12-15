@@ -18,8 +18,8 @@ var errNotWindows = errors.New("установщик " + displayName + " раб�
 
 func message(title, text string, _ uintptr) uintptr { fmt.Println(title+":", text); return 0 }
 func confirm(string, string) bool                   { return false }
-func checkShortcutDestination(string) error         { return errNotWindows }
-func installShortcut(string, string) error          { return errNotWindows }
+func prepareShortcut(string) (bool, error)          { return false, errNotWindows }
+func saveShortcut(string, string, string) error     { return errNotWindows }
 func uninstallShortcuts(string) error               { return errNotWindows }
 func register(string, string) error                 { return errNotWindows }
 func unregister()                                   {}

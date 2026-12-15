@@ -80,15 +80,18 @@ func install() error {
 	// Обновление поверх: DVK в трее держит kb.exe открытым, запись упала бы на
 	// каждом обновлении (ревью #637).
 	exe := filepath.Join(dir, "kb.exe")
-	if err := checkShortcutDestination(exe); err != nil {
+	needsShortcut, err := prepareShortcut(exe)
+	if err != nil {
 		return err
 	}
 	stopRunning(exe)
 	if err := place(dir); err != nil {
 		return err
 	}
-	if err := installShortcut(exe, filepath.Join(dir, "dvk.ico")); err != nil {
-		return fmt.Errorf("ярлык в «Пуск» не создан: %w", err)
+	if needsShortcut {
+		if err := saveShortcut(startMenuLink(), exe, filepath.Join(dir, "dvk.ico")); err != nil {
+			return fmt.Errorf("ярлык в «Пуск» не создан: %w", err)
+		}
 	}
 	if err := register(dir, exe); err != nil {
 		return err
@@ -137,19 +140,20 @@ func uninstall(args []string) error {
 		return startArgs(tmp, "/uninstall", "/fromtemp")
 	}
 	stopRunning(filepath.Join(dir, "kb.exe"))
+	note := ""
 	if err := uninstallShortcuts(filepath.Join(dir, "kb.exe")); err != nil {
-		return err
+		note = "\n\nНе удалось убрать ярлык в «Пуск» — " + err.Error()
 	}
 	unregister()
 	if err := os.RemoveAll(dir); err != nil && !strings.Contains(err.Error(), "cannot find") {
 		return fmt.Errorf("папка %s удалена не вся: %w", dir, err)
 	}
-	message(displayName+" удален", displayName+" удален.", mbInfo)
+	message(displayName+" удален", displayName+" удален."+note, mbInfo)
 	return nil
 }
 
 func startMenuLink() string {
-	return filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", displayName+".lnk")
+	return filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", appName+".lnk")
 }
 
 func copyFile(from, to string) error {
