@@ -754,6 +754,13 @@
       <button class="btn" id="add-exclude" aria-keyshortcuts="Enter">Добавить <svg class="confirm-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v6h12M10 5l4 4-4 4"/></svg></button>
     </div>
 
+    <div class="tour-setting" data-view="prefs">
+      <div><h3>Обучение</h3><p class="muted">Поиск, документы и другие возможности DVK.</p></div>
+      <div class="tour-actions">
+        <button class="btn" id="tour-repeat" type="button">Пройти первый урок</button>
+        <button class="btn" id="tour-library" type="button">Все уроки</button>
+      </div>
+    </div>
     <h3 data-view="prefs">Вкладки поиска</h3>
     <p class="muted" data-view="prefs">«Все» всегда первая. Вкладка отбирает выдачу по типу или по источнику. Порядок — перетащите <b>⠿</b> или ↑↓; меняется сразу, без переиндексации.</p>
     <ol class="tab-list" id="tab-list" data-view="prefs"></ol>
@@ -1134,6 +1141,112 @@
     </div>
   </dialog>
 
+  <dialog class="task-guide tour" id="tour" data-esc-own aria-labelledby="tour-title" aria-describedby="tour-hint">
+    <header class="task-guide-header hp-bar">
+      <span class="hp-title">Обучение</span>
+      <span id="tour-progress"></span>
+      <button type="button" class="btn" id="tour-catalog">Все уроки</button>
+      <button type="button" class="btn" id="tour-size" aria-pressed="false">Крупнее</button>
+      <button type="button" class="tour-close" id="tour-dismiss" aria-label="Закрыть обучение" title="Закрыть (Esc)">×</button>
+    </header>
+    <div class="task-guide-content">
+      <h2 id="tour-title" tabindex="-1" aria-live="polite"></h2>
+      <p id="tour-hint"></p>
+      <div data-lesson="0">
+        <div class="tour-paper" aria-hidden="true">
+          <span>Материалы / План поездки.txt</span>
+          <strong>Встречаемся у кафе «<mark>Атлас</mark>»</strong>
+        </div>
+        <div class="tour-buttons">
+          <button class="btn primary" id="tour-start" type="button">Пройти обучение</button>
+          <button class="btn" id="tour-skip" type="button">Пропустить</button>
+        </div>
+      </div>
+      <div data-lesson="1" hidden>
+        <div class="tour-paper">
+          <span>Источники · Учебная папка</span>
+          <strong>Материалы</strong>
+          <button type="button" id="tour-source" class="btn primary">Подключить папку</button>
+        </div>
+      </div>
+      <div data-lesson="2" hidden>
+        <label class="search"><span class="dollar">$</span><span class="cmd">dvk find</span>
+          <input id="tour-query" type="search" aria-label="Учебный поиск" placeholder="Что ищем?" autocomplete="off" spellcheck="false">
+        </label>
+        <button class="btn" id="tour-fill" type="button">Вставить «атлас»</button>
+        <p id="tour-feedback" role="status"></p>
+        <button class="tour-hit" id="tour-result" type="button" hidden>
+          <strong>План поездки.txt</strong><span>Материалы · Встречаемся у кафе «Атлас»</span>
+        </button>
+      </div>
+      <div data-lesson="3" hidden>
+        <div class="tour-paper"><span>Материалы / План поездки.txt</span>
+          <strong>Встречаемся у кафе «Атлас»</strong>
+          <button class="btn primary" id="tour-open" type="button">Открыть версию</button>
+        </div>
+      </div>
+      <div data-lesson="4" hidden>
+        <div class="tour-paper"><span>План поездки.txt · Учебный документ</span>
+          <strong>Суббота, 10:00</strong>Встречаемся у кафе «Атлас». Берём воду и карту маршрута.
+        </div>
+        <button type="button" class="btn primary" id="tour-help" data-task-help="first-document">Как найти первый документ</button>
+      </div>
+      <div data-lesson="5" hidden>
+        <label>Поиск в учебной папке<input type="search" id="tour-practice" autocomplete="off"></label>
+        <button type="button" id="tour-example" class="btn">Вставить «плавание»</button>
+        <p role="status" id="tour-found"></p>
+        <div id="tour-matches"></div>
+        <div id="tour-note" hidden>
+          <p class="tour-paper" id="tour-text"></p>
+          <div id="tour-check" hidden>
+            <h3 tabindex="-1" id="tour-when">Когда начинается плавание?</h3>
+            <div class="tour-buttons">
+              <button type="button" class="btn" id="tour-wrong">В 10:00</button>
+              <button type="button" class="btn" id="tour-correct">В 15:00</button>
+            </div>
+          </div>
+          <p role="status" id="tour-retry"></p>
+        </div>
+      </div>
+      <div data-lesson="6" hidden>
+        <p>Пройти урок ещё раз можно в разделе «Настройки → Окно → Обучение».</p>
+        <button type="button" class="btn primary" id="tour-finish">Завершить</button>
+        <button type="button" class="btn" id="tour-more">К другим урокам</button>
+      </div>
+      <div data-lesson="7" hidden>
+        <div class="hp-find">
+        <div class="hp-box">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="6.5" cy="6.5" r="5"/><path d="M10 10l4 4"/></svg>
+          <input type="search" id="tour-filter" aria-label="Поиск по всем урокам" placeholder="Найти урок" autocomplete="off">
+          <button id="tour-clear" type="button" class="hp-clear" aria-label="Очистить поиск уроков" hidden>×</button>
+        </div>
+        <label class="hp-topic">Разделы обучения<select id="tour-section" aria-controls="tour-list"></select></label>
+        </div>
+        <div class="hp-cols">
+          <nav class="hp-nav" aria-label="Разделы обучения"><div class="hp-cap">РАЗДЕЛЫ</div><div id="tour-sections"></div></nav>
+          <div class="hp-main hp-sec">
+            <h3 id="tour-group" aria-live="polite"></h3>
+            <div id="tour-list"></div>
+            <p id="tour-empty" hidden>Ничего не найдено. Попробуйте другое слово.</p>
+          </div>
+        </div>
+      </div>
+      <div data-lesson="8" hidden>
+        <div class="tour-instruction"><strong>Как это сделать</strong><p class="hp-lead" id="tour-action"></p></div>
+        <div class="tour-instruction"><strong>Что получится</strong><p class="hp-lead" id="tour-outcome"></p></div>
+        <details id="tour-reference"><summary>Все шаги из справки</summary><ol id="tour-details"></ol></details>
+        <h3 id="tour-question"></h3>
+        <div class="tour-buttons" id="tour-answers"></div>
+        <p id="tour-reply" role="status"></p>
+        <button class="btn primary" type="button" id="tour-next" hidden>Следующий урок</button>
+      </div>
+    </div>
+    <footer class="tour-buttons">
+      <button type="button" class="btn" id="tour-back">Назад</button>
+      <span class="muted">Учебный режим · Esc для выхода</span>
+    </footer>
+  </dialog>
+
   <script src="finsource.js"></script>
   <script src="help.js"></script>
   <script src="chatnote.js"></script>
@@ -1142,5 +1255,7 @@
   <script src="marketattention.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
+  <script src="lessons.js"></script>
+  <script src="tour.js"></script>
 </body>
 </html>

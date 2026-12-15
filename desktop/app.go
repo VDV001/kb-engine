@@ -31,6 +31,7 @@ type fileChecker interface {
 // App is bound into the window: its exported methods are callable from the
 // page as window.go.main.App.<Method>.
 type App struct {
+	firstLaunch  bool
 	update       *updateDesk // обновление окна по нажатию (update.go, #651)
 	ctx          context.Context
 	files        fileChecker
@@ -717,3 +718,6 @@ func (a *App) DropVersionProposal(id string) {
 		a.chat.dropVersionProposal(id)
 	}
 }
+
+// FirstLaunch reports whether this window created a new local profile.
+func (a *App) FirstLaunch() bool { return a.firstLaunch }

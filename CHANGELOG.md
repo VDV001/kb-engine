@@ -8,6 +8,8 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+- В окне DVK появился учебный поиск с самостоятельным заданием. В настройках можно повторить его и выбрать уроки по всем разделам справки (#887).
+
 ### Changed
 
 - Приложение для Windows и macOS теперь называется DVK Desktop. В меню «Пуск» Windows ярлык сохраняет имя DVK, в его описании указано DVK Desktop. Папка установки и данные остаются на месте.
