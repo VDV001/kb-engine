@@ -24,20 +24,38 @@ class LocalQA(unittest.TestCase):
                            "./internal/domain\n./internal/adapter/httpapi\n"
                            "./cmd/kbengine\n./internal/adapter/keychain")
             self.assertEqual(args[:2], ["go", "test"])
-            return (1, "FAIL bind: permission denied") if broken and cwd == "." and ("./internal/domain" in args or "./..." in args) else (0, "ok")
+            if broken and cwd == "." and ("./internal/domain" in args or "./..." in args):
+                return 1, "FAIL bind: permission denied"
+            return 0, "ok"
 
         out = io.StringIO()
-        with patch.object(qa, "run", run), patch.object(qa, "probe", lambda k: "denied" if k in denied else ""), \
+        with patch.object(qa.sys, "platform", "darwin"), patch.object(qa, "run", run), patch.object(qa, "probe", lambda k: "denied" if k in denied else ""), \
                 patch.object(qa.shutil, "which", lambda k: "/fixture/" + k), \
                 patch.object(qa.Path, "is_file", return_value=True), contextlib.redirect_stdout(out):
             code = qa.main(mode)
         return code, out.getvalue(), [(d, a) for d, a in calls if a[:2] == ["go", "test"]]
+
+    def test_keychain_commands_are_scoped_to_one_temporary_store(self):
+        with patch.object(qa.subprocess, "run") as command:
+            command.return_value.returncode = 0
+            self.assertEqual(qa.probe("keychain"), "")
+        create, dispose = [call.args[0] for call in command.call_args_list]
+        self.assertEqual(create[:-1], ["security", "create-keychain", "-p", "test"])
+        self.assertEqual(dispose, ["security", "delete-keychain", create[-1]])
+        self.assertTrue(qa.Path(create[-1]).is_absolute())
+        self.assertEqual(qa.Path(create[-1]).name, "qa.keychain")
 
     def test_old_lint_stops_gate(self):
         code, out, calls = self.exercise("gate", compiler="1.26.2")
         self.assertEqual((code, calls), (2, []))
         for detail in ("PATH", "/fixture/golangci-lint", "1.26.2", "1.27"):
             self.assertIn(detail, out)
+
+    def test_gate_cannot_pass_with_missing_capabilities(self):
+        for kind in ("tcp", "unix", "keychain"):
+            code, out, calls = self.exercise("gate", (kind,))
+            self.assertEqual((code, calls), (3, []))
+            self.assertIn(kind + " denied", out)
 
     def test_complete(self):
         code, out, calls = self.exercise("diagnose")

@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Added
+
+- Перед `just ci` проверяются версии инструментов и возможности среды. Команда `just qa-diagnose` запускает доступные Go-тесты обоих модулей и перечисляет непроверенные пакеты с причинами (#904).
+
 ## [0.51.14] — 2026-12-14
 
 ### Added
