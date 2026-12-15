@@ -1,6 +1,7 @@
 """Offline controls. Never invoke a real tool or system service."""
 import contextlib
 import io
+import os
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +18,8 @@ class LocalQA(unittest.TestCase):
                 return 0, "go version go1.27.4 darwin/arm64"
             if args == ["golangci-lint", "version"]:
                 return 0, f"golangci-lint has version 2.16.0 built with go{compiler}"
+            if args == ["go", "env", "GOFLAGS"]:
+                return 0, os.getenv("GOFLAGS", "")
             if args == ["node", "-v"]:
                 return 0, "v24.22.3"
             if args[:2] == ["go", "list"]:
@@ -44,6 +47,23 @@ class LocalQA(unittest.TestCase):
         self.assertEqual(dispose, ["security", "delete-keychain", create[-1]])
         self.assertTrue(qa.Path(create[-1]).is_absolute())
         self.assertEqual(qa.Path(create[-1]).name, "qa.keychain")
+
+    def test_diagnostics_cannot_opt_in_to_live_tests(self):
+        names = ["LEDGER", "KB_BLOB_LIVE_BUCKET", "KB_BLOB_LIVE_TOKEN_FILE",
+                 "KBENGINE_LOCALSTACK_RESTORE", "KB_BROWSER_E2E", "DVK_HOME_E2E"]
+        with patch.dict(os.environ, dict.fromkeys(names, "fixture")), patch.object(qa.subprocess, "run") as command:
+            command.return_value.stdout = ""
+            qa.run(["go", "test", "./..."])
+            child = command.call_args.kwargs.get("env", os.environ)
+            self.assertFalse(set(names) & child.keys())
+            self.assertIn("PATH", child)
+
+    def test_filters_are_rejected_before_testing(self):
+        for value in ("-run=^NoSuchTest$", "-skip=.", "-test.run=^X$", "-list=."):
+            with self.subTest(value=value), patch.dict(os.environ, GOFLAGS=value):
+                code, out, calls = self.exercise("diagnose")
+                self.assertEqual((code, calls), (2, []))
+                self.assertIn("GOFLAGS", out)
 
     def test_old_lint_stops_gate(self):
         code, out, calls = self.exercise("gate", compiler="1.26.2")
