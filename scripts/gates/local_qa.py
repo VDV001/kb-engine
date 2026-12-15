@@ -58,6 +58,18 @@ def version(value):
     return tuple(map(int, value.split(".")))
 
 
+def filters_tests(flags):
+    # cmd/internal/quoted.Split accepts quotes at the start of a field,
+    # with no shell escapes. A quoted field may be followed immediately by another.
+    for token in re.findall(r"""'[^']*'|"[^"]*"|\S+""", flags):
+        if token.startswith(("'", '"')):
+            token = token[1:-1]
+        name = token.partition("=")[0].lstrip("-").removeprefix("test.")
+        if name in {"run", "skip", "list", "exec", "short", "c", "help"}:
+            return True
+    return False
+
+
 def tools():
     required = []
     errors = set()
@@ -71,7 +83,7 @@ def tools():
         if rc or not match or version(match[1]) < required[-1]:
             errors.add("go")
         rc, flags = run(["go", "env", "GOFLAGS"], cwd)
-        if rc or re.search(r"(?:^|\s)--?(?:test\.)?(?:run|skip|list|exec|short|c|help)(?:=|\s|$)", flags):
+        if rc or filters_tests(flags):
             print("TOOLCHAIN: check go env GOFLAGS for test filters or execution overrides")
             errors.add("go")
 
