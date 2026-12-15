@@ -1,6 +1,9 @@
 package main
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
 
 type linkState int
 
@@ -12,4 +15,16 @@ const (
 
 func belongsToApp(target, args, exe string) bool {
 	return args == "" && strings.EqualFold(target, exe)
+}
+
+// Only migrate a shortcut whose target and arguments belong to this installation.
+func shortcutPlan(old, current linkState) (create, rename bool, err error) {
+	switch current {
+	case owned:
+		return false, false, nil
+	case absent:
+		return old != owned, old == owned, nil
+	default:
+		return false, false, errors.New("имя DVK Desktop в «Пуск» занято другим ярлыком")
+	}
 }

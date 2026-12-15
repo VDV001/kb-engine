@@ -38,29 +38,57 @@ $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK)
 	return foreign, nil
 }
 
-// Refresh an existing shortcut before stopping the app. Only a fresh
-// install needs a new shortcut once the executable is in place.
-func prepareShortcut(exe string) (needsCreation bool, err error) {
-	path := startMenuLink()
-	state, err := inspectLink(path, exe)
+func checkShortcut(exe string) error {
+	dest, err := inspectLink(startMenuLink(), exe)
 	if err != nil {
-		return false, err
+		return err
 	}
-	switch state {
-	case absent:
-		return true, nil
-	case owned:
-		return false, saveShortcut(path, exe, "")
-	default:
-		return false, fmt.Errorf("имя %s занято другим ярлыком", path)
-	}
+	_, _, err = shortcutPlan(absent, dest)
+	return err
 }
 
-func uninstallShortcuts(exe string) error {
-	path := startMenuLink()
+// Recheck both paths after a successful launch. A failed update must leave
+// the original shortcut for the previous version's uninstaller.
+func installShortcut(exe, icon string) error {
+	old, current := shortcutPath(appName), startMenuLink()
+	prev, err := inspectLink(old, exe)
+	if err != nil {
+		return err
+	}
+	dest, err := inspectLink(current, exe)
+	if err != nil {
+		return err
+	}
+	create, rename, err := shortcutPlan(prev, dest)
+	if err != nil {
+		return err
+	}
+	if create {
+		return saveShortcut(current, exe, icon)
+	}
+	if rename {
+		if err := saveShortcut(old, exe, ""); err != nil {
+			return err
+		}
+		return move(old, current)
+	}
+	if err := saveShortcut(current, exe, ""); err != nil {
+		return err
+	}
+	if prev == owned {
+		return removeOwnedShortcut(old, exe)
+	}
+	return nil
+}
+
+func removeOwnedShortcut(path, exe string) error {
 	state, err := inspectLink(path, exe)
 	if err != nil || state != owned {
 		return err
 	}
 	return os.Remove(path)
+}
+
+func uninstallShortcuts(exe string) error {
+	return errors.Join(removeOwnedShortcut(startMenuLink(), exe), removeOwnedShortcut(shortcutPath(appName), exe))
 }
