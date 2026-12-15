@@ -177,16 +177,37 @@ func (f storeFinances) AddTransaction(ctx context.Context, a httpapi.Transaction
 	if errors.Is(vocErr, finance.ErrVocabularyConflict) {
 		warnings = append(warnings, vocErr.Error())
 	}
+	rec, fixed, err := f.writeTransaction(ctx, newAddition(p, now()), a.Force, voc, vocErr)
+	if err != nil {
+		return httpapi.TransactionAdded{}, err
+	}
+	tx := rec.Transaction()
+	return httpapi.TransactionAdded{ID: tx.ID(), Date: tx.Date().Format(time.DateOnly), Amount: amountText(tx),
+		Corrections: fixed, Warnings: warnings}, nil
+}
+
+func (f storeFinances) writeTransaction(ctx context.Context, op addition, force bool, voc finance.Vocabulary, vocErr error) (finance.Record, []httpapi.Correction, error) {
+	alreadyStored := errors.New("transaction already stored")
 	var rec finance.Record
 	var fixed []httpapi.Correction
-	err = f.update(ctx, f.journalKey, func(raw []byte) ([]byte, error) {
-		fixed = fixed[:0] // каждая попытка решает заново по свежему журналу
+	err := f.update(ctx, f.journalKey, func(raw []byte) ([]byte, error) {
 		recs, err := financejsonl.Parse(f.journalKey, bytes.NewReader(raw), f.readNow)
 		if err != nil {
 			return nil, err
 		}
+		// A lost Put response can leave our row in the fresh ledger. Stop
+		// without another Put and retain corrections from that attempt.
+		if rec.Transaction().ID() == op.id {
+			for _, stored := range recs {
+				if stored.Transaction().ID() == op.id {
+					rec = stored
+					return nil, alreadyStored
+				}
+			}
+		}
+		fixed = fixed[:0]
 		var next []finance.Record
-		rec, next, err = planAdd(recs, voc, vocErr, p, a.Force, now, func(c finance.Correction) {
+		rec, next, err = planAdd(recs, voc, vocErr, op, force, func(c finance.Correction) {
 			fixed = append(fixed, httpapi.Correction{Field: c.Field, Typed: c.Typed, Used: c.Used})
 		}, nil) // спор словаря назван в ответе (warnings), а не в журнале сервера
 		switch {
@@ -201,12 +222,10 @@ func (f storeFinances) AddTransaction(ctx context.Context, a httpapi.Transaction
 		}
 		return buf.Bytes(), nil
 	})
-	if err != nil {
-		return httpapi.TransactionAdded{}, err
+	if err != nil && !errors.Is(err, alreadyStored) {
+		return finance.Record{}, nil, err
 	}
-	tx := rec.Transaction()
-	return httpapi.TransactionAdded{ID: tx.ID(), Date: tx.Date().Format(time.DateOnly), Amount: amountText(tx),
-		Corrections: fixed, Warnings: warnings}, nil
+	return rec, fixed, nil
 }
 
 // clockIn is the server clock read in the person's zone: день операции —
