@@ -30,6 +30,10 @@ func Handler() http.Handler {
 	if err != nil {
 		panic(err) // каталог вшит при сборке
 	}
+	return shellHandler(sub)
+}
+
+func shellHandler(sub fs.FS) http.Handler {
 	version, worker, err := versionedWorker(sub)
 	if err != nil {
 		panic(err)
@@ -95,4 +99,23 @@ func versionedWorker(files fs.FS) (string, string, error) {
 	}
 	version := hex.EncodeToString(digest.Sum(nil))
 	return version, strings.Replace(string(worker), "__DVK_SHELL_VERSION__", version, 1), nil
+}
+
+// ShellPaths lists public URLs for the embedded files. FileServer redirects
+// index.html to its directory, so probe the actual entry point first.
+func ShellPaths() []string {
+	paths := []string{"/m/"}
+	err := fs.WalkDir(static, "static", func(name string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && name != "static/index.html" {
+			paths = append(paths, "/m/"+strings.TrimPrefix(name, "static/"))
+		}
+		return nil
+	})
+	if err != nil {
+		panic(err)
+	}
+	return paths
 }

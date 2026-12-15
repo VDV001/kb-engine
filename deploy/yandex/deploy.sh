@@ -190,8 +190,7 @@ verify() {
       check "healthz называет потери логов (log-dropped)" 'grep -q "^log-dropped: [0-9]" <<<"$hz"'
     fi
     # Страница телефона и подтверждение приложения Android — без токена (#622).
-    code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 30 "${url%/}/m/" || true)"
-    check "страница телефона /m/ — 200 (было $code)" '[[ "$code" == 200 ]]'
+    check "оболочка DVK HOME совпадает с локальной сборкой" '"$probe" "$url"'
     if [[ -n "$KB_ANDROID_APP" ]]; then
       links="$(curl -s --max-time 30 "${url%/}/.well-known/assetlinks.json" || true)"
       check "assetlinks.json называет ${KB_ANDROID_APP%%:*}" 'grep -q "\"${KB_ANDROID_APP%%:*}\"" <<<"$links"'
@@ -201,15 +200,26 @@ verify() {
   say "адрес сервера: $url"
 }
 
+# Проверяем наличие подходящего Go и собираем эталон до изменений в облаке.
+command -v go >/dev/null || die "для проверки DVK HOME нужен Go из go.mod в PATH"
+work="$(mktemp -d)"
+trap 'rm -rf -- "$work"' EXIT
+probe="$work/shellprobe"
+source_dir="$PWD"
+if [[ "${1:-}" != "--verify" ]]; then
+  [[ -z "$(git status --porcelain)" ]] || die "в дереве незакоммиченные правки или новые файлы"
+  rev="$(git rev-parse --short=12 HEAD)"
+  # Один снимок для проверки и образа, даже если за время сборки сменят ветку.
+  source_dir="$work/source"
+  mkdir "$source_dir"
+  git archive "$rev" | tar -xf - -C "$source_dir"
+fi
+(cd "$source_dir" && go build -o "$probe" ./deploy/yandex/shellprobe) || die "не удалось собрать проверку DVK HOME"
+
 if [[ "${1:-}" == "--verify" ]]; then
   verify
   exit 0
 fi
-
-# Образ — ровно коммит: из дерева с правками или новыми файлами выкатилось бы
-# то, чего нет в git (Dockerfile копирует весь контекст).
-[[ -z "$(git status --porcelain)" ]] || die "в дереве незакоммиченные правки или новые файлы"
-rev="$(git rev-parse --short=12 HEAD)"
 
 say "· ключ KMS $key"
 kid="$(idof kms symmetric-key get --name "$key")"
@@ -249,10 +259,9 @@ rid="$(idof container registry get --name "$registry")"
 [[ -n "$rid" ]] || rid="$(y container registry create --name "$registry" --format json | jq -r .id)"
 bind container registry "$rid" container-registry.images.puller "$sid"
 "$YC" container registry configure-docker >/dev/null
-meta="$(mktemp)"
-trap 'rm -f "$meta"' EXIT
+meta="$work/metadata.json"
 docker buildx build --platform linux/amd64 --build-arg VERSION="$rev" \
-  -t "cr.yandex/$rid/kbengine:$rev" --push --metadata-file "$meta" .
+  -t "cr.yandex/$rid/kbengine:$rev" --push --metadata-file "$meta" "$source_dir"
 digest="$(jq -r '."containerimage.digest"' "$meta")"
 [[ "$digest" == sha256:* ]] || die "сборка не назвала digest образа"
 
