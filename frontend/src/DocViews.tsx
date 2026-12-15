@@ -1,4 +1,3 @@
-import { lazy, Suspense } from 'react'
 import { api } from './api'
 import type { DocCard, DocSection, Document } from './api'
 import { useResource } from './hooks/useResource'
@@ -372,6 +371,8 @@ export function DocumentView({
   )
 }
 
+// Only a configured, nonempty document needs the Markdown parser.
+// Fetch the document first so the other tabs never pay for the parser.
 export function NowView() {
   const res = useResource(api.now)
 
@@ -396,16 +397,17 @@ export function NowView() {
       {/* prose-стили руками: tailwind typography — еще одна зависимость ради
           одного view, а нужных правил здесь полтора десятка. */}
       <div className="now-prose max-w-4xl">
-        <Suspense fallback={<p>Загрузка…</p>}>
-          <NowMarkdown text={now.markdown} />
-        </Suspense>
+        {now.markdown && <NowContent text={now.markdown} />}
       </div>
     </div>
   )
 }
 
-// An open tab can outlive a deployment and point at an older chunk.
-// In that case keep the document readable as plain text.
-const NowMarkdown = lazy(() => import('./NowMarkdown').catch(() => ({
-  default: ({ text }: { text: string }) => <pre className="whitespace-pre-wrap">{text}</pre>,
-})))
+function NowContent({ text }: { text: string }) {
+  const renderer = useResource(() => import('./NowMarkdown'))
+  if (renderer.status === 'loading') return <p>Загрузка…</p>
+  // An open tab may reference an old chunk after a deployment.
+  if (renderer.status === 'failed') return <pre className="whitespace-pre-wrap">{text}</pre>
+  const Markdown = renderer.data.default
+  return <Markdown text={text} />
+}
