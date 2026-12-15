@@ -94,8 +94,7 @@ func install() error {
 	if err := recoverUpdate(dir); err != nil {
 		return errors.New("не удалось восстановить прерванное обновление. Резерв сохранён в " + pending)
 	}
-	needsShortcut, err := prepareShortcut(exe)
-	if err != nil {
+	if err := checkShortcut(exe); err != nil {
 		return errors.New("не удалось проверить ярлык в «Пуск»")
 	}
 	tx, err := prepare(dir, func(name string) ([]byte, error) {
@@ -114,13 +113,11 @@ func install() error {
 	if err := tx.apply(func() error { return launchWindow(exe) }); err != nil {
 		return err
 	}
-	if needsShortcut {
-		if err := saveShortcut(startMenuLink(), exe, filepath.Join(dir, "dvk.ico")); err != nil {
-			return errors.New("окно готово, но ярлык в «Пуск» не создан")
-		}
-	}
 	if err := register(dir, exe); err != nil {
 		return errors.New("окно готово, но регистрация приложения не завершена")
+	}
+	if err := installShortcut(exe, filepath.Join(dir, "dvk.ico")); err != nil {
+		return errors.New("окно открыто, но не удалось обновить ярлык в «Пуск». Закройте DVK Desktop и повторите установку")
 	}
 	message(displayName+" установлен", "Готово. "+displayName+" открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
 	return nil
@@ -173,7 +170,11 @@ func uninstall(args []string) error {
 }
 
 func startMenuLink() string {
-	return filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", appName+".lnk")
+	return shortcutPath(displayName)
+}
+
+func shortcutPath(name string) string {
+	return filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", name+".lnk")
 }
 
 func copyFile(from, to string) error {

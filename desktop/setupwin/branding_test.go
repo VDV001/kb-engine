@@ -15,12 +15,12 @@ func TestDesktopName(t *testing.T) {
 		uninstKey != `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK` {
 		t.Fatal("installation identity changed")
 	}
-	if startMenuLink() != filepath.Join("roaming", "Microsoft", "Windows", "Start Menu", "Programs", "DVK.lnk") || displayName != "DVK Desktop" {
+	if startMenuLink() != filepath.Join("roaming", "Microsoft", "Windows", "Start Menu", "Programs", "DVK Desktop.lnk") || displayName != "DVK Desktop" {
 		t.Error(startMenuLink())
 	}
 	for path, want := range map[string][]string{
 		"../build/Info.plist":    {"<key>CFBundleName</key><string>DVK Desktop</string>", "<key>CFBundleDisplayName</key><string>DVK Desktop</string>", "<key>CFBundleIdentifier</key><string>com.daniilvdovin.kb</string>", "<key>CFBundleExecutable</key><string>kb</string>"},
-		"../frontend/index.html": {"<title>DVK Desktop</title>", `aria-label="DVK"`},
+		"../frontend/index.html": {"<title>DVK Desktop</title>", "Обновление DVK Desktop", `aria-label="DVK Desktop"`},
 		"../menubar_darwin.m":    {"Выйти из DVK Desktop", "DVK Desktop — поиск"},
 		"../menubar_windows.go":  {"Открыть DVK Desktop", "DVK Desktop · Ctrl"},
 		"sys_windows.go":         {`"DisplayName": displayName`, "run.SetStringValue(appName,", `$s.Description = $env:KB_DESCRIPTION`, `"KB_DESCRIPTION="+displayName`},
@@ -37,14 +37,39 @@ func TestDesktopName(t *testing.T) {
 	}
 }
 
-func TestNoStartMenuMigration(t *testing.T) {
-	data, err := os.ReadFile("links_windows.go")
-	if err != nil {
-		t.Fatal(err)
+func TestDeviceNames(t *testing.T) {
+	for path, want := range map[string][]string{
+		"../../internal/adapter/phonepage/static/index.html":           {"<title>DVK</title>", "Обновления DVK</h3>", "На компьютере откройте DVK Desktop", `name="apple-mobile-web-app-title" content="DVK"`},
+		"../../internal/adapter/phonepage/static/manifest.webmanifest": {`"name": "DVK"`, `"short_name": "DVK"`},
+		"../../mobile/android/app/src/main/AndroidManifest.xml":        {`android:label="DVK"`},
+	} {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, v := range want {
+			if !strings.Contains(string(b), v) {
+				t.Errorf("%s: missing %q", path, v)
+			}
+		}
+		if strings.Contains(string(b), "DVK HOME") {
+			t.Errorf("old mobile name in %s", path)
+		}
 	}
-	for _, forbidden := range []string{"legacyLink(", "windows.MoveFile(", "os.Rename("} {
-		if strings.Contains(string(data), forbidden) {
-			t.Errorf("shortcut must keep its original path: %s", forbidden)
+}
+
+func TestShortcutMigration(t *testing.T) {
+	for _, tc := range []struct {
+		old, current             linkState
+		create, rename, conflict bool
+	}{
+		{absent, absent, true, false, false}, {owned, absent, false, true, false}, {foreign, absent, true, false, false},
+		{owned, owned, false, false, false}, {absent, owned, false, false, false}, {foreign, owned, false, false, false},
+		{owned, foreign, false, false, true}, {absent, foreign, false, false, true}, {foreign, foreign, false, false, true},
+	} {
+		create, rename, err := shortcutPlan(tc.old, tc.current)
+		if create != tc.create || rename != tc.rename || (err != nil) != tc.conflict {
+			t.Errorf("plan %+v produced %v %v %v", tc, create, rename, err)
 		}
 	}
 }
@@ -84,5 +109,25 @@ func TestShortcutOwnership(t *testing.T) {
 		if belongsToApp(tc.target, tc.args, exe) != tc.want {
 			t.Errorf("target %q args %q", tc.target, tc.args)
 		}
+	}
+}
+
+func TestShortcutChangesFollowSuccessfulLaunch(t *testing.T) {
+	main, err := os.ReadFile("main.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(main)
+	apply := strings.Index(body, "tx.apply(")
+	install := strings.Index(body, "installShortcut(exe")
+	if apply < 0 || install <= apply || strings.Contains(body[:apply], "prepareShortcut(exe") {
+		t.Fatal("do not migrate before launch is confirmed")
+	}
+	source, err := os.ReadFile("links_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(source), ".bak") {
+		t.Error("do not archive duplicate shortcuts across volumes")
 	}
 }
