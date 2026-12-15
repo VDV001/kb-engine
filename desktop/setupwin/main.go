@@ -15,7 +15,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 )
 
 //go:embed all:payload
@@ -37,6 +36,14 @@ var version = "dev"
 
 func main() {
 	args := os.Args[1:]
+	if !slices.Contains(args, "/uninstall") || slices.Contains(args, "/fromtemp") {
+		unlock, lockErr := lockSetup()
+		if lockErr != nil {
+			message(displayName, "Не удалось получить блокировку установки. Проверьте, не запущен ли другой установщик.", mbError)
+			os.Exit(1)
+		}
+		defer unlock()
+	}
 	var err error
 	switch {
 	case slices.Contains(args, "/uninstall"):
@@ -77,51 +84,46 @@ func install() error {
 	if !confirm("Установка "+displayName+" "+version, "Установить "+displayName+" в "+dir+"?\n\n"+displayName+" будет запускаться при входе в Windows и жить в трее у часов: так окно отвечает телефону. Отключить — Параметры → Приложения → Автозагрузка."+note) {
 		return errCancelled
 	}
-	// Обновление поверх: DVK в трее держит kb.exe открытым, запись упала бы на
-	// каждом обновлении (ревью #637).
 	exe := filepath.Join(dir, "kb.exe")
-	needsShortcut, err := prepareShortcut(exe)
-	if err != nil {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return errors.New("не удалось создать папку установки")
+	}
+	if err := waitClosed(dir); err != nil {
 		return err
 	}
-	stopRunning(exe)
-	if err := place(dir); err != nil {
+	if err := recoverUpdate(dir); err != nil {
+		return errors.New("не удалось восстановить прерванное обновление. Резерв сохранён в " + pending)
+	}
+	needsShortcut, err := prepareShortcut(exe)
+	if err != nil {
+		return errors.New("не удалось проверить ярлык в «Пуск»")
+	}
+	tx, err := prepare(dir, func(name string) ([]byte, error) {
+		if name == "DVK-Uninstall.exe" {
+			self, err := os.Executable()
+			if err != nil {
+				return nil, err
+			}
+			return os.ReadFile(self)
+		}
+		return payload.ReadFile("payload/" + name)
+	})
+	if err != nil {
+		return errors.New("не удалось подготовить комплект. Проверьте свободное место и доступ к папке установки")
+	}
+	if err := tx.apply(func() error { return launchWindow(exe) }); err != nil {
 		return err
 	}
 	if needsShortcut {
 		if err := saveShortcut(startMenuLink(), exe, filepath.Join(dir, "dvk.ico")); err != nil {
-			return fmt.Errorf("ярлык в «Пуск» не создан: %w", err)
+			return errors.New("окно готово, но ярлык в «Пуск» не создан")
 		}
 	}
 	if err := register(dir, exe); err != nil {
-		return err
-	}
-	if err := start(exe); err != nil {
-		return err
+		return errors.New("окно готово, но регистрация приложения не завершена")
 	}
 	message(displayName+" установлен", "Готово. "+displayName+" открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
 	return nil
-}
-
-// place writes the window's files and the uninstaller (копия установщика) into dir.
-func place(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	for _, f := range files {
-		b, err := payload.ReadFile("payload/" + f)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(filepath.Join(dir, f), b, 0o755); err != nil {
-			return fmt.Errorf("не записал %s: %w — если "+displayName+" запущен, закройте его (значок в трее → Выйти) и запустите установку снова", f, err)
-		}
-	}
-	self, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	return copyFile(self, filepath.Join(dir, "DVK-Uninstall.exe"))
 }
 
 func uninstall(args []string) error {
@@ -133,21 +135,39 @@ func uninstall(args []string) error {
 		if !confirm("Удаление "+displayName, "Удалить "+displayName+" из "+dir+"?\n\nНастройки, доступы и память окна (%APPDATA%\\kb-desktop) и ключи в Диспетчере учетных данных останутся.") {
 			return errCancelled
 		}
-		tmp := filepath.Join(os.TempDir(), "DVK-Uninstall.exe")
+		tmpDir, err := os.MkdirTemp("", "DVK-Uninstall-")
+		if err != nil {
+			return err
+		}
+		tmp := filepath.Join(tmpDir, "DVK-Uninstall.exe")
 		if err := copyFile(self, tmp); err != nil {
 			return err
 		}
 		return startArgs(tmp, "/uninstall", "/fromtemp")
 	}
-	stopRunning(filepath.Join(dir, "kb.exe"))
+	if err := waitClosed(dir); err != nil {
+		return err
+	}
+	if err := recoverUpdate(dir); err != nil {
+		return errors.New("сначала завершите восстановление обновления")
+	}
 	note := ""
 	if err := uninstallShortcuts(filepath.Join(dir, "kb.exe")); err != nil {
 		note = "\n\nНе удалось убрать ярлык в «Пуск» — " + err.Error()
 	}
 	unregister()
-	if err := os.RemoveAll(dir); err != nil && !strings.Contains(err.Error(), "cannot find") {
-		return fmt.Errorf("папка %s удалена не вся: %w", dir, err)
+	for _, name := range bundle() {
+		path := filepath.Join(dir, name)
+		if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil || !info.Mode().IsRegular() {
+			return errors.New("неизвестный файл в папке установки")
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
 	}
+	_ = os.Remove(dir) // only if empty
 	message(displayName+" удален", displayName+" удален."+note, mbInfo)
 	return nil
 }
@@ -161,5 +181,5 @@ func copyFile(from, to string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(to, b, 0o755)
+	return writeNew(to, b)
 }

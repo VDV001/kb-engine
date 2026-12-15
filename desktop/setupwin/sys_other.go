@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 )
 
 // Установщик работает только на Windows; на другой ОС собирается ради тестов.
@@ -24,6 +25,13 @@ func uninstallShortcuts(string) error               { return errNotWindows }
 func register(string, string) error                 { return errNotWindows }
 func unregister()                                   {}
 func webView2Installed() bool                       { return false }
-func start(string) error                            { return errNotWindows }
+func launchWindow(string) error                     { return errNotWindows }
 func startArgs(string, ...string) error             { return errNotWindows }
-func stopRunning(string)                            {}
+func waitClosed(string) error                       { return nil }
+func lockSetup() (func(), error)                    { return nil, errNotWindows }
+func move(from, to string) error {
+	if _, err := os.Lstat(to); !errors.Is(err, os.ErrNotExist) {
+		return os.ErrExist
+	}
+	return os.Rename(from, to)
+}
