@@ -7601,7 +7601,7 @@ $("#mk-mps-path").addEventListener("input", () => { $("#mk-mps-go").textContent 
 $("#mk-mps-path").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#mk-mps-go").click(); } });
 $("#mk-mps-bar").addEventListener("click", (e) => {
   const c = e.target.closest("[data-mk-crumb]");
-  if (c) { hideTip(); const m = mk.mps || {}; return mkReadMPS(c.dataset.mkCrumb, m.from, m.to, m.days); }
+  if (c) { hideTip(); const m = mk.pendingMps || mk.mps || {}; return mkReadMPS(c.dataset.mkCrumb, m.from, m.to, m.days); }
   const d = e.target.closest("[data-mk-days]");
   if (d) { hideTip(); return mkReadMPS((mk.pendingMps || mk.mps || {}).path || $("#mk-mps-path").value, mkDaysBack(+d.dataset.mkDays), mkYesterday(), +d.dataset.mkDays); }
 });
@@ -7982,7 +7982,7 @@ $("#markets-view").addEventListener("click", (e) => {
   if (t) { hideTip(); mkTab(t.dataset.mkTab); return; }
   if (e.target.closest("[data-mk-conn]")) { hideTip(); return void openSettings("conn"); }
   const inn = e.target.closest("[data-mk-in]");
-  if (inn) { hideTip(); const m = mk.mps || {}; return void mkReadMPS(inn.dataset.mkIn, m.from, m.to, m.days, true); }
+  if (inn) { hideTip(); const m = (mk.preview ? mk.pendingMps : mk.mps) || {}; return void mkReadMPS(inn.dataset.mkIn, m.from, m.to, m.days, true); }
   const go = e.target.closest("[data-mk-go-fc]");
   if (go) {
     hideTip();
