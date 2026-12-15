@@ -23,7 +23,7 @@
     try { return localStorage.getItem("dvk.tour"); } catch { return null; }
   }
   function refreshLabel() {
-    repeat.textContent = choice() === "completed" ? "Повторить поиск" : "Первый поиск";
+    repeat.textContent = choice() === "completed" ? "Повторить первый урок" : "Пройти первый урок";
   }
   function show(index, lesson) {
     step = index;
