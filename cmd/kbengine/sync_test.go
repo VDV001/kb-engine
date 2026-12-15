@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/daniil/kb-engine/internal/adapter/financejsonl"
 	"github.com/xuri/excelize/v2"
 )
 
@@ -339,5 +341,125 @@ func TestRun_finSync_initDryRunRefusesALockedWorkbook(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(errb.String()), "lock") {
 		t.Errorf("stderr = %q, want it to name the lock", errb.String())
+	}
+}
+
+func TestSyncDuplicateWorkbookID(t *testing.T) {
+	for _, kind := range []string{"known", "new"} {
+		for _, args := range [][]string{nil, {"--dry-run"}, {"--resolve", "xlsx"}, {"--resolve", "xlsx", "--dry-run"}, {"--resolve", "jsonl"}} {
+			t.Run(kind+"/"+strings.Join(args, "_"), func(t *testing.T) {
+				xlsx, ledger := pairedLedger(t)
+				original, err := os.ReadFile(xlsx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				f, err := excelize.OpenFile(xlsx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				const sheet = "Расходы"
+				if kind == "new" {
+					if err := f.SetCellValue(sheet, "I3", newULID()); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := f.DuplicateRow(sheet, 3); err != nil {
+					t.Fatal(err)
+				}
+				id, err := f.GetCellValue(sheet, "I3")
+				if err != nil || id == "" {
+					t.Fatalf("missing ID: %v", err)
+				}
+				if other, err := f.GetCellValue(sheet, "I4"); err != nil || other != id {
+					t.Fatalf("ID mismatch: %v", err)
+				}
+				if err := f.Save(); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+				files := []string{xlsx, ledger, statePath(ledger)}
+				before := map[string][32]byte{}
+				for _, path := range files {
+					before[path] = fileDigest(t, path)
+				}
+				code, out, msg := sync(t, xlsx, ledger, args...)
+				if code == 0 || !strings.Contains(msg, "Расходы") || !strings.Contains(msg, "row 3") || !strings.Contains(msg, "row 4") || strings.Contains(out+msg, "202.45") || strings.Contains(out+msg, "Еда") {
+					t.Errorf("exit %d, stderr %q", code, msg)
+				}
+				for _, path := range files {
+					if fileDigest(t, path) != before[path] {
+						t.Errorf("changed %s", filepath.Base(path))
+					}
+				}
+				if _, err := financejsonl.Load(ledger, time.Now); err != nil {
+					t.Error(err)
+				}
+				if err := os.WriteFile(xlsx, original, 0600); err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					if code, _, msg := sync(t, xlsx, ledger); code != 0 || fileDigest(t, ledger) != before[ledger] {
+						t.Fatalf("repaired sync: %d %s", code, msg)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestSyncDuplicateIDAcrossSheets(t *testing.T) {
+	xlsx, ledger := pairedLedger(t)
+	f, err := excelize.OpenFile(xlsx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.GetCellValue("Расходы", "I3")
+	if err != nil || id == "" {
+		t.Fatalf("expense ID: %v", err)
+	}
+	if err := f.SetCellValue("Доходы", "E3", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	code, _, msg := sync(t, xlsx, ledger, "--resolve", "xlsx")
+	if code == 0 || !strings.Contains(msg, "Расходы row 3") || !strings.Contains(msg, "Доходы row 3") {
+		t.Fatalf("exit %d, stderr %q", code, msg)
+	}
+}
+
+func TestSyncDuplicateIDOnClearedRow(t *testing.T) {
+	xlsx, ledger := pairedLedger(t)
+	f, err := excelize.OpenFile(xlsx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.GetCellValue("Расходы", "I3")
+	if err != nil || id == "" {
+		t.Fatalf("expense ID: %v", err)
+	}
+	// A user cleared all visible cells of a copy, leaving only its hidden ID.
+	if err := f.SetCellValue("Расходы", "I5", id); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellValue("Расходы", "F3", 910); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := fileDigest(t, xlsx)
+	code, _, msg := sync(t, xlsx, ledger, "--resolve", "jsonl")
+	if code == 0 || !strings.Contains(msg, "Расходы row 3") || !strings.Contains(msg, "Расходы row 5") || fileDigest(t, xlsx) != before {
+		t.Fatalf("exit %d, stderr %q, workbook changed %t", code, msg, fileDigest(t, xlsx) != before)
 	}
 }

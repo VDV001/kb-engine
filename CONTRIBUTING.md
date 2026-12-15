@@ -68,6 +68,26 @@ just cover       # coverage summary
 just ci          # everything CI runs
 ```
 
+### Release notes at pre-push
+
+For each destination tag `vX.Y.Z`, the hook reads `CHANGELOG.md` from the
+commit sent by Git (lightweight and annotated tags both work). The first
+version section below Unreleased must match `[X.Y.Z]` and contain a nonempty list item.
+HTML comments and reference definitions do not count. It must be new since the highest reachable previous
+version tag on the project's linear release history. If the journal lists a
+preceding version, its tag must agree with that history.
+
+A first release can have no previous tag and only its own version section.
+A shallow clone, missing prior tag referenced by the journal, or unreadable
+release journal blocks the check. Restore the full history and release tags
+before retrying. No network access is needed by the check.
+
+Branches in the same push are checked independently against `origin/main`
+using their outgoing commits. With no ref input the branch check uses HEAD.
+Run `scripts/gates/push-changelog-test.sh` for the offline regression suite.
+It creates a temporary local bare remote, prints the fixture directory and
+invokes the hook directly with unrelated build and scanning tools stubbed.
+
 ### Diagnosing local Go checks (#904)
 
 Use Bash, Python 3.9+, Node 24 and Go 1.27.4 or newer (check **both**

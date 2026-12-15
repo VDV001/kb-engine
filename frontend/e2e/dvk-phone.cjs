@@ -19,6 +19,11 @@ const dec = new TextDecoder();
 
 async function scenario(browser, width, wire) {
   const context = await browser.newContext({ viewport: { width, height: 860 }, serviceWorkers: 'block', colorScheme: 'light', reducedMotion: 'reduce' });
+  const diagnostics = process.env.DVK_HOME_ARTIFACTS;
+  if (diagnostics) {
+    await mkdir(diagnostics, { recursive: true });
+    await context.tracing.start({ screenshots: true, snapshots: true });
+  }
   try {
     const page = await context.newPage();
     await page.addInitScript(() => {
@@ -825,6 +830,12 @@ async function scenario(browser, width, wire) {
     await expect(banner).toBeHidden();
     assert.deepEqual(errors, []);
     console.log(`DVK phone ${width}px: chat, connection check, push settings, denied access and in-app pairing — OK`);
+  } catch (error) {
+    if (diagnostics) {
+      await context.pages()[0]?.screenshot({ path: join(diagnostics, 'model-' + width + '.png'), timeout: 3000 }).catch(() => {});
+      await context.tracing.stop({ path: join(diagnostics, 'model-' + width + '.zip') });
+    }
+    throw error;
   } finally {
     await context.close();
   }

@@ -73,3 +73,23 @@ NODE_PATH="$runner/node_modules" DVK_PHONE_WEBKIT=1 node frontend/e2e/surface-re
 В управляемой сессии macOS сценарий с WebKit завершается до запуска браузера.
 Для Chromium указывайте браузер из комплекта Playwright. Запускайте каждый
 размер в отдельном процессе при `DVK_CHROMIUM_SINGLE_PROCESS=1`.
+
+## DVK HOME
+
+После установки Playwright и Chromium из начала документа запустите из корня:
+
+```sh
+export NODE_PATH="$runner/node_modules"
+node frontend/e2e/dvk-phone.cjs
+DVK_HOME_ARTIFACTS="$runner/diagnostics" bash scripts/gates/home-browser.sh
+```
+
+Первая команда проверяет управляемые события на двух размерах экрана.
+Вторая запускает локальный Go-сервер и настоящий Service Worker. Сначала
+проверка обязана поймать тестовую сборку со снятой проверкой версии.
+Затем Chromium проверяет установку A, отказ смешанной B, офлайн-запуск,
+восстановление, применение и отсрочку до закрытия всех клиентов.
+Профили и переписка синтетические. Нужен доступ к loopback.
+Если Chromium недоступен, проверка завершается ошибкой.
+В CI ищите этап и версии в журнале home-browser, снимок и трассировку
+сбоя основного сценария в home-diagnostics. Приёмка на iPhone остаётся отдельной.
