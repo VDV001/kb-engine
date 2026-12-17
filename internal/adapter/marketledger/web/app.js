@@ -78,7 +78,7 @@ async function refresh() {
   const report = await api("report?"+query);
   if (revision===request) { feedback($("error"),""); display(report); }
  } catch(error) {
-  if (revision===request) feedback($("error"),error.message+" Последний рассчитанный отчёт оставлен на экране.");
+  if (revision===request) feedback($("error"),error.message+" Последний рассчитанный отчет оставлен на экране.");
  }
 }
 for (const control of filters) control.addEventListener("change",refresh);
@@ -140,19 +140,19 @@ $("export").onclick=async()=>{
   const native=window.go?.main?.App?.MarketsSaveManagementReport;
   if (native) {
    const filename=await native(query);
-   if(filename) $("status").textContent="Сохранён файл "+filename;
+   if(filename) $("status").textContent="Сохранен файл "+filename;
   } else {
    const url=new URL("api/export/"+query.format,new URL(base,location.href));
    url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel});
    const response=await fetch(url);
-   if(!response.ok) throw new Error((await response.json()).error || "Не удалось выгрузить отчёт");
+   if(!response.ok) throw new Error((await response.json()).error || "Не удалось выгрузить отчет");
    const href=URL.createObjectURL(await response.blob());
    const link=document.createElement("a");
    link.href=href;
    link.download="DVK-Markets."+query.format;
    link.click();
    setTimeout(()=>URL.revokeObjectURL(href),1000);
-   $("status").textContent="Отчёт выгружен";
+   $("status").textContent="Отчет выгружен";
   }
   feedback($("error"),"");
  } catch(error) {feedback($("error"),error?.message || String(error));}

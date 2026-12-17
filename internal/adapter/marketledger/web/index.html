@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Маркеты · Управленческий отчёт · DVK</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<title>Маркеты · Управленческий отчет · DVK</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
 <body class="market-ledger-page">
 <main class="market-ledger">
 <div class="mk-lead ml-lead">
@@ -11,14 +11,14 @@
    <button type="button" id="ml-new" class="btn mk-main">Добавить операцию</button>
  </div>
 </div>
-<section class="sh-period ml-filters" aria-label="Фильтры отчёта">
+<section class="sh-period ml-filters" aria-label="Фильтры отчета">
  <span class="sh-period-l">Период</span>
  <label class="sh-date">с <input aria-label="Начало периода" type="date" id="ml-from"></label>
  <label class="sh-date">по <input aria-label="Конец периода" type="date" id="ml-to"></label>
  <select class="mk-sel" aria-label="Площадка" id="ml-channel"><option value="">Все площадки</option><option>Ozon</option><option>Wildberries</option></select>
  <button type="button" id="ml-clear" class="btn">Сбросить</button>
  <label class="sh-date">Выгрузка <select id="ml-export-format" class="mk-sel"><option>PDF</option><option>XLSX</option><option>DOCX</option><option>DOC</option></select></label>
- <button type="button" id="ml-export" class="btn">Сохранить отчёт</button>
+ <button type="button" id="ml-export" class="btn">Сохранить отчет</button>
 </section>
 <p class="mk-err" id="ml-error" role="alert" hidden></p>
 <section class="mk-kpis ml-totals" aria-label="Итоги">
@@ -37,7 +37,7 @@
  <div id="ml-sales"></div>
 </section>
 <section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
-<details class="ml-panel"><summary>Источники и правила расчёта</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Карточки OZ-A1 и WB-791 соответствуют товару А, OZ-B1 — товару Б. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
+<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Карточки OZ-A1 и WB-791 соответствуют товару А, OZ-B1 — товару Б. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
 </main>
 <dialog class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
  <form id="ml-entry">

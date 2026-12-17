@@ -142,7 +142,7 @@ func respond(w http.ResponseWriter, err error) {
 		return
 	}
 	if errors.Is(err, errSQL) {
-		writeJSON(w, 503, map[string]string{"error": "SQL-отчёт недоступен. Проверьте sqlite3."})
+		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
 	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {

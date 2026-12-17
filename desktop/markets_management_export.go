@@ -22,7 +22,7 @@ type managementExportRequest struct {
 // MarketsSaveManagementReport uses the visible report filters and native Save As.
 func (a *App) MarketsSaveManagementReport(req managementExportRequest) (string, error) {
 	if a.marketLedger == nil {
-		return "", errors.New("отчёт недоступен")
+		return "", errors.New("отчет недоступен")
 	}
 	file, err := a.marketLedger.Export(a.ctx, req.Query, req.Format)
 	if err != nil {
@@ -30,7 +30,7 @@ func (a *App) MarketsSaveManagementReport(req managementExportRequest) (string, 
 	}
 	extension := filepath.Ext(file.Name)
 	dest, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{
-		Title: "Сохранить отчёт Маркетов", DefaultFilename: file.Name,
+		Title: "Сохранить отчет Маркетов", DefaultFilename: file.Name,
 		Filters: []runtime.FileFilter{{DisplayName: strings.ToUpper(req.Format), Pattern: "*" + extension}},
 	})
 	if err != nil || dest == "" {

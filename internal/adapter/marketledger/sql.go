@@ -17,7 +17,7 @@ import (
 //go:embed report.sql
 var reportSQL string
 
-var errSQL = errors.New("SQL-отчёт недоступен")
+var errSQL = errors.New("SQL-отчет недоступен")
 
 type reportGroup struct {
 	Kind        string `json:"kind"`

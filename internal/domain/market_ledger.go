@@ -134,7 +134,7 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 			}
 		}
 		if pending > 0 {
-			return MarketLedger{}, fmt.Errorf("%w: %s, %s, ещё %d шт.", ErrMarketStock, in.Product, in.Date, pending)
+			return MarketLedger{}, fmt.Errorf("%w: %s, %s, еще %d шт.", ErrMarketStock, in.Product, in.Date, pending)
 		}
 		lots[in.Product] = queue
 		sale.Profit = sale.Revenue - sale.Cost - in.Commission - in.Logistics - in.Advertising

@@ -18,7 +18,7 @@ import (
 
 var (
 	errFormat    = errors.New("выберите PDF, XLSX, DOCX или DOC")
-	errConverter = errors.New("конвертер отчёта недоступен. На macOS требуются системные textutil и cupsfilter")
+	errConverter = errors.New("конвертер отчета недоступен. На macOS требуются системные textutil и cupsfilter")
 )
 
 type ExportFile struct {
@@ -68,7 +68,7 @@ func exportSections(q Query, view reportData) []exportSection {
 	if view.Demo {
 		source = "Демоданные / Fake API и ручные операции"
 	}
-	meta := exportSection{name: "Отчёт", headers: []string{"Параметр", "Значение"}, rows: [][]any{
+	meta := exportSection{name: "Отчет", headers: []string{"Параметр", "Значение"}, rows: [][]any{
 		{"Период с", cmp.Or(q.From, "без ограничения")}, {"Период по", cmp.Or(q.To, "без ограничения")},
 		{"Площадка", cmp.Or(q.Channel, "Все площадки")}, {"Источник", source},
 		{"Метод", "FIFO · общий склад · прибыль до налогов"},
@@ -207,7 +207,7 @@ func exportWord(ctx context.Context, sections []exportSection, format string) ([
 	var out strings.Builder
 	out.WriteString(`{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Arial;}}\paperw11907\paperh16839\margl790\margr790\f0\fs20
 \b\fs34 `)
-	rtfText(&out, "DVK · Управленческий отчёт")
+	rtfText(&out, "DVK · Управленческий отчет")
 	out.WriteString(`\b0\fs20\par `)
 	for _, section := range sections {
 		out.WriteString(`\pard\sb200\sa100\b\fs24 `)
@@ -270,7 +270,7 @@ func formatCell(value any) string {
 
 func exportPDF(ctx context.Context, sections []exportSection) ([]byte, error) {
 	var content bytes.Buffer
-	content.WriteString("DVK · Управленческий отчёт\n")
+	content.WriteString("DVK · Управленческий отчет\n")
 	for _, section := range sections {
 		fmt.Fprintf(&content, "\n%s\n", section.name)
 		if len(section.rows) == 0 {

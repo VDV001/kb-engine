@@ -8015,7 +8015,7 @@ async function openMarketManagement() {
   try {
     const url = "/market-report/";
     const response = await fetch(url);
-    if (!response.ok) throw new Error("экран отчёта недоступен");
+    if (!response.ok) throw new Error("экран отчета недоступен");
     const doc = new DOMParser().parseFromString(await response.text(), "text/html");
     const content = doc.querySelector(".market-ledger");
     if (!content || typeof window.mountMarketReport !== "function") throw new Error("неполный комплект интерфейса");
@@ -8024,7 +8024,7 @@ async function openMarketManagement() {
     panel.dataset.status = "ready";
   } catch (error) {
     panel.dataset.status = "error";
-    if (!panel.hidden) mkErr("Отчёт не открыт: " + errText(error));
+    if (!panel.hidden) mkErr("Отчет не открыт: " + errText(error));
   }
 }
 const marketSection = new Map();

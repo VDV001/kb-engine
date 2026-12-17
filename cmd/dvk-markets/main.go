@@ -18,7 +18,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	port := flag.Uint("port", 8765, "порт локального отчёта")
+	port := flag.Uint("port", 8765, "порт локального отчета")
 	path := flag.String("data", filepath.Join(defaultDir, "DVK Markets Demo", "ledger.json"), "отдельный файл журнала")
 	flag.Parse()
 	host := fmt.Sprintf("127.0.0.1:%d", *port)
@@ -30,7 +30,7 @@ func main() {
 	handler := marketledger.NewHandler(*path)
 	server := http.Server{ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 12 * time.Second, WriteTimeout: 15 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Host != host {
-			http.Error(w, "Откройте отчёт по локальному адресу", http.StatusForbidden)
+			http.Error(w, "Откройте отчет по локальному адресу", http.StatusForbidden)
 			return
 		}
 		handler.ServeHTTP(w, r)
