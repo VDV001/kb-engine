@@ -68,11 +68,8 @@ jobs:
       - name: Test catalog writers across processes on Windows
         run: go test -v -count=1 -run '^Test(Add|CatalogWriters|CatalogMigration|LocalCatalogAPI|LocalTenantCatalogAPI)' ./cmd/kbengine
 
-      - name: Test file locks and backup rotation on Windows
-        run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup
-
-      - name: Test Markets report and exports on Windows
-        run: go test -v -count=1 ./internal/adapter/marketledger
+      - name: Test file locks, backup rotation and Markets reports on Windows
+        run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup ./internal/adapter/marketledger
 
   bench:
     # Числа горячих путей печатаются на каждый PR, чтобы регрессия была видна
