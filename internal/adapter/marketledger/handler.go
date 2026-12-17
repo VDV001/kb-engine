@@ -90,7 +90,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 		return reportData{}, usecase.ErrCatalog
 	}
 	view := filterReportLedger(display.Ledger, display.SaleOrigins, q)
-	groups, err := sqlReport(ctx, view, "")
+	groups, err := aggregateReport(ctx, view)
 	if err != nil {
 		return reportData{}, err
 	}
