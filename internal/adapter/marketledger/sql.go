@@ -20,27 +20,37 @@ var reportSQL string
 var errSQL = errors.New("SQL-отчет недоступен")
 
 type reportGroup struct {
-	Kind        string `json:"kind"`
-	Name        string `json:"name"`
-	Units       int64  `json:"units"`
-	Revenue     int64  `json:"revenue"`
-	Cost        int64  `json:"cost"`
-	Commission  int64  `json:"commission"`
-	Logistics   int64  `json:"logistics"`
-	Advertising int64  `json:"advertising"`
-	Profit      int64  `json:"profit"`
+	Kind            string `json:"kind"`
+	Name            string `json:"name"`
+	Units           int64  `json:"units"`
+	SoldUnits       int64  `json:"soldUnits"`
+	ReturnedUnits   int64  `json:"returnedUnits"`
+	GrossRevenue    int64  `json:"grossRevenue"`
+	ReturnedRevenue int64  `json:"returnedRevenue"`
+	Revenue         int64  `json:"revenue"`
+	Cost            int64  `json:"cost"`
+	Commission      int64  `json:"commission"`
+	Logistics       int64  `json:"logistics"`
+	Advertising     int64  `json:"advertising"`
+	Profit          int64  `json:"profit"`
 }
 
-func sqlReport(ctx context.Context, sales []domain.MarketSale, channel string) ([]reportGroup, error) {
+func sqlReport(ctx context.Context, view domain.MarketLedger, channel string) ([]reportGroup, error) {
 	var sql strings.Builder
-	sql.WriteString(".bail on\nCREATE TABLE sale(product,channel,units,revenue,cost,commission,logistics,advertising);\n")
-	for _, sale := range sales {
-		if channel != "" && sale.Channel != channel {
-			continue
+	sql.WriteString(".bail on\nCREATE TABLE sale(product,channel,units,sold_units,returned_units,gross_revenue,returned_revenue,revenue,cost,commission,logistics,advertising);\n")
+	appendRow := func(product, platform string, units, sold, returned, gross, refund, net, cost, commission, logistics, advertising int64) {
+		if channel != "" && platform != channel {
+			return
 		}
 		// Hex literals encode user-supplied strings without SQL syntax.
-		fmt.Fprintf(&sql, "INSERT INTO sale VALUES(CAST(X'%s' AS TEXT),CAST(X'%s' AS TEXT),%d,%d,%d,%d,%d,%d);\n",
-			hex.EncodeToString([]byte(sale.Product)), hex.EncodeToString([]byte(sale.Channel)), sale.Units, sale.Revenue, sale.Cost, sale.Commission, sale.Logistics, sale.Advertising)
+		fmt.Fprintf(&sql, "INSERT INTO sale VALUES(CAST(X'%s' AS TEXT),CAST(X'%s' AS TEXT),%d,%d,%d,%d,%d,%d,%d,%d,%d,%d);\n",
+			hex.EncodeToString([]byte(product)), hex.EncodeToString([]byte(platform)), units, sold, returned, gross, refund, net, cost, commission, logistics, advertising)
+	}
+	for _, sale := range view.Sales {
+		appendRow(sale.Product, sale.Channel, sale.Units, sale.Units, 0, sale.Revenue, 0, sale.Revenue, sale.Cost, sale.Commission, sale.Logistics, sale.Advertising)
+	}
+	for _, r := range view.Returns {
+		appendRow(r.Product, r.Channel, -r.Units, 0, r.Units, 0, -r.Revenue, r.Revenue, r.Cost, 0, 0, 0)
 	}
 	sql.WriteString(reportSQL)
 	cmd := exec.CommandContext(ctx, "sqlite3", "-batch", "-bail", "-init", os.DevNull, "-json", ":memory:")

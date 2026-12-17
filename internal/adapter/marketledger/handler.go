@@ -53,12 +53,13 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 		return reportData{}, err
 	}
 	view := display.Ledger
-	groups, err := sqlReport(ctx, view.Sales, q.Channel)
+	groups, err := sqlReport(ctx, view, q.Channel)
 	if err != nil {
 		return reportData{}, err
 	}
 	if q.Channel != "" {
 		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
+		view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return r.Channel != q.Channel })
 	}
 	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins}
 	encoded, err := json.Marshal(data)
@@ -180,6 +181,33 @@ func (d *Desk) Handler() http.Handler {
 			return
 		}
 		respond(w, ledger.ApplySources(fakeBatches(in.Mode)))
+	})
+	mux.HandleFunc("GET /api/return-options", func(w http.ResponseWriter, r *http.Request) {
+		report, err := ledger.Report("", "")
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		returned := map[int64]int64{}
+		for _, row := range report.Ledger.Returns {
+			returned[row.OriginalSaleID] += row.Units
+		}
+		type candidate struct {
+			ID        int64  `json:"id"`
+			Date      string `json:"date"`
+			Product   string `json:"product"`
+			Channel   string `json:"channel"`
+			Warehouse string `json:"warehouse"`
+			Remaining int64  `json:"remaining"`
+		}
+		values := []candidate{}
+		for _, s := range report.Ledger.Sales {
+			remaining := s.Units - returned[s.ID]
+			if remaining > 0 {
+				values = append(values, candidate{s.ID, s.Date, s.Product, s.Channel, s.Warehouse, remaining})
+			}
+		}
+		writeJSON(w, 200, values)
 	})
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.report(r.Context(), readQuery(r))

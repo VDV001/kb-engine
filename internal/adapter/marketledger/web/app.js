@@ -12,6 +12,7 @@ const money = value => price.format(value / 100);
 const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
 let productTitles = new Map(demoNames);
 const productName = name => productTitles.get(name) || name;
+const warehouseName = name => !name || name==="shared" ? "Общий склад" : name;
 function el(tag,text) {
  const e = document.createElement(tag);
  if (text !== undefined) e.textContent = text;
@@ -45,6 +46,15 @@ function saleDetail(s, origin) {
   +" · начисление "+(origin.accruedOn||"—")+" · выплата "+(origin.paidOn||"—")+" · версия "+(origin.version||1)));
  return details;
 }
+function returnDetail(r) {
+ const details=el("details");details.className="ml-sale";
+ const line=el("summary",r.date+" · Возврат · "+r.channel+" · "+productName(r.product)+" · "+r.units+" шт.");
+ const amount=el("span",money(r.profit));amount.className="amount";line.append(amount);
+ const explanation=el("p","Продажа №"+r.originalSaleId+" · "+warehouseName(r.warehouse)+" · возвращено "+money(-r.revenue)
+  +" · исходная себестоимость "+money(r.originalCost)+" · "+(r.restockDisposition==="sellable"?"товар снова в остатках":"товар не вернулся в доступный остаток"));
+ details.append(line,explanation);
+ return details;
+}
 async function api(path,data) {
  const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
  try {
@@ -76,16 +86,26 @@ function display(report) {
  const expenses = g => g.commission+g.logistics+g.advertising;
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
  $("expense-detail").textContent = "Комиссия "+money(total.commission)+" · логистика "+money(total.logistics)+" · реклама "+money(total.advertising);
- $("units").textContent = "Продано "+total.units+" шт.";
+ $("units").textContent = "Продано "+total.soldUnits+" шт."+(total.returnedUnits?" · возвраты "+total.returnedUnits+" шт. на "+money(total.returnedRevenue):"");
  $("margin").textContent = total.revenue ? "Маржинальность "+number.format(100*total.profit/total.revenue)+"%" : "Маржинальность — без выручки";
- $("stock-hint").textContent = report.stock.reduce((sum,row)=>sum+row.units,0)+" шт. · общий склад";
+ $("stock-hint").textContent = report.stock.reduce((sum,row)=>sum+row.units,0)+" шт. · все склады";
  const products = new Map(report.groups.filter(g=>g.kind==="product").map(g=>[g.name,g]));
- const stocks = new Map(report.stock.map(s=>[s.product,s]));
+ const stocks=new Map();
+ for(const row of report.stock) {
+  const v=stocks.get(row.product)||{units:0,value:0};
+  stocks.set(row.product,{units:v.units+row.units,value:v.value+row.value});
+ }
  const names = [...new Set([...products.keys(),...stocks.keys()])].sort();
  tableRows("products",names.map(name=>[productName(name),money(products.get(name)?.revenue||0),money(products.get(name)?.profit||0), (stocks.get(name)?.units||0)+" шт. · "+money(stocks.get(name)?.value||0)]),4,"Нет товаров за выбранный период.");
  tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
+ tableRows("warehouses",report.stock.map(row=>[warehouseName(row.warehouse),productName(row.product),row.units,money(row.value)]),4,"Нет остатков.");
  tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice)]),6,"Нет поступлений за выбранный период.");
- $("sales").replaceChildren(...(report.sales.length ? report.sales.map(s=>saleDetail(s,report.saleOrigins?.[s.id])) : [el("p","Нет продаж за выбранный период.")]));
+ const journal=[
+  ...report.sales.map(s=>({date:s.date,id:s.id,node:saleDetail(s,report.saleOrigins?.[s.id])})),
+  ...(report.returns||[]).map(r=>({date:r.date,id:r.id,node:returnDetail(r)}))
+ ].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
+ $("sales").replaceChildren(...(journal.length ? journal.map(row=>row.node) : [el("p","Нет продаж и возвратов за выбранный период.")]));
+ $("warehouse-list").replaceChildren(...[...new Set(report.stock.map(row=>row.warehouse).filter(s=>s&&s!=="shared"))].map(name=>{const option=el("option",name);option.value=name;return option;}));
  $("catalog").replaceChildren(...[...new Set([...productTitles.keys(),...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
  const sources=report.sources||{};
  const coverage=sources.status||[];
@@ -119,11 +139,33 @@ $("demo").onclick=async()=>{
  catch(error) {notifyFailure("Не удалось загрузить демоданные",error);}
  finally {$("demo").disabled=false;}
 };
-function toggleSale() {
- const active=form.kind.value==="sale";
- for(const label of root.querySelectorAll(".sale-only")) label.hidden=!active;
+let eligibleReturns=[];
+function toggleKind() {
+ const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return";
+ for(const label of root.querySelectorAll(".sale-only")) label.hidden=!isSale;
+ for(const label of root.querySelectorAll(".return-only")) label.hidden=!isReturn;
+ for(const label of root.querySelectorAll(".non-return")) label.hidden=isReturn;
+ form.product.required=!isReturn;
+ form.price.required=!isReturn;
+ form.saleId.required=isReturn;
+ form.units.max=isReturn ? String(eligibleReturns.find(order=>String(order.id)===form.saleId.value)?.remaining||1) : "1000000";
 }
-form.kind.onchange=toggleSale;
+async function loadReturnOptions() {
+ const select=form.saleId;
+ select.disabled=true;
+ try {
+  eligibleReturns=await api("return-options");
+  const hint=el("option",eligibleReturns.length?"Выберите продажу":"Нет доступных продаж");
+  hint.value="";
+  select.replaceChildren(hint,...eligibleReturns.map(order=>{
+   const option=el("option","№"+order.id+" · "+order.date+" · "+productName(order.product)+" · "+order.channel+" · до "+order.remaining+" шт.");
+   option.value=order.id;return option;
+  }));
+ }catch(error){notifyFailure("Не удалось получить продажи для возврата",error);}
+ finally{select.disabled=false;}
+}
+form.kind.onchange=()=>{toggleKind();if(form.kind.value==="return") void loadReturnOptions();};
+form.saleId.onchange=toggleKind;
 $("cancel").onclick=()=>{ if (!saving) dialog.close(); };
 dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });
 dialog.addEventListener("close",()=>$("new").focus());
@@ -131,7 +173,7 @@ $("new").onclick=()=>{
  entry.reset();
  form.date.value=$("to").value || (demoMode ? "2026-12-07" : new Date().toLocaleDateString("sv-SE"));
  feedback($("entry-error"),"");
- toggleSale();
+ toggleKind();
  dialog.showModal();
 };
 function parseMoney(input) {
@@ -145,13 +187,18 @@ entry.onsubmit=async event=>{
  const submit=entry.querySelector('[type="submit"]');
  if(saving)return;
  try{
-  const isSale=form.kind.value==="sale";
+  const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return";
   const raw=form.product.value.trim();
   const product=new Map([["А","A"],["Б","B"],["а","A"],["б","B"],["a","A"],["b","B"]]).get(raw) || raw;
+  const prior=eligibleReturns.find(order=>String(order.id)===form.saleId.value);
+  if(isReturn&&!prior)throw new MarketMessage("Выберите исходную продажу");
   const movement={
-   kind:form.kind.value,date:form.date.value,product,units:Number(form.units.value),unitPrice:parseMoney(form.price.value),
-   channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
-   logistics:isSale?parseMoney(form.logistics.value):0,advertising:isSale?parseMoney(form.advertising.value):0
+   kind:form.kind.value,date:form.date.value,product:isReturn?prior.product:product,
+   units:Number(form.units.value),unitPrice:isReturn?0:parseMoney(form.price.value),
+   warehouse:isReturn?prior.warehouse:form.warehouse.value.trim(),
+   channel:isReturn?prior.channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
+   logistics:isSale?parseMoney(form.logistics.value):0,advertising:isSale?parseMoney(form.advertising.value):0,
+   originalSaleId:isReturn?prior.id:0,restockDisposition:isReturn?form.restock.value:""
   };
   saving=true; syncExport();
   const fields=Array.from(entry.querySelectorAll("input, select, button"));

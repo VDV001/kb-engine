@@ -33,9 +33,12 @@
  <section class="ml-panel"><h2>По площадкам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th></tr></thead><tbody id="ml-channels"></tbody></table></div></section>
 </div>
 <section class="ml-panel">
- <h2>Продажи и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
+ <h2>Продажи, возвраты и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
  <div id="ml-sales"></div>
 </section>
+<section class="ml-panel"><h2>Остатки по складам</h2><div class="mk-scroll ml-scroll">
+ <table class="mk-table"><thead><tr><th>Склад</th><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead><tbody id="ml-warehouses"></tbody></table>
+</div></section>
 <section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
 <details class="ml-panel" id="ml-catalog-panel">
  <summary>Каталог и привязки SKU</summary>
@@ -80,16 +83,19 @@
   <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Источник</th><th>Дата операции</th><th>Получено</th><th>Версия</th><th>Расходы до</th><th>Расходы после</th></tr></thead><tbody id="ml-source-changes"></tbody></table></div>
  </div>
 </details>
-<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Сопоставления карточек видны в каталоге. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
+<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Сопоставления карточек видны в каталоге. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи со склада операции. Фильтр площадки меняет продажи и прибыль. Остатки и поступления видны по складам. Расходы учитываются на дату продажи. Пригодный возврат идет в остатки по исходной себестоимости. Налоги и общехозяйственные расходы не включены.</p></details>
 <dialog data-esc-own class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
  <form id="ml-entry">
   <h2 id="ml-operation-title">Новая операция</h2>
   <div class="ml-form-grid">
-   <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option></select></label>
+   <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option><option value="return">Возврат</option></select></label>
    <label>Дата<input name="date" type="date" required></label>
-   <label>Товар<input name="product" list="ml-catalog" maxlength="40" required placeholder="А или Б"><datalist id="ml-catalog"></datalist></label>
+   <label class="non-return">Товар<input name="product" list="ml-catalog" maxlength="40" required placeholder="А или Б"><datalist id="ml-catalog"></datalist></label>
    <label>Количество, шт.<input name="units" type="number" min="1" step="1" max="1000000" value="1" required></label>
-   <label>Цена за штуку, ₽<input name="price" inputmode="decimal" placeholder="0,00" required></label>
+   <label class="non-return">Цена за штуку, ₽<input name="price" inputmode="decimal" placeholder="0,00" required></label>
+   <label class="non-return">Склад<input name="warehouse" list="ml-warehouse-list" maxlength="40" placeholder="Общий склад"><datalist id="ml-warehouse-list"></datalist></label>
+   <label class="return-only" hidden>Исходная продажа<select name="saleId"></select></label>
+   <label class="return-only" hidden>Состояние товара<select name="restock"><option value="sellable">Можно снова продать</option><option value="unsellable">Нельзя снова продать</option></select></label>
    <label class="sale-only" hidden>Площадка<select name="channel"><option>Ozon</option><option>Wildberries</option></select></label>
    <label class="sale-only" hidden>Комиссия за всю продажу, ₽<input name="commission" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Логистика за всю продажу, ₽<input name="logistics" inputmode="decimal" value="0"></label>

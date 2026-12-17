@@ -88,7 +88,7 @@ func exportSections(q Query, view reportData) []exportSection {
 		case "total":
 			summary.rows = [][]any{{"Выручка, ₽", rub(g.Revenue)}, {"Себестоимость FIFO, ₽", rub(g.Cost)},
 				{"Комиссия, ₽", rub(g.Commission)}, {"Логистика, ₽", rub(g.Logistics)}, {"Реклама, ₽", rub(g.Advertising)},
-				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising)}, {"Прибыль до налогов, ₽", rub(g.Profit)}}
+				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising)}, {"Прибыль до налогов, ₽", rub(g.Profit)}, {"Валовая выручка, ₽", rub(g.GrossRevenue)}, {"Возвраты выручки, ₽", rub(g.ReturnedRevenue)}}
 			margin := "—"
 			if g.Revenue != 0 {
 				margin = fmt.Sprintf("%.2f%%", 100*float64(g.Profit)/float64(g.Revenue))
@@ -100,12 +100,12 @@ func exportSections(q Query, view reportData) []exportSection {
 			channels.rows = append(channels.rows, []any{g.Name, rub(g.Revenue), rub(g.Cost), rub(g.Profit)})
 		}
 	}
-	stock := exportSection{name: "Остатки", headers: []string{"Товар", "Количество, шт.", "Стоимость, ₽"}}
+	stock := exportSection{name: "Остатки", headers: []string{"Товар", "Склад", "Количество, шт.", "Стоимость, ₽"}}
 	var qty, value int64
 	for _, s := range view.Stock {
 		qty += s.Units
 		value += s.Value
-		stock.rows = append(stock.rows, []any{view.productTitle(s.Product), s.Units, rub(s.Value)})
+		stock.rows = append(stock.rows, []any{view.productTitle(s.Product), warehouseName(s.Warehouse), s.Units, rub(s.Value)})
 	}
 	summary.rows = append(summary.rows, []any{"Остаток, шт.", qty}, []any{"Стоимость остатков, ₽", rub(value)})
 	receipts := exportSection{name: "Поступления", headers: []string{"Партия", "Дата", "Товар", "Штук", "Цена, ₽", "Сумма, ₽"}}
@@ -121,7 +121,33 @@ func exportSections(q Query, view reportData) []exportSection {
 			allocations.rows = append(allocations.rows, []any{s.ID, a.ReceiptID, a.Date, name, a.Units, rub(a.UnitPrice), rub(a.Units * a.UnitPrice)})
 		}
 	}
-	return []exportSection{meta, summary, products, channels, stock, receipts, sales, allocations}
+	sections := []exportSection{meta, summary, products, channels, stock, receipts, sales, allocations}
+	if len(view.Returns) > 0 {
+		returns := exportSection{name: "Возвраты", headers: []string{"Исходная продажа", "Дата", "Площадка", "Товар", "Штук", "Сумма возврата, ₽", "Возвращено в остатки, ₽", "Влияние на прибыль, ₽"}}
+		for _, r := range view.Returns {
+			returns.rows = append(returns.rows, []any{r.OriginalSaleID, r.Date, r.Channel, view.productTitle(r.Product), r.Units, rub(-r.Revenue), rub(-r.Cost), rub(r.Profit)})
+		}
+		sections = append(sections, returns)
+	}
+	if len(view.Sources.Status) > 0 {
+		s := exportSection{name: "Сверка источников", headers: []string{"Площадка", "Кабинет", "От", "До", "Строк получено", "Ожидалось", "Расхождение, ₽", "Статус"}}
+		for _, source := range view.Sources.Status {
+			status := "Сверено"
+			if !source.Complete {
+				status = "Есть пропуск"
+			}
+			s.rows = append(s.rows, []any{source.Platform, source.Account, source.From, source.To, source.Received, source.Expected, rub(source.Difference), status})
+		}
+		sections = append(sections, s)
+	}
+	return sections
+}
+
+func warehouseName(id string) string {
+	if id == "" || id == "shared" {
+		return "Общий склад"
+	}
+	return id
 }
 
 func (v reportData) productTitle(id string) string {
