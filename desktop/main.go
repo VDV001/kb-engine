@@ -26,6 +26,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/extractcache"
 	"github.com/daniil/kb-engine/internal/adapter/ghrelease"
 	"github.com/daniil/kb-engine/internal/adapter/httpapi"
+	"github.com/daniil/kb-engine/internal/adapter/marketledger"
 	"github.com/daniil/kb-engine/internal/adapter/telegram"
 	"github.com/daniil/kb-engine/internal/adapter/weblink"
 	"github.com/wailsapp/wails/v2"
@@ -169,6 +170,9 @@ func run() error {
 		app.access.auth = authNextTo(exe)
 		app.memory.auth = app.access.auth
 	}
+	marketReport := http.NewServeMux()
+	marketReport.Handle("/market-report/", http.StripPrefix("/market-report", marketledger.NewHandler(filepath.Join(filepath.Dir(cfgPath), "market-ledger-demo.json"))))
+	marketReport.Handle("/", withBrowserProxy(withAppProxy(api, newAppProxy(settings.appUpstream, builtAppUI(appUI), nil)), newBrowserProxy(settings.browserUpstream)))
 	return wails.Run(&options.App{
 		Title:     "DVK Desktop",
 		Width:     1180,
@@ -182,7 +186,7 @@ func run() error {
 			Assets: ui,
 			// Все, чего нет среди файлов интерфейса: /api/* окна и /app/* модуля
 			// «Финансы» (прокси на kb-сервер с токеном — только здесь, не в -browser).
-			Handler: withBrowserProxy(withAppProxy(api, newAppProxy(settings.appUpstream, builtAppUI(appUI), nil)), newBrowserProxy(settings.browserUpstream)),
+			Handler: marketReport,
 		},
 		OnStartup: func(ctx context.Context) {
 			app.startup(ctx, appContext)

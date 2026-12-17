@@ -8006,6 +8006,7 @@ const MARKET_PANES = {
   ozon: ["niche", "forecast", "shop", "draft", "attention", "ads", "plan", "rivals"],
   yandex: ["yandex", "yandex-orders", "yandex-stocks"],
   wb: ["wb", "wb-orders", "wb-stocks"],
+  management: ["management"],
 };
 const marketSection = new Map();
 function mkTab(id, target, { deferDraftNiches = false } = {}) {
@@ -8025,6 +8026,11 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
+  if (id === "management") {
+    const report = $("#mk-management");
+    if (!report.hasAttribute("src")) report.setAttribute("src", "/market-report/");
+    return;
+  }
   if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(target); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();

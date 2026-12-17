@@ -2690,3 +2690,6 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
   #tour .task-guide-header .hp-title { display: none; }
   #tour .task-guide-header button { padding-inline: 6px; }
 }
+
+#mk-management { display: block; flex: 1; width: 100%; min-height: 500px; border: 0; }
+#mk-management[hidden] { display: none; }
