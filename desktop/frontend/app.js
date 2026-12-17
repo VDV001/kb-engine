@@ -8020,11 +8020,21 @@ async function openMarketManagement() {
     const content = doc.querySelector(".market-ledger");
     if (!content || typeof window.mountMarketReport !== "function") throw new Error("неполный комплект интерфейса");
     panel.replaceChildren(...content.childNodes);
-    window.mountMarketReport(panel, url);
+    window.mountMarketReport(panel, url, (title, text, tone) => toast(title, text ? " · " + text : "", null, tone));
     panel.dataset.status = "ready";
   } catch (error) {
     panel.dataset.status = "error";
-    if (!panel.hidden) mkErr("Отчет не открыт: " + errText(error));
+    console.warn("Markets report failed to open", error);
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = "Повторить";
+    retry.onclick = openMarketManagement;
+    const notice = document.createElement("div");
+    notice.className = "mk-lead";
+    notice.append(retry);
+    panel.replaceChildren(notice);
+    if (!panel.hidden) toast("Не удалось открыть отчет", " · Нажмите «Повторить». Если ошибка повторится, откройте DVK заново.", null, "bad");
   }
 }
 const marketSection = new Map();

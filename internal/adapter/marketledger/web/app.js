@@ -1,8 +1,9 @@
 "use strict";
-window.mountMarketReport = function(root, base) {
+window.mountMarketReport = function(root, base, notify) {
 const $ = id => root.querySelector('[id="ml-'+id+'"]');
 const filters = [$("from"), $("to"), $("channel")];
 const entry = $("entry"), dialog = $("operation");
+if (!(entry instanceof HTMLFormElement) || !(dialog instanceof HTMLDialogElement)) throw new Error("Missing market operations form");
 const form = entry.elements;
 const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
@@ -43,10 +44,23 @@ function saleDetail(s) {
 }
 async function api(path,data) {
  const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
- const response = await fetch(new URL("api/"+path,new URL(base,location.href)),opts);
- const result = await response.json();
- if (!response.ok) throw new Error(result.error || "Не удалось выполнить операцию");
- return result;
+ try {
+  const response = await fetch(new URL("api/"+path,new URL(base,location.href)),opts);
+  const result = await response.json();
+  if (!response.ok) throw new MarketMessage(result.error || "Повторите операцию");
+  return result;
+ } catch (error) {
+  if (error instanceof MarketMessage) throw error;
+  console.warn("Markets request failed", error);
+  throw new MarketMessage("Нет связи с локальным отчетом. Попробуйте еще раз.");
+ }
+}
+class MarketMessage extends Error {}
+function notifyFailure(title,error) {
+ const message=error instanceof MarketMessage ? error.message : "Попробуйте еще раз.";
+ if (!(error instanceof MarketMessage)) console.warn("Markets operation failed",error);
+ if (notify) notify(title,message,"bad");
+ else feedback($("error"),title+". "+message);
 }
 function feedback(target,message) {
  target.hidden = !message;
@@ -78,7 +92,7 @@ async function refresh() {
   const report = await api("report?"+query);
   if (revision===request) { feedback($("error"),""); display(report); }
  } catch(error) {
-  if (revision===request) feedback($("error"),error.message+" Последний рассчитанный отчет оставлен на экране.");
+  if (revision===request) notifyFailure("Не удалось обновить отчет",error);
  }
 }
 for (const control of filters) control.addEventListener("change",refresh);
@@ -86,7 +100,7 @@ $("clear").onclick=()=>{for(const control of filters) control.value=""; void ref
 $("demo").onclick=async()=>{
  $("demo").disabled=true;
  try { await api("import",{}); filters.forEach(control=>control.value=""); await refresh(); }
- catch(error) {feedback($("error"),error.message);}
+ catch(error) {notifyFailure("Не удалось загрузить демоданные",error);}
  finally {$("demo").disabled=false;}
 };
 function toggleSale() {
@@ -105,7 +119,7 @@ $("new").onclick=()=>{
 function parseMoney(input) {
  const raw=input.trim().replace(",",".");
  const m=/^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(raw);
- if(!m) throw new Error("Введите сумму цифрами, максимум с двумя знаками после запятой");
+ if(!m) throw new MarketMessage("Введите сумму цифрами, максимум с двумя знаками после запятой");
  return 100*Number(m[1])+Number((m[2]||"").padEnd(2,"0"));
 }
 entry.onsubmit=async event=>{
@@ -128,8 +142,9 @@ entry.onsubmit=async event=>{
   if (isSale && $("channel").value && $("channel").value!==form.channel.value) $("channel").value="";
   dialog.close();
   await refresh();
-  $("status").append(" · Операция записана");
- }catch(error){feedback($("entry-error"),error.message);}
+  if (notify) notify("Операция записана","","ok");
+  else $("status").append(" · Операция записана");
+ }catch(error){feedback($("entry-error"), error instanceof MarketMessage ? error.message : "Не удалось сохранить операцию.");}
  finally{submit.disabled=false;}
 };
 $("export").onclick=async()=>{
@@ -140,12 +155,12 @@ $("export").onclick=async()=>{
   const native=window.go?.main?.App?.MarketsSaveManagementReport;
   if (native) {
    const filename=await native(query);
-   if(filename) $("status").textContent="Сохранен файл "+filename;
+   if(filename && notify) notify("Отчет сохранен",filename,"ok");
   } else {
    const url=new URL("api/export/"+query.format,new URL(base,location.href));
    url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel});
    const response=await fetch(url);
-   if(!response.ok) throw new Error((await response.json()).error || "Не удалось выгрузить отчет");
+   if(!response.ok) throw new MarketMessage((await response.json()).error || "Не удалось выгрузить отчет");
    const href=URL.createObjectURL(await response.blob());
    const link=document.createElement("a");
    link.href=href;
@@ -155,7 +170,7 @@ $("export").onclick=async()=>{
    $("status").textContent="Отчет выгружен";
   }
   feedback($("error"),"");
- } catch(error) {feedback($("error"),error?.message || String(error));}
+ } catch(error) {notifyFailure("Не удалось сохранить отчет",error);}
  finally {button.disabled=false;}
 };
 void refresh();
