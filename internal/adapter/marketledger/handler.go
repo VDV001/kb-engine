@@ -129,7 +129,7 @@ func reportSourceGaps(statuses []usecase.SourceStatus, q Query) []string {
 		gaps = append(gaps, account)
 	}
 	slices.Sort(gaps)
-	return gaps
+	return slices.Compact(gaps)
 }
 
 func filterReportLedger(view domain.MarketLedger, saleOrigins map[int64]usecase.SaleOrigin, q Query) domain.MarketLedger {

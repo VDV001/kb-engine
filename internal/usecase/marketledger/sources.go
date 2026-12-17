@@ -9,7 +9,7 @@ import (
 // ErrSourceBatch indicates invalid source rows, metadata, or pagination.
 var ErrSourceBatch = errors.New("некорректная партия данных источника")
 
-// SourceStatus records reconciliation totals and progress for one marketplace account.
+// SourceStatus records reconciliation totals and progress for one account and report window.
 type SourceStatus struct {
 	NextCursor        string `json:"nextCursor,omitempty"`
 	LastConfirmedAsOf string `json:"lastConfirmedAsOf,omitempty"`
@@ -46,7 +46,7 @@ type SourceChange struct {
 	Expenses         int64  `json:"expenses"`
 }
 
-// Sources contains the latest account statuses and the history of imported revisions.
+// Sources contains the latest status of each account and report window and the history of imported revisions.
 type Sources struct {
 	Status  []SourceStatus `json:"status"`
 	Changes []SourceChange `json:"changes"`
@@ -90,13 +90,17 @@ func recordExpenses(row Record) int64 {
 	return row.Input.Commission + row.Input.Logistics + row.Input.Advertising + row.SuppressedAdvertising
 }
 
+func sameSourceWindow(a, b SourceStatus) bool {
+	return a.Platform == b.Platform && a.Account == b.Account && a.From == b.From && a.To == b.To
+}
+
 func (s *State) applySource(batch SourceBatch) (bool, error) {
 	status, err := reconcileSourceBatch(batch)
 	if err != nil {
 		return false, err
 	}
 	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
-		return prev.Platform == status.Platform && prev.Account == status.Account
+		return sameSourceWindow(prev, status)
 	})
 	if status.Complete {
 		status.LastConfirmedAsOf = status.AsOf
@@ -125,10 +129,7 @@ func reconcileSourceBatch(batch SourceBatch) (SourceStatus, error) {
 	status.Expenses = 0
 	seen := map[string]bool{}
 	for _, row := range batch.Rows {
-		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
-			return SourceStatus{}, ErrSourceBatch
-		}
-		if !validSourceAdvertising(row) {
+		if seen[row.ExternalKey] || !validSourceRow(status, row) {
 			return SourceStatus{}, ErrSourceBatch
 		}
 		seen[row.ExternalKey] = true
@@ -137,6 +138,11 @@ func reconcileSourceBatch(batch SourceBatch) (SourceStatus, error) {
 	status.Difference = status.Expenses - status.ExpectedExpenses
 	status.Complete = !batch.Incomplete && status.Received == status.Expected && status.Difference == 0
 	return status, nil
+}
+
+func validSourceRow(status SourceStatus, row Record) bool {
+	return row.ExternalKey != "" && row.Version >= 1 && row.Source != nil &&
+		row.Source.Platform == status.Platform && row.Source.Account == status.Account && validSourceAdvertising(row)
 }
 
 func validSourceAdvertising(row Record) bool {
