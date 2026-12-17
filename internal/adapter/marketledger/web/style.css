@@ -9,7 +9,7 @@ body.market-ledger-page { margin: 0; font: 13px ui-monospace, Menlo, monospace; 
   display: flex; flex-direction: column; gap: 14px; min-width: 0;
   font: 13px var(--z-font, ui-monospace, Menlo, monospace);
 }
-.market-ledger[hidden], .market-ledger [hidden] { display: none !important; }
+.market-ledger[hidden], .market-ledger [hidden], .market-ledger dialog:not([open]) { display: none !important; }
 .market-ledger .ml-filters { flex-wrap: wrap; align-items: center; }
 .market-ledger .ml-totals { grid-template-columns: repeat(auto-fit, minmax(146px, 1fr)); }
 .market-ledger .mk-kpi h2 { margin: 0; font-size: 12px; font-weight: 400; color: var(--ml-muted); }

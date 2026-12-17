@@ -17,8 +17,9 @@ import (
 )
 
 var (
-	errFormat    = errors.New("выберите PDF, XLSX, DOCX или DOC")
-	errConverter = errors.New("конвертер отчета недоступен. На macOS требуются системные textutil и cupsfilter")
+	errReportChanged = errors.New("Данные изменились. Обновите отчет перед сохранением.")
+	errFormat        = errors.New("выберите PDF, XLSX, DOCX или DOC")
+	errConverter     = errors.New("конвертер отчета недоступен. На macOS требуются системные textutil и cupsfilter")
 )
 
 type ExportFile struct {
@@ -44,6 +45,9 @@ func (d *Desk) Export(ctx context.Context, q Query, format string) (ExportFile, 
 	view, err := d.report(ctx, q)
 	if err != nil {
 		return ExportFile{}, err
+	}
+	if q.Revision != "" && q.Revision != view.Revision {
+		return ExportFile{}, errReportChanged
 	}
 	sections := exportSections(q, view)
 	var data []byte

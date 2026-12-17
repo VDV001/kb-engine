@@ -2690,3 +2690,6 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
   #tour .task-guide-header .hp-title { display: none; }
   #tour .task-guide-header button { padding-inline: 6px; }
 }
+
+/* The proof-of-concept export path uses native macOS converters. */
+:root[data-os="windows"] [data-market-page="management"] { display: none; }

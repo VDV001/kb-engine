@@ -7,12 +7,15 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 )
 
 var (
-	ErrMarketMovement = errors.New("некорректная операция")
-	ErrMarketStock    = errors.New("не хватает товара на дату продажи")
-	ErrMarketPeriod   = errors.New("укажите корректный период")
+	ErrMarketMovement    = errors.New("некорректная операция")
+	ErrMarketStock       = errors.New("не хватает товара на дату продажи")
+	ErrMarketPeriod      = errors.New("укажите корректный период")
+	ErrMarketReportLimit = errors.New("сумма операций превышает предел проверочной версии: 1 трлн ₽")
 )
 
 type MarketMovementInput struct {
@@ -34,7 +37,7 @@ type MarketMovement struct {
 
 func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error) {
 	in.Product = strings.TrimSpace(in.Product)
-	if id < 1 || in.Product == "" || len(in.Product) > 80 || !marketDate(in.Date) || in.Units < 1 || in.Units > 1_000_000 {
+	if id < 1 || in.Product == "" || !utf8.ValidString(in.Product) || strings.IndexFunc(in.Product, unicode.IsControl) >= 0 || len(in.Product) > 80 || !marketDate(in.Date) || in.Units < 1 || in.Units > 1_000_000 {
 		return nil, ErrMarketMovement
 	}
 	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising} {
@@ -100,6 +103,18 @@ type MarketLedger struct {
 func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketLedger, error) {
 	if (from != "" && !marketDate(from)) || (to != "" && !marketDate(to)) || (to != "" && from > to) {
 		return MarketLedger{}, ErrMarketPeriod
+	}
+	// Keep integer cents exact in JSON, JavaScript and Excel (15-digit limit).
+	var processed int64
+	for _, movement := range movements {
+		in := movement.in
+		if to != "" && in.Date > to {
+			continue
+		}
+		processed += in.Units*in.UnitPrice + in.Commission + in.Logistics + in.Advertising
+		if processed > 100_000_000_000_000 {
+			return MarketLedger{}, ErrMarketReportLimit
+		}
 	}
 	ordered := slices.Clone(movements)
 	slices.SortFunc(ordered, func(a, b MarketMovement) int {

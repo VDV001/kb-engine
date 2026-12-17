@@ -2,7 +2,9 @@ package marketledger
 
 import (
 	"context"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
@@ -23,17 +25,19 @@ func NewDesk(path string) *Desk           { return &Desk{ledger: usecase.New(fil
 func NewHandler(path string) http.Handler { return NewDesk(path).Handler() }
 
 type Query struct {
-	From    string `json:"from"`
-	To      string `json:"to"`
-	Channel string `json:"channel"`
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Channel  string `json:"channel"`
+	Revision string `json:"revision"`
 }
 
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
 	domain.MarketLedger
-	Groups []reportGroup `json:"groups"`
-	Demo   bool          `json:"demo"`
+	Groups   []reportGroup `json:"groups"`
+	Demo     bool          `json:"demo"`
+	Revision string        `json:"revision"`
 }
 
 func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
@@ -51,12 +55,19 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if q.Channel != "" {
 		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
 	}
-	return reportData{MarketLedger: view, Groups: groups, Demo: demo}, nil
+	data := reportData{MarketLedger: view, Groups: groups, Demo: demo}
+	encoded, err := json.Marshal(data)
+	if err != nil {
+		return reportData{}, err
+	}
+	revision := sha256.Sum256(encoded)
+	data.Revision = hex.EncodeToString(revision[:])
+	return data, nil
 }
 
 func readQuery(r *http.Request) Query {
 	q := r.URL.Query()
-	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel")}
+	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Revision: q.Get("revision")}
 }
 
 func (d *Desk) Handler() http.Handler {
@@ -145,7 +156,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}

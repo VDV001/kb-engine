@@ -7,7 +7,7 @@ if (!(entry instanceof HTMLFormElement) || !(dialog instanceof HTMLDialogElement
 const form = entry.elements;
 const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
-let revision = 0, demoMode = false;
+let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false;
 const money = value => price.format(value / 100);
 const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
 const productName = name => demoNames.get(name) || name;
@@ -85,12 +85,14 @@ function display(report) {
  $("catalog").replaceChildren(...[...new Set(["A","B",...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
  $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
 }
+function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
 async function refresh() {
  const request = ++revision;
- const query = new URLSearchParams({from:$("from").value,to:$("to").value,channel:$("channel").value});
+ const query={from:$("from").value,to:$("to").value,channel:$("channel").value};
+ renderedQuery=null; syncExport();
  try {
-  const report = await api("report?"+query);
-  if (revision===request) { feedback($("error"),""); display(report); }
+  const report = await api("report?"+new URLSearchParams(query));
+  if (revision===request) { feedback($("error"),""); display(report); renderedQuery={...query,revision:report.revision}; syncExport(); }
  } catch(error) {
   if (revision===request) notifyFailure("Не удалось обновить отчет",error);
  }
@@ -108,7 +110,9 @@ function toggleSale() {
  for(const label of root.querySelectorAll(".sale-only")) label.hidden=!active;
 }
 form.kind.onchange=toggleSale;
-$("cancel").onclick=()=>dialog.close();
+$("cancel").onclick=()=>{ if (!saving) dialog.close(); };
+dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });
+dialog.addEventListener("close",()=>$("new").focus());
 $("new").onclick=()=>{
  entry.reset();
  form.date.value=$("to").value || (demoMode ? "2026-12-07" : new Date().toLocaleDateString("sv-SE"));
@@ -125,40 +129,45 @@ function parseMoney(input) {
 entry.onsubmit=async event=>{
  event.preventDefault();
  const submit=entry.querySelector('[type="submit"]');
- if(submit.disabled)return;
- submit.disabled=true;
+ if(saving)return;
  try{
   const isSale=form.kind.value==="sale";
   const raw=form.product.value.trim();
   const product=new Map([["А","A"],["Б","B"],["а","A"],["б","B"],["a","A"],["b","B"]]).get(raw) || raw;
-  await api("movements",{
+  const movement={
    kind:form.kind.value,date:form.date.value,product,units:Number(form.units.value),unitPrice:parseMoney(form.price.value),
    channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
    logistics:isSale?parseMoney(form.logistics.value):0,advertising:isSale?parseMoney(form.advertising.value):0
-  });
-  if (($("from").value && form.date.value<$("from").value)||($("to").value && form.date.value>$("to").value)) {
+  };
+  saving=true; syncExport();
+  const fields=Array.from(entry.querySelectorAll("input, select, button"));
+  for(const field of fields) field.disabled=true;
+  submit.textContent="Сохраняю…";
+  try {await api("movements",movement);}
+  finally {for(const field of fields) field.disabled=false; submit.textContent="Сохранить";}
+  if (($("from").value && movement.date<$("from").value)||($("to").value && movement.date>$("to").value)) {
    $("from").value=""; $("to").value="";
   }
-  if (isSale && $("channel").value && $("channel").value!==form.channel.value) $("channel").value="";
+  if (movement.channel && $("channel").value && $("channel").value!==movement.channel) $("channel").value="";
   dialog.close();
   await refresh();
   if (notify) notify("Операция записана","","ok");
   else $("status").append(" · Операция записана");
  }catch(error){feedback($("entry-error"), error instanceof MarketMessage ? error.message : "Не удалось сохранить операцию.");}
- finally{submit.disabled=false;}
+ finally{saving=false;syncExport();}
 };
 $("export").onclick=async()=>{
- const button=$("export");
- button.disabled=true;
+ if(!renderedQuery || saving || exporting)return;
+ exporting=true;syncExport();
  try {
-  const query={from:$("from").value,to:$("to").value,channel:$("channel").value,format:$("export-format").value.toLowerCase()};
+  const query={...renderedQuery,format:$("export-format").value.toLowerCase()};
   const native=window.go?.main?.App?.MarketsSaveManagementReport;
   if (native) {
    const filename=await native(query);
    if(filename && notify) notify("Отчет сохранен",filename,"ok");
   } else {
    const url=new URL("api/export/"+query.format,new URL(base,location.href));
-   url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel});
+   url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel,revision:query.revision});
    const response=await fetch(url);
    if(!response.ok) throw new MarketMessage((await response.json()).error || "Не удалось выгрузить отчет");
    const href=URL.createObjectURL(await response.blob());
@@ -171,7 +180,7 @@ $("export").onclick=async()=>{
   }
   feedback($("error"),"");
  } catch(error) {notifyFailure("Не удалось сохранить отчет",error);}
- finally {button.disabled=false;}
+ finally {exporting=false;syncExport();}
 };
 void refresh();
 };
