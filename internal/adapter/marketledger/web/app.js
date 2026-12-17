@@ -1,7 +1,7 @@
 "use strict";
 window.mountMarketReport = function(root, base, notify) {
 const $ = id => root.querySelector('[id="ml-'+id+'"]');
-const filters = [$("from"), $("to"), $("channel")];
+const filters = [$("from"), $("to"), $("channel"), $("account-filter"), $("product-filter")];
 const entry = $("entry"), dialog = $("operation");
 if (!(entry instanceof HTMLFormElement) || !(dialog instanceof HTMLDialogElement)) throw new Error("Missing market operations form");
 const form = entry.elements;
@@ -91,9 +91,17 @@ function editButton(id) {
 function describeInput(input) {
  return input.date+" · "+productName(input.product)+" · "+input.units+" шт. × "+money(input.unitPrice);
 }
+function displayOptions(select,options,emptyLabel) {
+ const previouslySelected=select.value;
+ const first=el("option",emptyLabel);first.value="";
+ select.replaceChildren(first,...options.map(([value,label])=>{const option=el("option",label);option.value=value;return option;}));
+ if(options.some(([value])=>value===previouslySelected)) select.value=previouslySelected;
+}
 function display(report) {
  demoMode = report.demo;
  productTitles = new Map([...demoNames,...(report.products||[]).map(row=>[row.id,row.name])]);
+ displayOptions($("account-filter"),(report.accounts||[]).map(name=>[name,name==="manual"?"Ручной учет":name]),"Все кабинеты");
+ displayOptions($("product-filter"),(report.products||[]).map(row=>[row.id,row.name]),"Все товары");
  const total = report.groups.find(g=>g.kind==="total");
  const expenses = g => g.commission+g.logistics+g.advertising;
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
@@ -132,7 +140,7 @@ function display(report) {
 function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
 async function refresh() {
  const request = ++revision;
- const query={from:$("from").value,to:$("to").value,channel:$("channel").value};
+ const query={from:$("from").value,to:$("to").value,channel:$("channel").value,account:$("account-filter").value,product:$("product-filter").value};
  renderedQuery=null; syncExport();
  try {
   const report = await api("report?"+new URLSearchParams(query));
@@ -244,6 +252,8 @@ entry.onsubmit=async event=>{
    $("from").value=""; $("to").value="";
   }
   if (movement.channel && $("channel").value && $("channel").value!==movement.channel) $("channel").value="";
+  if ($("product-filter").value && $("product-filter").value!==movement.product) $("product-filter").value="";
+  if ($("account-filter").value && $("account-filter").value!=="manual") $("account-filter").value="";
   dialog.close();
   await refresh();
   if (notify) notify("Операция записана","","ok");
@@ -262,7 +272,7 @@ $("export").onclick=async()=>{
    if(filename && notify) notify("Отчет сохранен",filename,"ok");
   } else {
    const url=new URL("api/export/"+query.format,new URL(base,location.href));
-   url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel,revision:query.revision});
+   url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel,account:query.account,product:query.product,revision:query.revision});
    const response=await fetch(url);
    if(!response.ok) throw new MarketMessage((await response.json()).error || "Не удалось выгрузить отчет");
    const href=URL.createObjectURL(await response.blob());

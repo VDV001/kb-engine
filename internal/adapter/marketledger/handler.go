@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/daniil/kb-engine/internal/domain"
 	usecase "github.com/daniil/kb-engine/internal/usecase/marketledger"
@@ -26,6 +27,8 @@ func NewDesk(path string) *Desk           { return &Desk{ledger: usecase.New(fil
 func NewHandler(path string) http.Handler { return NewDesk(path).Handler() }
 
 type Query struct {
+	Product  string `json:"product"`
+	Account  string `json:"account"`
 	From     string `json:"from"`
 	To       string `json:"to"`
 	Channel  string `json:"channel"`
@@ -35,6 +38,7 @@ type Query struct {
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
+	Accounts    []string                     `json:"accounts"`
 	Editable    map[int64]bool               `json:"editable"`
 	Corrections []usecase.Correction         `json:"corrections"`
 	SaleOrigins map[int64]usecase.SaleOrigin `json:"saleOrigins"`
@@ -56,19 +60,48 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 		return reportData{}, err
 	}
 	view := display.Ledger
-	groups, err := sqlReport(ctx, view, q.Channel)
+	accountOf := func(id int64) string {
+		if source, ok := display.SaleOrigins[id]; ok {
+			return source.SKU.Platform + "/" + source.SKU.Account
+		}
+		return "manual"
+	}
+	keepMoney := func(id int64, channel, product string) bool {
+		return (q.Channel == "" || q.Channel == channel) && (q.Product == "" || q.Product == product) && (q.Account == "" || q.Account == accountOf(id))
+	}
+	if len(q.Account) > 160 || len(q.Product) > 80 || strings.ContainsRune(q.Account, 0) || strings.ContainsRune(q.Product, 0) {
+		return reportData{}, usecase.ErrCatalog
+	}
+	view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return !keepMoney(s.ID, s.Channel, s.Product) })
+	view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return !keepMoney(r.OriginalSaleID, r.Channel, r.Product) })
+	// Physical stock is independent of the sales channel and account.
+	if q.Product != "" {
+		view.Receipts = slices.DeleteFunc(view.Receipts, func(r domain.MarketReceipt) bool { return r.Product != q.Product })
+		view.Stock = slices.DeleteFunc(view.Stock, func(r domain.MarketStock) bool { return r.Product != q.Product })
+	}
+	groups, err := sqlReport(ctx, view, "")
 	if err != nil {
 		return reportData{}, err
 	}
-	if q.Channel != "" {
-		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
-		view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return r.Channel != q.Channel })
+	accountSet := map[string]bool{"manual": true}
+	for _, b := range display.Catalog.Bindings {
+		accountSet[b.Platform+"/"+b.Account] = true
 	}
-	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins, Editable: display.Editable, Corrections: display.Corrections}
-	encoded, err := json.Marshal(data)
+	accounts := []string{}
+	for account := range accountSet {
+		accounts = append(accounts, account)
+	}
+	slices.Sort(accounts)
+	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins, Editable: display.Editable, Corrections: display.Corrections, Accounts: accounts}
+	q.Revision = ""
+	encoded, err := json.Marshal(struct {
+		Query Query
+		Data  reportData
+	}{q, data}, json.Deterministic(true))
 	if err != nil {
 		return reportData{}, err
 	}
+
 	revision := sha256.Sum256(encoded)
 	data.Revision = hex.EncodeToString(revision[:])
 	return data, nil
@@ -76,7 +109,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 
 func readQuery(r *http.Request) Query {
 	q := r.URL.Query()
-	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Revision: q.Get("revision")}
+	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Product: q.Get("product"), Account: q.Get("account"), Revision: q.Get("revision")}
 }
 
 func (d *Desk) Handler() http.Handler {

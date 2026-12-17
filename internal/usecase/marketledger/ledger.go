@@ -65,12 +65,19 @@ func (l *Ledger) Report(from, to string) (View, error) {
 		}
 	}
 	origins := map[int64]SaleOrigin{}
-	for _, sale := range view.Sales {
-		row := state.Records[sale.ID-1]
+	recordOrigin := func(id int64) {
+		row := state.Records[id-1]
 		if row.Source != nil {
-			origins[sale.ID] = SaleOrigin{ExternalKey: row.ExternalKey, SKU: *row.Source, Version: row.Version, AccruedOn: row.AccruedOn, PaidOn: row.PaidOn}
+			origins[id] = SaleOrigin{ExternalKey: row.ExternalKey, SKU: *row.Source, Version: row.Version, AccruedOn: row.AccruedOn, PaidOn: row.PaidOn}
 		}
 	}
+	for _, sale := range view.Sales {
+		recordOrigin(sale.ID)
+	}
+	for _, ret := range view.Returns {
+		recordOrigin(ret.OriginalSaleID)
+	}
+
 	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo, Sources: state.Sources, SaleOrigins: origins, Editable: editable, Corrections: state.Corrections}, err
 }
 

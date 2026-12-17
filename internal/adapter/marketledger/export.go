@@ -77,6 +77,7 @@ func exportSections(q Query, view reportData) []exportSection {
 	meta := exportSection{name: "Отчет", headers: []string{"Параметр", "Значение"}, rows: [][]any{
 		{"Период с", cmp.Or(q.From, "без ограничения")}, {"Период по", cmp.Or(q.To, "без ограничения")},
 		{"Площадка", cmp.Or(q.Channel, "Все площадки")}, {"Источник", source},
+		{"Кабинет", cmp.Or(q.Account, "Все кабинеты")}, {"Товар", cmp.Or(q.Product, "Все товары")},
 		{"Метод", "FIFO · общий склад · прибыль до налогов"},
 		{"Несопоставленные SKU", len(view.Unmapped)},
 	}}
