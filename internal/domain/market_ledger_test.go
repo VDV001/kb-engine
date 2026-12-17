@@ -65,3 +65,13 @@ func TestMarketMovementRejectsUnrealizableAmountsAndExpenseOnReceipt(t *testing.
 		}
 	}
 }
+
+func TestMarketLedgerPreservesExportPrecision(t *testing.T) {
+	if _, err := NewMarketMovement(1, MarketMovementInput{Kind: "receipt", Date: "2026-12-01", Product: "A\x00B", Units: 1, UnitPrice: 100}); !errors.Is(err, ErrMarketMovement) {
+		t.Fatalf("accepted product containing NUL: %v", err)
+	}
+	high := marketTestMovement(t, 1, "receipt", "2026-12-01", "", 1_000_000, 1_000_000_000)
+	if _, err := CalculateMarketLedger([]MarketMovement{high}, "", ""); err == nil {
+		t.Fatal("accepted amount beyond shared report precision")
+	}
+}
