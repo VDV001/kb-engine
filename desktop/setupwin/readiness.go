@@ -19,7 +19,7 @@ func awaitWindow(timeout time.Duration, probe func() (windowState, error)) error
 		case err != nil:
 			return errors.New("OnDomReady: ошибка проверки процесса")
 		case state.exited:
-			return fmt.Errorf("kb.exe завершился до подтверждения OnDomReady (код %d)", state.code)
+			return fmt.Errorf("%s завершился до подтверждения OnDomReady (код %d)", launcher, state.code)
 		case state.ready:
 			return nil
 		case time.Until(deadline) <= 0:

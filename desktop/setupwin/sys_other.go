@@ -23,7 +23,8 @@ func checkShortcut(string) error                    { return errNotWindows }
 func installShortcut(string, string) error          { return errNotWindows }
 func uninstallShortcuts(string) error               { return errNotWindows }
 func register(string, string) error                 { return errNotWindows }
-func unregister()                                   {}
+func checkRegistration(string) error                { return errNotWindows }
+func unregister(string)                             {}
 func webView2Installed() bool                       { return false }
 func launchWindow(string) error                     { return errNotWindows }
 func startArgs(string, ...string) error             { return errNotWindows }

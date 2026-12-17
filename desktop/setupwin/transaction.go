@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -10,11 +11,55 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 )
 
 const pending = ".dvk-update-pending"
+const backupPrefix = ".dvk-backup-"
+const rollbackPrefix = ".dvk-rollback-"
 
 func bundle() []string { return append(slices.Clone(files), "DVK-Uninstall.exe") }
+
+// Put both launchers first so neither can run while the helpers are swapped.
+func updateNames() []string { return append([]string{legacyLauncher}, bundle()...) }
+
+func (tx *transaction) recoveryNames() ([]string, error) {
+	names := updateNames()
+	_, renamed := tx.entries[launcher]
+	if !renamed {
+		// Old journals replaced kb.exe and had no DVK Desktop.exe entry.
+		names = slices.Delete(names, 1, 2)
+	}
+	if len(tx.entries) != len(names) {
+		return nil, errors.New("неверный комплект в журнале обновления")
+	}
+	for _, name := range names {
+		rev, ok := tx.entries[name]
+		if !ok || !validRecordedRevision(rev, renamed && name == legacyLauncher, tx.entries[launcher].New) {
+			return nil, errors.New("неверный журнал обновления")
+		}
+	}
+	return names, nil
+}
+
+func validRecordedRevision(rev revision, legacy bool, currentDigest string) bool {
+	if rev.Old != "" && !validDigest(rev.Old) {
+		return false
+	}
+	if legacy {
+		return rev.New == "" || (rev.Old != "" && rev.New == currentDigest)
+	}
+	return validDigest(rev.New)
+}
+
+func validDigest(sum string) bool {
+	var bytes [sha256.Size]byte
+	if len(sum) != hex.EncodedLen(len(bytes)) {
+		return false
+	}
+	_, err := hex.Decode(bytes[:], []byte(sum))
+	return err == nil
+}
 
 type revision struct{ Old, New string }
 type transaction struct {
@@ -104,9 +149,8 @@ func (tx *transaction) save(name string) error {
 	return move(path, filepath.Join(tx.root, "old", name))
 }
 
-// Take kb.exe offline first and publish it last, including on rollback.
 func (tx *transaction) replace() error {
-	names := bundle()
+	names := updateNames()
 	for _, name := range names {
 		if sum, err := digest(filepath.Join(tx.dir, name)); err != nil || sum != tx.entries[name].Old {
 			return fmt.Errorf("изменён %s", name)
@@ -121,6 +165,9 @@ func (tx *transaction) replace() error {
 		}
 	}
 	for _, name := range slices.Backward(names) {
+		if tx.entries[name].New == "" {
+			continue
+		}
 		path := filepath.Join(tx.root, "new", name)
 		if err := move(path, filepath.Join(tx.dir, name)); err != nil {
 			return err
@@ -129,10 +176,10 @@ func (tx *transaction) replace() error {
 	return nil
 }
 
-func (tx *transaction) finish(kind string) error {
+func (tx *transaction) finish(prefix string) error {
 	// ponytail: keep each archive for manual recovery. A future retention
 	// policy must verify ownership and hashes before pruning any files.
-	return move(tx.root, filepath.Join(filepath.Dir(tx.dir), ".dvk-"+kind+"-"+rand.Text()))
+	return move(tx.root, filepath.Join(filepath.Dir(tx.dir), prefix+rand.Text()))
 }
 
 func (tx *transaction) apply(launch func() error) error {
@@ -142,7 +189,7 @@ func (tx *transaction) apply(launch func() error) error {
 	} else {
 		err = launch()
 		if err == nil {
-			if tx.finish("backup") != nil {
+			if tx.finish(backupPrefix) != nil {
 				return errors.New("окно готово, но обновление не зафиксировано. Закройте окно и повторите установку")
 			}
 			return nil
@@ -174,7 +221,10 @@ func recoverUpdate(dir string) error {
 }
 
 func (tx *transaction) rollback() error {
-	names := bundle()
+	names, err := tx.recoveryNames()
+	if err != nil {
+		return err
+	}
 	// Do not take a runnable launcher offline until the entire recovery set
 	// has been checked. The move operations still recheck each file.
 	for _, name := range names {
@@ -195,10 +245,24 @@ func (tx *transaction) rollback() error {
 			return err
 		}
 	}
-	return tx.finish("rollback")
+	return tx.finish(rollbackPrefix)
+}
+
+func (tx *transaction) snapshot() error {
+	for _, name := range updateNames() {
+		sum, err := digest(filepath.Join(tx.dir, name))
+		if err != nil {
+			return fmt.Errorf("%s: %w", name, err)
+		}
+		tx.entries[name] = revision{Old: sum}
+	}
+	return tx.checkInstalledPackage()
 }
 
 func (tx *transaction) stage(read func(string) ([]byte, error)) error {
+	if err := tx.snapshot(); err != nil {
+		return err
+	}
 	for _, name := range bundle() {
 		data, err := read(name)
 		if err != nil || len(data) == 0 {
@@ -208,20 +272,89 @@ func (tx *transaction) stage(read func(string) ([]byte, error)) error {
 		if err := writeNew(path, data); err != nil {
 			return err
 		}
-		old, err := digest(filepath.Join(tx.dir, name))
-		if err != nil {
+		tx.entries[name] = revision{Old: tx.entries[name].Old, New: fmt.Sprintf("%x", sha256.Sum256(data))}
+	}
+	legacy := tx.entries[legacyLauncher]
+	if legacy.Old != "" {
+		staged := filepath.Join(tx.root, "new")
+		if err := copyFile(filepath.Join(staged, launcher), filepath.Join(staged, legacyLauncher)); err != nil {
 			return err
 		}
-		tx.entries[name] = revision{old, fmt.Sprintf("%x", sha256.Sum256(data))}
+		legacy.New = tx.entries[launcher].New
+		tx.entries[legacyLauncher] = legacy
 	}
 	return nil
 }
 
+func (tx *transaction) checkInstalledPackage() error {
+	if tx.entries[legacyLauncher].Old != "" && tx.entries[launcher].Old == "" {
+		// ponytail: shipped installers supplied no persistent hash receipt.
+		// Require the complete legacy footprint. Proving the original bytes
+		// would require trusted manifests for the previously shipped payloads.
+		for _, name := range bundle()[1:] {
+			if tx.entries[name].Old == "" {
+				return errors.New("не удалось подтвердить прежний комплект DVK Desktop")
+			}
+		}
+		return nil
+	}
+	names := updateNames()
+	if !slices.ContainsFunc(names, func(name string) bool { return tx.entries[name].Old != "" }) {
+		return nil
+	}
+	return tx.matchInstalledReceipt(names)
+}
+
+// Old shortcuts can start the new version until Windows registrations have
+// been updated. Only remove the compatibility copy created by this install.
+func (tx *transaction) finishLauncherMigration() error {
+	want := tx.entries[legacyLauncher].New
+	if want == "" {
+		return nil
+	}
+	path := filepath.Join(tx.dir, legacyLauncher)
+	got, err := digest(path)
+	if err != nil || (got != "" && got != want) {
+		return errors.New("старый путь запуска изменился во время установки")
+	}
+	if got != "" {
+		return os.Remove(path)
+	}
+	return nil
+}
+
+func (tx *transaction) matchInstalledReceipt(names []string) error {
+	// Committing a new-name install already archives its manifest. Match
+	// every occupied bundle path against one committed revision.
+	parent := filepath.Dir(tx.dir)
+	archives, err := os.ReadDir(parent)
+	if err != nil {
+		return err
+	}
+	for _, archive := range archives {
+		if !archive.IsDir() || !strings.HasPrefix(archive.Name(), backupPrefix) {
+			continue
+		}
+		receipt := transaction{}
+		data, err := os.ReadFile(filepath.Join(parent, archive.Name(), "manifest.json"))
+		if err != nil || json.Unmarshal(data, &receipt.entries) != nil || receipt.entries[launcher].New == "" {
+			continue
+		}
+		if _, err := receipt.recoveryNames(); err != nil {
+			continue
+		}
+		if !slices.ContainsFunc(names, func(name string) bool {
+			old := tx.entries[name].Old
+			return old != "" && old != receipt.entries[name].New
+		}) {
+			return nil
+		}
+	}
+	return errors.New("занятые файлы не совпадают с ранее установленным комплектом DVK Desktop")
+}
+
 func (tx *transaction) checkRecovery(name string) error {
 	rev := tx.entries[name]
-	if len(rev.New) != 64 {
-		return errors.New("неверный журнал обновления")
-	}
 	live, err := digest(filepath.Join(tx.dir, name))
 	if err != nil {
 		return err
@@ -249,11 +382,7 @@ func (tx *transaction) checkRecovery(name string) error {
 }
 
 func (tx *transaction) withdraw(name string) error {
-
 	rev := tx.entries[name]
-	if len(rev.New) != 64 {
-		return errors.New("неверный журнал обновления")
-	}
 	live := filepath.Join(tx.dir, name)
 	stage := filepath.Join(tx.root, "new", name)
 	sum, err := digest(live)
@@ -279,7 +408,6 @@ func (tx *transaction) withdraw(name string) error {
 	return nil
 }
 func (tx *transaction) restore(name string) error {
-
 	live := filepath.Join(tx.dir, name)
 	old := filepath.Join(tx.root, "old", name)
 	sum, err := digest(live)

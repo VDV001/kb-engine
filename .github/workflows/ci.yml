@@ -68,8 +68,8 @@ jobs:
       - name: Test catalog writers across processes on Windows
         run: go test -v -count=1 -run '^Test(Add|CatalogWriters|CatalogMigration|LocalCatalogAPI|LocalTenantCatalogAPI)' ./cmd/kbengine
 
-      - name: Test file locks, backup rotation and Markets reports on Windows
-        run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup ./internal/adapter/marketledger
+      - name: Test file locks, backup rotation, Markets reports and installer migration on Windows
+        run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup ./internal/adapter/marketledger; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }; go -C desktop test -v -count=1 ./setupwin
 
   bench:
     # Числа горячих путей печатаются на каждый PR, чтобы регрессия была видна

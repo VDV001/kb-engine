@@ -45,7 +45,7 @@ func move(from, to string) error {
 // access without truncating anything; never terminate an existing instance.
 func waitClosed(dir string) error {
 	deadline := time.Now().Add(10 * time.Second)
-	for _, name := range bundle() {
+	for _, name := range updateNames() {
 		path, err := windows.UTF16PtrFromString(filepath.Join(dir, name))
 		if err != nil {
 			return err
@@ -56,7 +56,7 @@ func waitClosed(dir string) error {
 				_ = windows.CloseHandle(h)
 				break
 			}
-			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) {
+			if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, windows.ERROR_PATH_NOT_FOUND) {
 				break
 			}
 			if time.Now().After(deadline) {
@@ -76,7 +76,7 @@ func launchWindow(exe string) error {
 	cmd.Dir = filepath.Dir(exe)
 	cmd.Env = append(os.Environ(), setupready.Env+"="+token)
 	if err := cmd.Start(); err != nil {
-		return errors.New("не удалось запустить kb.exe")
+		return errors.New("не удалось запустить " + launcher)
 	}
 	p := cmd.Process
 	var result error

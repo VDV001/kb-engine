@@ -96,17 +96,21 @@ func TestWindowAndAbout(t *testing.T) {
 }
 
 func TestShortcutOwnership(t *testing.T) {
-	const exe = `C:\Users\Иван\Programs\DVK\kb.exe`
+	const exe = `C:\Users\Иван\Programs\DVK\DVK Desktop.exe`
+	const legacy = `C:\Users\Иван\Programs\DVK\kb.exe`
 	for _, tc := range []struct {
 		target, args string
 		want         bool
 	}{
+		{exe, "", true},
 		{`c:\users\иван\Programs\DVK\KB.EXE`, "", true},
 		{exe, "--custom", false},
+		{legacy, "--custom", false},
 		{`C:\Other\kb.exe`, "", false},
+		{`C:\Other\DVK Desktop.exe`, "", false},
 		{"", "", false},
 	} {
-		if belongsToApp(tc.target, tc.args, exe) != tc.want {
+		if belongsToApp(tc.target, tc.args, exe, legacy) != tc.want {
 			t.Errorf("target %q args %q", tc.target, tc.args)
 		}
 	}

@@ -21,14 +21,16 @@ import (
 var payload embed.FS
 
 // files — что ставится; без любого из них сборка установщика неполная.
-var files = []string{"kb.exe", "kbengine.exe", "kb-listen.exe", "kb-extract.exe", "dvk.ico"}
+var files = []string{launcher, "kbengine.exe", "kb-listen.exe", "kb-extract.exe", "dvk.ico"}
 
 const (
-	appName     = "DVK"
-	displayName = "DVK Desktop"
-	publisher   = "Daniil Vdovin"
-	uninstKey   = `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK`
-	runKey      = `Software\Microsoft\Windows\CurrentVersion\Run`
+	appName        = "DVK"
+	displayName    = "DVK Desktop"
+	launcher       = displayName + ".exe"
+	legacyLauncher = "kb.exe"
+	publisher      = "Daniil Vdovin"
+	uninstKey      = `Software\Microsoft\Windows\CurrentVersion\Uninstall\DVK`
+	runKey         = `Software\Microsoft\Windows\CurrentVersion\Run`
 )
 
 // version — подставляет рецепт: -ldflags "-X main.version=…".
@@ -84,7 +86,11 @@ func install() error {
 	if !confirm("Установка "+displayName+" "+version, "Установить "+displayName+" в "+dir+"?\n\n"+displayName+" будет запускаться при входе в Windows и жить в трее у часов: так окно отвечает телефону. Отключить — Параметры → Приложения → Автозагрузка."+note) {
 		return errCancelled
 	}
-	exe := filepath.Join(dir, "kb.exe")
+	return installPackage(dir)
+}
+
+func installPackage(dir string) error {
+	exe := filepath.Join(dir, launcher)
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return errors.New("не удалось создать папку установки")
 	}
@@ -95,7 +101,10 @@ func install() error {
 		return errors.New("не удалось восстановить прерванное обновление. Резерв сохранён в " + pending)
 	}
 	if err := checkShortcut(exe); err != nil {
-		return errors.New("не удалось проверить ярлык в «Пуск»")
+		return fmt.Errorf("не удалось проверить ярлык в «Пуск»: %w", err)
+	}
+	if err := checkRegistration(dir); err != nil {
+		return err
 	}
 	tx, err := prepare(dir, func(name string) ([]byte, error) {
 		if name == "DVK-Uninstall.exe" {
@@ -108,16 +117,19 @@ func install() error {
 		return payload.ReadFile("payload/" + name)
 	})
 	if err != nil {
-		return errors.New("не удалось подготовить комплект. Проверьте свободное место и доступ к папке установки")
+		return fmt.Errorf("не удалось подготовить комплект: %w", err)
 	}
 	if err := tx.apply(func() error { return launchWindow(exe) }); err != nil {
 		return err
 	}
-	if err := register(dir, exe); err != nil {
-		return errors.New("окно готово, но регистрация приложения не завершена")
+	// Keep both paths runnable until every Windows entry points at the new one.
+	registrationErr := register(dir, exe)
+	shortcutErr := installShortcut(exe, filepath.Join(dir, "dvk.ico"))
+	if err := errors.Join(registrationErr, shortcutErr); err != nil {
+		return fmt.Errorf("окно готово, но настройка Windows не завершена. Закройте DVK Desktop и повторите установку: %w", err)
 	}
-	if err := installShortcut(exe, filepath.Join(dir, "dvk.ico")); err != nil {
-		return errors.New("окно открыто, но не удалось обновить ярлык в «Пуск». Закройте DVK Desktop и повторите установку")
+	if err := tx.finishLauncherMigration(); err != nil {
+		return fmt.Errorf("окно готово, прежний путь запуска не удалось убрать: %w", err)
 	}
 	message(displayName+" установлен", "Готово. "+displayName+" открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
 	return nil
@@ -142,28 +154,39 @@ func uninstall(args []string) error {
 		}
 		return startArgs(tmp, "/uninstall", "/fromtemp")
 	}
+	return uninstallPackage(dir)
+}
+
+func uninstallPackage(dir string) error {
 	if err := waitClosed(dir); err != nil {
 		return err
 	}
 	if err := recoverUpdate(dir); err != nil {
 		return errors.New("сначала завершите восстановление обновления")
 	}
+	tx := transaction{dir: dir, entries: make(map[string]revision)}
+	if err := tx.snapshot(); err != nil {
+		return err
+	}
 	note := ""
-	if err := uninstallShortcuts(filepath.Join(dir, "kb.exe")); err != nil {
+	if err := uninstallShortcuts(filepath.Join(dir, launcher)); err != nil {
 		note = "\n\nНе удалось убрать ярлык в «Пуск» — " + err.Error()
 	}
-	unregister()
-	for _, name := range bundle() {
+	for _, name := range updateNames() {
+		want := tx.entries[name].Old
 		path := filepath.Join(dir, name)
-		if info, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+		got, err := digest(path)
+		if err != nil || got != want {
+			return fmt.Errorf("изменён %s", name)
+		}
+		if want == "" {
 			continue
-		} else if err != nil || !info.Mode().IsRegular() {
-			return errors.New("неизвестный файл в папке установки")
 		}
 		if err := os.Remove(path); err != nil {
 			return err
 		}
 	}
+	unregister(dir)
 	_ = os.Remove(dir) // only if empty
 	message(displayName+" удален", displayName+" удален."+note, mbInfo)
 	return nil

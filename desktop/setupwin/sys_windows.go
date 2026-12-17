@@ -1,10 +1,12 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"syscall"
 
 	"unsafe"
@@ -44,7 +46,7 @@ func hidden(cmd *exec.Cmd) *exec.Cmd {
 	return cmd
 }
 
-// An empty icon means refresh only the description of an owned shortcut.
+// An empty icon means retarget an owned shortcut, preserving its other properties.
 // Recheck ownership on the same COM object that will be saved.
 func saveShortcut(link, target, icon string) error {
 	cmd := hidden(exec.Command(powershell(), "-NoProfile", "-NonInteractive", "-Command", `
@@ -57,28 +59,92 @@ if ($env:KB_ICON) {
     $s.IconLocation = $env:KB_ICON
     $s.WorkingDirectory = Split-Path -LiteralPath $env:KB_TARGET
 } else {
-    if (!$exists -or $s.TargetPath -ne $env:KB_TARGET -or $s.Arguments) { throw "Shortcut changed" }
-    if ($s.Description -ceq $env:KB_DESCRIPTION) { exit 0 }
+    if (!$exists -or ($s.TargetPath -ne $env:KB_TARGET -and $s.TargetPath -ne $env:KB_LEGACY_TARGET) -or $s.Arguments) { throw "Shortcut changed" }
+    if ($s.TargetPath -ceq $env:KB_TARGET -and $s.Description -ceq $env:KB_DESCRIPTION) { exit 0 }
+    $s.TargetPath = $env:KB_TARGET
 }
 $s.Description = $env:KB_DESCRIPTION
 $s.Save()`))
-	cmd.Env = append(os.Environ(), "KB_LINK="+link, "KB_TARGET="+target, "KB_ICON="+icon, "KB_DESCRIPTION="+displayName)
+	cmd.Env = append(os.Environ(), "KB_LINK="+link, "KB_TARGET="+target, "KB_ICON="+icon,
+		"KB_LEGACY_TARGET="+filepath.Join(filepath.Dir(target), legacyLauncher), "KB_DESCRIPTION="+displayName)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("%w: %s", err, out)
 	}
 	return nil
 }
 
+func readRegistration(key registry.Key, name string, commands ...string) (linkState, error) {
+	value, valueType, err := key.GetStringValue(name)
+	if errors.Is(err, registry.ErrNotExist) {
+		return absent, nil
+	}
+	if err == nil && valueType == registry.SZ {
+		for _, command := range commands {
+			if strings.EqualFold(value, command) {
+				return owned, nil
+			}
+		}
+	}
+	if err != nil && !errors.Is(err, registry.ErrUnexpectedType) {
+		return foreign, err
+	}
+	return foreign, nil
+}
+
+func checkRegistrationValue(key registry.Key, name string, commands ...string) error {
+	state, err := readRegistration(key, name, commands...)
+	if err != nil {
+		return err
+	}
+	if state == foreign {
+		return errors.New("регистрация DVK в Windows занята другой командой")
+	}
+	return nil
+}
+
+func uninstallCommand(dir string) string {
+	return runCommand(filepath.Join(dir, "DVK-Uninstall.exe")) + " /uninstall"
+}
+
+func checkRegistration(dir string) error {
+	exe, legacy := filepath.Join(dir, launcher), filepath.Join(dir, legacyLauncher)
+	for _, entry := range []struct {
+		path, name string
+		commands   []string
+	}{
+		{uninstKey, "UninstallString", []string{uninstallCommand(dir)}},
+		{runKey, appName, []string{runCommand(exe), runCommand(legacy)}},
+		{ozonCommandKey, "", []string{ozonPreviewCommand(exe), ozonPreviewCommand(legacy)}},
+	} {
+		k, err := registry.OpenKey(registry.CURRENT_USER, entry.path, registry.QUERY_VALUE)
+		if errors.Is(err, registry.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		err = checkRegistrationValue(k, entry.name, entry.commands...)
+		_ = k.Close()
+		if err != nil {
+			return fmt.Errorf("проверка %s: %w", entry.path, err)
+		}
+	}
+	return nil
+}
+
 func register(dir, exe string) error {
-	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstKey, registry.SET_VALUE)
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, uninstKey, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer k.Close() //nolint:errcheck
+	if err := checkRegistrationValue(k, "UninstallString", uninstallCommand(dir)); err != nil {
+		return err
+	}
 	for name, v := range map[string]string{
 		"DisplayName": displayName, "DisplayVersion": version, "Publisher": publisher,
 		"DisplayIcon": filepath.Join(dir, "dvk.ico"), "InstallLocation": dir,
-		"UninstallString": `"` + filepath.Join(dir, "DVK-Uninstall.exe") + `" /uninstall`,
+		"UninstallString": uninstallCommand(dir),
 	} {
 		if err := k.SetStringValue(name, v); err != nil {
 			return err
@@ -89,12 +155,15 @@ func register(dir, exe string) error {
 			return err
 		}
 	}
-	run, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.SET_VALUE)
+	run, _, err := registry.CreateKey(registry.CURRENT_USER, runKey, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer run.Close() //nolint:errcheck
-	if err := run.SetStringValue(appName, `"`+exe+`"`); err != nil {
+	if err := checkRegistrationValue(run, appName, runCommand(exe), runCommand(filepath.Join(dir, legacyLauncher))); err != nil {
+		return err
+	}
+	if err := run.SetStringValue(appName, runCommand(exe)); err != nil {
 		return err
 	}
 	if err := registerOzonPreview(exe); err != nil {
@@ -113,11 +182,15 @@ func ozonPreviewCommand(exe string) string {
 }
 
 func registerOzonPreview(exe string) error {
-	command, _, err := registry.CreateKey(registry.CURRENT_USER, ozonCommandKey, registry.SET_VALUE)
+	command, _, err := registry.CreateKey(registry.CURRENT_USER, ozonCommandKey, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
 	}
 	defer command.Close() //nolint:errcheck
+	if err := checkRegistrationValue(command, "", ozonPreviewCommand(exe),
+		ozonPreviewCommand(filepath.Join(filepath.Dir(exe), legacyLauncher))); err != nil {
+		return err
+	}
 	if err := command.SetStringValue("", ozonPreviewCommand(exe)); err != nil {
 		return err
 	}
@@ -132,14 +205,15 @@ func registerOzonPreview(exe string) error {
 	return protocol.SetStringValue("URL Protocol", "")
 }
 
-func unregisterOzonPreview(exe string) {
+func unregisterOzonPreview(dir string) {
 	command, err := registry.OpenKey(registry.CURRENT_USER, ozonCommandKey, registry.QUERY_VALUE)
 	if err != nil {
 		return
 	}
-	value, _, err := command.GetStringValue("")
+	state, err := readRegistration(command, "", ozonPreviewCommand(filepath.Join(dir, launcher)),
+		ozonPreviewCommand(filepath.Join(dir, legacyLauncher)))
 	_ = command.Close()
-	if err != nil || value != ozonPreviewCommand(exe) {
+	if err != nil || state != owned {
 		return
 	}
 	for _, key := range []string{ozonCommandKey, ozonProtocolKey + `\shell\open`, ozonProtocolKey + `\shell`, ozonProtocolKey} {
@@ -147,14 +221,26 @@ func unregisterOzonPreview(exe string) {
 	}
 }
 
-func unregister() {
-	unregisterOzonPreview(filepath.Join(installDir(), "kb.exe"))
-	_ = registry.DeleteKey(registry.CURRENT_USER, uninstKey)
-	if run, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE); err == nil {
-		_ = run.DeleteValue(appName)
+func unregister(dir string) {
+	unregisterOzonPreview(dir)
+	if k, err := registry.OpenKey(registry.CURRENT_USER, uninstKey, registry.QUERY_VALUE); err == nil {
+		state, err := readRegistration(k, "UninstallString", uninstallCommand(dir))
+		_ = k.Close()
+		if err == nil && state == owned {
+			_ = registry.DeleteKey(registry.CURRENT_USER, uninstKey)
+		}
+	}
+	if run, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE); err == nil {
+		state, err := readRegistration(run, appName, runCommand(filepath.Join(dir, launcher)),
+			runCommand(filepath.Join(dir, legacyLauncher)))
+		if err == nil && state == owned {
+			_ = run.DeleteValue(appName)
+		}
 		_ = run.Close()
 	}
 }
+
+func runCommand(exe string) string { return `"` + exe + `"` }
 
 // webView2Installed: Evergreen Runtime пишет версию в ключ EdgeUpdate —
 // машинный (обе ветки реестра) или пользовательский.
