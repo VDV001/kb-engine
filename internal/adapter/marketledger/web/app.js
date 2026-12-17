@@ -59,11 +59,11 @@ function returnDetail(r) {
  details.append(line,explanation);
  return details;
 }
-async function api(path,data) {
+async function api(path,data,mode=ledgerMode) {
  const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
  try {
   const url=new URL("api/"+path,new URL(base,location.href));
-  if(ledgerMode==="demo") url.searchParams.set("mode","demo");
+  if(mode==="demo") url.searchParams.set("mode","demo");
   const response = await fetch(url,opts);
   const result = await response.json();
   if (!response.ok) throw new MarketMessage(result.error || "Повторите операцию");
@@ -181,7 +181,7 @@ $("manual").onclick=async()=>{
  await refresh();
  if ($("catalog-panel").open) await refreshCatalog().catch(error=>notifyFailure("Не удалось открыть каталог",error));
 };
-let eligibleReturns=[];
+let eligibleReturns=[], movementMode="manual";
 function toggleKind() {
  const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return", isCharge=form.kind.value==="charge";
  for(const label of root.querySelectorAll(".sale-only")) label.hidden=!isSale;
@@ -201,7 +201,10 @@ async function loadReturnOptions() {
  const select=form.saleId;
  select.disabled=true;
  try {
-  eligibleReturns=await api("return-options");
+  const mode=movementMode;
+  const orders=await api("return-options",undefined,mode);
+  if(mode!==movementMode || form.kind.value!=="return")return;
+  eligibleReturns=orders;
   const hint=el("option",eligibleReturns.length?"Выберите продажу":"Нет доступных продаж");
   hint.value="";
   select.replaceChildren(hint,...eligibleReturns.map(order=>{
@@ -224,6 +227,7 @@ function setEditContext(current) {
  form.reason.required=!!current;
 }
 $("new").onclick=()=>{
+ movementMode=ledgerMode; eligibleReturns=[];
  entry.reset(); setEditContext(null);
  form.date.value=$("to").value || (demoMode ? "2026-12-07" : new Date().toLocaleDateString("sv-SE"));
  feedback($("entry-error"),"");
@@ -231,7 +235,10 @@ $("new").onclick=()=>{
 };
 async function openEdit(id) {
  try{
-  const movement=await api("movements/"+id);
+  const mode=ledgerMode;
+  const movement=await api("movements/"+id,undefined,mode);
+  if(dialog.open)return;
+  movementMode=mode; eligibleReturns=[];
   entry.reset();setEditContext(movement);
   const input=movement.input;
   for(const field of ["kind","date","product","units","warehouse","channel"]) if(input[field])form[field].value=input[field];
@@ -266,15 +273,21 @@ entry.onsubmit=async event=>{
    originalSaleId:isReturn?prior.id:0,restockDisposition:isReturn?form.restock.value:"",
    otherExpense:isCharge?parseMoney(form.otherExpense.value):0,description:isCharge?form.description.value:""
   };
+  const mode=movementMode;
   saving=true; syncExport();
   const fields=Array.from(entry.querySelectorAll("input, select, button"));
   for(const field of fields) field.disabled=true;
   submit.textContent="Сохраняю…";
   try {
-   if(editing) await api("movements/"+editing.id,{input:movement,revision:editing.revision,reason:form.reason.value});
-   else await api("movements",movement);
+   if(editing) await api("movements/"+editing.id,{input:movement,revision:editing.revision,reason:form.reason.value},mode);
+   else await api("movements",movement,mode);
   }
   finally {for(const field of fields) field.disabled=false; form.kind.disabled=!!editing; submit.textContent="Сохранить";}
+  if (mode!==ledgerMode) {
+   dialog.close();
+   if (notify) notify("Операция записана",mode==="demo"?"в деможурнал":"в ручной журнал","ok");
+   return;
+  }
   if (($("from").value && movement.date<$("from").value)||($("to").value && movement.date>$("to").value)) {
    $("from").value=""; $("to").value="";
   }

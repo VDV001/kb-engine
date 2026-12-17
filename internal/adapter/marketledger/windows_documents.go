@@ -101,13 +101,17 @@ func convertWindowsDOC(ctx context.Context, sections []exportSection) ([]byte, e
 	if err := os.WriteFile(input, binary, 0600); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 35*time.Second)
-	defer cancel()
-	if err := launchWordConverter(ctx, input, output); err != nil {
-		if err := launchLibreOffice(ctx, dir, input); err != nil {
+	wordCtx, stopWord := context.WithTimeout(ctx, 15*time.Second)
+	wordErr := launchWordConverter(wordCtx, input, output)
+	stopWord()
+	if wordErr != nil {
+		officeCtx, stopOffice := context.WithTimeout(ctx, 20*time.Second)
+		defer stopOffice()
+		if err := launchLibreOffice(officeCtx, dir, input); err != nil {
 			return nil, fmt.Errorf("%w: для старого DOC нужен Microsoft Word или LibreOffice", errConverter)
 		}
 	}
+
 	return readConverted(output, []byte("\xd0\xcf\x11\xe0"))
 }
 
