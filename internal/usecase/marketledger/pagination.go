@@ -53,7 +53,8 @@ func (l *Ledger) Sync(ctx context.Context, feed SourceFeed, status SourceStatus)
 			return l.recordPage(current, SourcePage{Next: current.Next}, false)
 		}
 		if err != nil {
-			return err
+			// Provider errors can contain requests and authentication details.
+			return cmp.Or(ctx.Err(), ErrSourceBatch)
 		}
 		if page.Next != "" && page.Next == current.Next {
 			return ErrSourceBatch
