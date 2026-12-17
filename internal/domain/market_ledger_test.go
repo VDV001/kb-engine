@@ -50,6 +50,49 @@ func TestMarketFIFORejectsFutureStockAndSupportsBackdatedReceipt(t *testing.T) {
 	}
 }
 
+func TestImportedMarketFIFOKeepsUnknownUnitsThroughReturnAndResale(t *testing.T) {
+	receipt := marketTestMovement(t, 1, "receipt", "2026-12-01", "", 1, 400)
+	sale, err := NewImportedMarketMovement(2, MarketMovementInput{Kind: "sale", Date: "2026-12-02", Product: "A", Channel: "Ozon", Units: 2, UnitPrice: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	returned := marketTestInput(t, 3, MarketMovementInput{Kind: "return", Date: "2026-12-03", Product: "A", Units: 2, OriginalSaleID: 2, RestockDisposition: "sellable"})
+	resale := marketTestMovement(t, 4, "sale", "2026-12-04", "Wildberries", 2, 1000)
+	view, err := CalculateMarketLedger([]MarketMovement{resale, returned, *sale, receipt}, "2026-12-03", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Returns[0].UnknownCostUnits != 1 || view.Returns[0].OriginalCost != 400 || view.Sales[0].UnknownCostUnits != 1 || view.Sales[0].Cost != 400 {
+		t.Fatalf("unknown cost lost during return and resale: %+v", view)
+	}
+	backdated := marketTestMovement(t, 5, "receipt", "2026-12-01", "", 1, 650)
+	view, err = CalculateMarketLedger([]MarketMovement{resale, returned, *sale, receipt, backdated}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sale := range view.Sales {
+		if sale.UnknownCostUnits != 0 || sale.Cost != 1050 {
+			t.Fatalf("backdated receipt did not resolve cost: %+v", sale)
+		}
+	}
+}
+
+func TestImportedMarketFIFOMatchesReceiptAddedOnSaleDate(t *testing.T) {
+	sale, err := NewImportedMarketMovement(1, MarketMovementInput{Kind: "sale", Date: "2026-12-03", Product: "A", Channel: "Ozon", Units: 1, UnitPrice: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := marketTestMovement(t, 2, "receipt", "2026-12-03", "", 1, 400)
+	returned := marketTestInput(t, 3, MarketMovementInput{Kind: "return", Date: "2026-12-04", Product: "A", Units: 1, OriginalSaleID: 1, RestockDisposition: "sellable"})
+	view, err := CalculateMarketLedger([]MarketMovement{*sale, receipt, returned}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Sales[0].Cost != 400 || view.Returns[0].OriginalCost != 400 || view.Stock[0].Units != 1 || view.Stock[0].Value != 400 {
+		t.Fatalf("same-day receipt did not resolve FIFO: %+v", view)
+	}
+}
+
 func TestMarketMovementRejectsUnrealizableAmountsAndExpenseOnReceipt(t *testing.T) {
 	for _, in := range []MarketMovementInput{
 		{Kind: "receipt", Date: "2026-12-01", Product: "A", Units: 1, UnitPrice: 1, Commission: 1},

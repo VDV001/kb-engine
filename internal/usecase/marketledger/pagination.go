@@ -1,6 +1,7 @@
 package marketledger
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -32,7 +33,7 @@ type SourceCheckpoint struct {
 }
 
 func sameRun(a, b SourceStatus) bool {
-	return a.Platform == b.Platform && a.Account == b.Account && a.AsOf == b.AsOf && a.From == b.From && a.To == b.To
+	return sameSourceWindow(a, b) && a.AsOf == b.AsOf
 }
 
 // Sync resumes a feed from its saved cursor and applies rows once the report reconciles.
@@ -93,16 +94,8 @@ func (l *Ledger) recordPage(current SourceCheckpoint, page SourcePage, complete 
 			return false, ErrSyncInProgress
 		}
 		checkpoint := &state.Checkpoints[i]
-		for _, row := range page.Rows {
-			index := slices.IndexFunc(checkpoint.Rows, func(saved Record) bool { return saved.ExternalKey == row.ExternalKey })
-			if index >= 0 {
-				old := checkpoint.Rows[index]
-				if row.Version != old.Version || row.Input != old.Input {
-					return false, ErrSourceBatch
-				}
-				continue
-			}
-			checkpoint.Rows = append(checkpoint.Rows, row)
+		if err := checkpoint.stageRows(page.Rows); err != nil {
+			return false, err
 		}
 		checkpoint.Next = page.Next
 		// A staged page does not enter the financial ledger before the full
@@ -126,6 +119,35 @@ func (l *Ledger) recordPage(current SourceCheckpoint, page SourcePage, complete 
 		}
 		return l.noteGap(state, status, checkpoint.Rows)
 	})
+}
+
+func (c *SourceCheckpoint) stageRows(rows []Record) error {
+	for _, row := range rows {
+		if !validSourceRow(c.Status, row) {
+			return ErrSourceBatch
+		}
+		index := slices.IndexFunc(c.Rows, func(saved Record) bool { return saved.ExternalKey == row.ExternalKey })
+		if index < 0 {
+			c.Rows = append(c.Rows, row)
+			continue
+		}
+		if err := mergeSourcePageRow(&c.Rows[index], row); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mergeSourcePageRow(saved *Record, row Record) error {
+	if row.Version != saved.Version || row.Input != saved.Input || saved.Source == nil || *row.Source != *saved.Source ||
+		row.AccruedOn != saved.AccruedOn || row.PaidOn != saved.PaidOn {
+		return ErrSourceBatch
+	}
+	if saved.AdvertisingAccrualKey != "" && row.AdvertisingAccrualKey != "" && saved.AdvertisingAccrualKey != row.AdvertisingAccrualKey {
+		return ErrSourceBatch
+	}
+	saved.AdvertisingAccrualKey = cmp.Or(saved.AdvertisingAccrualKey, row.AdvertisingAccrualKey)
+	return nil
 }
 
 func (l *Ledger) noteGap(state *State, status SourceStatus, rows []Record) (bool, error) {

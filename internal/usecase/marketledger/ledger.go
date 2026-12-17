@@ -21,6 +21,13 @@ type Record struct {
 	ExternalKey string                     `json:"externalKey,omitempty"`
 	Input       domain.MarketMovementInput `json:"input"`
 	Source      *ExternalSKU               `json:"source,omitempty"`
+
+	// AdvertisingAccrualKey links the report's Advertising component to the
+	// financial accrual's ExternalKey for the same marketplace, cabinet and SKU.
+	AdvertisingAccrualKey string `json:"advertisingAccrualKey,omitempty"`
+	// SuppressedAdvertising preserves the reported amount when the accrual
+	// takes precedence. It is ledger state and must be zero on incoming rows.
+	SuppressedAdvertising int64 `json:"suppressedAdvertising,omitzero"`
 }
 
 // Repository reads ledger snapshots and persists updates whose callback returns true without an error.
@@ -158,7 +165,11 @@ func calculate(state *State, from, to string) (domain.MarketLedger, error) {
 			}
 			input.Product = product
 		}
-		m, err := domain.NewMarketMovement(int64(i)+1, input)
+		newMovement := domain.NewMarketMovement
+		if row.ExternalKey != "" {
+			newMovement = domain.NewImportedMarketMovement
+		}
+		m, err := newMovement(int64(i)+1, input)
 		if err != nil {
 			return domain.MarketLedger{}, err
 		}

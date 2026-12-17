@@ -9,7 +9,7 @@ import (
 // ErrSourceBatch indicates invalid source rows, metadata, or pagination.
 var ErrSourceBatch = errors.New("некорректная партия данных источника")
 
-// SourceStatus records reconciliation totals and progress for one marketplace account.
+// SourceStatus records reconciliation totals and progress for one account and report window.
 type SourceStatus struct {
 	NextCursor        string `json:"nextCursor,omitempty"`
 	LastConfirmedAsOf string `json:"lastConfirmedAsOf,omitempty"`
@@ -46,7 +46,7 @@ type SourceChange struct {
 	Expenses         int64  `json:"expenses"`
 }
 
-// Sources contains the latest account statuses and the history of imported revisions.
+// Sources contains the latest status of each account and report window and the history of imported revisions.
 type Sources struct {
 	Status  []SourceStatus `json:"status"`
 	Changes []SourceChange `json:"changes"`
@@ -87,7 +87,11 @@ func (l *Ledger) ApplySources(batches []SourceBatch) error {
 }
 
 func recordExpenses(row Record) int64 {
-	return row.Input.Commission + row.Input.Logistics + row.Input.Advertising
+	return row.Input.Commission + row.Input.Logistics + row.Input.Advertising + row.SuppressedAdvertising
+}
+
+func sameSourceWindow(a, b SourceStatus) bool {
+	return a.Platform == b.Platform && a.Account == b.Account && a.From == b.From && a.To == b.To
 }
 
 func (s *State) applySource(batch SourceBatch) (bool, error) {
@@ -96,7 +100,7 @@ func (s *State) applySource(batch SourceBatch) (bool, error) {
 		return false, err
 	}
 	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
-		return prev.Platform == status.Platform && prev.Account == status.Account
+		return sameSourceWindow(prev, status)
 	})
 	if status.Complete {
 		status.LastConfirmedAsOf = status.AsOf
@@ -125,7 +129,7 @@ func reconcileSourceBatch(batch SourceBatch) (SourceStatus, error) {
 	status.Expenses = 0
 	seen := map[string]bool{}
 	for _, row := range batch.Rows {
-		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
+		if seen[row.ExternalKey] || !validSourceRow(status, row) {
 			return SourceStatus{}, ErrSourceBatch
 		}
 		seen[row.ExternalKey] = true
@@ -134,6 +138,20 @@ func reconcileSourceBatch(batch SourceBatch) (SourceStatus, error) {
 	status.Difference = status.Expenses - status.ExpectedExpenses
 	status.Complete = !batch.Incomplete && status.Received == status.Expected && status.Difference == 0
 	return status, nil
+}
+
+func validSourceRow(status SourceStatus, row Record) bool {
+	return row.ExternalKey != "" && row.Version >= 1 && row.Source != nil &&
+		row.Source.Platform == status.Platform && row.Source.Account == status.Account && validSourceAdvertising(row)
+}
+
+func validSourceAdvertising(row Record) bool {
+	if row.SuppressedAdvertising != 0 {
+		return false
+	}
+	// Validate the raw amount before it can be removed from ledger replay.
+	return row.AdvertisingAccrualKey == "" || (row.AdvertisingAccrualKey != row.ExternalKey &&
+		row.Input.Kind == "sale" && row.Input.Advertising >= 0 && row.Input.Advertising <= 1_000_000_000)
 }
 
 func (s *State) applySourceRows(status SourceStatus, rows []Record) (bool, error) {
@@ -151,6 +169,10 @@ func (s *State) applySourceRows(status SourceStatus, rows []Record) (bool, error
 		}
 		baseline := max(prev.Version, 1)
 		if row.Version <= baseline {
+			if row.Version == baseline && canAddAdvertisingLink(prev, row) {
+				s.Records[index].AdvertisingAccrualKey = row.AdvertisingAccrualKey
+				changed = true
+			}
 			continue
 		}
 		s.Sources.Changes = append(s.Sources.Changes, SourceChange{Key: row.ExternalKey, Platform: status.Platform, Account: status.Account, Date: row.Input.Date, AsOf: status.AsOf,
@@ -158,5 +180,44 @@ func (s *State) applySourceRows(status SourceStatus, rows []Record) (bool, error
 		s.Records[index] = row
 		changed = true
 	}
-	return changed, nil
+	advertisingChanged := s.reconcileAdvertising()
+	return changed || advertisingChanged, nil
+}
+
+// A batch can supply provenance for an identical sale already seeded by
+// ImportWithBindings. A changed link requires a new revision.
+func canAddAdvertisingLink(prev, row Record) bool {
+	return prev.Source != nil && prev.AdvertisingAccrualKey == "" &&
+		row.AdvertisingAccrualKey != "" && prev.Input == row.Input
+}
+
+// reconcileAdvertising gives a booked accrual precedence over the same charge
+// in an advertising report. It leaves the sale and its other expenses intact.
+// ponytail: the link covers one Advertising component on a sale. For an
+// aggregated report that spans multiple accruals, model separate expense lines.
+func (s *State) reconcileAdvertising() bool {
+	accruals := map[string]ExternalSKU{}
+	for _, row := range s.Records {
+		if row.ExternalKey != "" && row.Source != nil && row.Input.Kind == "sale" && row.AdvertisingAccrualKey == "" {
+			accruals[row.ExternalKey] = *row.Source
+		}
+	}
+	changed := false
+	for i := range s.Records {
+		row := &s.Records[i]
+		if row.AdvertisingAccrualKey == "" || row.Source == nil {
+			continue
+		}
+		reported := row.Input.Advertising + row.SuppressedAdvertising
+		suppressed := int64(0)
+		if sku, found := accruals[row.AdvertisingAccrualKey]; found && sku == *row.Source {
+			suppressed = reported
+		}
+		if row.SuppressedAdvertising != suppressed {
+			row.Input.Advertising = reported - suppressed
+			row.SuppressedAdvertising = suppressed
+			changed = true
+		}
+	}
+	return changed
 }

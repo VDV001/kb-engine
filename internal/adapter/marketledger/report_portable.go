@@ -38,6 +38,7 @@ func portableReport(view domain.MarketLedger) []reportGroup {
 		g.ReturnedRevenue += row.ReturnedRevenue
 		g.Revenue += row.Revenue
 		g.Cost += row.Cost
+		g.UnknownCostUnits += row.UnknownCostUnits
 		g.Commission += row.Commission
 		g.Logistics += row.Logistics
 		g.Advertising += row.Advertising
@@ -54,10 +55,10 @@ func portableReport(view domain.MarketLedger) []reportGroup {
 	}
 	for _, s := range view.Sales {
 		group(s.Product, s.Channel, reportGroup{Units: s.Units, SoldUnits: s.Units, GrossRevenue: s.Revenue, Revenue: s.Revenue,
-			Cost: s.Cost, Commission: s.Commission, Logistics: s.Logistics, Advertising: s.Advertising, Profit: s.Profit})
+			Cost: s.Cost, UnknownCostUnits: s.UnknownCostUnits, Commission: s.Commission, Logistics: s.Logistics, Advertising: s.Advertising, Profit: s.Profit})
 	}
 	for _, r := range view.Returns {
-		group(r.Product, r.Channel, reportGroup{Units: -r.Units, ReturnedUnits: r.Units, ReturnedRevenue: -r.Revenue, Revenue: r.Revenue, Cost: r.Cost, Profit: r.Profit})
+		group(r.Product, r.Channel, reportGroup{Units: -r.Units, ReturnedUnits: r.Units, ReturnedRevenue: -r.Revenue, Revenue: r.Revenue, Cost: r.Cost, UnknownCostUnits: returnCostGap(r), Profit: r.Profit})
 	}
 	for _, c := range view.Charges {
 		group("", c.Channel, reportGroup{Unallocated: c.OtherExpense, Profit: -c.OtherExpense})
@@ -65,4 +66,11 @@ func portableReport(view domain.MarketLedger) []reportGroup {
 	out := slices.Collect(maps.Values(groups))
 	slices.SortFunc(out, func(a, b reportGroup) int { return cmp.Or(cmp.Compare(b.Kind, a.Kind), cmp.Compare(a.Name, b.Name)) })
 	return out
+}
+
+func returnCostGap(r domain.MarketReturn) int64 {
+	if r.RestockDisposition == "sellable" {
+		return r.UnknownCostUnits
+	}
+	return 0
 }
