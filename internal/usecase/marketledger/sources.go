@@ -9,20 +9,23 @@ import (
 var ErrSourceBatch = errors.New("некорректная партия данных источника")
 
 type SourceStatus struct {
-	Platform         string `json:"platform"`
-	Account          string `json:"account"`
-	From             string `json:"from"`
-	To               string `json:"to"`
-	AsOf             string `json:"asOf"`
-	Expected         int    `json:"expected"`
-	Received         int    `json:"received"`
-	ExpectedExpenses int64  `json:"expectedExpenses"`
-	Expenses         int64  `json:"expenses"`
-	Difference       int64  `json:"difference"`
-	Complete         bool   `json:"complete"`
+	NextCursor        string `json:"nextCursor,omitempty"`
+	LastConfirmedAsOf string `json:"lastConfirmedAsOf,omitempty"`
+	Platform          string `json:"platform"`
+	Account           string `json:"account"`
+	From              string `json:"from"`
+	To                string `json:"to"`
+	AsOf              string `json:"asOf"`
+	Expected          int    `json:"expected"`
+	Received          int    `json:"received"`
+	ExpectedExpenses  int64  `json:"expectedExpenses"`
+	Expenses          int64  `json:"expenses"`
+	Difference        int64  `json:"difference"`
+	Complete          bool   `json:"complete"`
 }
 
 type SourceBatch struct {
+	Incomplete bool
 	SourceStatus
 	Rows []Record
 }
@@ -83,6 +86,7 @@ func recordExpenses(row Record) int64 {
 func (s *State) applySource(batch SourceBatch) (bool, error) {
 	status := batch.SourceStatus
 	status.Received = len(batch.Rows)
+	status.Expenses = 0
 	seen := map[string]bool{}
 	for _, row := range batch.Rows {
 		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
@@ -92,10 +96,15 @@ func (s *State) applySource(batch SourceBatch) (bool, error) {
 		status.Expenses += recordExpenses(row)
 	}
 	status.Difference = status.Expenses - status.ExpectedExpenses
-	status.Complete = status.Received == status.Expected && status.Difference == 0
+	status.Complete = !batch.Incomplete && status.Received == status.Expected && status.Difference == 0
 	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
 		return prev.Platform == status.Platform && prev.Account == status.Account
 	})
+	if status.Complete {
+		status.LastConfirmedAsOf = status.AsOf
+	} else if i >= 0 {
+		status.LastConfirmedAsOf = s.Sources.Status[i].LastConfirmedAsOf
+	}
 	changed := i < 0 || s.Sources.Status[i] != status
 	if i < 0 {
 		s.Sources.Status = append(s.Sources.Status, status)

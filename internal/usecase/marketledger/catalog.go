@@ -49,10 +49,11 @@ type Catalog struct {
 }
 
 type State struct {
-	Sources Sources  `json:"sources"`
-	Version int      `json:"version"`
-	Records []Record `json:"records"`
-	Catalog Catalog  `json:"catalog"`
+	Checkpoints []SourceCheckpoint `json:"checkpoints,omitempty"`
+	Sources     Sources            `json:"sources"`
+	Version     int                `json:"version"`
+	Records     []Record           `json:"records"`
+	Catalog     Catalog            `json:"catalog"`
 }
 
 func validCatalogText(s string, max int) bool {

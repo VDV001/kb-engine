@@ -1,8 +1,10 @@
 package marketledger
 
 import (
+	"context"
 	"github.com/daniil/kb-engine/internal/domain"
 	usecase "github.com/daniil/kb-engine/internal/usecase/marketledger"
+	"strconv"
 )
 
 type fakeSale struct {
@@ -57,9 +59,6 @@ func fakeBatches(mode string) []usecase.SourceBatch {
 			}
 		}
 		if row.Source.Platform == "Ozon" {
-			if mode == "gap" && row.ExternalKey == "demo:OZ-002" {
-				continue
-			}
 			oz.Rows = append(oz.Rows, row)
 		} else {
 			wb.Rows = append(wb.Rows, row)
@@ -87,4 +86,37 @@ func fakeRecords() []usecase.Record {
 		}
 	}
 	return rows
+}
+
+type fakeFeed struct{ mode string }
+
+func (f fakeFeed) Page(ctx context.Context, s usecase.SourceStatus, cursor string) (usecase.SourcePage, error) {
+	if err := ctx.Err(); err != nil {
+		return usecase.SourcePage{}, err
+	}
+	index := 0
+	if cursor != "" {
+		var err error
+		index, err = strconv.Atoi(cursor)
+		if err != nil || index < 0 {
+			return usecase.SourcePage{}, usecase.ErrSourceBatch
+		}
+	}
+	if f.mode == "gap" && s.Platform == "Ozon" && index == 1 {
+		return usecase.SourcePage{}, usecase.ErrFeedUnavailable
+	}
+	for _, batch := range fakeBatches(f.mode) {
+		if batch.Account != s.Account {
+			continue
+		}
+		if index >= len(batch.Rows) {
+			return usecase.SourcePage{}, usecase.ErrSourceBatch
+		}
+		next := ""
+		if index+1 < len(batch.Rows) {
+			next = strconv.Itoa(index + 1)
+		}
+		return usecase.SourcePage{Rows: batch.Rows[index : index+1], Next: next}, nil
+	}
+	return usecase.SourcePage{}, usecase.ErrSourceBatch
 }

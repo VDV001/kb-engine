@@ -180,7 +180,13 @@ func (d *Desk) Handler() http.Handler {
 			respond(w, usecase.ErrSourceBatch)
 			return
 		}
-		respond(w, ledger.ApplySources(fakeBatches(in.Mode)))
+		for _, batch := range fakeBatches(in.Mode) {
+			if err := ledger.Sync(r.Context(), fakeFeed{mode: in.Mode}, batch.SourceStatus); err != nil {
+				respond(w, err)
+				return
+			}
+		}
+		respond(w, nil)
 	})
 	mux.HandleFunc("GET /api/return-options", func(w http.ResponseWriter, r *http.Request) {
 		report, err := ledger.Report("", "")
@@ -273,7 +279,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) || errors.Is(err, usecase.ErrSyncInProgress) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
