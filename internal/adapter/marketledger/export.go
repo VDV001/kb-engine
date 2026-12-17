@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 	"unicode/utf16"
@@ -268,6 +269,9 @@ func rtfText(out *strings.Builder, text string) {
 }
 
 func exportWord(ctx context.Context, sections []exportSection) ([]byte, error) {
+	if runtime.GOOS == "windows" {
+		return convertWindowsDOC(ctx, sections)
+	}
 	var out strings.Builder
 	out.WriteString(`{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Courier New;}}{\colortbl;\red23\green23\blue26;\red47\green111\blue208;\red246\green246\blue247;}\paperw11907\paperh16839\margl790\margr790\f0\fs20\cf1
 \pard\brdrb\brdrs\brdrw12\brdrcf2\sa180\b\fs34 `)
@@ -346,6 +350,9 @@ func pdfHelper() string {
 }
 
 func exportPDF(ctx context.Context, title, subtitle string, sections []exportSection) ([]byte, error) {
+	if runtime.GOOS == "windows" {
+		return printWindowsReport(ctx, title, subtitle, sections)
+	}
 	payload := struct {
 		Title    string       `json:"title"`
 		Subtitle string       `json:"subtitle"`
