@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Added
+
+- На macOS в «Маркетах» появился управленческий отчет по Ozon и Wildberries. В DVK можно связать SKU с общим каталогом, записывать партии, продажи и возвраты, сверять операции и выгружать отчет в PDF, Excel, DOCX и DOC. «Загрузить демоданные» открывает отдельный журнал для проверки без кабинетов продавца (#930–#933).
+
 ## [0.51.15] — 2026-12-15
 
 ### Added

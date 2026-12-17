@@ -171,7 +171,10 @@ func run() error {
 		app.memory.auth = app.access.auth
 	}
 	marketReport := http.NewServeMux()
-	app.marketLedger = marketledger.NewDesk(filepath.Join(filepath.Dir(cfgPath), "market-ledger-demo.json"))
+	app.marketLedger = marketledger.NewDesktopDesk(
+		filepath.Join(filepath.Dir(cfgPath), "market-ledger.json"),
+		filepath.Join(filepath.Dir(cfgPath), "market-ledger-demo.json"),
+	)
 	marketReport.Handle("/market-report/", http.StripPrefix("/market-report", app.marketLedger.Handler()))
 	marketReport.Handle("/", withBrowserProxy(withAppProxy(api, newAppProxy(settings.appUpstream, builtAppUI(appUI), nil)), newBrowserProxy(settings.browserUpstream)))
 	return wails.Run(&options.App{

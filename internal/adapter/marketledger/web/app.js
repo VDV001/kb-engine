@@ -62,7 +62,9 @@ function returnDetail(r) {
 async function api(path,data) {
  const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
  try {
-  const response = await fetch(new URL("api/"+path,new URL(base,location.href)),opts);
+  const url=new URL("api/"+path,new URL(base,location.href));
+  if(ledgerMode==="demo") url.searchParams.set("mode","demo");
+  const response = await fetch(url,opts);
   const result = await response.json();
   if (!response.ok) throw new MarketMessage(result.error || "Повторите операцию");
   return result;
@@ -99,6 +101,7 @@ function displayOptions(select,options,emptyLabel) {
 }
 function display(report) {
  demoMode = report.demo;
+ $("manual").hidden=ledgerMode!=="demo";
  productTitles = new Map([...demoNames,...(report.products||[]).map(row=>[row.id,row.name])]);
  displayOptions($("account-filter"),(report.accounts||[]).map(name=>[name,name==="manual"?"Ручной учет":name]),"Все кабинеты");
  displayOptions($("product-filter"),(report.products||[]).map(row=>[row.id,row.name]),"Все товары");
@@ -144,7 +147,7 @@ function display(report) {
 function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
 async function refresh() {
  const request = ++revision;
- const query={from:$("from").value,to:$("to").value,channel:$("channel").value,account:$("account-filter").value,product:$("product-filter").value};
+ const query={mode:ledgerMode,from:$("from").value,to:$("to").value,channel:$("channel").value,account:$("account-filter").value,product:$("product-filter").value};
  renderedQuery=null; syncExport();
  try {
   const report = await api("report?"+new URLSearchParams(query));
@@ -169,9 +172,14 @@ for (const control of filters) control.addEventListener("change",refresh);
 $("clear").onclick=()=>{for(const control of filters) control.value=""; void refresh();};
 $("demo").onclick=async()=>{
  $("demo").disabled=true;
- try { await api("import",{}); filters.forEach(control=>control.value=""); await refresh(); }
+ try { const imported=await api("import",{}); ledgerMode=imported.mode || "manual"; filters.forEach(control=>control.value=""); await refresh(); }
  catch(error) {notifyFailure("Не удалось загрузить демоданные",error);}
  finally {$("demo").disabled=false;}
+};
+$("manual").onclick=async()=>{
+ ledgerMode="manual";filters.forEach(control=>control.value="");
+ await refresh();
+ if ($("catalog-panel").open) await refreshCatalog().catch(error=>notifyFailure("Не удалось открыть каталог",error));
 };
 let eligibleReturns=[];
 function toggleKind() {
@@ -284,14 +292,14 @@ $("export").onclick=async()=>{
  if(!renderedQuery || saving || exporting)return;
  exporting=true;syncExport();
  try {
-  const query={...renderedQuery,format:$("export-format").value.toLowerCase()};
+  const query={...renderedQuery,mode:ledgerMode,format:$("export-format").value.toLowerCase()};
   const native=window.go?.main?.App?.MarketsSaveManagementReport;
   if (native) {
    const filename=await native(query);
    if(filename && notify) notify("Отчет сохранен",filename,"ok");
   } else {
    const url=new URL("api/export/"+query.format,new URL(base,location.href));
-   url.search=new URLSearchParams({from:query.from,to:query.to,channel:query.channel,account:query.account,product:query.product,revision:query.revision});
+   url.search=new URLSearchParams({mode:query.mode,from:query.from,to:query.to,channel:query.channel,account:query.account,product:query.product,revision:query.revision});
    const response=await fetch(url);
    if(!response.ok) throw new MarketMessage((await response.json()).error || "Не удалось выгрузить отчет");
    const href=URL.createObjectURL(await response.blob());

@@ -21,12 +21,30 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-type Desk struct{ ledger *usecase.Ledger }
+type Desk struct {
+	ledger *usecase.Ledger
+	demo   *usecase.Ledger
+}
 
-func NewDesk(path string) *Desk           { return &Desk{ledger: usecase.New(fileRepository(path))} }
+func NewDesk(path string) *Desk { return &Desk{ledger: usecase.New(fileRepository(path))} }
+func NewDesktopDesk(manualPath, demoPath string) *Desk {
+	d := NewDesk(manualPath)
+	d.demo = usecase.New(fileRepository(demoPath))
+	return d
+}
 func NewHandler(path string) http.Handler { return NewDesk(path).Handler() }
+func (d *Desk) ledgerFor(mode string) *usecase.Ledger {
+	if mode == "demo" && d.demo != nil {
+		return d.demo
+	}
+	return d.ledger
+}
+func (d *Desk) requestLedger(r *http.Request) *usecase.Ledger {
+	return d.ledgerFor(r.URL.Query().Get("mode"))
+}
 
 type Query struct {
+	Mode     string `json:"mode"`
 	Product  string `json:"product"`
 	Account  string `json:"account"`
 	From     string `json:"from"`
@@ -55,7 +73,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if q.Channel != "" && q.Channel != "Ozon" && q.Channel != "Wildberries" {
 		return reportData{}, errChannel
 	}
-	display, err := d.ledger.Report(q.From, q.To)
+	display, err := d.ledgerFor(q.Mode).Report(q.From, q.To)
 	if err != nil {
 		return reportData{}, err
 	}
@@ -110,11 +128,10 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 
 func readQuery(r *http.Request) Query {
 	q := r.URL.Query()
-	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Product: q.Get("product"), Account: q.Get("account"), Revision: q.Get("revision")}
+	return Query{Mode: q.Get("mode"), From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Product: q.Get("product"), Account: q.Get("account"), Revision: q.Get("revision")}
 }
 
 func (d *Desk) Handler() http.Handler {
-	ledger := d.ledger
 	mux := http.NewServeMux()
 	files, err := fs.Sub(assets, "web")
 	if err != nil {
@@ -133,6 +150,7 @@ func (d *Desk) Handler() http.Handler {
 		if !acceptJSON(w, r) {
 			return
 		}
+		ledger := d.ledgerFor("demo")
 		if err := ledger.ImportWithBindings(fakeRecords(), fakeBindings()); err != nil {
 			respond(w, err)
 			return
@@ -141,8 +159,20 @@ func (d *Desk) Handler() http.Handler {
 		if err == nil && len(sources.Status) == 0 {
 			err = ledger.ApplySources(fakeBatches("initial"))
 		}
-		respond(w, err)
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		mode := "manual"
+		if d.demo != nil {
+			mode = "demo"
+		}
+		writeJSON(w, 200, struct {
+			OK   bool   `json:"ok"`
+			Mode string `json:"mode"`
+		}{OK: true, Mode: mode})
 	})
+
 	mux.HandleFunc("POST /api/movements", func(w http.ResponseWriter, r *http.Request) {
 		if !acceptJSON(w, r) {
 			return
@@ -152,10 +182,10 @@ func (d *Desk) Handler() http.Handler {
 			writeJSON(w, 400, map[string]string{"error": "Не удалось прочитать операцию"})
 			return
 		}
-		respond(w, ledger.Add(in))
+		respond(w, d.requestLedger(r).Add(in))
 	})
 	mux.HandleFunc("GET /api/corrections", func(w http.ResponseWriter, r *http.Request) {
-		data, err := ledger.Corrections()
+		data, err := d.requestLedger(r).Corrections()
 		if err != nil {
 			respond(w, err)
 			return
@@ -168,7 +198,7 @@ func (d *Desk) Handler() http.Handler {
 			respond(w, domain.ErrMarketMovement)
 			return
 		}
-		movement, err := ledger.Movement(id)
+		movement, err := d.requestLedger(r).Movement(id)
 		if err != nil {
 			respond(w, err)
 			return
@@ -185,10 +215,10 @@ func (d *Desk) Handler() http.Handler {
 		if !readCatalogJSON(w, r, &in) {
 			return
 		}
-		respond(w, ledger.Correct(id, in))
+		respond(w, d.requestLedger(r).Correct(id, in))
 	})
 	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, r *http.Request) {
-		catalog, err := ledger.Catalog()
+		catalog, err := d.requestLedger(r).Catalog()
 		if err != nil {
 			respond(w, err)
 			return
@@ -200,7 +230,7 @@ func (d *Desk) Handler() http.Handler {
 		if !readCatalogJSON(w, r, &in) {
 			return
 		}
-		product, err := ledger.SaveProduct(in)
+		product, err := d.requestLedger(r).SaveProduct(in)
 		if err != nil {
 			respond(w, err)
 			return
@@ -212,7 +242,7 @@ func (d *Desk) Handler() http.Handler {
 		if !readCatalogJSON(w, r, &in) {
 			return
 		}
-		preview, err := ledger.PreviewBinding(in)
+		preview, err := d.requestLedger(r).PreviewBinding(in)
 		if err != nil {
 			respond(w, err)
 			return
@@ -224,7 +254,7 @@ func (d *Desk) Handler() http.Handler {
 		if !readCatalogJSON(w, r, &in) {
 			return
 		}
-		binding, err := ledger.Bind(in)
+		binding, err := d.requestLedger(r).Bind(in)
 		if err != nil {
 			respond(w, err)
 			return
@@ -232,7 +262,7 @@ func (d *Desk) Handler() http.Handler {
 		writeJSON(w, 200, binding)
 	})
 	mux.HandleFunc("GET /api/sources", func(w http.ResponseWriter, r *http.Request) {
-		data, err := ledger.Sources()
+		data, err := d.requestLedger(r).Sources()
 		if err != nil {
 			respond(w, err)
 			return
@@ -251,7 +281,7 @@ func (d *Desk) Handler() http.Handler {
 			return
 		}
 		for _, batch := range fakeBatches(in.Mode) {
-			if err := ledger.Sync(r.Context(), fakeFeed{mode: in.Mode}, batch.SourceStatus); err != nil {
+			if err := d.requestLedger(r).Sync(r.Context(), fakeFeed{mode: in.Mode}, batch.SourceStatus); err != nil {
 				respond(w, err)
 				return
 			}
@@ -259,7 +289,7 @@ func (d *Desk) Handler() http.Handler {
 		respond(w, nil)
 	})
 	mux.HandleFunc("GET /api/return-options", func(w http.ResponseWriter, r *http.Request) {
-		report, err := ledger.Report("", "")
+		report, err := d.requestLedger(r).Report("", "")
 		if err != nil {
 			respond(w, err)
 			return
