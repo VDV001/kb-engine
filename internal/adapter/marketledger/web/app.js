@@ -5,9 +5,10 @@ const entry = $("entry"), dialog = $("operation");
 const form = entry.elements;
 const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
-let revision = 0;
+let revision = 0, demoMode = false;
 const money = value => price.format(value / 100);
-const productName = name => ({A:"Товар А",B:"Товар Б"})[name] || name;
+const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
+const productName = name => demoNames.get(name) || name;
 function el(tag,text) {
  const e = document.createElement(tag);
  if (text !== undefined) e.textContent = text;
@@ -51,6 +52,7 @@ function feedback(target,message) {
  target.textContent = message || "";
 }
 function display(report) {
+ demoMode = report.demo;
  const total = report.groups.find(g=>g.kind==="total");
  const expenses = g => g.commission+g.logistics+g.advertising;
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
@@ -93,7 +95,7 @@ form.kind.onchange=toggleSale;
 $("cancel").onclick=()=>dialog.close();
 $("new").onclick=()=>{
  entry.reset();
- form.date.value=$("to").value || "2026-12-07";
+ form.date.value=$("to").value || (demoMode ? "2026-12-07" : new Date().toLocaleDateString("sv-SE"));
  feedback($("entry-error"),"");
  toggleSale();
  dialog.showModal();
@@ -112,7 +114,7 @@ entry.onsubmit=async event=>{
  try{
   const isSale=form.kind.value==="sale";
   const raw=form.product.value.trim();
-  const product=({"А":"A","Б":"B","а":"A","б":"B",a:"A",b:"B"})[raw] || raw;
+  const product=new Map([["А","A"],["Б","B"],["а","A"],["б","B"],["a","A"],["b","B"]]).get(raw) || raw;
   await api("movements",{
    kind:form.kind.value,date:form.date.value,product,units:Number(form.units.value),unitPrice:parseMoney(form.price.value),
    channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	usecase "github.com/daniil/kb-engine/internal/usecase/marketledger"
 )
 
@@ -26,15 +27,29 @@ func (f fileRepository) Read() ([]usecase.Record, error) {
 	return rows, nil
 }
 
-func (f fileRepository) Write(rows []usecase.Record) error {
+func (f fileRepository) Update(change func([]usecase.Record) ([]usecase.Record, bool, error)) error {
+	if err := os.MkdirAll(filepath.Dir(string(f)), 0700); err != nil {
+		return err
+	}
+	return filelock.With(string(f), func() error {
+		rows, err := f.Read()
+		if err != nil {
+			return err
+		}
+		updated, changed, err := change(rows)
+		if err != nil || !changed {
+			return err
+		}
+		return f.write(updated)
+	})
+}
+
+func (f fileRepository) write(rows []usecase.Record) error {
 	data, err := json.Marshal(rows)
 	if err != nil {
 		return err
 	}
 	dir := filepath.Dir(string(f))
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
 	tmp, err := os.CreateTemp(dir, ".market-ledger-*")
 	if err != nil {
 		return err

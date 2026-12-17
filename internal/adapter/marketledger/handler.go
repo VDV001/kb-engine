@@ -97,7 +97,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, usecase.ErrLimit) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
