@@ -33,13 +33,17 @@ const db = new Promise((resolve, reject) => {
   r.onsuccess = () => resolve(r.result);
   r.onerror = () => reject(r.error);
 });
-async function kv(mode, fn) {
+async function kv(mode, fn, signal) {
   const d = await db;
+  if (signal?.aborted) throw signal.reason;
   return new Promise((resolve, reject) => {
     const tx = d.transaction("kv", mode);
     const req = fn(tx.objectStore("kv"));
-    tx.oncomplete = () => resolve(req?.result);
-    tx.onerror = tx.onabort = () => reject(tx.error);
+    const abort = () => { try { tx.abort(); } catch { /* уже завершена */ } };
+    const cleanup = () => signal?.removeEventListener("abort", abort);
+    signal?.addEventListener("abort", abort, { once: true });
+    tx.oncomplete = () => { cleanup(); resolve(req?.result); };
+    tx.onerror = tx.onabort = () => { cleanup(); reject(tx.error ?? signal?.reason); };
   });
 }
 const load = (k) => kv("readonly", (s) => s.get(k));
@@ -444,6 +448,7 @@ $("update-later").addEventListener("click", () => {
 
 function updateBlocker() {
   if (rec || finishingVoice) return "Дождитесь завершения записи.";
+  if (voiceConversation) return "Завершите голосовой разговор.";
   if (ui.attach) return "Сначала отправьте или уберите файл.";
   if ($("send").disabled || st?.outbox?.some(item => item.upload || (navigator.onLine && !item.drop))) return "Дождитесь окончания отправки.";
   if (ui.memEdit) return "Завершите редактирование заметки.";
@@ -725,6 +730,7 @@ $("push-test").addEventListener("click", async () => {
 
 // show paints everything from st and ui; follow — прокрутить чат вниз.
 function show(follow) {
+  if (voiceConversation && !isCurrentVoiceConversation(voiceConversation)) stopVoiceConversation();
   if (ui.view === "chat" && !st?.chats[ui.chat]) ui.view = ""; // чат удалили в окне (#649)
   $("chat-rename").hidden = $("chat-delete").hidden = ui.view !== "chat";
   const paired = !!st && !pairingRejected;
@@ -1114,7 +1120,7 @@ async function api(path, init = {}) {
 }
 
 // Все изменения очереди сразу записываются вместе с номером и состоянием чата.
-async function updateQueue(change, clearDraft) {
+async function updateQueue(change, clearDraft, signal) {
   const state = st;
   return locked(async () => {
     const stored = await load("state");
@@ -1128,7 +1134,7 @@ async function updateQueue(change, clearDraft) {
     await kv("readwrite", (s) => {
       s.put(serialState(next), "state");
       if (clearDraft) s.delete(clearDraft);
-    });
+    }, signal);
     if (clearDraft) draftWriteFailures.delete(clearDraft);
     if (st === state) Object.assign(state, next);
     return true;
@@ -1144,7 +1150,7 @@ function copyChat(state, chat) {
 }
 
 // Повтор доставки использует тот же номер и тот же шифротекст.
-async function enqueue(chat, payload, mark, { upload, clearDraft, expiresAt } = {}) {
+async function enqueue(chat, payload, mark, { upload, clearDraft, expiresAt, signal } = {}) {
   await updateQueue(async (next) => {
     const counter = (next.counter += 1n).toString();
     let data;
@@ -1162,7 +1168,7 @@ async function enqueue(chat, payload, mark, { upload, clearDraft, expiresAt } = 
     if (mark) mark(copyChat(next, chat), counter, hex(next.sender));
     next.outbox.push({ chat, counter, ...data, ...(expiresAt ? { expiresAt } : {}) });
     return true;
-  }, clearDraft);
+  }, clearDraft, signal);
 }
 
 async function send(chat, payload) {
@@ -1518,18 +1524,35 @@ $("check-link").addEventListener("click", async () => {
 const QUIET_MS = 1500; // вопрос голосом кончается тишиной
 const QUIET_LEVEL = 0.012; // как у kb-listen на Маке
 const SAY_FRESH_MS = 60_000; // ответ старше минуты вслух не читается: человек мог уйти к людям
+const SAY_TIMEOUT_MS = 120_000;
 let finishingVoice = 0;
 let rec = null; // идущая запись: { mode, stop }; ставится до разрешения микрофона (ревью #660)
+let voiceConversation = null; // Только на этом экране, без сохранения и автовключения после перезапуска.
 
 const hexOf = (b) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
 
-async function startVoice(mode) {
-  if (rec) { rec.stop(); return; } // второе нажатие — конец записи, и во время запроса разрешения тоже
+function isCurrentVoiceConversation(turn) {
+  return voiceConversation === turn && !document.hidden && !pairingRejected &&
+    ui.view === "chat" && ui.chat === turn.chat && !!st?.chats[turn.chat] && currentPair(turn.state, st);
+}
+
+function stopVoiceConversation() {
+  const turn = voiceConversation;
+  if (!turn) return;
+  voiceConversation = null; // До остановки: события close, end и error уже не могут запустить микрофон.
+  turn.queue.abort();
+  if (rec?.mode === "ask") rec.stop(false);
+  turn.speech?.abort();
+  turn.audio.close().catch(() => {});
+}
+
+async function startVoice(mode, turn = null) {
+  if (turn && !isCurrentVoiceConversation(turn)) return;
+  if (rec) { if (!turn) rec.stop(); return; } // повторное нажатие останавливает обычную диктовку
   const chat = ui.chat; // запись — этого чата, даже если человек ушел в другой (ревью #660)
   if (!st.chats[chat]) return;
-  if (mode === "ask" && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance("")); // iOS: голос — только после нажатия
   // Звук — в самом нажатии: созданный после await контекст iOS держит спящим.
-  const ac = new AudioContext();
+  const ac = turn?.audio ?? new AudioContext();
   ac.resume().catch(() => {});
   const chunks = [];
   const began = Date.now();
@@ -1547,16 +1570,25 @@ async function startVoice(mode) {
     const rate = ac.sampleRate;
     finishingVoice++;
     try {
-      await ac.close().catch(() => {});
+      if (!turn) await ac.close().catch(() => {});
+      if (!send || (turn && !isCurrentVoiceConversation(turn))) return;
+      if (!spoke) {
+        if (turn) stopVoiceConversation();
+        note("Не слышно речи: запись не ушла.", false);
+        return;
+      }
+      if (turn) turn.phase = "sending";
       show();
-      if (!send) return;
-      if (!spoke) { note("Не слышно речи: запись не ушла.", false); return; }
       const all = new Float32Array(chunks.reduce((n, a) => n + a.length, 0));
       let at = 0;
       for (const a of chunks) { all.set(a, at); at += a.length; }
-      try { await sendVoice(chat, mode, wavOf(all, rate)); } catch (err) { note("Запись не сохранилась на телефоне: " + err.message); }
-      show();
-    } finally { finishingVoice--; }
+      try { await sendVoice(chat, mode, wavOf(all, rate), turn); } catch (err) {
+        if (!turn || isCurrentVoiceConversation(turn)) {
+          if (turn) stopVoiceConversation();
+          note("Запись не сохранилась на телефоне: " + err.message);
+        }
+      }
+    } finally { finishingVoice--; show(); }
   };
   const away = () => { if (document.hidden) stop(false); }; // ушел со страницы — микрофон закрывается, запись не уходит
   rec = { mode, stop };
@@ -1573,8 +1605,11 @@ async function startVoice(mode) {
     // путь — AudioWorklet.
     proc = ac.createScriptProcessor(4096, 1, 1);
   } catch (e) {
-    note("Нет доступа к микрофону: " + e.message);
-    stop(false);
+    if (!done) {
+      if (turn) stopVoiceConversation();
+      note("Нет доступа к микрофону: " + e.message);
+      stop(false);
+    }
     return;
   }
   proc.onaudioprocess = (e) => {
@@ -1618,7 +1653,7 @@ async function putPiece(sealed, state) {
   return { id, sha256: hexOf(new Uint8Array(await crypto.subtle.digest("SHA-256", sealed))), size: sealed.length };
 }
 
-async function sendVoice(chat, mode, wav) {
+async function sendVoice(chat, mode, wav, turn) {
   const state = st, c = state?.chats[chat];
   if (!c) throw new Error("Чат удалён.");
   const pk = mode === "ask" && c && c.msgs.some((x) => x.who === "desk") ? pickToSend(c) : null; // выбор (#657) — как у текстового вопроса
@@ -1626,16 +1661,19 @@ async function sendVoice(chat, mode, wav) {
   const upload = await stageUpload(state.pair, payload, wav);
   if (st !== state) throw new Error("Привязка телефона изменилась.");
   await enqueue(chat, payload, (saved, counter, sender) => {
+    if (turn && !isCurrentVoiceConversation(turn)) throw new Error("Голосовой разговор остановлен.");
     if (!saved) throw new Error("Чат удалён.");
     if (mode === "ask") {
       if (!saved.msgs.length) saved.title = "Голосовой вопрос";
       asked(saved, "🎤 вопрос голосом", counter, Date.now(), sender);
       saved.msgs.at(-1).voice = true;
+      if (turn) turn.request = { counter, sender };
     } else {
       delete saved.listening;
       saved.listeningRequest = { counter, sender };
     }
-  }, { upload });
+  }, { upload, signal: turn?.queue.signal });
+  if (turn && isCurrentVoiceConversation(turn)) turn.phase = "waiting";
   note("Запись сохранена на телефоне.", false);
   poll();
 }
@@ -1653,9 +1691,11 @@ function paintVoice(c) {
   if (att) $("att").textContent = "📎 " + att.file.name + " · убрать";
   const hear = st.desk?.hear || "";
   const canRecord = !!navigator.mediaDevices?.getUserMedia && typeof AudioContext === "function";
-  $("mic").hidden = $("talk").hidden = !canRecord || (!!st.desk && !hear);
+  $("mic").hidden = !canRecord || (!!st.desk && !hear);
+  $("talk").hidden = $("mic").hidden && !voiceConversation;
   $("mic").setAttribute("aria-pressed", String(rec?.mode === "dictate"));
-  $("talk").setAttribute("aria-pressed", String(rec?.mode === "ask"));
+  $("talk").setAttribute("aria-pressed", String(!!voiceConversation));
+  $("talk").setAttribute("aria-label", voiceConversation ? "Стоп: завершить голосовой разговор" : "Начать голосовой разговор");
   // Окно одно на все телефоны и серверы: распознавание ждет очереди — 5 минут.
   // Старое true без времени — не повод для тревоги.
   if (expireDictation(c, Date.now())) {
@@ -1663,6 +1703,7 @@ function paintVoice(c) {
     persist();
   }
   $("ask-note").textContent = rec ? (rec.mode === "ask" ? "слушаю вопрос · пауза — конец" : "слушаю · нажмите еще раз, чтобы закончить") + (hear ? " · " + hearNote(hear) : "")
+    : voiceConversation ? (voiceConversation.phase === "speaking" ? "озвучиваю ответ · микрофон выключен" : "жду ответ · микрофон выключен")
     : c?.listening ? "компьютер распознает…"
       : c?.listeningRequest && !c.listeningRequest.execution && !c.listeningRequest.timedOut ? "запись сохранена · ждёт отправки"
       : hear && hear !== "device" ? "переписка зашифрована · голос " + hearNote(hear) // до нажатия, а не после (повторное ревью #660)
@@ -1684,32 +1725,83 @@ function paintVoice(c) {
     delete c.heard;
     persist();
   }
-  if (!c.say) return;
+  const turn = voiceConversation;
+  if (turn?.phase === "sending") return; // Give enqueue time to register the exact request before consuming its answer.
   const say = c.say;
-  delete c.say;
-  persist();
-  if (typeof say !== "object" || Date.now() - say.at > SAY_FRESH_MS || !("speechSynthesis" in window)) return;
-  sayAloud(say.text);
+  if (say) { delete c.say; persist(); }
+  if (turn?.phase !== "waiting" || !turn.request) return;
+  const { counter, sender } = turn.request;
+  if (say?.counter === counter && say.sender === sender && Date.now() - say.at <= SAY_FRESH_MS) {
+    turn.phase = "speaking";
+    $("ask-note").textContent = "озвучиваю ответ · микрофон выключен";
+    speakVoiceAnswer(say.text, turn);
+  } else if (c.msgs.some(m => m.who === "me" && m.counter === counter && m.sender === sender && (m.answered || m.refusal || m.execution))) {
+    stopVoiceConversation();
+    $("talk").setAttribute("aria-pressed", "false");
+    $("talk").setAttribute("aria-label", "Начать голосовой разговор");
+    $("ask-note").textContent = "Голосовой разговор завершен.";
+  }
 }
 
 // sayAloud reads text with a local Russian voice; голоса в Chrome приходят не
 // сразу (voiceschanged) — ждать их до 2 с (повторное ревью #660).
-async function sayAloud(text) {
+async function speakVoiceAnswer(text, turn) {
   let voice = localRussianVoice();
   if (!voice) {
     await new Promise((ok) => { speechSynthesis.addEventListener("voiceschanged", ok, { once: true }); setTimeout(ok, 2000); });
     voice = localRussianVoice();
   }
-  if (!voice) { note("На телефоне нет русского голоса без сети — ответ не прочитан вслух.", false); return; }
+  if (!isCurrentVoiceConversation(turn)) return;
+  if (!voice) {
+    stopVoiceConversation();
+    note("На телефоне нет русского голоса без сети. Ответ доступен в чате.", false);
+    show();
+    return;
+  }
   const u = new SpeechSynthesisUtterance(text);
   u.voice = voice;
   u.lang = voice.lang;
   speechSynthesis.cancel();
-  speechSynthesis.speak(u);
+  const controller = new AbortController();
+  turn.speech = controller;
+  const spoken = await new Promise((resolve) => {
+    // ponytail: если браузер не сообщил о завершении, через две минуты
+    // прекращаем разговор. Для длинных ответов нужен вывод речи по частям.
+    const timer = setTimeout(() => finish(false), SAY_TIMEOUT_MS);
+    const finish = (ok) => { clearTimeout(timer); resolve(ok); };
+    controller.signal.addEventListener("abort", () => { speechSynthesis.cancel(); finish(false); }, { once: true });
+    u.onend = () => finish(true);
+    u.onerror = () => finish(false);
+    try { speechSynthesis.speak(u); } catch { finish(false); }
+  });
+  if (!isCurrentVoiceConversation(turn)) return;
+  if (!spoken) {
+    stopVoiceConversation();
+    note("Не удалось озвучить ответ. Разговор остановлен, ответ доступен в чате.", false);
+    show();
+    return;
+  }
+  turn.speech = null;
+  turn.phase = "listening";
+  startVoice("ask", turn);
 }
 
-$("mic").addEventListener("click", () => { askDesk(); startVoice("dictate"); }); // кто слышит — освежить
-$("talk").addEventListener("click", () => { askDesk(); startVoice("ask"); });
+$("mic").addEventListener("click", () => { stopVoiceConversation(); askDesk(); startVoice("dictate"); });
+$("talk").addEventListener("click", () => {
+  if (voiceConversation) { stopVoiceConversation(); show(); return; }
+  const chat = ui.chat;
+  if (rec || finishingVoice || !st?.chats[chat] || document.hidden) return;
+  if (st.chats[chat].pending) { note("Дождитесь ответа на предыдущий вопрос.", false); return; }
+  if (!("speechSynthesis" in window)) { note("В этом браузере нет озвучивания ответов.", false); return; }
+  // iOS: доступ к воспроизведению и AudioContext поднимаем в самом нажатии.
+  speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+  const turn = { state: st, chat, phase: "listening", audio: new AudioContext(), queue: new AbortController() };
+  voiceConversation = turn;
+  askDesk();
+  startVoice("ask", turn);
+});
+addEventListener("pagehide", stopVoiceConversation);
+document.addEventListener("visibilitychange", () => { if (document.hidden) stopVoiceConversation(); });
 if ("speechSynthesis" in window) speechSynthesis.getVoices(); // Chrome грузит голоса по первому вопросу
 // «+» (#650): одно поле файла — iPhone и Android сами предлагают камеру,
 // галерею и файлы. Файл живет в памяти до отправки, в хранилище не пишется.
@@ -1778,6 +1870,7 @@ $("ask").addEventListener("submit", async (e) => {
   const chat = ui.chat, field = $("q");
   const text = field.value.trim() || (ui.attach?.chat === chat ? "Что в этом файле?" : "");
   if (!text || !st?.chats[chat] || $("send").disabled) return;
+  stopVoiceConversation();
   const clearDraft = draftKey(st, chat);
   $("send").disabled = true;
   field.disabled = true;
