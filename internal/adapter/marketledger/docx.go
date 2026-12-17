@@ -20,17 +20,18 @@ const docxContentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?
 </Types>`
 const docxStyles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="` + wordNS + `">
- <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>
+ <w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/></w:rPr></w:rPrDefault></w:docDefaults>
  <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:pPr><w:spacing w:after="75"/></w:pPr></w:style>
- <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="130"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="203653"/><w:sz w:val="32"/></w:rPr></w:style>
- <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="203653"/><w:sz w:val="24"/></w:rPr></w:style>
+ <w:style w:type="paragraph" w:styleId="Brand"><w:name w:val="DVK"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:pBdr><w:bottom w:val="single" w:sz="10" w:space="6" w:color="5E8FD0"/></w:pBdr><w:spacing w:after="180"/></w:pPr><w:rPr><w:b/><w:color w:val="2F6FD0"/><w:sz w:val="20"/></w:rPr></w:style>
+ <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:after="130"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr><w:b/><w:color w:val="17171A"/><w:sz w:val="32"/></w:rPr></w:style>
+ <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="180" w:after="80"/><w:outlineLvl w:val="1"/></w:pPr><w:rPr><w:b/><w:color w:val="17171A"/><w:sz w:val="24"/></w:rPr></w:style>
 </w:styles>`
 
-func exportDOCX(sections []exportSection) ([]byte, error) {
+func exportDOCX(title string, sections []exportSection) ([]byte, error) {
 	var buf bytes.Buffer
 	doc := zip.NewWriter(&buf)
 	relHeader := `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="` + relNS + `">`
-	mainDoc := docxDocument(sections)
+	mainDoc := docxDocument(title, sections)
 	for _, file := range []struct{ name, data string }{
 		{"[Content_Types].xml", docxContentTypes},
 		{"_rels/.rels", relHeader + `<Relationship Id="rId1" Type="` + officeRelNS + `officeDocument" Target="word/document.xml"/></Relationships>`},
@@ -52,10 +53,11 @@ func exportDOCX(sections []exportSection) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func docxDocument(sections []exportSection) string {
+func docxDocument(title string, sections []exportSection) string {
 	var out strings.Builder
 	out.WriteString(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="` + wordNS + `"><w:body>`)
-	wordHeading(&out, "Heading1", "DVK · Управленческий отчет")
+	wordHeading(&out, "Brand", "DVK / МАРКЕТЫ")
+	wordHeading(&out, "Heading1", title)
 	for _, s := range sections {
 		wordHeading(&out, "Heading2", s.name)
 		if len(s.rows) == 0 {
@@ -72,7 +74,7 @@ func docxDocument(sections []exportSection) string {
 		if len(widths) == 2 {
 			widths[0], widths[1] = 3900, tableWidth-3900
 		}
-		out.WriteString(`<w:tbl><w:tblPr><w:tblW w:w="9380" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="B6C4D3"/><w:left w:val="single" w:sz="4" w:color="B6C4D3"/><w:bottom w:val="single" w:sz="4" w:color="B6C4D3"/><w:right w:val="single" w:sz="4" w:color="B6C4D3"/><w:insideH w:val="single" w:sz="4" w:color="D5DFE8"/><w:insideV w:val="single" w:sz="4" w:color="D5DFE8"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>`)
+		out.WriteString(`<w:tbl><w:tblPr><w:tblW w:w="9380" w:type="dxa"/><w:tblBorders><w:top w:val="single" w:sz="4" w:color="54545A"/><w:left w:val="single" w:sz="4" w:color="54545A"/><w:bottom w:val="single" w:sz="4" w:color="54545A"/><w:right w:val="single" w:sz="4" w:color="54545A"/><w:insideH w:val="single" w:sz="4" w:color="E2E2E5"/><w:insideV w:val="single" w:sz="4" w:color="E2E2E5"/></w:tblBorders><w:tblLayout w:type="fixed"/></w:tblPr><w:tblGrid>`)
 		for _, width := range widths {
 			fmt.Fprintf(&out, `<w:gridCol w:w="%d"/>`, width)
 		}
@@ -106,7 +108,7 @@ func wordRow(out *strings.Builder, widths []int, row []any, header bool) {
 	for i, value := range row {
 		fmt.Fprintf(out, `<w:tc><w:tcPr><w:tcW w:w="%d" w:type="dxa"/>`, widths[i])
 		if header {
-			out.WriteString(`<w:shd w:val="clear" w:color="auto" w:fill="DFE9F3"/>`)
+			out.WriteString(`<w:shd w:val="clear" w:color="auto" w:fill="F6F6F7"/>`)
 		}
 		out.WriteString(`</w:tcPr><w:p><w:pPr><w:spacing w:after="55" w:before="55"/>`)
 		switch value.(type) {

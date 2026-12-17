@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
@@ -17,11 +18,12 @@ import (
 )
 
 var (
-	errReportChanged = errors.New("Данные изменились. Обновите отчет перед сохранением.")
+	errReportChanged = errors.New("данные изменились, обновите отчет перед сохранением")
 	errFormat        = errors.New("выберите PDF, XLSX, DOCX или DOC")
-	errConverter     = errors.New("конвертер отчета недоступен. На macOS требуются системные textutil и cupsfilter")
+	errConverter     = errors.New("не удалось подготовить документ, проверьте комплект DVK для macOS")
 )
 
+// ExportFile contains an already rendered attachment and its media type.
 type ExportFile struct {
 	Name string
 	Type string
@@ -34,6 +36,7 @@ type exportSection struct {
 	rows    [][]any
 }
 
+// Export renders the selected report snapshot in the requested document format.
 func (d *Desk) Export(ctx context.Context, q Query, format string) (ExportFile, error) {
 	mime := map[string]string{
 		"pdf": "application/pdf", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -55,9 +58,10 @@ func (d *Desk) Export(ctx context.Context, q Query, format string) (ExportFile, 
 	case "xlsx":
 		data, err = exportXLSX(sections)
 	case "pdf":
-		data, err = exportPDF(ctx, sections)
+		pdfSections := append([]exportSection{sections[1], sections[0]}, sections[2:]...)
+		data, err = exportPDF(ctx, "Управленческий отчет", "Итоги по выбранному периоду", pdfSections)
 	case "docx":
-		data, err = exportDOCX(sections)
+		data, err = exportDOCX("Управленческий отчет", sections)
 	case "doc":
 		data, err = exportWord(ctx, sections)
 	}
@@ -81,6 +85,14 @@ func exportSections(q Query, view reportData) []exportSection {
 		{"Метод", "FIFO · общий склад · прибыль до налогов"},
 		{"Несопоставленные SKU", len(view.Unmapped)},
 	}}
+	totals := exportTotals(view)
+	receipts, sales, allocations := exportMovements(view)
+	sections := append([]exportSection{meta}, totals...)
+	sections = append(sections, receipts, sales, allocations)
+	return exportExceptions(view, sections)
+}
+
+func exportTotals(view reportData) []exportSection {
 	summary := exportSection{name: "Показатели", headers: []string{"Показатель", "Значение"}}
 	products := exportSection{name: "По товарам", headers: []string{"Товар", "Выручка, ₽", "FIFO, ₽", "Прибыль, ₽"}}
 	channels := exportSection{name: "По площадкам", headers: []string{"Площадка", "Выручка, ₽", "FIFO, ₽", "Прибыль, ₽"}}
@@ -90,7 +102,7 @@ func exportSections(q Query, view reportData) []exportSection {
 			summary.rows = [][]any{{"Выручка, ₽", rub(g.Revenue)}, {"Себестоимость FIFO, ₽", rub(g.Cost)},
 				{"Комиссия, ₽", rub(g.Commission)}, {"Логистика, ₽", rub(g.Logistics)}, {"Реклама, ₽", rub(g.Advertising)},
 				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising + g.Unallocated)}, {"Прибыль до налогов, ₽", rub(g.Profit)}, {"Валовая выручка, ₽", rub(g.GrossRevenue)}, {"Возвраты выручки, ₽", rub(g.ReturnedRevenue)}}
-			margin := "—"
+			margin := "-"
 			if g.Revenue != 0 {
 				margin = fmt.Sprintf("%.2f%%", 100*float64(g.Profit)/float64(g.Revenue))
 			}
@@ -109,6 +121,10 @@ func exportSections(q Query, view reportData) []exportSection {
 		stock.rows = append(stock.rows, []any{view.productTitle(s.Product), warehouseName(s.Warehouse), s.Units, rub(s.Value)})
 	}
 	summary.rows = append(summary.rows, []any{"Остаток, шт.", qty}, []any{"Стоимость остатков, ₽", rub(value)})
+	return []exportSection{summary, products, channels, stock}
+}
+
+func exportMovements(view reportData) (exportSection, exportSection, exportSection) {
 	receipts := exportSection{name: "Поступления", headers: []string{"Партия", "Дата", "Товар", "Штук", "Цена, ₽", "Сумма, ₽"}}
 	for _, r := range view.Receipts {
 		receipts.rows = append(receipts.rows, []any{r.ID, r.Date, view.productTitle(r.Product), r.Units, rub(r.UnitPrice), rub(r.Units * r.UnitPrice)})
@@ -122,7 +138,10 @@ func exportSections(q Query, view reportData) []exportSection {
 			allocations.rows = append(allocations.rows, []any{s.ID, a.ReceiptID, a.Date, name, a.Units, rub(a.UnitPrice), rub(a.Units * a.UnitPrice)})
 		}
 	}
-	sections := []exportSection{meta, summary, products, channels, stock, receipts, sales, allocations}
+	return receipts, sales, allocations
+}
+
+func exportExceptions(view reportData, sections []exportSection) []exportSection {
 	if len(view.Returns) > 0 {
 		returns := exportSection{name: "Возвраты", headers: []string{"Исходная продажа", "Дата", "Площадка", "Товар", "Штук", "Сумма возврата, ₽", "Возвращено в остатки, ₽", "Влияние на прибыль, ₽"}}
 		for _, r := range view.Returns {
@@ -170,12 +189,12 @@ func (v reportData) productTitle(id string) string {
 func exportXLSX(sections []exportSection) ([]byte, error) {
 	file := excelize.NewFile()
 	defer func() { _ = file.Close() }()
-	header, err := file.NewStyle(&excelize.Style{Font: &excelize.Font{Family: "Arial", Color: "FFFFFF", Bold: true, Size: 11},
-		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"304F70"}}})
+	header, err := file.NewStyle(&excelize.Style{Font: &excelize.Font{Family: "Courier New", Color: "E6E6E6", Bold: true, Size: 11},
+		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"111113"}}})
 	if err != nil {
 		return nil, err
 	}
-	normal, err := file.NewStyle(&excelize.Style{Font: &excelize.Font{Family: "Arial", Size: 11}})
+	normal, err := file.NewStyle(&excelize.Style{Font: &excelize.Font{Family: "Courier New", Color: "17171A", Size: 11}})
 	if err != nil {
 		return nil, err
 	}
@@ -188,33 +207,8 @@ func exportXLSX(sections []exportSection) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		headings := make([]any, len(section.headers))
-		for i, value := range section.headers {
-			headings[i] = value
-		}
-		rowData := append([][]any{headings}, section.rows...)
-		for i, row := range rowData {
-			if err := file.SetSheetRow(section.name, fmt.Sprintf("A%d", i+1), &row); err != nil {
-				return nil, err
-			}
-		}
-		last, err := excelize.ColumnNumberToName(len(headings))
-		if err != nil {
+		if err := writeReportSheet(file, section, header, normal, i < 2); err != nil {
 			return nil, err
-		}
-		if err := errors.Join(file.SetColWidth(section.name, "A", last, 18), file.SetColWidth(section.name, "A", "A", 26),
-			file.SetCellStyle(section.name, "A1", last+"1", header)); err != nil {
-			return nil, err
-		}
-		if len(rowData) > 1 {
-			if err := file.SetCellStyle(section.name, "A2", fmt.Sprintf("%s%d", last, len(rowData)), normal); err != nil {
-				return nil, err
-			}
-		}
-		if i < 2 {
-			if err := file.SetColWidth(section.name, "A", "B", 36); err != nil {
-				return nil, err
-			}
 		}
 	}
 	buf, err := file.WriteToBuffer()
@@ -222,6 +216,37 @@ func exportXLSX(sections []exportSection) ([]byte, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+func writeReportSheet(file *excelize.File, section exportSection, header, normal int, primary bool) error {
+	headings := make([]any, len(section.headers))
+	for i, value := range section.headers {
+		headings[i] = value
+	}
+	rowData := append([][]any{headings}, section.rows...)
+	for i, row := range rowData {
+		if err := file.SetSheetRow(section.name, fmt.Sprintf("A%d", i+1), &row); err != nil {
+			return err
+		}
+	}
+	last, err := excelize.ColumnNumberToName(len(headings))
+	if err != nil {
+		return err
+	}
+	if err := errors.Join(file.SetColWidth(section.name, "A", last, 18), file.SetColWidth(section.name, "A", "A", 26),
+		file.SetRowHeight(section.name, 1, 25), file.SetCellStyle(section.name, "A1", last+"1", header)); err != nil {
+		return err
+	}
+	if len(rowData) > 1 {
+		if err := file.SetCellStyle(section.name, "A2", fmt.Sprintf("%s%d", last, len(rowData)), normal); err != nil {
+			return err
+		}
+	}
+	if primary {
+		if err := file.SetColWidth(section.name, "A", "B", 36); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func rtfText(out *strings.Builder, text string) {
@@ -244,21 +269,21 @@ func rtfText(out *strings.Builder, text string) {
 
 func exportWord(ctx context.Context, sections []exportSection) ([]byte, error) {
 	var out strings.Builder
-	out.WriteString(`{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Arial;}}\paperw11907\paperh16839\margl790\margr790\f0\fs20
-\b\fs34 `)
+	out.WriteString(`{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Courier New;}}{\colortbl;\red23\green23\blue26;\red47\green111\blue208;\red246\green246\blue247;}\paperw11907\paperh16839\margl790\margr790\f0\fs20\cf1
+\pard\brdrb\brdrs\brdrw12\brdrcf2\sa180\b\fs34 `)
 	rtfText(&out, "DVK · Управленческий отчет")
 	out.WriteString(`\b0\fs20\par `)
 	for _, section := range sections {
-		out.WriteString(`\pard\sb200\sa100\b\fs24 `)
+		out.WriteString(`\pard\sb200\sa100\cf2\b\fs24 `)
 		rtfText(&out, section.name)
-		out.WriteString(`\b0\fs18\par `)
+		out.WriteString(`\b0\cf1\fs18\par `)
 		if len(section.rows) == 0 {
 			rtfText(&out, "Нет операций")
 			out.WriteString(`\par `)
 			continue
 		}
 		writeRow := func(row []any, heading bool) {
-			out.WriteString(`\trowd\trgaph60`)
+			out.WriteString(`\trowd\trgaph100`)
 			for i := range row {
 				fmt.Fprintf(&out, "\\cellx%d", (i+1)*10100/len(row))
 			}
@@ -303,39 +328,49 @@ func formatCell(value any) string {
 	return fmt.Sprint(value)
 }
 
-func exportPDF(ctx context.Context, sections []exportSection) ([]byte, error) {
-	var content bytes.Buffer
-	content.WriteString("DVK · Управленческий отчет\n")
-	for _, section := range sections {
-		fmt.Fprintf(&content, "\n%s\n", section.name)
-		if len(section.rows) == 0 {
-			content.WriteString("Нет операций\n")
-			continue
-		}
-		for _, row := range section.rows {
-			if len(row) == 2 {
-				fmt.Fprintf(&content, "%s: %s\n", formatCell(row[0]), formatCell(row[1]))
-				continue
-			}
-			for i, cell := range row {
-				fmt.Fprintf(&content, "  %s: %s\n", section.headers[i], formatCell(cell))
-			}
-			content.WriteByte('\n')
-		}
+type pdfSection struct {
+	Name    string     `json:"name"`
+	Headers []string   `json:"headers"`
+	Rows    [][]string `json:"rows"`
+}
+
+func pdfHelper() string {
+	if override := os.Getenv("DVK_MARKETS_PDF_HELPER"); override != "" {
+		return override
 	}
-	dir, err := os.MkdirTemp("", "dvk-export-")
+	exe, err := os.Executable()
 	if err != nil {
-		return nil, err
+		return "kb-extract"
 	}
-	input := filepath.Join(dir, "DVK-Markets.txt")
-	defer os.Remove(dir)
-	defer os.Remove(input)
-	if err := os.WriteFile(input, content.Bytes(), 0600); err != nil {
+	return filepath.Join(filepath.Dir(exe), "kb-extract")
+}
+
+func exportPDF(ctx context.Context, title, subtitle string, sections []exportSection) ([]byte, error) {
+	payload := struct {
+		Title    string       `json:"title"`
+		Subtitle string       `json:"subtitle"`
+		Sections []pdfSection `json:"sections"`
+	}{Title: title, Subtitle: subtitle}
+	for _, section := range sections {
+		printable := pdfSection{Name: section.name, Headers: section.headers, Rows: make([][]string, 0, len(section.rows))}
+		for _, row := range section.rows {
+			values := make([]string, 0, len(row))
+			for _, cell := range row {
+				values = append(values, formatCell(cell))
+			}
+			printable.Rows = append(printable.Rows, values)
+		}
+		payload.Sections = append(payload.Sections, printable)
+	}
+	input, err := json.Marshal(payload)
+	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	data, err := exec.CommandContext(ctx, "/usr/sbin/cupsfilter", "-m", "application/pdf", "-t", "DVK Markets", input).Output()
+	cmd := exec.CommandContext(ctx, pdfHelper(), "-", "market-pdf")
+	cmd.Stdin = bytes.NewReader(input)
+	data, err := cmd.Output()
 	if err != nil || !bytes.HasPrefix(data, []byte("%PDF-")) {
 		return nil, fmt.Errorf("%w: PDF", errConverter)
 	}

@@ -74,7 +74,7 @@ func TestDemoDoesNotMixWithManualLedger(t *testing.T) {
 }
 
 func TestReportExportFormatsAndFilter(t *testing.T) {
-	for _, program := range []string{"sqlite3", "textutil", "cupsfilter"} {
+	for _, program := range []string{"sqlite3"} {
 		if _, err := exec.LookPath(program); err != nil {
 			t.Skip("export test requires " + program)
 		}
@@ -89,6 +89,17 @@ func TestReportExportFormatsAndFilter(t *testing.T) {
 	}
 	for _, tc := range []struct{ format, magic string }{{"pdf", "%PDF"}, {"xlsx", "PK"}, {"docx", "PK"}, {"doc", "\xd0\xcf\x11\xe0"}} {
 		t.Run(tc.format, func(t *testing.T) {
+			switch tc.format {
+			case "pdf":
+				if _, err := exec.LookPath(pdfHelper()); err != nil {
+					t.Skip("requires the DVK native PDF helper")
+				}
+			case "doc":
+				if _, err := exec.LookPath("/usr/bin/textutil"); err != nil {
+					t.Skip("requires macOS textutil")
+				}
+			}
+
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/export/"+tc.format+"?from=2026-12-06&to=2026-12-06&channel=Wildberries", nil))
 			if w.Code != 200 || !bytes.HasPrefix(w.Body.Bytes(), []byte(tc.magic)) {

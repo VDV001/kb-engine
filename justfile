@@ -47,7 +47,7 @@ desktop: web
     # kbengine browser serve (desktop/browserdesk.go ищет его рядом с окном первым).
     go build -o bin/kb.app/Contents/MacOS/kbengine ./cmd/kbengine
     # Помощник распознавания: только PDFKit и Vision macOS, ставить ничего не нужно.
-    swiftc -O -o bin/kb.app/Contents/MacOS/kb-extract desktop/extract/main.swift
+    swiftc -O -o bin/kb.app/Contents/MacOS/kb-extract desktop/extract/main.swift desktop/extract/market_report_pdf.swift
     # Диктовка: только Speech и AVFoundation macOS; разрешения — в Info.plist окна.
     swiftc -O -o bin/kb.app/Contents/MacOS/kb-listen desktop/listen/main.swift
     # Touch ID и буфер со скрытой пометкой для экрана «Доступы» (#494)
