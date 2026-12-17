@@ -84,3 +84,17 @@ it('сохраняет сообщение при нарушении провер
   expect(doc.querySelector('.mm-head [role="status"]').textContent).toBe('Нарушений: 1')
   expect(doc.querySelector('.mm-problems').textContent).toContain('Превышен лимит')
 })
+
+it('после клавиатурного выбора Пульта оставляет фокус на вкладке, а не в шапке', async () => {
+  const select = await openMemory(null)
+  const doc = select('health').ownerDocument
+  const pulse = doc.querySelector('.mh-nav [data-v="pulse"]')
+  const matches = pulse.matches.bind(pulse)
+  vi.spyOn(pulse, 'matches').mockImplementation(selector => {
+    if (selector === '[data-mm-tip]:focus-visible') return true
+    return matches(selector)
+  })
+  pulse.focus()
+  pulse.click()
+  expect(doc.activeElement).toBe(doc.querySelector('.mh-nav [data-v="pulse"]'))
+})

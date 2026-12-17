@@ -345,6 +345,22 @@ delete st20.chats.c.say;
 s.asked(st20.chats.c, "текстовый вопрос", "4", Date.now());
 s.take(st20, { seq: 7, chat: "c", from: "desk" }, dk14(7, { kind: "answer", request: "4", requestSender: own20, text: "ответ на текст", heard: "не голосовой запрос" }));
 want(!st20.chats.c.say, "a text question cannot produce spoken output or resume the microphone");
+const cVoice = { title: "Чат", msgs: [], updated: 0 };
+const stVoice = { sender: st20.sender, after: 0, seen: {}, chats: { c: cVoice } };
+for (const counter of ["1", "2"]) {
+  s.asked(cVoice, "🎤", counter, Date.now(), own20);
+  cVoice.msgs.at(-1).voice = true;
+}
+const voiceReply = (seq, p) => s.take(stVoice, { seq, chat: "c", from: "desk" }, dk14(seq, p));
+voiceReply(1, { kind: "answer", request: "2", requestSender: own20, text: "текущий", heard: "два" });
+voiceReply(2, { kind: "answer", request: "1", requestSender: own20, text: "запоздалый", heard: "один" });
+want(cVoice.say?.text === "текущий", "an older reply for the same phone cannot overwrite current playback");
+s.asked(cVoice, "🎤", "3", Date.now(), own20);
+cVoice.msgs.at(-1).voice = true;
+voiceReply(3, { kind: "unconfirmed", request: "3", requestSender: own20, executor: "Компьютер" });
+voiceReply(4, { kind: "asked", text: "вопрос в окне" });
+voiceReply(5, { kind: "answer", text: "ответ в окне" });
+want(!cVoice.pending, "an unconfirmed voice request cannot keep a later desktop turn pending");
 
 // 21. Ревью #660: тихий вопрос голосом снимает «ждет» и заглушку; коды отказа
 // голоса — словами; ответ читается вслух, только пока свежий; Apple через сеть
