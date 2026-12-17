@@ -12,6 +12,9 @@ var (
 )
 
 type Record struct {
+	Version     int                        `json:"version,omitempty"`
+	AccruedOn   string                     `json:"accruedOn,omitempty"`
+	PaidOn      string                     `json:"paidOn,omitempty"`
 	ExternalKey string                     `json:"externalKey,omitempty"`
 	Input       domain.MarketMovementInput `json:"input"`
 	Source      *ExternalSKU               `json:"source,omitempty"`
@@ -28,10 +31,20 @@ type Ledger struct {
 
 func New(repo Repository) *Ledger { return &Ledger{repository: repo} }
 
+type SaleOrigin struct {
+	ExternalKey string      `json:"externalKey"`
+	SKU         ExternalSKU `json:"sku"`
+	Version     int         `json:"version"`
+	AccruedOn   string      `json:"accruedOn"`
+	PaidOn      string      `json:"paidOn"`
+}
+
 type View struct {
-	Ledger  domain.MarketLedger
-	Catalog Catalog
-	Demo    bool
+	SaleOrigins map[int64]SaleOrigin
+	Sources     Sources
+	Ledger      domain.MarketLedger
+	Catalog     Catalog
+	Demo        bool
 }
 
 func (l *Ledger) Report(from, to string) (View, error) {
@@ -45,7 +58,14 @@ func (l *Ledger) Report(from, to string) (View, error) {
 	for _, row := range state.Records {
 		isDemo = isDemo || row.ExternalKey != ""
 	}
-	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo}, err
+	origins := map[int64]SaleOrigin{}
+	for _, sale := range view.Sales {
+		row := state.Records[sale.ID-1]
+		if row.Source != nil {
+			origins[sale.ID] = SaleOrigin{ExternalKey: row.ExternalKey, SKU: *row.Source, Version: row.Version, AccruedOn: row.AccruedOn, PaidOn: row.PaidOn}
+		}
+	}
+	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo, Sources: state.Sources, SaleOrigins: origins}, err
 }
 
 func (l *Ledger) Add(in domain.MarketMovementInput) error {

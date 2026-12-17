@@ -33,7 +33,7 @@ function tableRows(id,rows,span,message) {
  }
  target.replaceChildren(...tr);
 }
-function saleDetail(s) {
+function saleDetail(s, origin) {
  const details = el("details"); details.className = "ml-sale";
  const caption = el("summary",s.date+" · "+s.channel+" · "+productName(s.product)+" · "+s.units+" шт.");
  const profit = el("span",money(s.profit)); profit.className = "amount"; caption.append(profit);
@@ -41,6 +41,8 @@ function saleDetail(s) {
  const list = el("ul"); list.className = "ml-lots";
  for (const a of s.allocations) list.append(el("li","Партия "+a.receiptId+" от "+a.date+": "+a.units+" × "+money(a.unitPrice)+" = "+money(a.units*a.unitPrice)));
  details.append(caption,summary,list);
+ if(origin) details.append(el("p","Источник "+origin.externalKey+" · "+origin.sku.account+" / "+origin.sku.sku
+  +" · начисление "+(origin.accruedOn||"—")+" · выплата "+(origin.paidOn||"—")+" · версия "+(origin.version||1)));
  return details;
 }
 async function api(path,data) {
@@ -83,9 +85,16 @@ function display(report) {
  tableRows("products",names.map(name=>[productName(name),money(products.get(name)?.revenue||0),money(products.get(name)?.profit||0), (stocks.get(name)?.units||0)+" шт. · "+money(stocks.get(name)?.value||0)]),4,"Нет товаров за выбранный период.");
  tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
  tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice)]),6,"Нет поступлений за выбранный период.");
- $("sales").replaceChildren(...(report.sales.length ? report.sales.map(saleDetail) : [el("p","Нет продаж за выбранный период.")]));
+ $("sales").replaceChildren(...(report.sales.length ? report.sales.map(s=>saleDetail(s,report.saleOrigins?.[s.id])) : [el("p","Нет продаж за выбранный период.")]));
  $("catalog").replaceChildren(...[...new Set([...productTitles.keys(),...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
+ const sources=report.sources||{};
+ const coverage=sources.status||[];
+ const changes=sources.changes||[];
+ $("source-actions").hidden=!report.demo;
+ tableRows("coverage",coverage.map(s=>[s.platform,s.account,s.from+" — "+s.to,s.received+" / "+s.expected,money(s.difference),s.complete?"Сверено":"Есть пропуск"]),6,"Отчеты площадок еще не загружены.");
+ tableRows("source-changes",changes.map(s=>[s.key,s.date,s.asOf,s.previousRevision+" → "+s.revision,money(s.previousExpenses),money(s.expenses)]),6,"Корректировок пока нет.");
  $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
+ if(coverage.some(s=>!s.complete)) $("status").append(" · Есть пропуск источника, сохранены последние сверенные данные");
 }
 function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
 async function refresh() {
@@ -187,6 +196,17 @@ $("export").onclick=async()=>{
  } catch(error) {notifyFailure("Не удалось сохранить отчет",error);}
  finally {exporting=false;syncExport();}
 };
+for(const [id,mode] of [["revision","revision"],["gap","gap"]]) {
+ const button=$(id);
+ button.onclick=async()=>{
+  $("revision").disabled=$("gap").disabled=true;
+  try {
+   await api("reconcile",{mode}); await refresh();
+   if(notify) notify(mode==="revision"?"Данные сверены":"Есть пропуск источника",mode==="revision"?"Проверьте журнал корректировок":"Суммы сохранены по последней полной загрузке",mode==="revision"?"ok":"bad");
+  }catch(error){notifyFailure("Не удалось сверить источники",error);}
+  finally{$("revision").disabled=$("gap").disabled=false;}
+ };
+}
 const catalogPanel=$("catalog-panel"), productForm=$("product-form"), bindingForm=$("binding-form");
 const bindingStatus=$("binding-status"), bindingApply=$("binding-apply");
 let listedProducts=[], pendingBinding=null;

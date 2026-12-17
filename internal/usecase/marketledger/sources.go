@@ -1,0 +1,129 @@
+package marketledger
+
+import (
+	"errors"
+	"fmt"
+	"slices"
+)
+
+var ErrSourceBatch = errors.New("некорректная партия данных источника")
+
+type SourceStatus struct {
+	Platform         string `json:"platform"`
+	Account          string `json:"account"`
+	From             string `json:"from"`
+	To               string `json:"to"`
+	AsOf             string `json:"asOf"`
+	Expected         int    `json:"expected"`
+	Received         int    `json:"received"`
+	ExpectedExpenses int64  `json:"expectedExpenses"`
+	Expenses         int64  `json:"expenses"`
+	Difference       int64  `json:"difference"`
+	Complete         bool   `json:"complete"`
+}
+
+type SourceBatch struct {
+	SourceStatus
+	Rows []Record
+}
+
+type SourceChange struct {
+	Key              string `json:"key"`
+	Platform         string `json:"platform"`
+	Account          string `json:"account"`
+	Date             string `json:"date"`
+	AsOf             string `json:"asOf"`
+	PreviousRevision int    `json:"previousRevision"`
+	Revision         int    `json:"revision"`
+	PreviousExpenses int64  `json:"previousExpenses"`
+	Expenses         int64  `json:"expenses"`
+}
+
+type Sources struct {
+	Status  []SourceStatus `json:"status"`
+	Changes []SourceChange `json:"changes"`
+}
+
+func (l *Ledger) Sources() (Sources, error) {
+	state, err := l.repository.Read()
+	return state.Sources, err
+}
+
+func (l *Ledger) ApplySources(batches []SourceBatch) error {
+	return l.repository.Update(func(state *State) (bool, error) {
+		if !slices.ContainsFunc(state.Records, func(row Record) bool { return row.ExternalKey != "" }) {
+			return false, ErrDemoMix
+		}
+		changed := false
+		for _, batch := range batches {
+			applied, err := state.applySource(batch)
+			if err != nil {
+				return false, err
+			}
+			changed = changed || applied
+		}
+		if !changed {
+			return false, nil
+		}
+		if len(state.Records) > 500 {
+			return false, ErrLimit
+		}
+		state.prepare()
+		if _, err := calculate(state, "", ""); err != nil {
+			return false, err
+		}
+		return true, nil
+	})
+}
+
+func recordExpenses(row Record) int64 {
+	return row.Input.Commission + row.Input.Logistics + row.Input.Advertising
+}
+
+func (s *State) applySource(batch SourceBatch) (bool, error) {
+	status := batch.SourceStatus
+	status.Received = len(batch.Rows)
+	seen := map[string]bool{}
+	for _, row := range batch.Rows {
+		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
+			return false, ErrSourceBatch
+		}
+		seen[row.ExternalKey] = true
+		status.Expenses += recordExpenses(row)
+	}
+	status.Difference = status.Expenses - status.ExpectedExpenses
+	status.Complete = status.Received == status.Expected && status.Difference == 0
+	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
+		return prev.Platform == status.Platform && prev.Account == status.Account
+	})
+	changed := i < 0 || s.Sources.Status[i] != status
+	if i < 0 {
+		s.Sources.Status = append(s.Sources.Status, status)
+	} else {
+		s.Sources.Status[i] = status
+	}
+	if !status.Complete {
+		return changed, nil
+	}
+	for _, row := range batch.Rows {
+		index := slices.IndexFunc(s.Records, func(prev Record) bool { return prev.ExternalKey == row.ExternalKey })
+		if index < 0 {
+			s.Records = append(s.Records, row)
+			changed = true
+			continue
+		}
+		prev := s.Records[index]
+		if prev.Source != nil && *prev.Source != *row.Source {
+			return false, fmt.Errorf("%w: изменился внешний SKU для %s", ErrSourceBatch, row.ExternalKey)
+		}
+		baseline := max(prev.Version, 1)
+		if row.Version <= baseline {
+			continue
+		}
+		s.Sources.Changes = append(s.Sources.Changes, SourceChange{Key: row.ExternalKey, Platform: status.Platform, Account: status.Account, Date: row.Input.Date, AsOf: status.AsOf,
+			PreviousRevision: baseline, Revision: row.Version, PreviousExpenses: recordExpenses(prev), Expenses: recordExpenses(row)})
+		s.Records[index] = row
+		changed = true
+	}
+	return changed, nil
+}

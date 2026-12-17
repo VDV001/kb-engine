@@ -34,8 +34,10 @@ type Query struct {
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
-	Products []usecase.Product     `json:"products"`
-	Unmapped []usecase.ExternalSKU `json:"unmapped"`
+	SaleOrigins map[int64]usecase.SaleOrigin `json:"saleOrigins"`
+	Sources     usecase.Sources              `json:"sources"`
+	Products    []usecase.Product            `json:"products"`
+	Unmapped    []usecase.ExternalSKU        `json:"unmapped"`
 	domain.MarketLedger
 	Groups   []reportGroup `json:"groups"`
 	Demo     bool          `json:"demo"`
@@ -58,7 +60,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if q.Channel != "" {
 		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
 	}
-	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped}
+	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins}
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return reportData{}, err
@@ -93,7 +95,15 @@ func (d *Desk) Handler() http.Handler {
 		if !acceptJSON(w, r) {
 			return
 		}
-		respond(w, ledger.ImportWithBindings(fakeRecords(), fakeBindings()))
+		if err := ledger.ImportWithBindings(fakeRecords(), fakeBindings()); err != nil {
+			respond(w, err)
+			return
+		}
+		sources, err := ledger.Sources()
+		if err == nil && len(sources.Status) == 0 {
+			err = ledger.ApplySources(fakeBatches("initial"))
+		}
+		respond(w, err)
 	})
 	mux.HandleFunc("POST /api/movements", func(w http.ResponseWriter, r *http.Request) {
 		if !acceptJSON(w, r) {
@@ -149,6 +159,27 @@ func (d *Desk) Handler() http.Handler {
 			return
 		}
 		writeJSON(w, 200, binding)
+	})
+	mux.HandleFunc("GET /api/sources", func(w http.ResponseWriter, r *http.Request) {
+		data, err := ledger.Sources()
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, data)
+	})
+	mux.HandleFunc("POST /api/reconcile", func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Mode string `json:"mode"`
+		}
+		if !readCatalogJSON(w, r, &in) {
+			return
+		}
+		if in.Mode != "revision" && in.Mode != "gap" {
+			respond(w, usecase.ErrSourceBatch)
+			return
+		}
+		respond(w, ledger.ApplySources(fakeBatches(in.Mode)))
 	})
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.report(r.Context(), readQuery(r))
@@ -214,7 +245,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}

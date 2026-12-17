@@ -49,6 +49,7 @@ type Catalog struct {
 }
 
 type State struct {
+	Sources Sources  `json:"sources"`
 	Version int      `json:"version"`
 	Records []Record `json:"records"`
 	Catalog Catalog  `json:"catalog"`
