@@ -66,6 +66,7 @@ async function open(browser, width, colorScheme) {
         return { product: result, campaign: result };
       },
       MarketsOzon: async id => cabinet(id),
+      CheckConnection: async () => ({ ok: true, note: 'Доступ подтвержден' }),
       MarketsOzonLast: async id => {
         if (!window.unitDelayRestore) return cabinet(id);
         return new Promise(resolve => { window.unitFinishCachedCabinet = () => resolve(cabinet(id)); });
@@ -137,10 +138,81 @@ async function open(browser, width, colorScheme) {
     if (!url.href.startsWith(site)) return route.abort();
     if (url.pathname === '/api/files/search') return route.fulfill({ json: { indexed: 0, skipped: 0, hits: [] } });
     if (url.pathname.startsWith('/api/')) return route.fulfill({ json: {} });
+    if (url.pathname.startsWith('/market-report/')) return route.fulfill({ path: resolve(root, '../../internal/adapter/marketledger/web', url.pathname.slice('/market-report/'.length)) });
     return route.fulfill({ path: join(root, url.pathname === '/' ? 'index.html' : url.pathname) });
   });
   await page.goto(site);
   return { page, errors };
+}
+
+async function verifyOzonErrors(browser, width, scheme) {
+  const { page, errors } = await open(browser, width, scheme);
+  try {
+    const message = 'Ozon не принял ключ. Проверьте подключение.';
+    await page.evaluate(message => {
+      const app = window.go.main.App;
+      const load = app.MarketsOzon;
+      app.MarketsOzon = async (...args) => {
+        if (!window.unitShopRetry) throw new Error(message);
+        await new Promise(resolve => { window.finishOzonShopRetry = resolve; });
+        return load(...args);
+      };
+      app.CheckConnection = async () => {
+        if (!window.unitConnRetry) return { ok: false, note: message };
+        await new Promise(resolve => { window.finishOzonConnRetry = resolve; });
+        return { ok: true, note: 'Доступ подтвержден' };
+      };
+    }, message);
+    await page.clock.install();
+    await page.getByRole('button', { name: 'Маркеты', exact: true }).click();
+    const shop = page.getByRole('tab', { name: 'Магазин', exact: true });
+    await shop.click();
+    const load = page.getByRole('button', { name: 'Загрузить из Ozon', exact: true });
+    const toast = page.locator('#toast');
+    const shopError = page.locator('#sh-load-error');
+    await load.click();
+    await expect(toast).toHaveClass(/show/);
+    await expect(toast).toContainText('Не удалось загрузить кабинет Ozon');
+    await expect(shopError).toContainText(message);
+    await page.clock.fastForward(12_100);
+    await expect(toast).not.toHaveClass(/show/);
+    await page.getByRole('tab', { name: 'Ниша', exact: true }).click();
+    await shop.click();
+    await expect(shopError).toBeVisible();
+    await shopError.getByRole('button', { name: 'Скрыть ошибку' }).click();
+    await expect(shopError).toBeHidden();
+    await load.click();
+    await expect(shopError).toContainText(message);
+    await page.evaluate(() => { window.unitShopRetry = true; });
+    await load.click();
+    await expect.poll(() => page.evaluate(() => !!window.finishOzonShopRetry)).toBe(true);
+    await expect(shopError).toContainText(message);
+    await page.evaluate(() => window.finishOzonShopRetry());
+    await expect(shopError).toBeHidden();
+
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    await page.getByRole('button', { name: 'Подключения', exact: true }).click();
+    const check = page.locator('[data-conn-check="test-store"]');
+    const note = page.locator('[data-conn-name="Тестовый кабинет"] .conn-check.bad');
+    await check.click();
+    await expect(toast).toHaveAttribute('data-placement', 'settings');
+    await expect(note).toContainText(message);
+    await page.clock.fastForward(12_100);
+    await expect(toast).not.toHaveClass(/show/);
+    await page.locator('[data-conn-name="Тестовый кабинет"]').getByRole('button', { name: 'Скрыть ошибку' }).click();
+    await expect(note).toBeHidden();
+    await check.click();
+    await expect(note).toContainText(message);
+    await page.evaluate(() => { window.unitConnRetry = true; });
+    await check.click();
+    await expect.poll(() => page.evaluate(() => !!window.finishOzonConnRetry)).toBe(true);
+    await expect(note).toContainText(message);
+    await page.evaluate(() => window.finishOzonConnRetry());
+    await expect(note).toBeHidden();
+    assert.deepEqual(errors, []);
+  } finally {
+    await page.close();
+  }
 }
 
 async function checkShopSplit(page, width, scheme) {
@@ -893,7 +965,7 @@ async function run(browser, width, scheme) {
 
 (async () => {
   for (const [width, scheme] of [[390, 'dark'], [1280, 'light']]) {
-    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, verifyPriceSettingsFocusAfterRefresh, run]) {
+    for (const scenario of [verifyShopSnapshotsKeepSavedCost, verifyShopInputRaces, verifyCostSaveOrder, verifyUnitCostTransfer, verifyPriceSettingsFocusAfterRefresh, run, verifyOzonErrors]) {
       const browser = await chromium.launch({ executablePath: process.env.DVK_CHROMIUM_BIN,
         args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [] });
       try {
