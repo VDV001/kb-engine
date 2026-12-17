@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -69,5 +70,33 @@ func TestDemoDoesNotMixWithManualLedger(t *testing.T) {
 	}
 	if got := post("/api/import", "{}"); got != 422 {
 		t.Fatalf("demo mixed with manual ledger: %d", got)
+	}
+}
+
+func TestReportExportFormatsAndFilter(t *testing.T) {
+	for _, program := range []string{"sqlite3", "textutil", "cupsfilter"} {
+		if _, err := exec.LookPath(program); err != nil {
+			t.Skip("export test requires " + program)
+		}
+	}
+	handler := NewHandler(filepath.Join(t.TempDir(), "export-ledger.json"))
+	req := httptest.NewRequest("POST", "/api/import", bytes.NewBufferString("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != 200 {
+		t.Fatalf("seed: %d %s", w.Code, w.Body)
+	}
+	for _, tc := range []struct{ format, magic string }{{"pdf", "%PDF"}, {"xlsx", "PK"}, {"docx", "PK"}, {"doc", "\xd0\xcf\x11\xe0"}} {
+		t.Run(tc.format, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			handler.ServeHTTP(w, httptest.NewRequest("GET", "/api/export/"+tc.format+"?from=2026-12-06&to=2026-12-06&channel=Wildberries", nil))
+			if w.Code != 200 || !bytes.HasPrefix(w.Body.Bytes(), []byte(tc.magic)) {
+				t.Fatalf("status %d or invalid signature: %.120s", w.Code, w.Body.Bytes())
+			}
+			if name := w.Header().Get("Content-Disposition"); !strings.Contains(name, "."+tc.format) {
+				t.Fatalf("wrong file name %s", name)
+			}
+		})
 	}
 }
