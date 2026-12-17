@@ -1,0 +1,131 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const filters = [$("from"), $("to"), $("channel")];
+const entry = $("entry"), dialog = $("operation");
+const form = entry.elements;
+const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
+const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
+let revision = 0;
+const money = value => price.format(value / 100);
+const productName = name => ({A:"Товар А",B:"Товар Б"})[name] || name;
+function el(tag,text) {
+ const e = document.createElement(tag);
+ if (text !== undefined) e.textContent = text;
+ return e;
+}
+function tableRows(id,rows,span,message) {
+ const target = $(id);
+ const tr = rows.map(row => {
+  const t = el("tr");
+  t.append(...row.map(value => el("td",value)));
+  return t;
+ });
+ if (!tr.length) {
+  const t = el("tr"), cell = el("td",message);
+  cell.colSpan = span;
+  cell.className = "empty";
+  t.append(cell);
+  tr.push(t);
+ }
+ target.replaceChildren(...tr);
+}
+function saleDetail(s) {
+ const details = el("details"); details.className = "sale";
+ const caption = el("summary",s.date+" · "+s.channel+" · "+productName(s.product)+" · "+s.units+" шт.");
+ const profit = el("span",money(s.profit)); profit.className = "amount"; caption.append(profit);
+ const summary = el("p","Выручка "+money(s.revenue)+" · FIFO "+money(s.cost)+" · комиссия "+money(s.commission)+" · логистика "+money(s.logistics)+" · реклама "+money(s.advertising));
+ const list = el("ul");
+ for (const a of s.allocations) list.append(el("li","Партия "+a.receiptId+" от "+a.date+": "+a.units+" × "+money(a.unitPrice)+" = "+money(a.units*a.unitPrice)));
+ details.append(caption,summary,list);
+ return details;
+}
+async function api(path,data) {
+ const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
+ const response = await fetch("api/"+path,opts);
+ const result = await response.json();
+ if (!response.ok) throw new Error(result.error || "Не удалось выполнить операцию");
+ return result;
+}
+function feedback(target,message) {
+ target.hidden = !message;
+ target.textContent = message || "";
+}
+function display(report) {
+ const total = report.groups.find(g=>g.kind==="total");
+ const expenses = g => g.commission+g.logistics+g.advertising;
+ for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
+ $("units").textContent = "Продано "+total.units+" шт.";
+ $("margin").textContent = total.revenue ? "Маржинальность "+number.format(100*total.profit/total.revenue)+"%" : "Маржинальность — без выручки";
+ $("stock-hint").textContent = report.stock.reduce((sum,row)=>sum+row.units,0)+" шт. · общий склад";
+ const products = new Map(report.groups.filter(g=>g.kind==="product").map(g=>[g.name,g]));
+ const stocks = new Map(report.stock.map(s=>[s.product,s]));
+ const names = [...new Set([...products.keys(),...stocks.keys()])].sort();
+ tableRows("products",names.map(name=>[productName(name),money(products.get(name)?.revenue||0),money(products.get(name)?.profit||0), (stocks.get(name)?.units||0)+" шт. · "+money(stocks.get(name)?.value||0)]),4,"Нет товаров за выбранный период.");
+ tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
+ tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice)]),6,"Нет поступлений за выбранный период.");
+ $("sales").replaceChildren(...(report.sales.length ? report.sales.map(saleDetail) : [el("p","Нет продаж за выбранный период.")]));
+ $("catalog").replaceChildren(...[...new Set(["A","B",...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
+ $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
+}
+async function refresh() {
+ const request = ++revision;
+ const query = new URLSearchParams({from:$("from").value,to:$("to").value,channel:$("channel").value});
+ try {
+  const report = await api("report?"+query);
+  if (revision===request) { feedback($("error"),""); display(report); }
+ } catch(error) {
+  if (revision===request) feedback($("error"),error.message+" Последний рассчитанный отчёт оставлен на экране.");
+ }
+}
+for (const control of filters) control.addEventListener("change",refresh);
+$("clear").onclick=()=>{for(const control of filters) control.value=""; void refresh();};
+$("demo").onclick=async()=>{
+ $("demo").disabled=true;
+ try { await api("import",{}); filters.forEach(control=>control.value=""); await refresh(); }
+ catch(error) {feedback($("error"),error.message);}
+ finally {$("demo").disabled=false;}
+};
+function toggleSale() {
+ const active=form.kind.value==="sale";
+ for(const label of document.querySelectorAll(".sale-only")) label.hidden=!active;
+}
+form.kind.onchange=toggleSale;
+$("cancel").onclick=()=>dialog.close();
+$("new").onclick=()=>{
+ entry.reset();
+ form.date.value=$("to").value || "2026-12-07";
+ feedback($("entry-error"),"");
+ toggleSale();
+ dialog.showModal();
+};
+function parseMoney(input) {
+ const raw=input.trim().replace(",",".");
+ const m=/^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(raw);
+ if(!m) throw new Error("Введите сумму цифрами, максимум с двумя знаками после запятой");
+ return 100*Number(m[1])+Number((m[2]||"").padEnd(2,"0"));
+}
+entry.onsubmit=async event=>{
+ event.preventDefault();
+ const submit=entry.querySelector('[type="submit"]');
+ if(submit.disabled)return;
+ submit.disabled=true;
+ try{
+  const isSale=form.kind.value==="sale";
+  const raw=form.product.value.trim();
+  const product=({"А":"A","Б":"B","а":"A","б":"B",a:"A",b:"B"})[raw] || raw;
+  await api("movements",{
+   kind:form.kind.value,date:form.date.value,product,units:Number(form.units.value),unitPrice:parseMoney(form.price.value),
+   channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
+   logistics:isSale?parseMoney(form.logistics.value):0,advertising:isSale?parseMoney(form.advertising.value):0
+  });
+  if (($("from").value && form.date.value<$("from").value)||($("to").value && form.date.value>$("to").value)) {
+   $("from").value=""; $("to").value="";
+  }
+  if (isSale && $("channel").value && $("channel").value!==form.channel.value) $("channel").value="";
+  dialog.close();
+  await refresh();
+  $("status").append(" · Операция записана");
+ }catch(error){feedback($("entry-error"),error.message);}
+ finally{submit.disabled=false;}
+};
+void refresh();

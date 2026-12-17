@@ -38,7 +38,7 @@ func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error
 		return nil, ErrMarketMovement
 	}
 	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising} {
-		if amount < 0 || amount > 100_000_000_000 {
+		if amount < 0 || amount > 1_000_000_000 {
 			return nil, ErrMarketMovement
 		}
 	}

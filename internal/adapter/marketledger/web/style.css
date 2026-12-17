@@ -1,0 +1,54 @@
+:root{color-scheme:dark;--bg:#0b1417;--panel:#122126;--border:#294047;--text:#eef6f3;--muted:#acc1c0;--accent:#8df1c4;--dark:#132921;--danger:#ffafa5;font:16px system-ui,sans-serif}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;color:var(--text);background:var(--bg)}
+main{width:min(1320px,100%);margin:auto;padding:30px clamp(16px,4vw,54px) 55px}
+[hidden]{display:none!important}
+.mast{display:flex;gap:20px;justify-content:space-between;align-items:end;margin-bottom:26px}
+.brand{font-size:.82rem;font-weight:800;letter-spacing:.13em;color:var(--accent);margin:0 0 14px}
+.brand span{letter-spacing:.025em;color:var(--muted);margin-left:8px}
+h1{font-size:clamp(1.9rem,5vw,3.25rem);font-weight:670;letter-spacing:-.045em;line-height:1.02;margin:0}
+.lead,.hint,details p{color:var(--muted);line-height:1.5}
+.lead{margin:9px 0 0}
+.toolbar{border:1px solid var(--border);padding:13px;display:flex;flex-wrap:wrap;align-items:end;gap:12px;background:#101e22;border-radius:12px}
+#new{margin-left:auto}
+label{display:grid;gap:6px;font-size:.78rem;color:var(--muted)}
+input,select,button{font:inherit;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:9px 11px;min-height:40px;background:var(--bg)}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button{font-size:.87rem;font-weight:650;cursor:pointer}
+button:hover{filter:brightness(1.14)}
+button:disabled{cursor:wait;opacity:.58}
+.primary{background:var(--accent);color:#102a22;border-color:var(--accent)}
+.secondary{background:#17292e}
+#status{margin:12px 0;color:var(--muted);font-size:.82rem;min-height:17px}
+#error,#entry-error{color:var(--danger);background:#3b2728;border-radius:8px;padding:9px}
+.metrics{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:0 0 14px}
+article,.panel{border-radius:12px;background:var(--panel);border:1px solid var(--border)}
+article{padding:14px 12px 11px;min-width:0}
+article h2{font-size:.78rem;font-weight:600;margin:0 0 8px;color:var(--muted)}
+article strong{font-size:clamp(1.16rem,2.25vw,2rem);font-variant-numeric:tabular-nums;letter-spacing:-.04em;overflow-wrap:anywhere}
+article p{min-height:16px;color:var(--muted);font-size:.73rem;margin:5px 0 0}
+.profit{border-color:#527c67;background:var(--dark)}
+.profit strong{color:var(--accent)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.panel{padding:14px;margin-bottom:12px;min-width:0}
+.panel h2,dialog h2{font-size:1.03rem;margin:0 0 10px}
+.hint{font-size:.83rem;margin:0 0 9px}
+.table-scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.82rem;font-variant-numeric:tabular-nums}
+th,td{padding:9px 7px;text-align:left;border-bottom:1px solid var(--border)}
+th{font-size:.7rem;white-space:nowrap;color:var(--muted);font-weight:600}
+td{white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.empty{margin:8px 0;color:var(--muted);font-size:.85rem}
+.sale{margin:6px 0;border:1px solid var(--border);border-radius:8px;padding:9px 10px}
+summary{font-weight:650;cursor:pointer;font-size:.87rem}
+.sale p{margin:9px 0 5px;font-size:.79rem}
+.sale table{margin-top:7px}
+.sale .amount{margin-left:6px;color:var(--accent)}
+dialog{width:min(550px,calc(100% - 28px));max-height:90vh;overflow:auto;color:var(--text);background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:18px}
+dialog::backdrop{background:#0009}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.form-grid input,.form-grid select{min-width:0;width:100%}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+@media(max-width:880px){.metrics{grid-template-columns:repeat(3,minmax(0,1fr))}.two{grid-template-columns:1fr}}
+@media(max-width:540px){main{padding-top:20px}.mast{align-items:start;flex-direction:column;gap:12px;margin-bottom:14px}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.metrics article:last-child{grid-column:1/-1} .toolbar label{flex:1 1 125px}.toolbar button{flex:1 1 120px}#new{margin-left:0}.panel{padding:11px} }
