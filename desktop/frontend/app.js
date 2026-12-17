@@ -1884,11 +1884,12 @@ async function renderConnections(fresh) {
   const pill = (t, cls) => `<span class="mk-cn-st ${cls}">${esc(t)}</span>`;
   const card = (r) => {
     const server = r.kind === "kbserver";
+    const ck = server ? null : connChecks[r.id];
     const on = !server && r.ok && (!r.own || r.enabled);
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
       : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
     const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : r.kind === "yandex-market" ? "сводка заказов и остатки по SKU" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
-    const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${mkTip("Проверить", "живой запрос туда, куда ходит подключение: принят ли ключ или вход, отвечает ли сервер")}>Проверить</button>`;
+    const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${ck?.busy ? " disabled" : ""}${mkTip("Проверить", "живой запрос туда, куда ходит подключение: принят ли ключ или вход, отвечает ли сервер")}>Проверить</button>`;
     const go = r.kind === "yandex-market" && shop && r.enabled
       ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
@@ -1897,12 +1898,12 @@ async function renderConnections(fresh) {
     const acts = r.own
       ? `${chk}${share}${go}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
-    const ck = server ? null : connChecks[r.id];
     const status = server
       ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
       : `<span class="mk-cn-st ${r.ok ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(r.ok ? "подключен" : r.status)}</span>`;
     const access = server ? `<p class="d">Авторизация · ${esc(r.status)}</p>` : "";
-    const ckLine = ck ? `<p class="mk-cn-last conn-check${ck.busy ? "" : ck.ok ? " ok" : " bad"}" role="status">${ck.busy ? "проверяю…" : (ck.ok ? "✓ " : "✕ ") + esc(ck.note)}</p>` : "";
+    const ckLine = (ck?.busy ? '<p class="mk-cn-last" role="status">Проверяю…</p>' : "") +
+      (ck?.note ? `<p class="mk-cn-last conn-check ${ck.ok ? "ok" : "bad"}" role="status">${ck.ok ? "✓ " : "✕ "}${esc(ck.note)}</p>${ck.ok ? "" : `<button class="lnk" type="button" data-conn-dismiss-check="${esc(r.id)}">Скрыть ошибку</button>`}` : "");
     const l = last[r.id];
     const ex = r.kind !== "ozon" || !l ? "" : `<p class="mk-cn-last">${l.loadedAt ? `Последний обмен: ${esc(l.loadedAt)} · ${fmt(l.products)} ${plural(l.products, "товар", "товара", "товаров")}${l.windowFrom ? " с " + esc(l.windowFrom.split("-").reverse().join(".")) : ""}` : "Еще не загружался: «Маркеты» → «Магазин» → «Загрузить из Ozon»"}</p>`;
     const confirm = connConfirm === r.id ? `<p class="conn-confirm">Удалить «${esc(r.name)}»? ${CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google}
@@ -2176,6 +2177,12 @@ $("#conn-list").addEventListener("click", async (e) => {
     try { await native().MailRevokePhone(id, rv.dataset.device); toast("Телефон отвязан", ` · «${was?.name || rv.dataset.device}»`, null, "info"); } catch (err) { if (connPhones[id]) connPhones[id].err = errText(err); }
     return loadPhones(id);
   }
+  const dismissCheck = e.target.closest("[data-conn-dismiss-check]");
+  if (dismissCheck) {
+    const last = connChecks[dismissCheck.dataset.connDismissCheck];
+    if (last) last.note = "";
+    return renderConnections();
+  }
   const ck = e.target.closest("[data-conn-check]");
   if (ck) {
     const id = ck.dataset.connCheck;
@@ -2185,14 +2192,16 @@ $("#conn-list").addEventListener("click", async (e) => {
       try { await loadServerStates(true); } finally { ck.disabled = false; }
       return;
     }
-    const pending = { busy: true };
+    if (connChecks[id]?.busy) return;
+    const previous = connChecks[id];
+    const pending = { busy: true, note: previous?.ok === false ? previous.note : "" };
     connChecks[id] = pending;
     renderConnections();
     let r;
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
     if (connChecks[id] !== pending) return;
     connChecks[id] = r;
-    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
+    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad", "settings");
     return renderConnections();
   }
   try {
@@ -8996,6 +9005,11 @@ function shVal(k, p) {
 const shHint = (k) => { const c = SH_COLS.find((x) => x[0] === k); const oz = c && sh.v && sh.v.hints[c[3]]; return (c ? c[2] : "") + (oz ? " · Ozon: " + oz : ""); };
 // Источник помнится строкой: путь к отчету или «ozon:<id подключения>».
 function shSave() { try { localStorage.setItem(SH_KEY, (shOzon() ? "ozon:" : "") + sh.v.path); } catch { /* окно просто не вспомнит отчет */ } }
+function shOzonLoadError(message = "") {
+  $("#sh-load-error-message").textContent = message;
+  $("#sh-load-error").hidden = !message;
+}
+$("#sh-dismiss-load-error").addEventListener("click", () => shOzonLoadError());
 async function shRead(src) {
   if (sh.loading) return; // вторая загрузка поверх первой перетерла бы выбор (ревью #590)
   sh.loading = true;
@@ -9012,11 +9026,19 @@ async function shRead(src) {
   try {
     sh.v = oz ? await native().MarketsOzon(src.slice(5), load) : await native().MarketsShop(src);
     loaded = true;
+    if (oz) shOzonLoadError();
     Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
     shSave();
     if (oz && [...$("#sh-cab").options].some((o) => o.value === sh.v.path)) $("#sh-cab").value = sh.v.path;
     done = `${oz ? "Загружено из Ozon" : "Отчет прочитан"}: товаров ${fmt(sh.v.products.length)}`;
-  } catch (e) { mkErr((oz ? "Не загрузил кабинет: " : "Не прочитал отчет: ") + errText(e)); }
+  } catch (e) {
+    const message = errText(e);
+    if (oz) {
+      const title = "Не удалось загрузить кабинет Ozon";
+      shOzonLoadError(title + ". " + message);
+      toast(title, " · " + message, null, "bad");
+    } else mkErr("Не прочитал отчет: " + message);
+  }
   finally {
     shFinishTrackedCosts(costSnapshot, loaded);
     sh.loading = false;
