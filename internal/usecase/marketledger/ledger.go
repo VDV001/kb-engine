@@ -40,6 +40,8 @@ type SaleOrigin struct {
 }
 
 type View struct {
+	Editable    map[int64]bool
+	Corrections []Correction
 	SaleOrigins map[int64]SaleOrigin
 	Sources     Sources
 	Ledger      domain.MarketLedger
@@ -55,8 +57,12 @@ func (l *Ledger) Report(from, to string) (View, error) {
 	state.prepare()
 	view, err := calculate(&state, from, to)
 	isDemo := false
-	for _, row := range state.Records {
+	editable := map[int64]bool{}
+	for i, row := range state.Records {
 		isDemo = isDemo || row.ExternalKey != ""
+		if manualMovement(row) {
+			editable[int64(i)+1] = true
+		}
 	}
 	origins := map[int64]SaleOrigin{}
 	for _, sale := range view.Sales {
@@ -65,7 +71,7 @@ func (l *Ledger) Report(from, to string) (View, error) {
 			origins[sale.ID] = SaleOrigin{ExternalKey: row.ExternalKey, SKU: *row.Source, Version: row.Version, AccruedOn: row.AccruedOn, PaidOn: row.PaidOn}
 		}
 	}
-	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo, Sources: state.Sources, SaleOrigins: origins}, err
+	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo, Sources: state.Sources, SaleOrigins: origins, Editable: editable, Corrections: state.Corrections}, err
 }
 
 func (l *Ledger) Add(in domain.MarketMovementInput) error {

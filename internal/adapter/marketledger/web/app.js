@@ -7,7 +7,7 @@ if (!(entry instanceof HTMLFormElement) || !(dialog instanceof HTMLDialogElement
 const form = entry.elements;
 const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
-let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false;
+let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false, editing = null;
 const money = value => price.format(value / 100);
 const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
 let productTitles = new Map(demoNames);
@@ -22,7 +22,10 @@ function tableRows(id,rows,span,message) {
  const target = $(id);
  const tr = rows.map(row => {
   const t = el("tr");
-  t.append(...row.map(value => el("td",value)));
+  t.append(...row.map(value => {
+   if(value instanceof Node){const cell=el("td");cell.append(value);return cell;}
+   return el("td",value);
+  }));
   return t;
  });
  if (!tr.length) {
@@ -34,7 +37,7 @@ function tableRows(id,rows,span,message) {
  }
  target.replaceChildren(...tr);
 }
-function saleDetail(s, origin) {
+function saleDetail(s, origin, editable) {
  const details = el("details"); details.className = "ml-sale";
  const caption = el("summary",s.date+" · "+s.channel+" · "+productName(s.product)+" · "+s.units+" шт.");
  const profit = el("span",money(s.profit)); profit.className = "amount"; caption.append(profit);
@@ -44,6 +47,7 @@ function saleDetail(s, origin) {
  details.append(caption,summary,list);
  if(origin) details.append(el("p","Источник "+origin.externalKey+" · "+origin.sku.account+" / "+origin.sku.sku
   +" · начисление "+(origin.accruedOn||"—")+" · выплата "+(origin.paidOn||"—")+" · версия "+(origin.version||1)));
+ if(editable) details.append(editButton(s.id));
  return details;
 }
 function returnDetail(r) {
@@ -79,6 +83,14 @@ function feedback(target,message) {
  target.hidden = !message;
  target.textContent = message || "";
 }
+function editButton(id) {
+ const button=el("button","Исправить");button.type="button";button.className="btn";
+ button.onclick=()=>void openEdit(id);
+ return button;
+}
+function describeInput(input) {
+ return input.date+" · "+productName(input.product)+" · "+input.units+" шт. × "+money(input.unitPrice);
+}
 function display(report) {
  demoMode = report.demo;
  productTitles = new Map([...demoNames,...(report.products||[]).map(row=>[row.id,row.name])]);
@@ -99,14 +111,15 @@ function display(report) {
  tableRows("products",names.map(name=>[productName(name),money(products.get(name)?.revenue||0),money(products.get(name)?.profit||0), (stocks.get(name)?.units||0)+" шт. · "+money(stocks.get(name)?.value||0)]),4,"Нет товаров за выбранный период.");
  tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
  tableRows("warehouses",report.stock.map(row=>[warehouseName(row.warehouse),productName(row.product),row.units,money(row.value)]),4,"Нет остатков.");
- tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice)]),6,"Нет поступлений за выбранный период.");
+ tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice),report.editable?.[r.id]?editButton(r.id):""]),7,"Нет поступлений за выбранный период.");
  const journal=[
-  ...report.sales.map(s=>({date:s.date,id:s.id,node:saleDetail(s,report.saleOrigins?.[s.id])})),
+  ...report.sales.map(s=>({date:s.date,id:s.id,node:saleDetail(s,report.saleOrigins?.[s.id],report.editable?.[s.id])})),
   ...(report.returns||[]).map(r=>({date:r.date,id:r.id,node:returnDetail(r)}))
  ].sort((a,b)=>a.date.localeCompare(b.date)||a.id-b.id);
  $("sales").replaceChildren(...(journal.length ? journal.map(row=>row.node) : [el("p","Нет продаж и возвратов за выбранный период.")]));
  $("warehouse-list").replaceChildren(...[...new Set(report.stock.map(row=>row.warehouse).filter(s=>s&&s!=="shared"))].map(name=>{const option=el("option",name);option.value=name;return option;}));
  $("catalog").replaceChildren(...[...new Set([...productTitles.keys(),...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
+ tableRows("manual-corrections",(report.corrections||[]).map(a=>[a.id,a.revision,a.reason,describeInput(a.previous),describeInput(a.current)]),5,"Исправлений пока нет.");
  const sources=report.sources||{};
  const coverage=sources.status||[];
  const changes=sources.changes||[];
@@ -169,13 +182,31 @@ form.saleId.onchange=toggleKind;
 $("cancel").onclick=()=>{ if (!saving) dialog.close(); };
 dialog.addEventListener("cancel",event=>{ if (saving) event.preventDefault(); });
 dialog.addEventListener("close",()=>$("new").focus());
+function setEditContext(current) {
+ editing=current;
+ $("operation-title").textContent=current?"Исправить операцию №"+current.id:"Новая операция";
+ form.kind.disabled=!!current;
+ $("edit-reason").hidden=!current;
+ form.reason.required=!!current;
+}
 $("new").onclick=()=>{
- entry.reset();
+ entry.reset(); setEditContext(null);
  form.date.value=$("to").value || (demoMode ? "2026-12-07" : new Date().toLocaleDateString("sv-SE"));
  feedback($("entry-error"),"");
- toggleKind();
- dialog.showModal();
+ toggleKind(); dialog.showModal();
 };
+async function openEdit(id) {
+ try{
+  const movement=await api("movements/"+id);
+  entry.reset();setEditContext(movement);
+  const input=movement.input;
+  for(const field of ["kind","date","product","units","warehouse","channel"]) if(input[field])form[field].value=input[field];
+  form.price.value=String(input.unitPrice/100);
+  for(const field of ["commission","logistics","advertising"])form[field].value=String(input[field]/100);
+  feedback($("entry-error"),"");
+  toggleKind();dialog.showModal();
+ }catch(error){notifyFailure("Не удалось открыть операцию",error);}
+}
 function parseMoney(input) {
  const raw=input.trim().replace(",",".");
  const m=/^(\d{1,8})(?:\.(\d{1,2}))?$/.exec(raw);
@@ -204,8 +235,11 @@ entry.onsubmit=async event=>{
   const fields=Array.from(entry.querySelectorAll("input, select, button"));
   for(const field of fields) field.disabled=true;
   submit.textContent="Сохраняю…";
-  try {await api("movements",movement);}
-  finally {for(const field of fields) field.disabled=false; submit.textContent="Сохранить";}
+  try {
+   if(editing) await api("movements/"+editing.id,{input:movement,revision:editing.revision,reason:form.reason.value});
+   else await api("movements",movement);
+  }
+  finally {for(const field of fields) field.disabled=false; form.kind.disabled=!!editing; submit.textContent="Сохранить";}
   if (($("from").value && movement.date<$("from").value)||($("to").value && movement.date>$("to").value)) {
    $("from").value=""; $("to").value="";
   }

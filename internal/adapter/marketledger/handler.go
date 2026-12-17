@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net/http"
 	"slices"
+	"strconv"
 
 	"github.com/daniil/kb-engine/internal/domain"
 	usecase "github.com/daniil/kb-engine/internal/usecase/marketledger"
@@ -34,6 +35,8 @@ type Query struct {
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
+	Editable    map[int64]bool               `json:"editable"`
+	Corrections []usecase.Correction         `json:"corrections"`
 	SaleOrigins map[int64]usecase.SaleOrigin `json:"saleOrigins"`
 	Sources     usecase.Sources              `json:"sources"`
 	Products    []usecase.Product            `json:"products"`
@@ -61,7 +64,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
 		view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return r.Channel != q.Channel })
 	}
-	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins}
+	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins, Editable: display.Editable, Corrections: display.Corrections}
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return reportData{}, err
@@ -116,6 +119,39 @@ func (d *Desk) Handler() http.Handler {
 			return
 		}
 		respond(w, ledger.Add(in))
+	})
+	mux.HandleFunc("GET /api/corrections", func(w http.ResponseWriter, r *http.Request) {
+		data, err := ledger.Corrections()
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, data)
+	})
+	mux.HandleFunc("GET /api/movements/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			respond(w, domain.ErrMarketMovement)
+			return
+		}
+		movement, err := ledger.Movement(id)
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, movement)
+	})
+	mux.HandleFunc("POST /api/movements/{id}", func(w http.ResponseWriter, r *http.Request) {
+		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+		if err != nil {
+			respond(w, domain.ErrMarketMovement)
+			return
+		}
+		var in usecase.MovementEditRequest
+		if !readCatalogJSON(w, r, &in) {
+			return
+		}
+		respond(w, ledger.Correct(id, in))
 	})
 	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, r *http.Request) {
 		catalog, err := ledger.Catalog()
@@ -279,7 +315,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) || errors.Is(err, usecase.ErrSyncInProgress) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) || errors.Is(err, usecase.ErrSyncInProgress) || errors.Is(err, usecase.ErrMovementLocked) || errors.Is(err, usecase.ErrMovementChanged) || errors.Is(err, usecase.ErrCorrectionReason) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}

@@ -39,7 +39,7 @@
 <section class="ml-panel"><h2>Остатки по складам</h2><div class="mk-scroll ml-scroll">
  <table class="mk-table"><thead><tr><th>Склад</th><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead><tbody id="ml-warehouses"></tbody></table>
 </div></section>
-<section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
+<section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th><th aria-label="Действие"></th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
 <details class="ml-panel" id="ml-catalog-panel">
  <summary>Каталог и привязки SKU</summary>
  <div class="ml-catalog-body">
@@ -83,6 +83,10 @@
   <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Источник</th><th>Дата операции</th><th>Получено</th><th>Версия</th><th>Расходы до</th><th>Расходы после</th></tr></thead><tbody id="ml-source-changes"></tbody></table></div>
  </div>
 </details>
+<details class="ml-panel">
+ <summary>Исправления ручных операций</summary>
+ <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Операция</th><th>Версия</th><th>Причина</th><th>Было</th><th>Стало</th></tr></thead><tbody id="ml-manual-corrections"></tbody></table></div>
+</details>
 <details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Сопоставления карточек видны в каталоге. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи со склада операции. Фильтр площадки меняет продажи и прибыль. Остатки и поступления видны по складам. Расходы учитываются на дату продажи. Пригодный возврат идет в остатки по исходной себестоимости. Налоги и общехозяйственные расходы не включены.</p></details>
 <dialog data-esc-own class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
  <form id="ml-entry">
@@ -100,6 +104,7 @@
    <label class="sale-only" hidden>Комиссия за всю продажу, ₽<input name="commission" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Логистика за всю продажу, ₽<input name="logistics" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Реклама за всю продажу, ₽<input name="advertising" inputmode="decimal" value="0"></label>
+   <label id="ml-edit-reason" hidden>Причина исправления<input name="reason" maxlength="120"></label>
   </div>
   <p id="ml-entry-error" role="alert" hidden></p>
   <div class="ml-actions"><button type="button" id="ml-cancel" class="btn">Отмена</button><button class="btn mk-main" type="submit">Сохранить</button></div>

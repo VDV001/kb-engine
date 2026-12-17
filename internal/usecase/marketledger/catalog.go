@@ -49,6 +49,7 @@ type Catalog struct {
 }
 
 type State struct {
+	Corrections []Correction       `json:"corrections,omitempty"`
 	Checkpoints []SourceCheckpoint `json:"checkpoints,omitempty"`
 	Sources     Sources            `json:"sources"`
 	Version     int                `json:"version"`
