@@ -234,7 +234,8 @@ type marketReturnSource struct {
 	remaining []MarketAllocation
 }
 
-// CalculateMarketLedger replays movements by date and internal ID through to.
+// CalculateMarketLedger replays movements through to, using receipts before
+// sales and returns on the same business day and internal ID within each group.
 // The lower bound filters report rows, while stock reflects all replayed movements.
 func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketLedger, error) {
 	if !validMarketPeriod(from, to) {
@@ -245,7 +246,7 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 	}
 	ordered := slices.Clone(movements)
 	slices.SortFunc(ordered, func(a, b MarketMovement) int {
-		return cmp.Or(cmp.Compare(a.in.Date, b.in.Date), cmp.Compare(a.id, b.id))
+		return cmp.Or(cmp.Compare(a.in.Date, b.in.Date), cmp.Compare(a.replayOrder(), b.replayOrder()), cmp.Compare(a.id, b.id))
 	})
 	replay := marketReplay{
 		view:    MarketLedger{Charges: []MarketCharge{}, Receipts: []MarketReceipt{}, Sales: []MarketSale{}, Returns: []MarketReturn{}, Stock: []MarketStock{}},
@@ -267,6 +268,13 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 	}
 	replay.collectStock()
 	return replay.view, nil
+}
+
+func (m MarketMovement) replayOrder() int {
+	if m.in.Kind == "receipt" {
+		return 0
+	}
+	return 1
 }
 
 func checkMarketReportLimit(movements []MarketMovement, to string) error {

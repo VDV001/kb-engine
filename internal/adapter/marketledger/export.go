@@ -81,6 +81,15 @@ func exportProfit(cents, unknownUnits int64) any {
 	return rub(cents)
 }
 
+func exportGroupProfit(g reportGroup, sourceGaps []string) any {
+	for _, account := range sourceGaps {
+		if g.Kind != "channel" || strings.HasPrefix(account, g.Name+"/") {
+			return "Расчет неполный"
+		}
+	}
+	return exportProfit(g.Profit, g.UnknownCostUnits)
+}
+
 func exportSections(q Query, view reportData) []exportSection {
 	source := "Локальный журнал"
 	if view.Demo {
@@ -111,10 +120,7 @@ func exportTotals(view reportData) []exportSection {
 			if g.UnknownCostUnits > 0 {
 				costLabel = "Известная часть FIFO, ₽"
 			}
-			profit := exportProfit(g.Profit, g.UnknownCostUnits)
-			if len(view.SourceGaps) != 0 {
-				profit = "Расчет неполный"
-			}
+			profit := exportGroupProfit(g, view.SourceGaps)
 			summary.rows = [][]any{{"Выручка, ₽", rub(g.Revenue)}, {costLabel, rub(g.Cost)},
 				{"Комиссия, ₽", rub(g.Commission)}, {"Логистика, ₽", rub(g.Logistics)}, {"Реклама, ₽", rub(g.Advertising)},
 				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising + g.Unallocated)}, {"Прибыль до налогов, ₽", profit}, {"Валовая выручка, ₽", rub(g.GrossRevenue)}, {"Возвраты выручки, ₽", rub(g.ReturnedRevenue)}}
@@ -131,9 +137,9 @@ func exportTotals(view reportData) []exportSection {
 			}
 			summary.rows = append(summary.rows, []any{"Маржинальность", margin})
 		case "product":
-			products.rows = append(products.rows, []any{view.productTitle(g.Name), rub(g.Revenue), rub(g.Cost), exportProfit(g.Profit, g.UnknownCostUnits), g.UnknownCostUnits})
+			products.rows = append(products.rows, []any{view.productTitle(g.Name), rub(g.Revenue), rub(g.Cost), exportGroupProfit(g, view.SourceGaps), g.UnknownCostUnits})
 		case "channel":
-			channels.rows = append(channels.rows, []any{g.Name, rub(g.Revenue), rub(g.Cost), exportProfit(g.Profit, g.UnknownCostUnits), g.UnknownCostUnits})
+			channels.rows = append(channels.rows, []any{g.Name, rub(g.Revenue), rub(g.Cost), exportGroupProfit(g, view.SourceGaps), g.UnknownCostUnits})
 		}
 	}
 	stock := exportSection{name: "Остатки", headers: []string{"Товар", "Склад", "Количество, шт.", "Известная стоимость, ₽", "Без стоимости, шт."}}

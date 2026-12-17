@@ -37,8 +37,9 @@ function tableRows(id,rows,span,message) {
  }
  target.replaceChildren(...tr);
 }
-function profitText(row) {
- return row?.unknownCostUnits ? "Расчет неполный" : money(row?.profit || 0);
+function profitText(row, sourceGaps=[]) {
+ const sourceIncomplete=sourceGaps.some(account=>row?.kind!=="channel"||account.startsWith(row.name+"/"));
+ return row?.unknownCostUnits || sourceIncomplete ? "Расчет неполный" : money(row?.profit || 0);
 }
 function knownCostText(value, unknownUnits) {
  return unknownUnits ? money(value)+" по известным партиям" : money(value);
@@ -120,7 +121,7 @@ function display(report) {
  $("cost-hint").textContent=total.unknownCostUnits ? "Известная часть FIFO. Нет стоимости для "+total.unknownCostUnits+" шт. в операциях." : "Списано из закупочных партий";
  $("expenses").textContent=money(expenses(total));
  const sourceGaps=report.sourceGaps||[];
- $("profit").textContent=sourceGaps.length ? "Расчет неполный" : profitText(total);
+ $("profit").textContent=profitText(total,sourceGaps);
  $("stock").textContent=money(report.stock.reduce((sum,row)=>sum+row.value,0));
  $("expense-detail").textContent = "Комиссия "+money(total.commission)+" · логистика "+money(total.logistics)+" · реклама "+money(total.advertising)+(total.unallocated?" · без товара "+money(total.unallocated):"");
  $("units").textContent = "Продано "+total.soldUnits+" шт."+(total.returnedUnits?" · возвраты "+total.returnedUnits+" шт. на "+money(total.returnedRevenue):"");
@@ -133,8 +134,8 @@ function display(report) {
   stocks.set(row.product,{units:v.units+row.units,value:v.value+row.value,unknownCostUnits:v.unknownCostUnits+(row.unknownCostUnits||0)});
  }
  const names = [...new Set([...products.keys(),...stocks.keys()])].sort();
- tableRows("products",names.map(name=>{const s=stocks.get(name);return [productName(name),money(products.get(name)?.revenue||0),profitText(products.get(name)),(s?.units||0)+" шт. · "+knownCostText(s?.value||0,s?.unknownCostUnits)];}),4,"Нет товаров за выбранный период.");
- tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),profitText(g)]),4,"Нет продаж за выбранный период.");
+ tableRows("products",names.map(name=>{const s=stocks.get(name);return [productName(name),money(products.get(name)?.revenue||0),profitText(products.get(name),sourceGaps),(s?.units||0)+" шт. · "+knownCostText(s?.value||0,s?.unknownCostUnits)];}),4,"Нет товаров за выбранный период.");
+ tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),profitText(g,sourceGaps)]),4,"Нет продаж за выбранный период.");
 
  const unallocated=report.charges||[];
  $("unallocated-panel").hidden=!unallocated.length;
