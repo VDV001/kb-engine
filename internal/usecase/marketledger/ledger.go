@@ -14,11 +14,12 @@ var (
 type Record struct {
 	ExternalKey string                     `json:"externalKey,omitempty"`
 	Input       domain.MarketMovementInput `json:"input"`
+	Source      *ExternalSKU               `json:"source,omitempty"`
 }
 
 type Repository interface {
-	Read() ([]Record, error)
-	Update(func([]Record) ([]Record, bool, error)) error
+	Read() (State, error)
+	Update(func(*State) (bool, error)) error
 }
 
 type Ledger struct {
@@ -27,66 +28,101 @@ type Ledger struct {
 
 func New(repo Repository) *Ledger { return &Ledger{repository: repo} }
 
-func (l *Ledger) Report(from, to string) (domain.MarketLedger, bool, error) {
-	rows, err := l.repository.Read()
+type View struct {
+	Ledger  domain.MarketLedger
+	Catalog Catalog
+	Demo    bool
+}
+
+func (l *Ledger) Report(from, to string) (View, error) {
+	state, err := l.repository.Read()
 	if err != nil {
-		return domain.MarketLedger{}, false, err
+		return View{}, err
 	}
-	view, err := calculate(rows, from, to)
+	state.prepare()
+	view, err := calculate(&state, from, to)
 	isDemo := false
-	for _, row := range rows {
+	for _, row := range state.Records {
 		isDemo = isDemo || row.ExternalKey != ""
 	}
-	return view, isDemo, err
+	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo}, err
 }
 
 func (l *Ledger) Add(in domain.MarketMovementInput) error {
-	return l.append([]Record{{Input: in}}, false)
+	return l.append([]Record{{Input: in}}, nil, false)
 }
 
 // In production, already known external operations can be corrected. The fake
 // feed is immutable and confirms idempotent re-import of identical fixtures.
-func (l *Ledger) Import(rows []Record) error { return l.append(rows, true) }
+func (l *Ledger) ImportWithBindings(rows []Record, bindings []Binding) error {
+	return l.append(rows, bindings, true)
+}
 
-func (l *Ledger) append(in []Record, demo bool) error {
-	return l.repository.Update(func(rows []Record) ([]Record, bool, error) {
+func (l *Ledger) append(in []Record, initial []Binding, demo bool) error {
+	return l.repository.Update(func(state *State) (bool, error) {
 		existing := map[string]bool{}
 		hasDemo := false
-		for _, row := range rows {
+		for _, row := range state.Records {
 			existing[row.ExternalKey] = true
 			hasDemo = hasDemo || row.ExternalKey != ""
 		}
-		if demo && len(rows) > 0 && !hasDemo {
-			return nil, false, ErrDemoMix
+		if demo && len(state.Records) > 0 && !hasDemo {
+			return false, ErrDemoMix
 		}
 		changed := false
 		for _, row := range in {
 			if row.ExternalKey != "" && existing[row.ExternalKey] {
 				continue
 			}
-			rows = append(rows, row)
+			state.Records = append(state.Records, row)
 			existing[row.ExternalKey] = true
 			changed = true
 		}
+		for _, newBinding := range initial {
+			already := false
+			for _, binding := range state.Catalog.Bindings {
+				if binding.ExternalSKU == newBinding.ExternalSKU {
+					already = true
+					break
+				}
+			}
+			if !already {
+				state.Catalog.Bindings = append(state.Catalog.Bindings, newBinding)
+				changed = true
+			}
+		}
 		if !changed {
-			return nil, false, nil
+			return false, nil
 		}
-		// ponytail: replay at most 500 operations per local ledger. For larger
-		// datasets persist allocations and replay only affected products.
-		if len(rows) > 500 {
-			return nil, false, ErrLimit
+		// ponytail: process at most 500 operations per local ledger. For larger
+		// datasets maintain projections and replay only affected products.
+		if len(state.Records) > 500 {
+			return false, ErrLimit
 		}
-		if _, err := calculate(rows, "", ""); err != nil {
-			return nil, false, err
+		state.prepare()
+		if _, err := calculate(state, "", ""); err != nil {
+			return false, err
 		}
-		return rows, true, nil
+		return true, nil
 	})
 }
 
-func calculate(rows []Record, from, to string) (domain.MarketLedger, error) {
-	movements := make([]domain.MarketMovement, 0, len(rows))
-	for i, row := range rows {
-		m, err := domain.NewMarketMovement(int64(i)+1, row.Input)
+func calculate(state *State, from, to string) (domain.MarketLedger, error) {
+	movements := make([]domain.MarketMovement, 0, len(state.Records))
+	products := map[ExternalSKU]string{}
+	for _, b := range state.Catalog.Bindings {
+		products[b.ExternalSKU] = b.Product
+	}
+	for i, row := range state.Records {
+		input := row.Input
+		if row.Source != nil {
+			product, found := products[*row.Source]
+			if !found {
+				continue
+			}
+			input.Product = product
+		}
+		m, err := domain.NewMarketMovement(int64(i)+1, input)
 		if err != nil {
 			return domain.MarketLedger{}, err
 		}

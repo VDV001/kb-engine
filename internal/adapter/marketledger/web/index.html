@@ -37,7 +37,37 @@
  <div id="ml-sales"></div>
 </section>
 <section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
-<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Карточки OZ-A1 и WB-791 соответствуют товару А, OZ-B1 — товару Б. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
+<details class="ml-panel" id="ml-catalog-panel">
+ <summary>Каталог и привязки SKU</summary>
+ <div class="ml-catalog-body">
+  <div class="ml-catalog-forms">
+   <form id="ml-product-form">
+    <h3>Внутренний товар</h3>
+    <label>Товар<select name="id"><option value="">Новый товар</option></select></label>
+    <label>Название<input name="name" required maxlength="60"></label>
+    <label>Артикул<input name="article" required maxlength="40"></label>
+    <button class="btn" type="submit">Сохранить товар</button>
+   </form>
+   <form id="ml-binding-form">
+    <h3>Привязка внешней карточки</h3>
+    <label>Площадка<select name="platform"><option>Ozon</option><option>Wildberries</option></select></label>
+    <label>Кабинет<input name="account" required maxlength="40" placeholder="Например, demo-ozon"></label>
+    <label>Внешний SKU<input name="sku" required maxlength="40"></label>
+    <label>Внутренний товар<select name="product" required></select></label>
+    <div class="ml-actions">
+     <button class="btn" type="submit">Посмотреть изменения</button>
+     <button class="btn mk-main" id="ml-binding-apply" type="button" disabled>Подтвердить</button>
+    </div>
+    <p id="ml-binding-status" class="ml-hint" role="status"></p>
+   </form>
+  </div>
+  <h3>Привязанные карточки</h3>
+  <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Кабинет</th><th>Внешний SKU</th><th>Товар</th></tr></thead><tbody id="ml-bindings"></tbody></table></div>
+  <div id="ml-unmapped" role="status"></div>
+  <p id="ml-binding-history" class="ml-hint"></p>
+ </div>
+</details>
+<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Сопоставления карточек видны в каталоге. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
 <dialog data-esc-own class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
  <form id="ml-entry">
   <h2 id="ml-operation-title">Новая операция</h2>

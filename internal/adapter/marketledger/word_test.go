@@ -11,7 +11,7 @@ import (
 
 func TestDOCXKeepsTablesAndNumbers(t *testing.T) {
 	d := NewDesk(filepath.Join(t.TempDir(), "check.json"))
-	if err := d.ledger.Import(fakeRecords()); err != nil {
+	if err := d.ledger.ImportWithBindings(fakeRecords(), fakeBindings()); err != nil {
 		t.Fatal(err)
 	}
 	result, err := d.Export(t.Context(), Query{From: "2026-12-06", To: "2026-12-06", Channel: "Wildberries"}, "docx")

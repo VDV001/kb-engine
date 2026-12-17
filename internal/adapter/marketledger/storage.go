@@ -1,6 +1,7 @@
 package marketledger
 
 import (
+	"bytes"
 	"encoding/json/v2"
 	"errors"
 	"os"
@@ -12,39 +13,60 @@ import (
 
 type fileRepository string
 
-func (f fileRepository) Read() ([]usecase.Record, error) {
+func (f fileRepository) Read() (usecase.State, error) {
 	b, err := os.ReadFile(string(f))
 	if errors.Is(err, os.ErrNotExist) {
-		return nil, nil
+		return usecase.State{}, nil
 	}
 	if err != nil {
-		return nil, err
+		return usecase.State{}, err
 	}
-	var rows []usecase.Record
-	if err := json.Unmarshal(b, &rows); err != nil {
-		return nil, err
+	var state usecase.State
+	if bytes.HasPrefix(bytes.TrimSpace(b), []byte("[")) {
+		if err := json.Unmarshal(b, &state.Records); err != nil {
+			return usecase.State{}, err
+		}
+		// Earlier preview journals stored synthetic rows without external SKU metadata.
+		known := map[string]*usecase.ExternalSKU{}
+		for _, sample := range fakeRecords() {
+			known[sample.ExternalKey] = sample.Source
+		}
+		migrated := false
+		for i, row := range state.Records {
+			if source := known[row.ExternalKey]; source != nil {
+				state.Records[i].Source = source
+				migrated = true
+			}
+		}
+		if migrated {
+			state.Catalog.Bindings = fakeBindings()
+		}
+		return state, nil
 	}
-	return rows, nil
+	if err := json.Unmarshal(b, &state); err != nil {
+		return usecase.State{}, err
+	}
+	return state, nil
 }
 
-func (f fileRepository) Update(change func([]usecase.Record) ([]usecase.Record, bool, error)) error {
+func (f fileRepository) Update(change func(*usecase.State) (bool, error)) error {
 	if err := os.MkdirAll(filepath.Dir(string(f)), 0700); err != nil {
 		return err
 	}
 	return filelock.With(string(f), func() error {
-		rows, err := f.Read()
+		state, err := f.Read()
 		if err != nil {
 			return err
 		}
-		updated, changed, err := change(rows)
+		changed, err := change(&state)
 		if err != nil || !changed {
 			return err
 		}
-		return f.write(updated)
+		return f.write(state)
 	})
 }
 
-func (f fileRepository) write(rows []usecase.Record) error {
+func (f fileRepository) write(rows usecase.State) error {
 	data, err := json.Marshal(rows)
 	if err != nil {
 		return err

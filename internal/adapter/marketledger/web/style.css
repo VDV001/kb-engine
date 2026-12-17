@@ -55,3 +55,12 @@ body.market-ledger-page { margin: 0; font: 13px ui-monospace, Menlo, monospace; 
 .market-ledger :is(input, select), .market-ledger-page .btn { font:inherit; color:var(--ml-ink); background:var(--ml-bg); border:1px solid var(--z-rule-2,#54545a); border-radius:var(--ml-radius); min-height:28px; padding:4px 7px; }
 .market-ledger-page .btn { cursor:pointer; }
 .market-ledger-page .mk-main { border-color:#86aadc; }
+
+.market-ledger .ml-catalog-body { padding-top: 12px; }
+.market-ledger .ml-catalog-forms { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.market-ledger .ml-catalog-forms form { display: grid; align-content: start; gap: 8px; border: 1px solid var(--ml-rule); padding: 10px; }
+.market-ledger .ml-catalog-forms label { display: grid; gap: 4px; color: var(--ml-muted); }
+.market-ledger .ml-catalog-forms h3,.market-ledger .ml-catalog-body h3 { font-size: 13px; margin: 4px 0; }
+.market-ledger .ml-catalog-forms button { justify-self: start; }
+.market-ledger .ml-catalog-forms .ml-actions { justify-content: start; margin-top: 2px; }
+@media(max-width:680px){.market-ledger .ml-catalog-forms{grid-template-columns:1fr}}

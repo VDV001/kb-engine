@@ -26,6 +26,14 @@ func fakeSales(platform string) []fakeSale {
 	return []fakeSale{{ID: "WB-001", SKU: "WB-791", Date: "2026-12-06", Units: 1, UnitPrice: 150000, Commission: 15000, Logistics: 5000, Advertising: 10000}}
 }
 
+func fakeBindings() []usecase.Binding {
+	return []usecase.Binding{
+		{ExternalSKU: usecase.ExternalSKU{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-A1"}, Product: "A"},
+		{ExternalSKU: usecase.ExternalSKU{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-B1"}, Product: "B"},
+		{ExternalSKU: usecase.ExternalSKU{Platform: "Wildberries", Account: "demo-wb", SKU: "WB-791"}, Product: "A"},
+	}
+}
+
 func fakeRecords() []usecase.Record {
 	rows := []usecase.Record{
 		{ExternalKey: "demo:receipt:1", Input: domain.MarketMovementInput{Kind: "receipt", Date: "2026-12-01", Product: "A", Units: 1, UnitPrice: 80000}},
@@ -35,7 +43,7 @@ func fakeRecords() []usecase.Record {
 	catalog := map[string]string{"OZ-A1": "A", "WB-791": "A", "OZ-B1": "B"}
 	for _, market := range []struct{ feed, name string }{{"ozon", "Ozon"}, {"wb", "Wildberries"}} {
 		for _, sale := range fakeSales(market.feed) {
-			rows = append(rows, usecase.Record{ExternalKey: "demo:" + sale.ID, Input: domain.MarketMovementInput{Kind: "sale", Date: sale.Date, Product: catalog[sale.SKU], Channel: market.name, Units: sale.Units, UnitPrice: sale.UnitPrice, Commission: sale.Commission, Logistics: sale.Logistics, Advertising: sale.Advertising}})
+			rows = append(rows, usecase.Record{ExternalKey: "demo:" + sale.ID, Source: &usecase.ExternalSKU{Platform: market.name, Account: "demo-" + market.feed, SKU: sale.SKU}, Input: domain.MarketMovementInput{Kind: "sale", Date: sale.Date, Product: catalog[sale.SKU], Channel: market.name, Units: sale.Units, UnitPrice: sale.UnitPrice, Commission: sale.Commission, Logistics: sale.Logistics, Advertising: sale.Advertising}})
 		}
 	}
 	return rows

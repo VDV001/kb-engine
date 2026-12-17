@@ -10,7 +10,8 @@ const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
 let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false;
 const money = value => price.format(value / 100);
 const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
-const productName = name => demoNames.get(name) || name;
+let productTitles = new Map(demoNames);
+const productName = name => productTitles.get(name) || name;
 function el(tag,text) {
  const e = document.createElement(tag);
  if (text !== undefined) e.textContent = text;
@@ -68,6 +69,7 @@ function feedback(target,message) {
 }
 function display(report) {
  demoMode = report.demo;
+ productTitles = new Map([...demoNames,...(report.products||[]).map(row=>[row.id,row.name])]);
  const total = report.groups.find(g=>g.kind==="total");
  const expenses = g => g.commission+g.logistics+g.advertising;
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
@@ -82,7 +84,7 @@ function display(report) {
  tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
  tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice)]),6,"Нет поступлений за выбранный период.");
  $("sales").replaceChildren(...(report.sales.length ? report.sales.map(saleDetail) : [el("p","Нет продаж за выбранный период.")]));
- $("catalog").replaceChildren(...[...new Set(["A","B",...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
+ $("catalog").replaceChildren(...[...new Set([...productTitles.keys(),...names])].map(name=>{const option=el("option",productName(name));option.value=name;return option;}));
  $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
 }
 function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
@@ -92,7 +94,10 @@ async function refresh() {
  renderedQuery=null; syncExport();
  try {
   const report = await api("report?"+new URLSearchParams(query));
-  if (revision===request) { feedback($("error"),""); display(report); renderedQuery={...query,revision:report.revision}; syncExport(); }
+  if (revision===request) {
+   feedback($("error"),""); display(report); renderedQuery={...query,revision:report.revision}; syncExport();
+   if (report.unmapped?.length) $("status").append(" · Частичный отчет: "+report.unmapped.length+" SKU без привязки");
+  }
  } catch(error) {
   if (revision===request) notifyFailure("Не удалось обновить отчет",error);
  }
@@ -181,6 +186,74 @@ $("export").onclick=async()=>{
   feedback($("error"),"");
  } catch(error) {notifyFailure("Не удалось сохранить отчет",error);}
  finally {exporting=false;syncExport();}
+};
+const catalogPanel=$("catalog-panel"), productForm=$("product-form"), bindingForm=$("binding-form");
+const bindingStatus=$("binding-status"), bindingApply=$("binding-apply");
+let listedProducts=[], pendingBinding=null;
+function fillProductForm() {
+ const p=listedProducts.find(row=>row.id===productForm.elements.id.value);
+ productForm.elements.name.value=p?.name||"";
+ productForm.elements.article.value=p?.article||"";
+}
+function resetBindingPreview() {
+ pendingBinding=null;bindingApply.disabled=true;bindingStatus.textContent="";
+}
+function catalogOptions(select,options,label) {
+ const old=select.value;
+ const blank=el("option",label);blank.value="";
+ select.replaceChildren(blank,...options.map(p=>{const option=el("option",p.name+" · "+p.article);option.value=p.id;return option;}));
+ if(options.some(p=>p.id===old)) select.value=old;
+}
+async function refreshCatalog() {
+ const catalog=await api("catalog");
+ listedProducts=catalog.products;
+ productTitles=new Map([...demoNames,...catalog.products.map(row=>[row.id,row.name])]);
+ catalogOptions(productForm.elements.id,catalog.products,"Новый товар");
+ catalogOptions(bindingForm.elements.product,catalog.products,"Выберите товар");
+ fillProductForm();
+ tableRows("bindings",catalog.bindings.map(b=>[b.platform,b.account,b.sku,productName(b.product)]),4,"Привязок пока нет.");
+ $("unmapped").replaceChildren(...catalog.unmapped.map(u=>{
+  const b=el("button","Привязать "+u.platform+" · "+u.sku);b.className="btn";b.type="button";
+  b.onclick=()=>{bindingForm.elements.platform.value=u.platform;bindingForm.elements.account.value=u.account;bindingForm.elements.sku.value=u.sku;resetBindingPreview();bindingForm.elements.product.focus();};
+  return b;
+ }));
+ const last=catalog.history.at(-1);
+ $("binding-history").textContent=last ? "Последняя привязка: "+last.sku+" → "+productName(last.product)+" · операций в пересчете: "+last.affected : "";
+}
+catalogPanel.addEventListener("toggle",()=>{
+ if(catalogPanel.open) refreshCatalog().catch(error=>notifyFailure("Не удалось открыть каталог",error));
+});
+productForm.elements.id.onchange=fillProductForm;
+productForm.onsubmit=async event=>{
+ event.preventDefault();
+ const button=productForm.querySelector("button"); button.disabled=true;
+ try {
+  const fields=productForm.elements;
+  const saved=await api("catalog/products",{id:fields.id.value,name:fields.name.value,article:fields.article.value});
+  await refreshCatalog(); fields.id.value=saved.id; fillProductForm();
+  await refresh(); if(notify) notify("Товар сохранен",saved.name,"ok");
+ } catch(error){notifyFailure("Не удалось сохранить товар",error);}
+ finally {button.disabled=false;}
+};
+bindingForm.addEventListener("input",resetBindingPreview);
+bindingForm.onsubmit=async event=>{
+ event.preventDefault();
+ try {
+  const fields=bindingForm.elements;
+  const preview=await api("catalog/preview",{platform:fields.platform.value,account:fields.account.value,sku:fields.sku.value,product:fields.product.value});
+  pendingBinding={platform:preview.platform,account:preview.account,sku:preview.sku,product:preview.product,previous:preview.previous};
+  bindingStatus.textContent="Будет затронуто операций: "+preview.affected+(preview.previous?" · прежний товар: "+productName(preview.previous):"");
+  bindingApply.disabled=false;
+ }catch(error){notifyFailure("Не удалось подготовить привязку",error);}
+};
+bindingApply.onclick=async()=>{
+ if(!pendingBinding)return;
+ bindingApply.disabled=true;
+ try {
+  await api("catalog/bindings",pendingBinding);
+  resetBindingPreview(); await refreshCatalog(); await refresh();
+  if(notify) notify("Привязка сохранена","","ok");
+ }catch(error){resetBindingPreview();notifyFailure("Не удалось сохранить привязку",error);}
 };
 void refresh();
 };

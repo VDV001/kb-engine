@@ -78,6 +78,7 @@ func exportSections(q Query, view reportData) []exportSection {
 		{"Период с", cmp.Or(q.From, "без ограничения")}, {"Период по", cmp.Or(q.To, "без ограничения")},
 		{"Площадка", cmp.Or(q.Channel, "Все площадки")}, {"Источник", source},
 		{"Метод", "FIFO · общий склад · прибыль до налогов"},
+		{"Несопоставленные SKU", len(view.Unmapped)},
 	}}
 	summary := exportSection{name: "Показатели", headers: []string{"Показатель", "Значение"}}
 	products := exportSection{name: "По товарам", headers: []string{"Товар", "Выручка, ₽", "FIFO, ₽", "Прибыль, ₽"}}
@@ -94,7 +95,7 @@ func exportSections(q Query, view reportData) []exportSection {
 			}
 			summary.rows = append(summary.rows, []any{"Маржинальность", margin})
 		case "product":
-			products.rows = append(products.rows, []any{productTitle(g.Name), rub(g.Revenue), rub(g.Cost), rub(g.Profit)})
+			products.rows = append(products.rows, []any{view.productTitle(g.Name), rub(g.Revenue), rub(g.Cost), rub(g.Profit)})
 		case "channel":
 			channels.rows = append(channels.rows, []any{g.Name, rub(g.Revenue), rub(g.Cost), rub(g.Profit)})
 		}
@@ -104,17 +105,17 @@ func exportSections(q Query, view reportData) []exportSection {
 	for _, s := range view.Stock {
 		qty += s.Units
 		value += s.Value
-		stock.rows = append(stock.rows, []any{productTitle(s.Product), s.Units, rub(s.Value)})
+		stock.rows = append(stock.rows, []any{view.productTitle(s.Product), s.Units, rub(s.Value)})
 	}
 	summary.rows = append(summary.rows, []any{"Остаток, шт.", qty}, []any{"Стоимость остатков, ₽", rub(value)})
 	receipts := exportSection{name: "Поступления", headers: []string{"Партия", "Дата", "Товар", "Штук", "Цена, ₽", "Сумма, ₽"}}
 	for _, r := range view.Receipts {
-		receipts.rows = append(receipts.rows, []any{r.ID, r.Date, productTitle(r.Product), r.Units, rub(r.UnitPrice), rub(r.Units * r.UnitPrice)})
+		receipts.rows = append(receipts.rows, []any{r.ID, r.Date, view.productTitle(r.Product), r.Units, rub(r.UnitPrice), rub(r.Units * r.UnitPrice)})
 	}
 	sales := exportSection{name: "Продажи", headers: []string{"№", "Дата", "Площадка", "Товар", "Штук", "Выручка, ₽", "FIFO, ₽", "Комиссия, ₽", "Логистика, ₽", "Реклама, ₽", "Прибыль, ₽"}}
 	allocations := exportSection{name: "Списание FIFO", headers: []string{"Продажа", "Партия", "Дата партии", "Товар", "Штук", "Цена, ₽", "Себестоимость, ₽"}}
 	for _, s := range view.Sales {
-		name := productTitle(s.Product)
+		name := view.productTitle(s.Product)
 		sales.rows = append(sales.rows, []any{s.ID, s.Date, s.Channel, name, s.Units, rub(s.Revenue), rub(s.Cost), rub(s.Commission), rub(s.Logistics), rub(s.Advertising), rub(s.Profit)})
 		for _, a := range s.Allocations {
 			allocations.rows = append(allocations.rows, []any{s.ID, a.ReceiptID, a.Date, name, a.Units, rub(a.UnitPrice), rub(a.Units * a.UnitPrice)})
@@ -123,15 +124,13 @@ func exportSections(q Query, view reportData) []exportSection {
 	return []exportSection{meta, summary, products, channels, stock, receipts, sales, allocations}
 }
 
-func productTitle(name string) string {
-	switch name {
-	case "A":
-		return "Товар А"
-	case "B":
-		return "Товар Б"
-	default:
-		return name
+func (v reportData) productTitle(id string) string {
+	for _, p := range v.Products {
+		if p.ID == id {
+			return p.Name
+		}
 	}
+	return id
 }
 
 func exportXLSX(sections []exportSection) ([]byte, error) {

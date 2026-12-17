@@ -34,6 +34,8 @@ type Query struct {
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
+	Products []usecase.Product     `json:"products"`
+	Unmapped []usecase.ExternalSKU `json:"unmapped"`
 	domain.MarketLedger
 	Groups   []reportGroup `json:"groups"`
 	Demo     bool          `json:"demo"`
@@ -44,10 +46,11 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if q.Channel != "" && q.Channel != "Ozon" && q.Channel != "Wildberries" {
 		return reportData{}, errChannel
 	}
-	view, demo, err := d.ledger.Report(q.From, q.To)
+	display, err := d.ledger.Report(q.From, q.To)
 	if err != nil {
 		return reportData{}, err
 	}
+	view := display.Ledger
 	groups, err := sqlReport(ctx, view.Sales, q.Channel)
 	if err != nil {
 		return reportData{}, err
@@ -55,7 +58,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if q.Channel != "" {
 		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
 	}
-	data := reportData{MarketLedger: view, Groups: groups, Demo: demo}
+	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped}
 	encoded, err := json.Marshal(data)
 	if err != nil {
 		return reportData{}, err
@@ -90,7 +93,7 @@ func (d *Desk) Handler() http.Handler {
 		if !acceptJSON(w, r) {
 			return
 		}
-		respond(w, ledger.Import(fakeRecords()))
+		respond(w, ledger.ImportWithBindings(fakeRecords(), fakeBindings()))
 	})
 	mux.HandleFunc("POST /api/movements", func(w http.ResponseWriter, r *http.Request) {
 		if !acceptJSON(w, r) {
@@ -102,6 +105,50 @@ func (d *Desk) Handler() http.Handler {
 			return
 		}
 		respond(w, ledger.Add(in))
+	})
+	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, r *http.Request) {
+		catalog, err := ledger.Catalog()
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, catalog)
+	})
+	mux.HandleFunc("POST /api/catalog/products", func(w http.ResponseWriter, r *http.Request) {
+		var in usecase.Product
+		if !readCatalogJSON(w, r, &in) {
+			return
+		}
+		product, err := ledger.SaveProduct(in)
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, product)
+	})
+	mux.HandleFunc("POST /api/catalog/preview", func(w http.ResponseWriter, r *http.Request) {
+		var in usecase.BindRequest
+		if !readCatalogJSON(w, r, &in) {
+			return
+		}
+		preview, err := ledger.PreviewBinding(in)
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, preview)
+	})
+	mux.HandleFunc("POST /api/catalog/bindings", func(w http.ResponseWriter, r *http.Request) {
+		var in usecase.BindRequest
+		if !readCatalogJSON(w, r, &in) {
+			return
+		}
+		binding, err := ledger.Bind(in)
+		if err != nil {
+			respond(w, err)
+			return
+		}
+		writeJSON(w, 200, binding)
 	})
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.report(r.Context(), readQuery(r))
@@ -130,6 +177,17 @@ func (d *Desk) Handler() http.Handler {
 	})
 }
 
+func readCatalogJSON(w http.ResponseWriter, r *http.Request, target any) bool {
+	if !acceptJSON(w, r) {
+		return false
+	}
+	if err := json.UnmarshalRead(http.MaxBytesReader(w, r.Body, 8192), target, json.RejectUnknownMembers(true)); err != nil {
+		writeJSON(w, 400, map[string]string{"error": "Не удалось прочитать данные каталога"})
+		return false
+	}
+	return true
+}
+
 func acceptJSON(w http.ResponseWriter, r *http.Request) bool {
 	m, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || m != "application/json" {
@@ -156,7 +214,7 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {
+	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) {
 		writeJSON(w, 422, map[string]string{"error": err.Error()})
 		return
 	}
