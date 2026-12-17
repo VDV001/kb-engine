@@ -122,12 +122,14 @@ func installPackage(dir string) error {
 	if err := tx.apply(func() error { return launchWindow(exe) }); err != nil {
 		return err
 	}
-	// ponytail: the file commit makes integration failures retryable. Recovery
-	// across both phases would require a durable shortcut and registry journal.
+	// Keep both paths runnable until every Windows entry points at the new one.
 	registrationErr := register(dir, exe)
 	shortcutErr := installShortcut(exe, filepath.Join(dir, "dvk.ico"))
 	if err := errors.Join(registrationErr, shortcutErr); err != nil {
 		return fmt.Errorf("окно готово, но настройка Windows не завершена. Закройте DVK Desktop и повторите установку: %w", err)
+	}
+	if err := tx.finishLauncherMigration(); err != nil {
+		return fmt.Errorf("окно готово, прежний путь запуска не удалось убрать: %w", err)
 	}
 	message(displayName+" установлен", "Готово. "+displayName+" открыт; дальше — ярлык в «Пуск», значок в трее или Ctrl+Alt+Space.", mbInfo)
 	return nil

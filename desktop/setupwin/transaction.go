@@ -35,22 +35,19 @@ func (tx *transaction) recoveryNames() ([]string, error) {
 	}
 	for _, name := range names {
 		rev, ok := tx.entries[name]
-		if !ok || !validRecordedRevision(rev, renamed && name == legacyLauncher) {
+		if !ok || !validRecordedRevision(rev, renamed && name == legacyLauncher, tx.entries[launcher].New) {
 			return nil, errors.New("неверный журнал обновления")
 		}
-	}
-	if renamed && tx.entries[legacyLauncher].Old != "" && tx.entries[launcher].Old != "" {
-		return nil, errors.New("неверный переход в журнале обновления")
 	}
 	return names, nil
 }
 
-func validRecordedRevision(rev revision, removeLegacy bool) bool {
+func validRecordedRevision(rev revision, legacy bool, currentDigest string) bool {
 	if rev.Old != "" && !validDigest(rev.Old) {
 		return false
 	}
-	if removeLegacy {
-		return rev.New == ""
+	if legacy {
+		return rev.New == "" || (rev.Old != "" && rev.New == currentDigest)
 	}
 	return validDigest(rev.New)
 }
@@ -277,14 +274,20 @@ func (tx *transaction) stage(read func(string) ([]byte, error)) error {
 		}
 		tx.entries[name] = revision{Old: tx.entries[name].Old, New: fmt.Sprintf("%x", sha256.Sum256(data))}
 	}
+	legacy := tx.entries[legacyLauncher]
+	if legacy.Old != "" {
+		staged := filepath.Join(tx.root, "new")
+		if err := copyFile(filepath.Join(staged, launcher), filepath.Join(staged, legacyLauncher)); err != nil {
+			return err
+		}
+		legacy.New = tx.entries[launcher].New
+		tx.entries[legacyLauncher] = legacy
+	}
 	return nil
 }
 
 func (tx *transaction) checkInstalledPackage() error {
-	if tx.entries[legacyLauncher].Old != "" {
-		if tx.entries[launcher].Old != "" {
-			return errors.New("имя DVK Desktop.exe уже занято в папке старой установки")
-		}
+	if tx.entries[legacyLauncher].Old != "" && tx.entries[launcher].Old == "" {
 		// ponytail: shipped installers supplied no persistent hash receipt.
 		// Require the complete legacy footprint. Proving the original bytes
 		// would require trusted manifests for the previously shipped payloads.
@@ -295,11 +298,29 @@ func (tx *transaction) checkInstalledPackage() error {
 		}
 		return nil
 	}
-	names := bundle()
+	names := updateNames()
 	if !slices.ContainsFunc(names, func(name string) bool { return tx.entries[name].Old != "" }) {
 		return nil
 	}
 	return tx.matchInstalledReceipt(names)
+}
+
+// Old shortcuts can start the new version until Windows registrations have
+// been updated. Only remove the compatibility copy created by this install.
+func (tx *transaction) finishLauncherMigration() error {
+	want := tx.entries[legacyLauncher].New
+	if want == "" {
+		return nil
+	}
+	path := filepath.Join(tx.dir, legacyLauncher)
+	got, err := digest(path)
+	if err != nil || (got != "" && got != want) {
+		return errors.New("старый путь запуска изменился во время установки")
+	}
+	if got != "" {
+		return os.Remove(path)
+	}
+	return nil
 }
 
 func (tx *transaction) matchInstalledReceipt(names []string) error {
