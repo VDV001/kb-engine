@@ -77,6 +77,22 @@ func TestImportedMarketFIFOKeepsUnknownUnitsThroughReturnAndResale(t *testing.T)
 	}
 }
 
+func TestImportedMarketFIFOMatchesReceiptAddedOnSaleDate(t *testing.T) {
+	sale, err := NewImportedMarketMovement(1, MarketMovementInput{Kind: "sale", Date: "2026-12-03", Product: "A", Channel: "Ozon", Units: 1, UnitPrice: 1000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt := marketTestMovement(t, 2, "receipt", "2026-12-03", "", 1, 400)
+	returned := marketTestInput(t, 3, MarketMovementInput{Kind: "return", Date: "2026-12-04", Product: "A", Units: 1, OriginalSaleID: 1, RestockDisposition: "sellable"})
+	view, err := CalculateMarketLedger([]MarketMovement{*sale, receipt, returned}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Sales[0].Cost != 400 || view.Returns[0].OriginalCost != 400 || view.Stock[0].Units != 1 || view.Stock[0].Value != 400 {
+		t.Fatalf("same-day receipt did not resolve FIFO: %+v", view)
+	}
+}
+
 func TestMarketMovementRejectsUnrealizableAmountsAndExpenseOnReceipt(t *testing.T) {
 	for _, in := range []MarketMovementInput{
 		{Kind: "receipt", Date: "2026-12-01", Product: "A", Units: 1, UnitPrice: 1, Commission: 1},

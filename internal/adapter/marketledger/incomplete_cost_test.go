@@ -66,3 +66,24 @@ func TestReportSourceGapsRespectSelectedPeriodAndAccount(t *testing.T) {
 		t.Fatalf("unrelated source blocks the selected account: %v", got)
 	}
 }
+
+func TestExportHidesProfitForGroupsAffectedBySourceGap(t *testing.T) {
+	sections := exportTotals(reportData{
+		SourceGaps: []string{"Ozon/secondary"},
+		Groups: []reportGroup{
+			{Kind: "total", Revenue: 10000, Profit: 1000},
+			{Kind: "product", Name: "A", Revenue: 10000, Profit: 1000},
+			{Kind: "channel", Name: "Ozon", Revenue: 5000, Profit: 200},
+			{Kind: "channel", Name: "Wildberries", Revenue: 5000, Profit: 800},
+		},
+	})
+	if got := sections[1].rows[0][3]; got != "Расчет неполный" {
+		t.Errorf("product profit is shown as complete: %v", got)
+	}
+	if got := sections[2].rows[0][3]; got != "Расчет неполный" {
+		t.Errorf("Ozon profit is shown as complete: %v", got)
+	}
+	if got := sections[2].rows[1][3]; got != float64(8) {
+		t.Errorf("complete Wildberries profit was changed: %v", got)
+	}
+}
