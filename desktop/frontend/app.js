@@ -8006,7 +8006,50 @@ const MARKET_PANES = {
   ozon: ["niche", "forecast", "shop", "draft", "attention", "ads", "plan", "rivals"],
   yandex: ["yandex", "yandex-orders", "yandex-stocks"],
   wb: ["wb", "wb-orders", "wb-stocks"],
+  management: ["management"],
 };
+function loadMarketManagementClient() {
+  if (typeof window.mountMarketReport === "function") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/market-report/app.js";
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("интерфейс отчета недоступен"));
+    };
+    document.head.append(script);
+  });
+}
+async function openMarketManagement() {
+  const panel = $("#mk-management");
+  if (panel.dataset.status === "ready" || panel.dataset.status === "loading") return;
+  panel.dataset.status = "loading";
+  try {
+    const url = "/market-report/";
+    const [response] = await Promise.all([fetch(url), loadMarketManagementClient()]);
+    if (!response.ok) throw new Error("экран отчета недоступен");
+    const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+    const content = doc.querySelector(".market-ledger");
+    if (!content || typeof window.mountMarketReport !== "function") throw new Error("неполный комплект интерфейса");
+    panel.replaceChildren(...content.childNodes);
+    window.mountMarketReport(panel, url, (title, text, tone) => toast(title, text ? " · " + text : "", null, tone));
+    panel.dataset.status = "ready";
+  } catch (error) {
+    panel.dataset.status = "error";
+    console.warn("Markets report failed to open", error);
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "btn";
+    retry.textContent = "Повторить";
+    retry.onclick = openMarketManagement;
+    const notice = document.createElement("div");
+    notice.className = "mk-lead";
+    notice.append(retry);
+    panel.replaceChildren(notice);
+    if (!panel.hidden) toast("Не удалось открыть отчет", " · Нажмите «Повторить». Если ошибка повторится, откройте DVK заново.", null, "bad");
+  }
+}
 const marketSection = new Map();
 function mkTab(id, target, { deferDraftNiches = false } = {}) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
@@ -8025,6 +8068,7 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
+  if (id === "management") return openMarketManagement();
   if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(target); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();

@@ -127,6 +127,16 @@ func pdfPage(_ data: Data, number: Int) throws -> PageResult {
 }
 
 let args = CommandLine.arguments
+if args.count == 3 && args[1] == "-" && args[2] == "market-pdf" {
+    do {
+        let data = FileHandle.standardInput.readDataToEndOfFile()
+        FileHandle.standardOutput.write(try marketPDF(data))
+        exit(0)
+    } catch {
+        FileHandle.standardError.write(Data("kb-extract: PDF could not be generated\n".utf8))
+        exit(1)
+    }
+}
 let pageMode = args.count == 4 && args[1] == "-" && args[2] == "pdf-page"
 guard pageMode || (args.count == 3 && args[1] == "-") else {
     FileHandle.standardError.write("usage: kb-extract - <pdf|png|jpg|...> or - pdf-page <page> < file\n".data(using: .utf8)!)

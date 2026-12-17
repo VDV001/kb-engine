@@ -8,6 +8,7 @@
   <script src="theme.js"></script>
   <script src="platform.js"></script>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="/market-report/style.css">
 </head>
 <body>
   <!-- Градиент для обводки иконок шапки (.gear svg): по рамке иконки, не по окну. -->
@@ -222,6 +223,7 @@
           <button class="mk-tab" type="button" aria-pressed="true" data-market-page="ozon">Ozon</button>
           <button class="mk-tab" type="button" aria-pressed="false" data-market-page="yandex">Яндекс Маркет</button>
           <button class="mk-tab" type="button" aria-pressed="false" data-market-page="wb">Wildberries</button>
+          <button class="mk-tab" type="button" aria-pressed="false" data-market-page="management">Управленческий отчет</button>
         </nav>
       </div>
         <nav class="mk-tabs mk-market-tabs" role="tablist" aria-label="Разделы Ozon" data-market-nav="ozon">
@@ -244,6 +246,7 @@
         <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-orders">Заказы</button>
         <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-stocks">Остатки</button>
       </nav>
+      <section id="mk-management" class="mk-shop market-ledger" data-mk-pane="management" aria-label="Управленческий отчет" hidden></section>
       <div class="mk-lead" data-mk-pane="niche">
         <div class="mk-lead-txt"><p class="mk-intro" id="mk-intro" data-tip="Выбор ниши на ближайший сезон" data-tip-b="где спрос растет, а продавцов немного. Ниши — из выгрузки файлом («Открыть выгрузку…») или из MPStats по ключу («Из MPStats»)">Выбор ниши на ближайший сезон</p>
         <div class="mk-lead-src"><span class="src-tag" id="mk-src-tag" hidden></span><span class="sh-src" id="mk-file" data-tip="Откуда ниши" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>

@@ -8,6 +8,12 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+## [0.51.16] — 2026-12-17
+
+### Added
+
+- В DVK Desktop для macOS и Windows появился управленческий отчет по Ozon и Wildberries. В «Маркетах» можно связать SKU с общим каталогом, записывать партии, продажи и возвраты, сверять операции и выгружать отчет с оформлением DVK. На Windows для PDF используется Microsoft Edge, а для старого DOC нужен Word или LibreOffice. «Загрузить демоданные» открывает отдельный журнал для проверки без кабинетов продавца (#930–#933).
+
 ## [0.51.15] — 2026-12-15
 
 ### Added

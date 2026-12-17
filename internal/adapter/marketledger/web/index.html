@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Маркеты · Управленческий отчет · DVK</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
+<body class="market-ledger-page">
+<main class="market-ledger">
+<div class="mk-lead ml-lead">
+ <div class="mk-lead-txt"><p class="mk-intro">Продажи, расходы и остатки</p><div id="ml-status" class="sh-src" role="status" aria-live="polite"></div></div>
+ <div class="mk-lead-acts">
+   <button type="button" id="ml-manual" class="btn" hidden>Вернуться к ручному журналу</button>
+   <button type="button" id="ml-demo" class="btn">Загрузить демоданные</button>
+   <button type="button" id="ml-new" class="btn mk-main">Добавить операцию</button>
+ </div>
+</div>
+<section class="sh-period ml-filters" aria-label="Фильтры отчета">
+ <span class="sh-period-l">Период</span>
+ <label class="sh-date">с <input aria-label="Начало периода" type="date" id="ml-from"></label>
+ <label class="sh-date">по <input aria-label="Конец периода" type="date" id="ml-to"></label>
+ <select class="mk-sel" aria-label="Площадка" id="ml-channel"><option value="">Все площадки</option><option>Ozon</option><option>Wildberries</option></select>
+ <select class="mk-sel" id="ml-account-filter" aria-label="Кабинет"><option value="">Все кабинеты</option></select>
+ <select class="mk-sel" id="ml-product-filter" aria-label="Товар"><option value="">Все товары</option></select>
+ <button type="button" id="ml-clear" class="btn">Сбросить</button>
+ <label class="sh-date">Выгрузка <select id="ml-export-format" class="mk-sel"><option>PDF</option><option>XLSX</option><option>DOCX</option><option>DOC</option></select></label>
+ <button type="button" id="ml-export" class="btn">Сохранить отчет</button>
+</section>
+<p class="mk-err" id="ml-error" role="alert" hidden></p>
+<nav class="mk-seg ml-sections" aria-label="Разделы отчета">
+ <button class="btn" id="ml-go-operations" type="button">Операции</button>
+ <button class="btn" id="ml-go-catalog" type="button">Каталог и SKU</button>
+ <button class="btn" id="ml-go-sources" type="button">Сверка источников</button>
+</nav>
+<section class="mk-kpis ml-totals" aria-label="Итоги">
+ <article class="mk-kpi"><h2>Выручка</h2><strong class="v" id="ml-revenue">—</strong><p id="ml-units"></p></article>
+ <article class="mk-kpi"><h2>Себестоимость FIFO</h2><strong class="v" id="ml-cost">—</strong><p>Списано из закупочных партий</p></article>
+ <article class="mk-kpi"><h2>Расходы</h2><strong class="v" id="ml-expenses">—</strong><p id="ml-expense-detail">Комиссия, логистика, реклама</p></article>
+ <article class="mk-kpi ml-profit"><h2>Прибыль до налогов</h2><strong class="v" id="ml-profit">—</strong><p id="ml-margin"></p></article>
+ <article class="mk-kpi"><h2>Стоимость остатков</h2><strong class="v" id="ml-stock">—</strong><p id="ml-stock-hint"></p></article>
+</section>
+<div class="ml-two">
+ <section class="ml-panel"><h2>По товарам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Товар</th><th>Выручка</th><th>Прибыль</th><th>Остаток</th></tr></thead><tbody id="ml-products"></tbody></table></div></section>
+ <section class="ml-panel"><h2>По площадкам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th></tr></thead><tbody id="ml-channels"></tbody></table></div></section>
+</div>
+<section class="ml-panel" id="ml-operations" tabindex="-1">
+ <h2>Продажи, возвраты и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
+ <div id="ml-sales"></div>
+</section>
+<section class="ml-panel" id="ml-unallocated-panel" hidden><h2>Расходы без привязки к товару</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Дата</th><th>Площадка</th><th>Причина</th><th>Сумма</th></tr></thead><tbody id="ml-unallocated"></tbody></table></div></section>
+<section class="ml-panel"><h2>Остатки по складам</h2><div class="mk-scroll ml-scroll">
+ <table class="mk-table"><thead><tr><th>Склад</th><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead><tbody id="ml-warehouses"></tbody></table>
+</div></section>
+<section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th><th aria-label="Действие"></th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
+<details class="ml-panel" id="ml-catalog-panel">
+ <summary>Каталог и привязки SKU</summary>
+ <div class="ml-catalog-body">
+  <div class="ml-catalog-forms">
+   <form id="ml-product-form">
+    <h3>Внутренний товар</h3>
+    <label>Товар<select name="id"><option value="">Новый товар</option></select></label>
+    <label>Название<input name="name" required maxlength="60"></label>
+    <label>Артикул<input name="article" required maxlength="40"></label>
+    <button class="btn" type="submit">Сохранить товар</button>
+   </form>
+   <form id="ml-binding-form">
+    <h3>Привязка внешней карточки</h3>
+    <label>Площадка<select name="platform"><option>Ozon</option><option>Wildberries</option></select></label>
+    <label>Кабинет<input name="account" required maxlength="40" placeholder="Например, demo-ozon"></label>
+    <label>Внешний SKU<input name="sku" required maxlength="40"></label>
+    <label>Внутренний товар<select name="product" required></select></label>
+    <div class="ml-actions">
+     <button class="btn" type="submit">Посмотреть изменения</button>
+     <button class="btn mk-main" id="ml-binding-apply" type="button" disabled>Подтвердить</button>
+    </div>
+    <p id="ml-binding-status" class="ml-hint" role="status"></p>
+   </form>
+  </div>
+  <h3>Привязанные карточки</h3>
+  <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Кабинет</th><th>Внешний SKU</th><th>Товар</th></tr></thead><tbody id="ml-bindings"></tbody></table></div>
+  <div id="ml-unmapped" role="status"></div>
+  <p id="ml-binding-history" class="ml-hint"></p>
+ </div>
+</details>
+<details class="ml-panel" id="ml-sources-panel">
+ <summary>Сверка источников</summary>
+ <div class="ml-catalog-body">
+  <p class="ml-hint">В отчете используется дата продажи. Даты начисления и выплаты доступны в деталях.</p>
+  <div class="ml-actions" id="ml-source-actions" hidden>
+   <button id="ml-revision" class="btn" type="button">Загрузить корректировки</button>
+   <button id="ml-gap" class="btn" type="button">Проверить неполную загрузку</button>
+  </div>
+  <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Кабинет</th><th>Покрытие</th><th>Строки</th><th>Расхождение</th><th>Статус</th></tr></thead><tbody id="ml-coverage"></tbody></table></div>
+  <h3>Корректировки прошлых периодов</h3>
+  <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Источник</th><th>Дата операции</th><th>Получено</th><th>Версия</th><th>Расходы до</th><th>Расходы после</th></tr></thead><tbody id="ml-source-changes"></tbody></table></div>
+ </div>
+</details>
+<details class="ml-panel">
+ <summary>Исправления ручных операций</summary>
+ <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Операция</th><th>Версия</th><th>Причина</th><th>Было</th><th>Стало</th></tr></thead><tbody id="ml-manual-corrections"></tbody></table></div>
+</details>
+<details class="ml-panel"><summary>Источники и правила расчета</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Сопоставления карточек видны в каталоге. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи со склада операции. Фильтр площадки меняет продажи и прибыль. Остатки и поступления видны по складам. Расходы учитываются на дату продажи. Пригодный возврат идет в остатки по исходной себестоимости. Налоги и общехозяйственные расходы не включены.</p></details>
+<dialog data-esc-own class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
+ <form id="ml-entry">
+  <h2 id="ml-operation-title">Новая операция</h2>
+  <div class="ml-form-grid">
+   <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option><option value="return">Возврат</option><option value="charge">Расход без товара</option></select></label>
+   <label>Дата<input name="date" type="date" required></label>
+   <label class="non-return">Товар<input name="product" list="ml-catalog" maxlength="40" required placeholder="А или Б"><datalist id="ml-catalog"></datalist></label>
+   <label class="stock-only">Количество, шт.<input name="units" type="number" min="1" step="1" max="1000000" value="1" required></label>
+   <label class="non-return">Цена за штуку, ₽<input name="price" inputmode="decimal" placeholder="0,00" required></label>
+   <label class="non-return">Склад<input name="warehouse" list="ml-warehouse-list" maxlength="40" placeholder="Общий склад"><datalist id="ml-warehouse-list"></datalist></label>
+   <label class="return-only" hidden>Исходная продажа<select name="saleId"></select></label>
+   <label class="return-only" hidden>Состояние товара<select name="restock"><option value="sellable">Можно снова продать</option><option value="unsellable">Нельзя снова продать</option></select></label>
+   <label class="channel-only" hidden>Площадка<select name="channel"><option>Ozon</option><option>Wildberries</option></select></label>
+   <label class="sale-only" hidden>Комиссия за всю продажу, ₽<input name="commission" inputmode="decimal" value="0"></label>
+   <label class="sale-only" hidden>Логистика за всю продажу, ₽<input name="logistics" inputmode="decimal" value="0"></label>
+   <label class="sale-only" hidden>Реклама за всю продажу, ₽<input name="advertising" inputmode="decimal" value="0"></label>
+   <label class="charge-only" hidden>Сумма расхода, ₽<input name="otherExpense" inputmode="decimal"></label>
+   <label class="charge-only" hidden>За что списали<input name="description" maxlength="100"></label>
+   <label id="ml-edit-reason" hidden>Причина исправления<input name="reason" maxlength="120"></label>
+  </div>
+  <p id="ml-entry-error" role="alert" hidden></p>
+  <div class="ml-actions"><button type="button" id="ml-cancel" class="btn">Отмена</button><button class="btn mk-main" type="submit">Сохранить</button></div>
+ </form>
+</dialog>
+</main>
+</body></html>
