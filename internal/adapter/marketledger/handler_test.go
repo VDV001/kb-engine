@@ -54,3 +54,20 @@ func TestDemoReportAndIdempotentImport(t *testing.T) {
 		t.Fatalf("failed change modified report: %s", again.Body)
 	}
 }
+
+func TestDemoDoesNotMixWithManualLedger(t *testing.T) {
+	h := NewHandler(filepath.Join(t.TempDir(), "manual.json"))
+	post := func(path, body string) int {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewBufferString(body))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec.Code
+	}
+	if got := post("/api/movements", `{"kind":"receipt","date":"2026-12-01","product":"Only manual","units":1,"unitPrice":12300}`); got != 200 {
+		t.Fatalf("manual status %d", got)
+	}
+	if got := post("/api/import", "{}"); got != 422 {
+		t.Fatalf("demo mixed with manual ledger: %d", got)
+	}
+}
