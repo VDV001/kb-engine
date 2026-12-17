@@ -71,6 +71,10 @@ jobs:
       - name: Test file locks, backup rotation and Markets reports on Windows
         run: go test -v -count=1 ./internal/adapter/filelock ./internal/adapter/filebackup ./internal/adapter/marketledger
 
+      - name: Test DVK Desktop installer migration and recovery on Windows
+        working-directory: desktop
+        run: go test -v -count=1 ./setupwin
+
   bench:
     # Числа горячих путей печатаются на каждый PR, чтобы регрессия была видна
     # как ИЗМЕНЕНИЕ, а не как ощущение. Гейта по величине здесь намеренно нет:

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"slices"
 	"strings"
 )
 
@@ -13,8 +14,10 @@ const (
 	foreign
 )
 
-func belongsToApp(target, args, exe string) bool {
-	return args == "" && strings.EqualFold(target, exe)
+func belongsToApp(target, args string, executables ...string) bool {
+	return args == "" && slices.ContainsFunc(executables, func(exe string) bool {
+		return strings.EqualFold(target, exe)
+	})
 }
 
 // Only migrate a shortcut whose target and arguments belong to this installation.

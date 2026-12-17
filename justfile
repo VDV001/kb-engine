@@ -71,7 +71,7 @@ desktop: web
     touch "bin/{{mac_bundle}}"  # Finder и Dock перечитывают иконку по времени изменения пакета
 
 # Окно DVK под Windows (#622, этап 5) — установщик bin/windows/DVK-Setup.exe,
-# собирается с Мака, без cgo и внешних программ. Внутри: kb.exe (значок и
+# собирается с Мака, без cgo и внешних программ. Внутри: DVK Desktop.exe (значок и
 # DPI-манифест — desktop/winres), kbengine.exe, kb-listen.exe, kb-extract.exe.
 # Помощники — GUI-подсистема (-H windowsgui): окно зовет их через трубы, и
 # консоль не мигает. Без подписи кода SmartScreen скажет «неизвестный
@@ -81,7 +81,7 @@ desktop-windows: web
     cp -R frontend/dist/. desktop/app-ui/
     cd desktop && go run ./winres -dir build/windows -syso rsrc_windows_amd64.syso -ico build/windows/dvk.ico
     find desktop/setupwin/payload -mindepth 1 ! -name .gitkeep -delete
-    cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags desktop,production -ldflags "-s -w -H windowsgui -X main.version=$(git describe --tags --match 'v[0-9]*' --always)" -o setupwin/payload/kb.exe .
+    cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags desktop,production -ldflags "-s -w -H windowsgui -X main.version=$(git describe --tags --match 'v[0-9]*' --always)" -o "setupwin/payload/DVK Desktop.exe" .
     cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -H windowsgui" -o setupwin/payload/kb-listen.exe ./listenwin
     cd desktop && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w -H windowsgui" -o setupwin/payload/kb-extract.exe ./extractwin
     GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -ldflags "-s -w" -o desktop/setupwin/payload/kbengine.exe ./cmd/kbengine

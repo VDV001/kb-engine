@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 )
 
@@ -32,7 +33,7 @@ $s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:KB_LINK)
 		return foreign, fmt.Errorf("проверка %s: %w", path, err)
 	}
 	target, args, ok := strings.Cut(string(out), "\n")
-	if ok && belongsToApp(target, args, exe) {
+	if ok && belongsToApp(target, args, exe, filepath.Join(filepath.Dir(exe), legacyLauncher)) {
 		return owned, nil
 	}
 	return foreign, nil
@@ -64,7 +65,16 @@ func installShortcut(exe, icon string) error {
 		return err
 	}
 	if create {
-		return saveShortcut(current, exe, icon)
+		stage, err := os.MkdirTemp(filepath.Dir(current), ".dvk-shortcut-")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(stage) }()
+		link := filepath.Join(stage, filepath.Base(current))
+		if err := saveShortcut(link, exe, icon); err != nil {
+			return err
+		}
+		return move(link, current)
 	}
 	if rename {
 		if err := saveShortcut(old, exe, ""); err != nil {
