@@ -1,3 +1,5 @@
+mac_bundle := "DVK Desktop.app"
+
 # List available recipes
 default:
     @just --list
@@ -34,7 +36,7 @@ web:
 build:
     go build -o bin/kbengine ./cmd/kbengine
 
-# Build the macOS window (kb-desktop) as bin/kb.app. Wails without its CLI:
+# Build the macOS window (kb-desktop) as bin/DVK Desktop.app. Wails without its CLI:
 # plain go build with the desktop tags; UTType is linked by hand, the CLI does
 # that itself. Separate module, so the engine's CI and gates are untouched.
 desktop: web
@@ -42,31 +44,31 @@ desktop: web
     # frontend/dist встраивается в окно; прежняя копия заменяется целиком.
     find desktop/app-ui -mindepth 1 ! -name .keep -delete
     cp -R frontend/dist/. desktop/app-ui/
-    cd desktop && CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -ldflags "-s -w -X main.version=$(git describe --tags --match 'v[0-9]*' --always)" -o ../bin/kb.app/Contents/MacOS/kb .
+    cd desktop && CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production -ldflags "-s -w -X main.version=$(git describe --tags --match 'v[0-9]*' --always)" -o "../bin/{{mac_bundle}}/Contents/MacOS/kb" .
     # Движок рядом с окном: кнопка «Включить» во вкладке «Браузер» запускает из него
     # kbengine browser serve (desktop/browserdesk.go ищет его рядом с окном первым).
-    go build -o bin/kb.app/Contents/MacOS/kbengine ./cmd/kbengine
+    go build -o "bin/{{mac_bundle}}/Contents/MacOS/kbengine" ./cmd/kbengine
     # Помощник распознавания: только PDFKit и Vision macOS, ставить ничего не нужно.
-    swiftc -O -o bin/kb.app/Contents/MacOS/kb-extract desktop/extract/main.swift desktop/extract/market_report_pdf.swift
+    swiftc -O -o "bin/{{mac_bundle}}/Contents/MacOS/kb-extract" desktop/extract/main.swift desktop/extract/market_report_pdf.swift
     # Диктовка: только Speech и AVFoundation macOS; разрешения — в Info.plist окна.
-    swiftc -O -o bin/kb.app/Contents/MacOS/kb-listen desktop/listen/main.swift
+    swiftc -O -o "bin/{{mac_bundle}}/Contents/MacOS/kb-listen" desktop/listen/main.swift
     # Touch ID и буфер со скрытой пометкой для экрана «Доступы» (#494)
-    swiftc -O -o bin/kb.app/Contents/MacOS/kb-auth desktop/auth/main.swift
-    cp desktop/build/Info.plist bin/kb.app/Contents/Info.plist
+    swiftc -O -o "bin/{{mac_bundle}}/Contents/MacOS/kb-auth" desktop/auth/main.swift
+    cp desktop/build/Info.plist "bin/{{mac_bundle}}/Contents/Info.plist"
     @version="$(git describe --tags --match 'v[0-9]*' --abbrev=0 2>/dev/null || true)"; \
       version="${version#v}"; version="${version%%-*}"; \
-      if [ -n "$version" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" bin/kb.app/Contents/Info.plist; fi
-    mkdir -p bin/kb.app/Contents/Resources
-    cp desktop/build/icon/icon.icns bin/kb.app/Contents/Resources/icon.icns
-    cp desktop/build/icon/menubar.png bin/kb.app/Contents/Resources/menubar.png
+      if [ -n "$version" ]; then /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "bin/{{mac_bundle}}/Contents/Info.plist"; fi
+    mkdir -p "bin/{{mac_bundle}}/Contents/Resources"
+    cp desktop/build/icon/icon.icns "bin/{{mac_bundle}}/Contents/Resources/icon.icns"
+    cp desktop/build/icon/menubar.png "bin/{{mac_bundle}}/Contents/Resources/menubar.png"
     # Подписываем помощников, затем весь пакет с Info.plist и ресурсами.
     # Подпись пакета для macOS дополняет подпись манифеста выпуска DVK.
     @for helper in kbengine kb-extract kb-listen kb-auth; do \
-      /usr/bin/codesign --force --sign - "bin/kb.app/Contents/MacOS/$helper" || exit; \
+      /usr/bin/codesign --force --sign - "bin/{{mac_bundle}}/Contents/MacOS/$helper" || exit; \
     done
-    /usr/bin/codesign --force --sign - bin/kb.app
-    /usr/bin/codesign --verify --deep --strict bin/kb.app
-    touch bin/kb.app  # Finder и Dock перечитывают иконку по времени изменения пакета
+    /usr/bin/codesign --force --sign - "bin/{{mac_bundle}}"
+    /usr/bin/codesign --verify --deep --strict "bin/{{mac_bundle}}"
+    touch "bin/{{mac_bundle}}"  # Finder и Dock перечитывают иконку по времени изменения пакета
 
 # Окно DVK под Windows (#622, этап 5) — установщик bin/windows/DVK-Setup.exe,
 # собирается с Мака, без cgo и внешних программ. Внутри: kb.exe (значок и
@@ -106,18 +108,23 @@ window-release tag:
     just desktop
     just desktop-windows
     rm -rf dist/window && mkdir -p dist/window/manifest
-    ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl bin/kb.app dist/window/DVK-mac-arm64.zip  # без ._* и xattr: AppleDouble в бандле лишний
-    @verify_dir="$(mktemp -d dist/window/.mac-verify.XXXXXX)"; \
-      trap 'rm -rf -- "$verify_dir"' EXIT; \
-      /usr/bin/ditto -x -k dist/window/DVK-mac-arm64.zip "$verify_dir" && \
-      bash scripts/window-arch.sh "$verify_dir/kb.app" && \
-      /usr/bin/codesign --verify --deep --strict "$verify_dir/kb.app"
+    just window-mac-archive
     cp bin/windows/DVK-Setup.exe dist/window/DVK-Setup.exe
     go run ./cmd/kbengine release sign --version {{tag}} --out dist/window/manifest darwin-arm64=dist/window/DVK-mac-arm64.zip windows-amd64=dist/window/DVK-Setup.exe
     gh release upload {{tag}} dist/window/DVK-mac-arm64.zip dist/window/DVK-Setup.exe -R VDV001/kb-engine
     gh release view dvk-latest -R VDV001/kb-engine >/dev/null 2>&1 || gh release create dvk-latest --title "DVK window channel" --notes "Манифест последнего окна DVK (подписан ключом владельца). Файлы — в выпуске своего тега." --latest=false -R VDV001/kb-engine
     gh release upload dvk-latest dist/window/manifest/dvk-manifest.json dist/window/manifest/dvk-manifest.json.sig --clobber -R VDV001/kb-engine
     gh release upload dvk-latest dist/window/manifest/dvk-manifest.signed --clobber -R VDV001/kb-engine
+
+# Упаковать и проверить уже собранное окно macOS локально.
+window-mac-archive:
+    mkdir -p dist/window
+    ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl "bin/{{mac_bundle}}" dist/window/DVK-mac-arm64.zip  # без ._* и xattr: AppleDouble в бандле лишний
+    @verify_dir="$(mktemp -d dist/window/.mac-verify.XXXXXX)" || exit; \
+      trap 'rm -rf -- "$verify_dir"' EXIT; \
+      /usr/bin/ditto -x -k dist/window/DVK-mac-arm64.zip "$verify_dir" && \
+      bash scripts/window-arch.sh "$verify_dir/{{mac_bundle}}" && \
+      /usr/bin/codesign --verify --deep --strict "$verify_dir/{{mac_bundle}}"
 
 # Продлить срок манифеста последнего окна без пересборки (#651): скачивает манифест
 # канала, подписывает заново и кладет обратно.
@@ -139,14 +146,14 @@ android host="":
 # привязки Go и открытые секреты (ревью #515).
 desktop-inspect: desktop
     rm -rf bin/kb-inspect.app
-    cp -R bin/kb.app bin/kb-inspect.app
+    cp -R "bin/{{mac_bundle}}" bin/kb-inspect.app
     cd desktop && CGO_LDFLAGS="-framework UniformTypeIdentifiers" go build -tags desktop,production,devtools -ldflags "-s -w" -o ../bin/kb-inspect.app/Contents/MacOS/kb .
     /usr/bin/codesign --force --sign - bin/kb-inspect.app
     /usr/bin/codesign --verify --deep --strict bin/kb-inspect.app
     @echo "Закройте установленное окно (⌘Q в меню значка) и откройте bin/kb-inspect.app."
     @echo "Правый клик в любом поле ввода → Inspect Element → Console. После разбора — ⌘Q и снова обычное окно."
 
-# Install kb.app into ~/Applications and start it at login (launchd agent)
+# Install DVK Desktop.app into ~/Applications and start it at login (launchd agent)
 desktop-install: desktop
     ./scripts/desktop-install.sh
 
@@ -154,7 +161,7 @@ desktop-install: desktop
 desktop-install-test:
     ./scripts/desktop-install-test.sh
 
-# Remove the login item and stop the window (kb.app itself stays)
+# Remove the login item and stop the window (the app itself stays)
 desktop-uninstall:
     ./scripts/desktop-install.sh --uninstall
 
