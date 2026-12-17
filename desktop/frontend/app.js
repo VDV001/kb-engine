@@ -10952,12 +10952,13 @@ function mmRender() {
   if (!d) { host.innerHTML = `<div class="mm-empty muted">Читаю…</div>`; return; }
   if (!d.exists) { host.innerHTML = mmEmptyHTML(d); return; }
   const active = document.activeElement;
-  const focused = host.contains(active) && active.matches("[data-mm-tip]:focus-visible") ? active.dataset : null;
+  const focused = host.contains(active) && active.matches("[data-mm-tip]:focus-visible") ? active : null;
   const pane = { health: mmHealthHTML, hot: mmHotHTML, cold: mmColdHTML, journal: mmJournalHTML, queue: mmQueueHTML }[m.sel](d);
   host.innerHTML = mmAlertHTML(d) + MM_WARN + mmHeadHTML(d) + `<div class="ac-grid mm-grid">${mmTreeHTML(d)}<div class="mm-pane" role="tabpanel">${pane}</div></div>`;
   dropStaleTip();
   if (focused) {
-    const same = [...host.querySelectorAll("[data-mm-tip]")].find((item) => item.dataset.mm === focused.mm && item.dataset.v === focused.v);
+    const same = [...host.querySelectorAll("[data-mm-tip]")].find((item) => item.dataset.mm === focused.dataset.mm &&
+      item.dataset.v === focused.dataset.v && item.getAttribute("role") === focused.getAttribute("role"));
     same?.focus({ preventScroll: true });
   }
 }

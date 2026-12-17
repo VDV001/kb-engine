@@ -209,7 +209,7 @@ export function take(st, m, o) {
   if (answer) {
     const active = latestQuestion(c);
     const phone = lastPhoneQuestion(c);
-    const waitingForVoice = phone?.voice && phone.counter && !phone.answered && !phone.refusal;
+    const waitingForVoice = phone?.voice && phone.counter && !phone.answered && !phone.refusal && !phone.execution;
     const q = p.request ? findBoundPhoneRequest(c, p, own) : active?.execution || waitingForVoice ? undefined : active;
     const finishesActive = p.request ? !!q && !c.windowTurn && q === phone && !q.answered && !q.refusal : !active?.execution && !waitingForVoice;
     const withFile = q?.attach;
@@ -233,7 +233,10 @@ export function take(st, m, o) {
     if (voiceQuestion?.voice) {
       if (p.heard) voiceQuestion.text = p.heard;
       // Only the active conversation may read the answer and resume its mic.
-      if (p.heard && p.kind === "answer" && p.requestSender === own) c.say = { text: p.text, at, counter: p.request, sender: own };
+      const latestOwn = c.msgs.findLast((x) => x.who === "me" && !x.window && (x.sender || own) === own);
+      if (p.heard && p.kind === "answer" && p.requestSender === own && voiceQuestion === latestOwn) {
+        c.say = { text: p.text, at, counter: p.request, sender: own };
+      }
       delete voiceQuestion.voice;
     }
     if (!p.request && c.windowTurn) delete c.windowTurn; // ход окна: источники и счетчик чата — прежние
