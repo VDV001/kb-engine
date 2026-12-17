@@ -8008,13 +8008,26 @@ const MARKET_PANES = {
   wb: ["wb", "wb-orders", "wb-stocks"],
   management: ["management"],
 };
+function loadMarketManagementClient() {
+  if (typeof window.mountMarketReport === "function") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = "/market-report/app.js";
+    script.onload = resolve;
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("интерфейс отчета недоступен"));
+    };
+    document.head.append(script);
+  });
+}
 async function openMarketManagement() {
   const panel = $("#mk-management");
   if (panel.dataset.status === "ready" || panel.dataset.status === "loading") return;
   panel.dataset.status = "loading";
   try {
     const url = "/market-report/";
-    const response = await fetch(url);
+    const [response] = await Promise.all([fetch(url), loadMarketManagementClient()]);
     if (!response.ok) throw new Error("экран отчета недоступен");
     const doc = new DOMParser().parseFromString(await response.text(), "text/html");
     const content = doc.querySelector(".market-ledger");
