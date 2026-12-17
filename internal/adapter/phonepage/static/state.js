@@ -208,8 +208,10 @@ export function take(st, m, o) {
   const c = (st.chats[m.chat] ||= { title: "Чат", msgs: [], updated: 0 });
   if (answer) {
     const active = latestQuestion(c);
-    const q = p.request ? c.msgs.find((x) => x.who === "me" && matchesRequest(p, x, own)) : active?.execution ? undefined : active;
-    const finishesActive = p.request ? !!q && !c.windowTurn && q === lastPhoneQuestion(c) && !q.answered && !q.refusal : !active?.execution;
+    const phone = lastPhoneQuestion(c);
+    const waitingForVoice = phone?.voice && phone.counter && !phone.answered && !phone.refusal && !phone.execution;
+    const q = p.request ? findBoundPhoneRequest(c, p, own) : active?.execution || waitingForVoice ? undefined : active;
+    const finishesActive = p.request ? !!q && !c.windowTurn && q === phone && !q.answered && !q.refusal : !active?.execution && !waitingForVoice;
     const withFile = q?.attach;
     const text = p.kind === "error" ? (withFile && ATTACH_WORDS[p.text]) || VOICE_WORDS[p.text] || p.text : p.text;
     c.msgs.push({ who: p.kind === "error" ? "error" : "desk", text, at, sources: p.sources || [],
@@ -227,13 +229,16 @@ export function take(st, m, o) {
     // Без счета провайдера — без круга, как в окне; сбой хода круг не трогает:
     // в окне он ничего не сохраняет и прежний счет остается (ревью #654).
     if (!listening && finishesActive) delete c.listening;
-    const voiceQuestion = p.request ? q : c.msgs.findLast((x) => x.who === "me" && x.voice && !x.execution);
+    const voiceQuestion = p.request ? q : c.msgs.findLast((x) => x.who === "me" && x.voice && !x.counter && !x.execution);
     if (voiceQuestion?.voice) {
       if (p.heard) voiceQuestion.text = p.heard;
+      // Only the active conversation may read the answer and resume its mic.
+      const latestOwn = c.msgs.findLast((x) => x.who === "me" && !x.window && (x.sender || own) === own);
+      if (p.heard && p.kind === "answer" && p.requestSender === own && voiceQuestion === latestOwn) {
+        c.say = { text: p.text, at, counter: p.request, sender: own };
+      }
       delete voiceQuestion.voice;
     }
-    // Читать вслух — пока свежий: по времени сообщения, а не приема (повторное ревью #660).
-    if (p.heard && p.kind === "answer") c.say = { text: p.text, at };
     if (!p.request && c.windowTurn) delete c.windowTurn; // ход окна: источники и счетчик чата — прежние
     else if (finishesActive) {
       if (p.context?.used > 0) c.context = { used: p.context.used, window: p.context.window || 0 };

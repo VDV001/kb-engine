@@ -330,9 +330,37 @@ want(s.take(st20, { seq: 1, chat: "c", from: "desk" }, dk14(1, { kind: "heard", 
 want(s.take(st20, { seq: 2, chat: "x", from: "desk" }, dk14(2, { kind: "heard", text: "а" })) === false && !st20.chats.x, "heard for an unknown chat is dropped");
 st20.chats.c.msgs.push({ who: "me", text: "🎤", voice: true, counter: "3" });
 st20.chats.c.pending = true;
-s.take(st20, { seq: 3, chat: "c", from: "desk" }, dk14(3, { kind: "answer", text: "30 дней", heard: "какой срок?" }));
 const q20 = st20.chats.c.msgs.find((x) => x.who === "me");
+const own20 = "0101010101010101", other20 = "0202020202020202";
+s.take(st20, { seq: 3, chat: "c", from: "desk" }, dk14(3, { kind: "asked", text: "вопрос с Мака" }));
+s.take(st20, { seq: 4, chat: "c", from: "desk" }, dk14(4, { kind: "answer", text: "ответ на Маке", heard: "старый голос" }));
+want(q20.voice && !q20.answered && !st20.chats.c.say, "an unbound desktop answer cannot end or restart the phone turn");
+s.take(st20, { seq: 5, chat: "c", from: "desk" }, dk14(5, { kind: "answer", request: "3", requestSender: own20, text: "30 дней", heard: "какой срок?" }));
 want(q20.text === "какой срок?" && !q20.voice && st20.chats.c.say?.text === "30 дней", "the voice question gets its words, the answer is to be read aloud");
+want(st20.chats.c.say?.counter === "3" && st20.chats.c.say?.sender === own20, "spoken answers retain the exact voice request identity");
+st20.chats.c.msgs.push({ who: "me", text: "🎤", voice: true, counter: "3", sender: other20 });
+s.take(st20, { seq: 6, chat: "c", from: "desk" }, dk14(6, { kind: "answer", request: "3", requestSender: other20, text: "ответ другому телефону", heard: "его фраза" }));
+want(st20.chats.c.say?.text === "30 дней", "a voice answer for another phone cannot overwrite this phone's playback");
+delete st20.chats.c.say;
+s.asked(st20.chats.c, "текстовый вопрос", "4", Date.now());
+s.take(st20, { seq: 7, chat: "c", from: "desk" }, dk14(7, { kind: "answer", request: "4", requestSender: own20, text: "ответ на текст", heard: "не голосовой запрос" }));
+want(!st20.chats.c.say, "a text question cannot produce spoken output or resume the microphone");
+const cVoice = { title: "Чат", msgs: [], updated: 0 };
+const stVoice = { sender: st20.sender, after: 0, seen: {}, chats: { c: cVoice } };
+for (const counter of ["1", "2"]) {
+  s.asked(cVoice, "🎤", counter, Date.now(), own20);
+  cVoice.msgs.at(-1).voice = true;
+}
+const voiceReply = (seq, p) => s.take(stVoice, { seq, chat: "c", from: "desk" }, dk14(seq, p));
+voiceReply(1, { kind: "answer", request: "2", requestSender: own20, text: "текущий", heard: "два" });
+voiceReply(2, { kind: "answer", request: "1", requestSender: own20, text: "запоздалый", heard: "один" });
+want(cVoice.say?.text === "текущий", "an older reply for the same phone cannot overwrite current playback");
+s.asked(cVoice, "🎤", "3", Date.now(), own20);
+cVoice.msgs.at(-1).voice = true;
+voiceReply(3, { kind: "unconfirmed", request: "3", requestSender: own20, executor: "Компьютер" });
+voiceReply(4, { kind: "asked", text: "вопрос в окне" });
+voiceReply(5, { kind: "answer", text: "ответ в окне" });
+want(!cVoice.pending, "an unconfirmed voice request cannot keep a later desktop turn pending");
 
 // 21. Ревью #660: тихий вопрос голосом снимает «ждет» и заглушку; коды отказа
 // голоса — словами; ответ читается вслух, только пока свежий; Apple через сеть
@@ -343,9 +371,9 @@ want(!st21.chats.c.pending && !st21.chats.c.msgs.some((x) => x.voice), "a silent
 s.take(st21, { seq: 2, chat: "c", from: "desk" }, dk14(2, { kind: "error", text: "unheard" }));
 const e21 = st21.chats.c.msgs.at(-1);
 want(e21.who === "error" && e21.text !== "unheard" && /распозна/.test(e21.text), "a voice refusal code is told in words");
-st21.chats.c.msgs.push({ who: "me", text: "🎤", voice: true });
+st21.chats.c.msgs.push({ who: "me", text: "🎤", voice: true, counter: "3" });
 st21.chats.c.pending = true;
-s.take(st21, { seq: 3, chat: "c", from: "desk" }, dk14(3, { kind: "answer", text: "30 дней", heard: "срок?" }));
+s.take(st21, { seq: 3, chat: "c", from: "desk" }, dk14(3, { kind: "answer", request: "3", requestSender: own20, text: "30 дней", heard: "срок?" }));
 want(st21.chats.c.say?.text === "30 дней" && st21.chats.c.say.at > 0, "the answer to be read aloud carries when it came");
 want(s.voiceLimit({ hear: "apple" }) < 60_000 && s.voiceLimit({ hear: "device" }) === 90_000, "Apple through the network takes under a minute");
 want(/без сети/.test(s.hearNote("device")) && /Apple/.test(s.hearNote("apple")) && /облак/.test(s.hearNote("cloud")) && s.hearNote("") === "", "who hears the voice, in words");
@@ -359,9 +387,9 @@ want(s.pieceBounds(6, 3).length === 2 && s.pieceBounds(1, 3).length === 1, "piec
 // 23. Повторное ревью #660: свежесть «читать вслух» — по времени сообщения;
 // отказ голоса снимает признак заглушки, и диктовка потом не трогает «ждет»
 // текстового вопроса; тишина вопроса — код silent словами.
-const st23 = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: { c: { title: "Чат", msgs: [{ who: "me", text: "🎤", voice: true }], pending: true, updated: 1 } } };
+const st23 = { sender: u8(1, 1, 1, 1, 1, 1, 1, 1), after: 0, seen: {}, chats: { c: { title: "Чат", msgs: [{ who: "me", text: "🎤", voice: true, counter: "7" }], pending: true, updated: 1 } } };
 const hourAgo = new Date(Date.now() - 3600_000).toISOString();
-s.take(st23, { seq: 1, chat: "c", from: "desk", at: hourAgo }, dk14(1, { kind: "answer", text: "30 дней", heard: "срок?" }));
+s.take(st23, { seq: 1, chat: "c", from: "desk", at: hourAgo }, dk14(1, { kind: "answer", request: "7", requestSender: own20, text: "30 дней", heard: "срок?" }));
 want(Date.now() - st23.chats.c.say.at > 3000_000, "an old answer is old for reading aloud");
 st23.chats.c.msgs.push({ who: "me", text: "🎤", voice: true });
 st23.chats.c.pending = true;
@@ -696,6 +724,131 @@ func TestPhoneStateLogic(t *testing.T) {
 	out, err := exec.Command(node, "--input-type=module", "-e", stateCheck, "file://"+mod).CombinedOutput()
 	if got := strings.TrimSpace(string(out)); err != nil || got != "ok" {
 		t.Fatalf("node: %v\n%s", err, got)
+	}
+}
+
+const voiceConversationCheck = `
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const source = fs.readFileSync(process.argv[1], 'utf8');
+const first = source.indexOf('const QUIET_MS =');
+const last = source.indexOf('// «+» (#650)', first);
+assert.ok(first >= 0 && last > first);
+const buttons = new Map();
+const listeners = new Map();
+const doc = Object.assign(new EventTarget(), { hidden: false });
+const audio = { streams: 0, active: 0, played: [], input: null, reading: null };
+const chat = { msgs: [], pending: false };
+const st = { chats: { c: chat }, desk: { hear: 'device' }, pair: {} };
+let now = 0;
+let requestCount = 0;
+let delayMic;
+class AudioContext {
+  sampleRate = 16000;
+  destination = {};
+  resume() { return Promise.resolve(); }
+  close() { return Promise.resolve(); }
+  createMediaStreamSource() { return { connect() {}, disconnect() {} }; }
+  createScriptProcessor() { audio.input = { connect() {}, disconnect() {} }; return audio.input; }
+}
+const scope = {
+  st, ui: { chat: 'c', view: 'chat' }, pairingRejected: false, restoringDraft: false,
+  document: doc, AudioContext, AbortController, Float32Array,
+  window: { speechSynthesis: true },
+  speechSynthesis: {
+    getVoices: () => [{ lang: 'ru-RU', localService: true }],
+    cancel() {},
+    speak(utterance) { if (utterance.text) { audio.reading = utterance; audio.played.push(utterance.text); } },
+  },
+  SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } },
+  navigator: { mediaDevices: { async getUserMedia() {
+    audio.streams++;
+    if (delayMic) await new Promise(resolve => { delayMic.ready = resolve; });
+    audio.active++;
+    return { getTracks: () => [{ stop() { audio.active--; } }] };
+  } } },
+  Date: { now: () => now }, setTimeout: () => 1, clearTimeout() {},
+  addEventListener: (event, f) => listeners.set(event, f), removeEventListener() {},
+  $: id => {
+    if (!buttons.has(id)) buttons.set(id, { addEventListener(event, f) { this[event] = f; }, setAttribute(k,v) { this[k] = v; } });
+    return buttons.get(id);
+  },
+  currentPair: (a, b) => a.pair === b.pair, askDesk() {}, persist() {}, note() {}, poll() {},
+  show: () => voice.paintVoice(chat), expireDictation: () => false, voiceLimit: () => 90000,
+  hearNote: () => '', wavOf: x => x, stageUpload: async () => ({}),
+  asked: (c, text, counter, at, sender) => { c.msgs.push({ who: 'me', text, counter, at, sender }); c.pending = true; },
+  enqueue: async (id, payload, mark) => { assert.equal(id, 'c'); assert.equal(payload.text, 'ask'); mark(chat, String(++requestCount), 'phone'); },
+};
+const voice = vm.runInNewContext(source.slice(first, last) + '\n({paintVoice, stopVoiceConversation})', scope);
+const settled = () => new Promise(resolve => setImmediate(resolve));
+const talk = buttons.get('talk');
+const frame = value => audio.input.onaudioprocess({ inputBuffer: { getChannelData: () => new Float32Array([value]) } });
+async function ask() {
+  frame(1);
+  now += 1600;
+  frame(0);
+  await settled();
+  assert.equal(audio.active, 0, 'waiting for a reply must not keep recording');
+}
+function reply(counter, sender = 'phone') {
+  chat.say = { at: now, text: 'ответ ' + counter, counter: String(counter), sender };
+  voice.paintVoice(chat);
+}
+(async () => {
+  talk.click();
+  await settled();
+  assert.equal(audio.active, 1);
+  await ask();
+  reply(1, 'other-phone');
+  assert.deepEqual(audio.played, [], 'an answer to a different device must not start playback');
+  chat.pending = false;
+  reply(1);
+  assert.deepEqual(audio.played, ['ответ 1']);
+  assert.equal(audio.active, 0, 'during playback the microphone must be closed');
+  audio.reading.onend();
+  await settled();
+  assert.equal(audio.active, 1, 'next turn starts after speech ends');
+  await ask();
+  chat.pending = false;
+  reply(2);
+  const stoppedSpeech = audio.reading;
+  talk.click();
+  stoppedSpeech.onend();
+  await settled();
+  assert.equal(audio.streams, 2, 'late end after Stop must not reopen mic');
+  assert.equal(talk['aria-pressed'], 'false');
+
+  delayMic = {};
+  talk.click();
+  await settled();
+  talk.click();
+  delayMic.ready();
+  await settled();
+  assert.equal(audio.active, 0, 'late permission result must close its stream after Stop');
+  delayMic = null;
+
+  talk.click();
+  await settled();
+  doc.hidden = true;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await settled();
+  assert.equal(audio.active, 0, 'hidden screen stops recording');
+  doc.hidden = false;
+  doc.dispatchEvent(new Event('visibilitychange'));
+  await settled();
+  assert.equal(audio.active, 0, 'returning never enables the microphone without another tap');
+})().catch(err => { console.error(err); process.exitCode = 1; });
+`
+
+func TestPhoneVoiceConversation(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("нет node: голосовой разговор не проверен")
+	}
+	cmd := exec.CommandContext(t.Context(), node, "-e", voiceConversationCheck, "static/app.js")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("голосовой разговор: %v\n%s", err, out)
 	}
 }
 

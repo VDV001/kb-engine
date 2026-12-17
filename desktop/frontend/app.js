@@ -10823,7 +10823,14 @@ $("#look-markets").addEventListener("change", (e) => {
 // --- Память (ADR-0008) -------------------------------------------------------------
 // Два слоя и журнал рядом, очередь на одобрение, потолок горячего слоя. Окно
 // показывает те же файлы, что читает `kbengine memory`; своего хранилища нет.
-const MEM_TREE = [["health", "Здоровье", "можно ли доверять памяти"], ["hot", "HOT.md", "читается в каждой сессии"], ["cold", "cold/", "факты, которые ищутся"], ["journal", "journal/", "хроника, из поиска исключена"], ["queue", "Ждет одобрения", "предложения агента"]];
+const MEM_TREE = [
+  ["health", "Здоровье", "можно ли доверять памяти", "Оценка из 100 учитывает давность осмотра, очередь предложений, целостность памяти и свежесть правил. Здесь можно увидеть, что требует внимания."],
+  ["hot", "HOT.md", "читается в каждой сессии", "Процент показывает, сколько символов занимает весь файл относительно лимита. Откройте вкладку, чтобы прочитать файл и посмотреть, из чего состоит горячий слой."],
+  ["cold", "cold/", "факты, которые ищутся", "Здесь хранятся записи, которые агент находит по теме при поиске. Число справа показывает количество записей."],
+  ["journal", "journal/", "хроника, из поиска исключена", "Здесь можно посмотреть, что и когда одобрили, отклонили или подтвердили. Журнал исключен из поиска по памяти."],
+  ["queue", "Ждет одобрения", "предложения агента", "Предложения ждут твоего решения. Их можно одобрить для памяти или отклонить. Число показывает размер очереди."],
+];
+const mmTip = (title, text) => `${mkTip(title, text)} data-mm-tip`;
 const MEM_PROBLEMS = {
   "hot-too-big": "Горячий слой больше потолка",
   "no-topic-list": "В HOT.md нет перечня тем",
@@ -10891,20 +10898,20 @@ function mmHeadHTML(d) {
   const fix = (bad.some((p) => MEM_TOPIC_FIX.has(p.kind)) ? `<button class="ac-btn pri" data-mm="topics">Пересобрать перечень тем · Touch ID</button>` : "") +
     (bad.some((p) => p.kind === "hot-changed-outside") ? `<button class="ac-btn pri" data-mm="seal" title="Подтверждение остается в журнале решений">Прочитал, принимаю текущий HOT.md · Touch ID</button>` : "");
   return `<div class="mm-head"><h2>Память</h2>
-      <span class="${bad.length ? "mm-bad" : "mm-ok"}" role="status">${bad.length ? `check: нарушений ${bad.length}` : "check: ok"}</span>
-      <button class="mh-headpill" data-mm="hv" data-v="pulse" title="Здоровье памяти: открыть пульт">${mhModePill(d.health)}<span class="muted">${d.health.total}/100</span></button>
+      ${bad.length ? `<span class="mm-bad" role="status">Нарушений: ${bad.length}</span>` : ""}
+      <button class="mh-headpill" data-mm="hv" data-v="pulse"${mmTip("Здоровье памяти", "Откройте пульт, чтобы увидеть, из чего складывается оценка и что требует внимания.")}>${mhModePill(d.health)}<span class="muted">${d.health.total}/100</span></button>
       <span class="muted mm-dir" title="${esc(d.dir)}">${esc(mmPath(d.dir))}</span></div>
     ${bad.length ? `<ul class="mm-problems">${list}</ul><div class="mm-fix">${fix}</div>` : ""}`;
 }
 function mmTreeHTML(d) {
   const n = { health: String(d.health.total), hot: `${mmPct(d.hot)}%`, cold: d.cold.length, journal: d.journal.length, queue: d.queue.length };
-  return `<div class="ac-list mm-tree" role="tablist" aria-label="Память">` + MEM_TREE.map(([id, name, hint]) =>
-    `<button class="mm-node${id === "queue" && d.queue.length ? " wait" : ""}${id === "health" ? " h-" + d.health.mode : ""}" role="tab" data-mm="sel" data-v="${id}" aria-selected="${state.mm.sel === id}"><span>${esc(name)}<small>${esc(hint)}</small></span><b>${esc(String(n[id]))}</b></button>`).join("") +
+  return `<div class="ac-list mm-tree" role="tablist" aria-label="Память">` + MEM_TREE.map(([id, name, hint, tip]) =>
+    `<button class="mm-node${id === "queue" && d.queue.length ? " wait" : ""}${id === "health" ? " h-" + d.health.mode : ""}" role="tab" data-mm="sel" data-v="${id}" aria-selected="${state.mm.sel === id}"${mmTip(name, tip)}><span>${esc(name)}<small>${esc(hint)}</small></span><b>${esc(String(n[id]))}</b></button>`).join("") +
     `<div class="mm-sub">Все лежит файлами и читается и правится без окна.</div></div>`;
 }
 function mmHotHTML(d) {
   const h = d.hot, pct = mmPct(h);
-  const topics = h.topics.length ? h.topics.map((t) => `<span class="mm-chip">${esc(t)}</span>`).join("") : `<span class="muted">тем нет, они появятся с первой записью холодного слоя</span>`;
+  const topics = h.topics?.length ? h.topics.map((t) => `<span class="mm-chip">${esc(t)}</span>`).join("") : `<span class="muted">тем нет, они появятся с первой записью холодного слоя</span>`;
   return `<h3>HOT.md <span class="muted">· читается в каждой сессии</span></h3>
     <div class="mm-meter ${mmTone(h)}" role="meter" aria-label="Заполнение горячего слоя" aria-valuemin="0" aria-valuemax="${h.limit}" aria-valuenow="${h.runes}"><i style="width:${Math.min(pct, 100)}%"></i></div>
     <p class="mm-count"><b>${mmTokens(h.runes)}</b> из ${mmTokens(h.limit)} знаков · ${pct}% · на глаз ${mmTokens(h.tokens)} токенов на каждый ход</p>
@@ -10944,14 +10951,27 @@ function mmRender() {
   if (!native()) { host.innerHTML = `<div class="mm-empty"><h3>Память</h3><p class="muted">Экран работает в окне DVK.</p></div>`; return; }
   if (!d) { host.innerHTML = `<div class="mm-empty muted">Читаю…</div>`; return; }
   if (!d.exists) { host.innerHTML = mmEmptyHTML(d); return; }
+  const active = document.activeElement;
+  const focused = host.contains(active) && active.matches("[data-mm-tip]:focus-visible") ? active : null;
   const pane = { health: mmHealthHTML, hot: mmHotHTML, cold: mmColdHTML, journal: mmJournalHTML, queue: mmQueueHTML }[m.sel](d);
   host.innerHTML = mmAlertHTML(d) + MM_WARN + mmHeadHTML(d) + `<div class="ac-grid mm-grid">${mmTreeHTML(d)}<div class="mm-pane" role="tabpanel">${pane}</div></div>`;
+  dropStaleTip();
+  if (focused) {
+    const same = [...host.querySelectorAll("[data-mm-tip]")].find((item) => item.dataset.mm === focused.dataset.mm &&
+      item.dataset.v === focused.dataset.v && item.getAttribute("role") === focused.getAttribute("role"));
+    same?.focus({ preventScroll: true });
+  }
 }
 // --- Здоровье памяти (ADR-0008) ----------------------------------------------------
 // Чем реже человек смотрит память, тем ниже доверие. Счет и причины считает Go (те же
 // числа в терминале: `kbengine memory health`); страница рисует и ведет от ритма к дню,
 // от дня к решению, от решения к правилу. Имена с префиксом mh: mm и mem заняты.
-const MH_VIEWS = [["pulse", "Пульт"], ["rhythm", "Ритм"], ["rules", "Правила"], ["modes", "Режимы"]];
+const MH_VIEWS = [
+  ["pulse", "Пульт", "Посмотрите, из чего складывается оценка здоровья памяти и что можно сделать сейчас."],
+  ["rhythm", "Ритм", "Выберите день, чтобы увидеть осмотры памяти и решения за эту дату."],
+  ["rules", "Правила", "Здесь только правила из раздела «Правила работы» в HOT.md. Можно увидеть, когда каждое правило подтвердили."],
+  ["modes", "Режимы", "Посмотрите, как оценка здоровья влияет на ответы агента и прием новых предложений."],
+];
 const MH_PARTS = { rhythm: "Давность осмотра", queue: "Очередь предложений", integrity: "Целостность", rules: "Свежесть правил" };
 const MH_MODES = {
   ok: ["Доверяю", "ok", "Агент получает ответы памяти без оговорок, его предложения идут в очередь."],
@@ -11048,7 +11068,7 @@ function mhRhythmHTML(d) {
 }
 function mhRulesHTML(d) {
   const h = d.health, hv = state.mm.hv;
-  if (!h.rules.length) return `<p class="muted">В разделе «Правила работы» горячего слоя правил нет. Они появятся, когда вы одобрите предложение агента «в горячий слой».</p>`;
+  if (!h.rules.length) return `<p class="muted">Раздел «Правила работы» пуст. Процент рядом с HOT.md показывает заполнение всего файла, включая другие разделы. Здесь появятся правила после добавления в HOT.md или одобрения предложения в горячий слой.</p>`;
   const order = h.rules.map((r, i) => i).sort((a, b) => (h.rules[b].ageDays < 0 ? 9999 : h.rules[b].ageDays) - (h.rules[a].ageDays < 0 ? 9999 : h.rules[a].ageDays));
   const i = hv.rule != null && h.rules[hv.rule] ? hv.rule : order[0], sel = h.rules[i];
   const age = (r) => (r.ageDays < 0 ? "отметки нет" : `подтверждалось ${mhDays(r.ageDays)} назад`);
@@ -11083,7 +11103,7 @@ function mhModesHTML(d) {
 }
 function mmHealthHTML(d) {
   const hv = state.mm.hv, view = MH_VIEWS.some(([id]) => id === hv.view) ? hv.view : "pulse";
-  const nav = `<div class="mh-nav" role="tablist" aria-label="Здоровье памяти">${MH_VIEWS.map(([id, name]) => `<button role="tab" data-mm="hv" data-v="${id}" aria-selected="${id === view}">${name}</button>`).join("")}</div>`;
+  const nav = `<div class="mh-nav" role="tablist" aria-label="Здоровье памяти">${MH_VIEWS.map(([id, name, tip]) => `<button role="tab" data-mm="hv" data-v="${id}" aria-selected="${id === view}"${mmTip(name, tip)}>${name}</button>`).join("")}</div>`;
   const body = { pulse: mhPulseHTML, rhythm: mhRhythmHTML, rules: mhRulesHTML, modes: mhModesHTML }[view](d);
   return `<h3>Здоровье <span class="muted">· чем реже смотрите память, тем ниже доверие</span></h3>${nav}<div class="mh-body">${body}</div>`;
 }
@@ -11106,6 +11126,16 @@ async function mmDo(fn, done) {
   catch (e) { toast("Память", " · " + errText(e), null, "bad"); }
   finally { m.busy = false; await mmLoad(); mmRender(); }
 }
+$("#mm-body").addEventListener("focusin", (e) => {
+  const target = e.target.closest("[data-mm-tip]");
+  if (!target || (tipFor === target && !tip.hidden)) return;
+  hideTip();
+  tipFor = target;
+  showTip(target);
+});
+$("#mm-body").addEventListener("focusout", (e) => {
+  if (e.target === tipFor && e.target.matches("[data-mm-tip]")) hideTip();
+});
 $("#mm-body").addEventListener("click", (e) => {
   const b = e.target.closest("[data-mm]");
   if (!b) return;

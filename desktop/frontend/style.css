@@ -1515,7 +1515,7 @@ body:not(.no-help-anim) .hp-main.anim .hp-item { animation: hp-rise .32s var(--z
 .mm-head { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; margin-bottom: 10px; }
 .mm-head h2 { margin: 0; font-size: 18px; }
 body:not(.no-mm-title) .mm-head h2 { background: var(--sp-all); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.mm-ok { color: var(--z-ok); } .mm-bad { color: var(--z-bad); }
+.mm-bad { color: var(--z-bad); }
 .mm-dir { font-size: 12px; margin-left: auto; word-break: break-all; }
 .mm-problems { margin: 0 0 8px; padding: 8px 12px 8px 28px; border: 1px solid var(--z-bad); border-radius: var(--z-radius); background: var(--z-bad-wash); display: grid; gap: 4px; }
 .mm-fix { margin-bottom: 10px; }
