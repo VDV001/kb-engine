@@ -76,7 +76,9 @@ func (f fileRepository) write(rows usecase.State) error {
 	if err != nil {
 		return err
 	}
-	defer os.Remove(tmp.Name())
+	defer func() {
+		_ = os.Remove(tmp.Name()) // The temporary path is gone after a successful rename.
+	}()
 	_, writeErr := tmp.Write(data)
 	if err := errors.Join(writeErr, tmp.Sync(), tmp.Close()); err != nil {
 		return err

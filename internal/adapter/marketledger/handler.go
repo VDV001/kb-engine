@@ -8,6 +8,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"io/fs"
+	"maps"
 	"mime"
 	"net/http"
 	"slices"
@@ -21,18 +22,25 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+// Desk serves the market ledger and its reports.
 type Desk struct {
 	ledger *usecase.Ledger
 	demo   *usecase.Ledger
 }
 
+// NewDesk opens a desk backed by a single journal at path.
 func NewDesk(path string) *Desk { return &Desk{ledger: usecase.New(fileRepository(path))} }
+
+// NewDesktopDesk opens a desk with separate manual and demo journals.
 func NewDesktopDesk(manualPath, demoPath string) *Desk {
 	d := NewDesk(manualPath)
 	d.demo = usecase.New(fileRepository(demoPath))
 	return d
 }
+
+// NewHandler serves the market ledger backed by the journal at path.
 func NewHandler(path string) http.Handler { return NewDesk(path).Handler() }
+
 func (d *Desk) ledgerFor(mode string) *usecase.Ledger {
 	if mode == "demo" && d.demo != nil {
 		return d.demo
@@ -43,6 +51,7 @@ func (d *Desk) requestLedger(r *http.Request) *usecase.Ledger {
 	return d.ledgerFor(r.URL.Query().Get("mode"))
 }
 
+// Query describes the filters and optional revision for a market report.
 type Query struct {
 	Mode     string `json:"mode"`
 	Product  string `json:"product"`
@@ -77,27 +86,10 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	if err != nil {
 		return reportData{}, err
 	}
-	view := display.Ledger
-	accountOf := func(id int64) string {
-		if source, ok := display.SaleOrigins[id]; ok {
-			return source.SKU.Platform + "/" + source.SKU.Account
-		}
-		return "manual"
-	}
-	keepMoney := func(id int64, channel, product string) bool {
-		return (q.Channel == "" || q.Channel == channel) && (q.Product == "" || q.Product == product) && (q.Account == "" || q.Account == accountOf(id))
-	}
 	if len(q.Account) > 160 || len(q.Product) > 80 || strings.ContainsRune(q.Account, 0) || strings.ContainsRune(q.Product, 0) {
 		return reportData{}, usecase.ErrCatalog
 	}
-	view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return !keepMoney(s.ID, s.Channel, s.Product) })
-	view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return !keepMoney(r.OriginalSaleID, r.Channel, r.Product) })
-	view.Charges = slices.DeleteFunc(view.Charges, func(c domain.MarketCharge) bool { return !keepMoney(c.ID, c.Channel, "") })
-	// Physical stock is independent of the sales channel and account.
-	if q.Product != "" {
-		view.Receipts = slices.DeleteFunc(view.Receipts, func(r domain.MarketReceipt) bool { return r.Product != q.Product })
-		view.Stock = slices.DeleteFunc(view.Stock, func(r domain.MarketStock) bool { return r.Product != q.Product })
-	}
+	view := filterReportLedger(display.Ledger, display.SaleOrigins, q)
 	groups, err := sqlReport(ctx, view, "")
 	if err != nil {
 		return reportData{}, err
@@ -106,11 +98,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	for _, b := range display.Catalog.Bindings {
 		accountSet[b.Platform+"/"+b.Account] = true
 	}
-	accounts := []string{}
-	for account := range accountSet {
-		accounts = append(accounts, account)
-	}
-	slices.Sort(accounts)
+	accounts := slices.Sorted(maps.Keys(accountSet))
 	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins, Editable: display.Editable, Corrections: display.Corrections, Accounts: accounts}
 	q.Revision = ""
 	encoded, err := json.Marshal(struct {
@@ -126,11 +114,33 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	return data, nil
 }
 
+func filterReportLedger(view domain.MarketLedger, saleOrigins map[int64]usecase.SaleOrigin, q Query) domain.MarketLedger {
+	accountOf := func(id int64) string {
+		if source, ok := saleOrigins[id]; ok {
+			return source.SKU.Platform + "/" + source.SKU.Account
+		}
+		return "manual"
+	}
+	keepMoney := func(id int64, channel, product string) bool {
+		return (q.Channel == "" || q.Channel == channel) && (q.Product == "" || q.Product == product) && (q.Account == "" || q.Account == accountOf(id))
+	}
+	view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return !keepMoney(s.ID, s.Channel, s.Product) })
+	view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return !keepMoney(r.OriginalSaleID, r.Channel, r.Product) })
+	view.Charges = slices.DeleteFunc(view.Charges, func(c domain.MarketCharge) bool { return !keepMoney(c.ID, c.Channel, "") })
+	// Physical stock is independent of the sales channel and account.
+	if q.Product != "" {
+		view.Receipts = slices.DeleteFunc(view.Receipts, func(r domain.MarketReceipt) bool { return r.Product != q.Product })
+		view.Stock = slices.DeleteFunc(view.Stock, func(r domain.MarketStock) bool { return r.Product != q.Product })
+	}
+	return view
+}
+
 func readQuery(r *http.Request) Query {
 	q := r.URL.Query()
 	return Query{Mode: q.Get("mode"), From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel"), Product: q.Get("product"), Account: q.Get("account"), Revision: q.Get("revision")}
 }
 
+// Handler serves the market ledger UI and API.
 func (d *Desk) Handler() http.Handler {
 	mux := http.NewServeMux()
 	files, err := fs.Sub(assets, "web")
@@ -138,6 +148,21 @@ func (d *Desk) Handler() http.Handler {
 		panic(err)
 	}
 	mux.Handle("GET /", http.FileServerFS(files))
+	d.registerDemoRoutes(mux)
+	d.registerMovementRoutes(mux)
+	d.registerCatalogRoutes(mux)
+	d.registerSourceRoutes(mux)
+	d.registerReportRoutes(mux)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; form-action 'self'; base-uri 'none'")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (d *Desk) registerDemoRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/fake/{platform}", func(w http.ResponseWriter, r *http.Request) {
 		p := r.PathValue("platform")
 		if p != "ozon" && p != "wb" {
@@ -172,7 +197,9 @@ func (d *Desk) Handler() http.Handler {
 			Mode string `json:"mode"`
 		}{OK: true, Mode: mode})
 	})
+}
 
+func (d *Desk) registerMovementRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/movements", func(w http.ResponseWriter, r *http.Request) {
 		if !acceptJSON(w, r) {
 			return
@@ -217,6 +244,9 @@ func (d *Desk) Handler() http.Handler {
 		}
 		respond(w, d.requestLedger(r).Correct(id, in))
 	})
+}
+
+func (d *Desk) registerCatalogRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/catalog", func(w http.ResponseWriter, r *http.Request) {
 		catalog, err := d.requestLedger(r).Catalog()
 		if err != nil {
@@ -261,6 +291,9 @@ func (d *Desk) Handler() http.Handler {
 		}
 		writeJSON(w, 200, binding)
 	})
+}
+
+func (d *Desk) registerSourceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/sources", func(w http.ResponseWriter, r *http.Request) {
 		data, err := d.requestLedger(r).Sources()
 		if err != nil {
@@ -288,6 +321,9 @@ func (d *Desk) Handler() http.Handler {
 		}
 		respond(w, nil)
 	})
+}
+
+func (d *Desk) registerReportRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/return-options", func(w http.ResponseWriter, r *http.Request) {
 		report, err := d.requestLedger(r).Report("", "")
 		if err != nil {
@@ -333,13 +369,6 @@ func (d *Desk) Handler() http.Handler {
 		w.Header().Set("Content-Type", file.Type)
 		_, _ = w.Write(file.Data)
 	})
-
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; script-src 'self'; object-src 'none'; form-action 'self'; base-uri 'none'")
-		mux.ServeHTTP(w, r)
-	})
 }
 
 func readCatalogJSON(w http.ResponseWriter, r *http.Request, target any) bool {
@@ -379,9 +408,26 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
-	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, domain.ErrMarketReportLimit) || errors.Is(err, errReportChanged) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) || errors.Is(err, usecase.ErrCatalog) || errors.Is(err, usecase.ErrBindingChanged) || errors.Is(err, usecase.ErrSourceBatch) || errors.Is(err, usecase.ErrSyncInProgress) || errors.Is(err, usecase.ErrMovementLocked) || errors.Is(err, usecase.ErrMovementChanged) || errors.Is(err, usecase.ErrCorrectionReason) {
-		writeJSON(w, 422, map[string]string{"error": err.Error()})
-		return
+	for _, target := range [...]error{
+		domain.ErrMarketMovement,
+		domain.ErrMarketStock,
+		domain.ErrMarketPeriod,
+		domain.ErrMarketReportLimit,
+		errReportChanged,
+		usecase.ErrLimit,
+		usecase.ErrDemoMix,
+		usecase.ErrCatalog,
+		usecase.ErrBindingChanged,
+		usecase.ErrSourceBatch,
+		usecase.ErrSyncInProgress,
+		usecase.ErrMovementLocked,
+		usecase.ErrMovementChanged,
+		usecase.ErrCorrectionReason,
+	} {
+		if errors.Is(err, target) {
+			writeJSON(w, 422, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 	writeJSON(w, 500, map[string]string{"error": "Не удалось прочитать или сохранить журнал"})
 }

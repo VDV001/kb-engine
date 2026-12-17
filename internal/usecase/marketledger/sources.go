@@ -6,8 +6,10 @@ import (
 	"slices"
 )
 
+// ErrSourceBatch indicates invalid source rows, metadata, or pagination.
 var ErrSourceBatch = errors.New("некорректная партия данных источника")
 
+// SourceStatus records reconciliation totals and progress for one marketplace account.
 type SourceStatus struct {
 	NextCursor        string `json:"nextCursor,omitempty"`
 	LastConfirmedAsOf string `json:"lastConfirmedAsOf,omitempty"`
@@ -24,12 +26,14 @@ type SourceStatus struct {
 	Complete          bool   `json:"complete"`
 }
 
+// SourceBatch pairs source rows with the expected reconciliation totals.
 type SourceBatch struct {
 	Incomplete bool
 	SourceStatus
 	Rows []Record
 }
 
+// SourceChange records a new revision of a previously imported operation.
 type SourceChange struct {
 	Key              string `json:"key"`
 	Platform         string `json:"platform"`
@@ -42,16 +46,19 @@ type SourceChange struct {
 	Expenses         int64  `json:"expenses"`
 }
 
+// Sources contains the latest account statuses and the history of imported revisions.
 type Sources struct {
 	Status  []SourceStatus `json:"status"`
 	Changes []SourceChange `json:"changes"`
 }
 
+// Sources returns the stored reconciliation statuses and revision history.
 func (l *Ledger) Sources() (Sources, error) {
 	state, err := l.repository.Read()
 	return state.Sources, err
 }
 
+// ApplySources reconciles batches and applies complete reports in one ledger update.
 func (l *Ledger) ApplySources(batches []SourceBatch) error {
 	return l.repository.Update(func(state *State) (bool, error) {
 		if !slices.ContainsFunc(state.Records, func(row Record) bool { return row.ExternalKey != "" }) {
@@ -84,19 +91,10 @@ func recordExpenses(row Record) int64 {
 }
 
 func (s *State) applySource(batch SourceBatch) (bool, error) {
-	status := batch.SourceStatus
-	status.Received = len(batch.Rows)
-	status.Expenses = 0
-	seen := map[string]bool{}
-	for _, row := range batch.Rows {
-		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
-			return false, ErrSourceBatch
-		}
-		seen[row.ExternalKey] = true
-		status.Expenses += recordExpenses(row)
+	status, err := reconcileSourceBatch(batch)
+	if err != nil {
+		return false, err
 	}
-	status.Difference = status.Expenses - status.ExpectedExpenses
-	status.Complete = !batch.Incomplete && status.Received == status.Expected && status.Difference == 0
 	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
 		return prev.Platform == status.Platform && prev.Account == status.Account
 	})
@@ -114,7 +112,33 @@ func (s *State) applySource(batch SourceBatch) (bool, error) {
 	if !status.Complete {
 		return changed, nil
 	}
+	rowsChanged, err := s.applySourceRows(status, batch.Rows)
+	if err != nil {
+		return false, err
+	}
+	return changed || rowsChanged, nil
+}
+
+func reconcileSourceBatch(batch SourceBatch) (SourceStatus, error) {
+	status := batch.SourceStatus
+	status.Received = len(batch.Rows)
+	status.Expenses = 0
+	seen := map[string]bool{}
 	for _, row := range batch.Rows {
+		if row.ExternalKey == "" || seen[row.ExternalKey] || row.Source == nil || row.Source.Platform != status.Platform || row.Source.Account != status.Account || row.Version < 1 {
+			return SourceStatus{}, ErrSourceBatch
+		}
+		seen[row.ExternalKey] = true
+		status.Expenses += recordExpenses(row)
+	}
+	status.Difference = status.Expenses - status.ExpectedExpenses
+	status.Complete = !batch.Incomplete && status.Received == status.Expected && status.Difference == 0
+	return status, nil
+}
+
+func (s *State) applySourceRows(status SourceStatus, rows []Record) (bool, error) {
+	changed := false
+	for _, row := range rows {
 		index := slices.IndexFunc(s.Records, func(prev Record) bool { return prev.ExternalKey == row.ExternalKey })
 		if index < 0 {
 			s.Records = append(s.Records, row)

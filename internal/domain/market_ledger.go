@@ -12,9 +12,13 @@ import (
 )
 
 var (
-	ErrMarketMovement    = errors.New("некорректная операция")
-	ErrMarketStock       = errors.New("не хватает товара на дату продажи")
-	ErrMarketPeriod      = errors.New("укажите корректный период")
+	// ErrMarketMovement indicates an invalid movement or an inconsistent movement reference.
+	ErrMarketMovement = errors.New("некорректная операция")
+	// ErrMarketStock indicates that a sale exceeds available stock on its date.
+	ErrMarketStock = errors.New("не хватает товара на дату продажи")
+	// ErrMarketPeriod indicates invalid or reversed report bounds.
+	ErrMarketPeriod = errors.New("укажите корректный период")
+	// ErrMarketReportLimit indicates that the ledger exceeds the precision limit for exports.
 	ErrMarketReportLimit = errors.New("сумма операций превышает предел проверочной версии: 1 трлн ₽")
 )
 
@@ -23,6 +27,7 @@ const (
 	marketReportLimit      = 100_000_000_000_000
 )
 
+// MarketMovementInput contains the fields of a receipt, sale, return, or marketplace charge.
 type MarketMovementInput struct {
 	OtherExpense       int64  `json:"otherExpense,omitzero"`
 	Description        string `json:"description,omitempty"`
@@ -40,64 +45,94 @@ type MarketMovementInput struct {
 	RestockDisposition string `json:"restockDisposition,omitempty"` // For returns: "sellable" or "unsellable".
 }
 
+// MarketMovement is a validated ledger event with an internal ID.
 type MarketMovement struct {
 	id int64
 	in MarketMovementInput
 }
 
+// NewMarketMovement validates and normalizes a movement for ledger replay.
 func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error) {
 	in.Product = strings.TrimSpace(in.Product)
-	if id < 1 || (in.Product == "" && in.Kind != "charge") || !utf8.ValidString(in.Product) || strings.IndexFunc(in.Product, unicode.IsControl) >= 0 || len(in.Product) > 80 || !marketDate(in.Date) || (in.Kind != "charge" && in.Units < 1) || in.Units > 1_000_000 {
+	if !validMarketMovementInput(id, in) {
 		return nil, ErrMarketMovement
 	}
-	if !utf8.ValidString(in.Warehouse) || strings.IndexFunc(in.Warehouse, unicode.IsControl) >= 0 {
+	if !cleanMarketText(in.Warehouse) {
 		return nil, ErrMarketMovement
 	}
 	in.Warehouse = strings.TrimSpace(in.Warehouse)
 	if len(in.Warehouse) > 80 {
 		return nil, ErrMarketMovement
 	}
-	if in.Warehouse == "" {
-		in.Warehouse = marketDefaultWarehouse
-	}
-	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising, in.OtherExpense} {
-		if amount < 0 || amount > 1_000_000_000 {
-			return nil, ErrMarketMovement
-		}
-	}
-	if in.Kind != "return" && (in.OriginalSaleID != 0 || in.RestockDisposition != "") {
-		return nil, ErrMarketMovement
-	}
-	if in.Kind != "charge" && (in.OtherExpense != 0 || in.Description != "") {
-		return nil, ErrMarketMovement
-	}
-	switch in.Kind {
-	case "charge":
+	in.Warehouse = cmp.Or(in.Warehouse, marketDefaultWarehouse)
+	if in.Kind == "charge" {
 		in.Description = strings.TrimSpace(in.Description)
-		if in.Product != "" || in.Units != 0 || in.UnitPrice != 0 || (in.Channel != "Ozon" && in.Channel != "Wildberries") ||
-			in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0 || in.OtherExpense <= 0 || in.Description == "" ||
-			len(in.Description) > 240 || !utf8.ValidString(in.Description) || strings.IndexFunc(in.Description, unicode.IsControl) >= 0 {
-			return nil, ErrMarketMovement
-		}
-	case "receipt":
-		if in.Channel != "" || in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0 {
-			return nil, ErrMarketMovement
-		}
-	case "sale":
-		if in.Channel != "Ozon" && in.Channel != "Wildberries" {
-			return nil, ErrMarketMovement
-		}
-	case "return":
-		if in.OriginalSaleID < 1 || in.OriginalSaleID == id ||
-			(in.RestockDisposition != "sellable" && in.RestockDisposition != "unsellable") ||
-			(in.Channel != "" && in.Channel != "Ozon" && in.Channel != "Wildberries") ||
-			in.UnitPrice != 0 || in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0 {
-			return nil, ErrMarketMovement
-		}
-	default:
+	}
+	if !validMarketMovementKind(id, in) {
 		return nil, ErrMarketMovement
 	}
 	return &MarketMovement{id: id, in: in}, nil
+}
+
+func validMarketText(s string, maxBytes int) bool {
+	return len(s) <= maxBytes && cleanMarketText(s)
+}
+
+func cleanMarketText(s string) bool {
+	return utf8.ValidString(s) && strings.IndexFunc(s, unicode.IsControl) < 0
+}
+
+func validMarketMovementInput(id int64, in MarketMovementInput) bool {
+	if id < 1 || !validMarketText(in.Product, 80) || !marketDate(in.Date) ||
+		(in.Kind != "charge" && (in.Product == "" || in.Units < 1)) || in.Units > 1_000_000 {
+		return false
+	}
+	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising, in.OtherExpense} {
+		if amount < 0 || amount > 1_000_000_000 {
+			return false
+		}
+	}
+	return true
+}
+
+func validMarketMovementKind(id int64, in MarketMovementInput) bool {
+	if in.Kind != "return" && (in.OriginalSaleID != 0 || in.RestockDisposition != "") {
+		return false
+	}
+	if in.Kind != "charge" && (in.OtherExpense != 0 || in.Description != "") {
+		return false
+	}
+	switch in.Kind {
+	case "charge":
+		return validMarketCharge(in)
+	case "receipt":
+		return in.Channel == "" && !in.hasSellingExpenses()
+	case "sale":
+		return isMarketChannel(in.Channel)
+	case "return":
+		return validMarketReturn(id, in)
+	default:
+		return false
+	}
+}
+
+func validMarketCharge(in MarketMovementInput) bool {
+	return in.Product == "" && in.Units == 0 && in.UnitPrice == 0 && isMarketChannel(in.Channel) &&
+		!in.hasSellingExpenses() && in.OtherExpense > 0 && in.Description != "" && validMarketText(in.Description, 240)
+}
+
+func validMarketReturn(id int64, in MarketMovementInput) bool {
+	return in.OriginalSaleID > 0 && in.OriginalSaleID != id &&
+		(in.RestockDisposition == "sellable" || in.RestockDisposition == "unsellable") &&
+		(in.Channel == "" || isMarketChannel(in.Channel)) && in.UnitPrice == 0 && !in.hasSellingExpenses()
+}
+
+func isMarketChannel(channel string) bool {
+	return channel == "Ozon" || channel == "Wildberries"
+}
+
+func (in MarketMovementInput) hasSellingExpenses() bool {
+	return in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0
 }
 
 func marketDate(s string) bool {
@@ -105,11 +140,18 @@ func marketDate(s string) bool {
 	return err == nil && parsed.Year() >= 1900 && parsed.Format(time.DateOnly) == s
 }
 
+func validMarketPeriod(from, to string) bool {
+	return (from == "" || marketDate(from)) &&
+		(to == "" || (marketDate(to) && from <= to))
+}
+
+// MarketReceipt is a reported stock intake at its purchase price.
 type MarketReceipt struct {
 	ID int64 `json:"id"`
 	MarketMovementInput
 }
 
+// MarketAllocation records the quantity and cost drawn from a single receipt.
 type MarketAllocation struct {
 	ReceiptID int64  `json:"receiptId"`
 	Date      string `json:"date"`
@@ -117,6 +159,7 @@ type MarketAllocation struct {
 	UnitPrice int64  `json:"unitPrice"`
 }
 
+// MarketSale reports a sale with its FIFO cost, expenses, and profit.
 type MarketSale struct {
 	ID int64 `json:"id"`
 	MarketMovementInput
@@ -126,6 +169,7 @@ type MarketSale struct {
 	Allocations []MarketAllocation `json:"allocations"`
 }
 
+// MarketStock reports remaining units and cost for a product at one warehouse.
 type MarketStock struct {
 	Product   string `json:"product"`
 	Warehouse string `json:"warehouse"`
@@ -147,11 +191,13 @@ type MarketReturn struct {
 	Allocations  []MarketAllocation `json:"allocations"`
 }
 
+// MarketCharge reports a marketplace expense that is separate from sales.
 type MarketCharge struct {
 	ID int64 `json:"id"`
 	MarketMovementInput
 }
 
+// MarketLedger contains movement rows for the report period and stock at its end.
 type MarketLedger struct {
 	Charges  []MarketCharge  `json:"charges"`
 	Receipts []MarketReceipt `json:"receipts"`
@@ -176,9 +222,39 @@ type marketReturnSource struct {
 // CalculateMarketLedger replays movements by date and internal ID through to.
 // The lower bound filters report rows, while stock reflects all replayed movements.
 func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketLedger, error) {
-	if (from != "" && !marketDate(from)) || (to != "" && !marketDate(to)) || (to != "" && from > to) {
+	if !validMarketPeriod(from, to) {
 		return MarketLedger{}, ErrMarketPeriod
 	}
+	if err := checkMarketReportLimit(movements, to); err != nil {
+		return MarketLedger{}, err
+	}
+	ordered := slices.Clone(movements)
+	slices.SortFunc(ordered, func(a, b MarketMovement) int {
+		return cmp.Or(cmp.Compare(a.in.Date, b.in.Date), cmp.Compare(a.id, b.id))
+	})
+	replay := marketReplay{
+		view:    MarketLedger{Charges: []MarketCharge{}, Receipts: []MarketReceipt{}, Sales: []MarketSale{}, Returns: []MarketReturn{}, Stock: []MarketStock{}},
+		lots:    make(map[marketStockKey][]MarketAllocation),
+		sources: make(map[int64]marketReturnSource),
+	}
+	seen := make(map[int64]bool)
+	for _, m := range ordered {
+		if to != "" && m.in.Date > to {
+			break
+		}
+		if seen[m.id] {
+			return MarketLedger{}, fmt.Errorf("%w: повтор операции №%d", ErrMarketMovement, m.id)
+		}
+		seen[m.id] = true
+		if err := replay.apply(m, m.in.Date >= from); err != nil {
+			return MarketLedger{}, err
+		}
+	}
+	replay.collectStock()
+	return replay.view, nil
+}
+
+func checkMarketReportLimit(movements []MarketMovement, to string) error {
 	// Keep integer cents exact in JSON, JavaScript and Excel (15-digit limit).
 	var processed int64
 	for _, movement := range movements {
@@ -188,101 +264,115 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 		}
 		processed += in.Units*in.UnitPrice + in.Commission + in.Logistics + in.Advertising + in.OtherExpense
 		if processed > marketReportLimit {
-			return MarketLedger{}, ErrMarketReportLimit
+			return ErrMarketReportLimit
 		}
 	}
-	ordered := slices.Clone(movements)
-	slices.SortFunc(ordered, func(a, b MarketMovement) int {
-		return cmp.Or(cmp.Compare(a.in.Date, b.in.Date), cmp.Compare(a.id, b.id))
-	})
-	view := MarketLedger{Charges: []MarketCharge{}, Receipts: []MarketReceipt{}, Sales: []MarketSale{}, Returns: []MarketReturn{}, Stock: []MarketStock{}}
-	lots := make(map[marketStockKey][]MarketAllocation)
-	sources := make(map[int64]marketReturnSource)
-	seen := make(map[int64]bool)
-	var soldCost int64
-	for _, m := range ordered {
-		in := m.in
-		if to != "" && in.Date > to {
-			break
+	return nil
+}
+
+type marketReplay struct {
+	view     MarketLedger
+	lots     map[marketStockKey][]MarketAllocation
+	sources  map[int64]marketReturnSource
+	soldCost int64
+}
+
+func (r *marketReplay) apply(m MarketMovement, visible bool) error {
+	in := m.in
+	switch in.Kind {
+	case "charge":
+		if visible {
+			r.view.Charges = append(r.view.Charges, MarketCharge{ID: m.id, MarketMovementInput: in})
 		}
-		if seen[m.id] {
-			return MarketLedger{}, fmt.Errorf("%w: повтор операции №%d", ErrMarketMovement, m.id)
-		}
-		seen[m.id] = true
+	case "receipt":
 		key := in.stockKey()
-		switch in.Kind {
-		case "charge":
-			if in.Date >= from {
-				view.Charges = append(view.Charges, MarketCharge{ID: m.id, MarketMovementInput: in})
-			}
-		case "receipt":
-			lots[key] = append(lots[key], MarketAllocation{ReceiptID: m.id, Date: in.Date, Units: in.Units, UnitPrice: in.UnitPrice})
-			if in.Date >= from {
-				view.Receipts = append(view.Receipts, MarketReceipt{ID: m.id, MarketMovementInput: in})
-			}
-		case "sale":
-			allocations, queue, missing := takeMarketAllocations(lots[key], in.Units)
-			if missing > 0 {
-				return MarketLedger{}, fmt.Errorf("%w: %s, %s, склад %s, еще %d шт.", ErrMarketStock, in.Product, in.Date, in.Warehouse, missing)
-			}
-			lots[key] = queue
-			cost := marketAllocationsCost(allocations)
-			// Reselling restored stock can cycle the same cost through multiple sales.
-			soldCost += cost
-			if soldCost > marketReportLimit {
-				return MarketLedger{}, ErrMarketReportLimit
-			}
-			sources[m.id] = marketReturnSource{sale: in, remaining: slices.Clone(allocations)}
-			if in.Date >= from {
-				revenue := in.Units * in.UnitPrice
-				view.Sales = append(view.Sales, MarketSale{
-					ID: m.id, MarketMovementInput: in, Revenue: revenue, Cost: cost,
-					Profit: revenue - cost - in.Commission - in.Logistics - in.Advertising, Allocations: allocations,
-				})
-			}
-		case "return":
-			source, ok := sources[in.OriginalSaleID]
-			if !ok || source.sale.stockKey() != key || (in.Channel != "" && in.Channel != source.sale.Channel) {
-				return MarketLedger{}, fmt.Errorf("%w: исходная продажа №%d не найдена для возврата №%d", ErrMarketMovement, in.OriginalSaleID, m.id)
-			}
-			// ponytail: returns identify the sale, so partial returns consume its
-			// allocations in order. Accept explicit portions if units become traceable.
-			allocations, remaining, missing := takeMarketAllocations(source.remaining, in.Units)
-			if missing > 0 {
-				return MarketLedger{}, fmt.Errorf("%w: возврат №%d превышает доступное количество по продаже №%d на %d шт.", ErrMarketMovement, m.id, in.OriginalSaleID, missing)
-			}
-			source.remaining = remaining
-			sources[in.OriginalSaleID] = source
-			originalCost := marketAllocationsCost(allocations)
-			var cost int64
-			if in.RestockDisposition == "sellable" {
-				// Re-enter FIFO on the return date, retaining original receipt provenance.
-				lots[key] = append(lots[key], allocations...)
-				cost = -originalCost
-			}
-			if in.Date >= from {
-				in.Channel = source.sale.Channel
-				revenue := -in.Units * source.sale.UnitPrice
-				view.Returns = append(view.Returns, MarketReturn{
-					ID: m.id, MarketMovementInput: in, Revenue: revenue, OriginalCost: originalCost,
-					Cost: cost, Profit: revenue - cost, Allocations: allocations,
-				})
-			}
-		default:
-			return MarketLedger{}, ErrMarketMovement
+		r.lots[key] = append(r.lots[key], MarketAllocation{ReceiptID: m.id, Date: in.Date, Units: in.Units, UnitPrice: in.UnitPrice})
+		if visible {
+			r.view.Receipts = append(r.view.Receipts, MarketReceipt{ID: m.id, MarketMovementInput: in})
 		}
+	case "sale":
+		return r.applySale(m, visible)
+	case "return":
+		return r.applyReturn(m, visible)
+	default:
+		return ErrMarketMovement
 	}
-	for key, queue := range lots {
+	return nil
+}
+
+func (r *marketReplay) applySale(m MarketMovement, visible bool) error {
+	in := m.in
+	key := in.stockKey()
+	allocations, queue, missing := takeMarketAllocations(r.lots[key], in.Units)
+	if missing > 0 {
+		return fmt.Errorf("%w: %s, %s, склад %s, еще %s", ErrMarketStock, in.Product, in.Date, in.Warehouse, formatMarketUnits(missing))
+	}
+	r.lots[key] = queue
+	cost := marketAllocationsCost(allocations)
+	// Reselling restored stock can cycle the same cost through multiple sales.
+	r.soldCost += cost
+	if r.soldCost > marketReportLimit {
+		return ErrMarketReportLimit
+	}
+	r.sources[m.id] = marketReturnSource{sale: in, remaining: slices.Clone(allocations)}
+	if visible {
+		revenue := in.Units * in.UnitPrice
+		r.view.Sales = append(r.view.Sales, MarketSale{
+			ID: m.id, MarketMovementInput: in, Revenue: revenue, Cost: cost,
+			Profit: revenue - cost - in.Commission - in.Logistics - in.Advertising, Allocations: allocations,
+		})
+	}
+	return nil
+}
+
+func (r *marketReplay) applyReturn(m MarketMovement, visible bool) error {
+	in := m.in
+	key := in.stockKey()
+	source, ok := r.sources[in.OriginalSaleID]
+	if !ok || source.sale.stockKey() != key || (in.Channel != "" && in.Channel != source.sale.Channel) {
+		return fmt.Errorf("%w: исходная продажа №%d не найдена для возврата №%d", ErrMarketMovement, in.OriginalSaleID, m.id)
+	}
+	// ponytail: returns identify the sale, so partial returns consume its
+	// allocations in order. Accept explicit portions if units become traceable.
+	allocations, remaining, missing := takeMarketAllocations(source.remaining, in.Units)
+	if missing > 0 {
+		return fmt.Errorf("%w: возврат №%d превышает доступное количество по продаже №%d на %s", ErrMarketMovement, m.id, in.OriginalSaleID, formatMarketUnits(missing))
+	}
+	source.remaining = remaining
+	r.sources[in.OriginalSaleID] = source
+	originalCost := marketAllocationsCost(allocations)
+	var cost int64
+	if in.RestockDisposition == "sellable" {
+		// Re-enter FIFO on the return date, retaining original receipt provenance.
+		r.lots[key] = append(r.lots[key], allocations...)
+		cost = -originalCost
+	}
+	if visible {
+		in.Channel = source.sale.Channel
+		revenue := -in.Units * source.sale.UnitPrice
+		r.view.Returns = append(r.view.Returns, MarketReturn{
+			ID: m.id, MarketMovementInput: in, Revenue: revenue, OriginalCost: originalCost,
+			Cost: cost, Profit: revenue - cost, Allocations: allocations,
+		})
+	}
+	return nil
+}
+
+func formatMarketUnits(units int64) string {
+	return fmt.Sprintf("%d шт.", units)
+}
+
+func (r *marketReplay) collectStock() {
+	for key, queue := range r.lots {
 		stock := MarketStock{Product: key.product, Warehouse: key.warehouse, Value: marketAllocationsCost(queue)}
 		for _, lot := range queue {
 			stock.Units += lot.Units
 		}
-		view.Stock = append(view.Stock, stock)
+		r.view.Stock = append(r.view.Stock, stock)
 	}
-	slices.SortFunc(view.Stock, func(a, b MarketStock) int {
+	slices.SortFunc(r.view.Stock, func(a, b MarketStock) int {
 		return cmp.Or(cmp.Compare(a.Product, b.Product), cmp.Compare(a.Warehouse, b.Warehouse))
 	})
-	return view, nil
 }
 
 // takeMarketAllocations consumes a FIFO prefix without sharing its mutable

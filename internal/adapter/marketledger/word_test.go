@@ -26,7 +26,11 @@ func TestDOCXKeepsTablesAndNumbers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer body.Close()
+	defer func() {
+		if err := body.Close(); err != nil {
+			t.Errorf("close word/document.xml: %v", err)
+		}
+	}()
 	raw, err := io.ReadAll(body)
 	if err != nil {
 		t.Fatal(err)

@@ -2,9 +2,10 @@ package marketledger
 
 import (
 	"context"
+	"strconv"
+
 	"github.com/daniil/kb-engine/internal/domain"
 	usecase "github.com/daniil/kb-engine/internal/usecase/marketledger"
-	"strconv"
 )
 
 type fakeSale struct {
@@ -30,17 +31,17 @@ func fakeSales(platform string) []fakeSale {
 
 func fakeBindings() []usecase.Binding {
 	return []usecase.Binding{
-		{ExternalSKU: usecase.ExternalSKU{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-A1"}, Product: "A"},
-		{ExternalSKU: usecase.ExternalSKU{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-B1"}, Product: "B"},
-		{ExternalSKU: usecase.ExternalSKU{Platform: "Wildberries", Account: "demo-wb", SKU: "WB-791"}, Product: "A"},
+		{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-A1", Product: "A"},
+		{Platform: "Ozon", Account: "demo-ozon", SKU: "OZ-B1", Product: "B"},
+		{Platform: "Wildberries", Account: "demo-wb", SKU: "WB-791", Product: "A"},
 	}
 }
 
 func fakeBatches(mode string) []usecase.SourceBatch {
 	rows := fakeRecords()
 	// Independent control totals supplied by the simulated platform reports.
-	oz := usecase.SourceBatch{SourceStatus: usecase.SourceStatus{Platform: "Ozon", Account: "demo-ozon", From: "2026-12-05", To: "2026-12-07", AsOf: "2026-12-08", Expected: 2, ExpectedExpenses: 99000}}
-	wb := usecase.SourceBatch{SourceStatus: usecase.SourceStatus{Platform: "Wildberries", Account: "demo-wb", From: "2026-12-05", To: "2026-12-07", AsOf: "2026-12-08", Expected: 1, ExpectedExpenses: 30000}}
+	oz := usecase.SourceBatch{Platform: "Ozon", Account: "demo-ozon", From: "2026-12-05", To: "2026-12-07", AsOf: "2026-12-08", Expected: 2, ExpectedExpenses: 99000}
+	wb := usecase.SourceBatch{Platform: "Wildberries", Account: "demo-wb", From: "2026-12-05", To: "2026-12-07", AsOf: "2026-12-08", Expected: 1, ExpectedExpenses: 30000}
 	for _, row := range rows {
 		if row.Source == nil {
 			continue

@@ -7,10 +7,13 @@ import (
 )
 
 var (
-	ErrLimit   = errors.New("достигнут предел демонстрационного журнала: 500 операций")
+	// ErrLimit indicates that the local ledger has reached its record or correction limit.
+	ErrLimit = errors.New("достигнут предел демонстрационного журнала: 500 операций")
+	// ErrDemoMix indicates that the requested source operation requires a demo ledger.
 	ErrDemoMix = errors.New("этот журнал уже содержит ручные операции. Для демоданных откройте отдельный профиль")
 )
 
+// Record stores a movement and any provenance supplied by its marketplace feed.
 type Record struct {
 	Version     int                        `json:"version,omitempty"`
 	AccruedOn   string                     `json:"accruedOn,omitempty"`
@@ -20,17 +23,21 @@ type Record struct {
 	Source      *ExternalSKU               `json:"source,omitempty"`
 }
 
+// Repository reads ledger snapshots and persists updates whose callback returns true without an error.
 type Repository interface {
 	Read() (State, error)
 	Update(func(*State) (bool, error)) error
 }
 
+// Ledger manages movements, catalog bindings, and marketplace imports.
 type Ledger struct {
 	repository Repository
 }
 
+// New constructs a ledger backed by repo.
 func New(repo Repository) *Ledger { return &Ledger{repository: repo} }
 
+// SaleOrigin identifies the source record and settlement dates behind an imported sale.
 type SaleOrigin struct {
 	ExternalKey string      `json:"externalKey"`
 	SKU         ExternalSKU `json:"sku"`
@@ -39,6 +46,7 @@ type SaleOrigin struct {
 	PaidOn      string      `json:"paidOn"`
 }
 
+// View combines a calculated ledger with the metadata needed to display or edit it.
 type View struct {
 	Editable    map[int64]bool
 	Corrections []Correction
@@ -49,6 +57,7 @@ type View struct {
 	Demo        bool
 }
 
+// Report calculates the ledger for the requested period and returns its catalog and provenance.
 func (l *Ledger) Report(from, to string) (View, error) {
 	state, err := l.repository.Read()
 	if err != nil {
@@ -81,12 +90,13 @@ func (l *Ledger) Report(from, to string) (View, error) {
 	return View{Ledger: view, Catalog: state.Catalog, Demo: isDemo, Sources: state.Sources, SaleOrigins: origins, Editable: editable, Corrections: state.Corrections}, err
 }
 
+// Add appends a movement after validating the resulting ledger.
 func (l *Ledger) Add(in domain.MarketMovementInput) error {
 	return l.append([]Record{{Input: in}}, nil, false)
 }
 
-// In production, already known external operations can be corrected. The fake
-// feed is immutable and confirms idempotent re-import of identical fixtures.
+// ImportWithBindings adds demo records and their initial SKU bindings.
+// Reimporting an existing external key leaves the stored record intact.
 func (l *Ledger) ImportWithBindings(rows []Record, bindings []Binding) error {
 	return l.append(rows, bindings, true)
 }
@@ -102,28 +112,8 @@ func (l *Ledger) append(in []Record, initial []Binding, demo bool) error {
 		if demo && len(state.Records) > 0 && !hasDemo {
 			return false, ErrDemoMix
 		}
-		changed := false
-		for _, row := range in {
-			if row.ExternalKey != "" && existing[row.ExternalKey] {
-				continue
-			}
-			state.Records = append(state.Records, row)
-			existing[row.ExternalKey] = true
-			changed = true
-		}
-		for _, newBinding := range initial {
-			already := false
-			for _, binding := range state.Catalog.Bindings {
-				if binding.ExternalSKU == newBinding.ExternalSKU {
-					already = true
-					break
-				}
-			}
-			if !already {
-				state.Catalog.Bindings = append(state.Catalog.Bindings, newBinding)
-				changed = true
-			}
-		}
+		changed := state.appendMissingRecords(in, existing)
+		changed = state.Catalog.addInitialBindings(initial) || changed
 		if !changed {
 			return false, nil
 		}
@@ -138,6 +128,19 @@ func (l *Ledger) append(in []Record, initial []Binding, demo bool) error {
 		}
 		return true, nil
 	})
+}
+
+func (s *State) appendMissingRecords(rows []Record, existing map[string]bool) bool {
+	changed := false
+	for _, row := range rows {
+		if row.ExternalKey != "" && existing[row.ExternalKey] {
+			continue
+		}
+		s.Records = append(s.Records, row)
+		existing[row.ExternalKey] = true
+		changed = true
+	}
+	return changed
 }
 
 func calculate(state *State, from, to string) (domain.MarketLedger, error) {

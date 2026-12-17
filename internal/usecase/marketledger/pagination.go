@@ -7,19 +7,24 @@ import (
 )
 
 var (
+	// ErrFeedUnavailable indicates that a feed page could not be retrieved.
 	ErrFeedUnavailable = errors.New("страница отчета источника недоступна")
-	ErrSyncInProgress  = errors.New("этот кабинет уже обновляется. Повторите после завершения загрузки")
+	// ErrSyncInProgress indicates that the saved cursor changed while a page was being fetched.
+	ErrSyncInProgress = errors.New("этот кабинет уже обновляется. Повторите после завершения загрузки")
 )
 
+// SourcePage contains feed records and the cursor for the next page, if any.
 type SourcePage struct {
 	Rows []Record `json:"rows"`
 	Next string   `json:"next"`
 }
 
+// SourceFeed retrieves one page of a marketplace report at the given cursor.
 type SourceFeed interface {
 	Page(context.Context, SourceStatus, string) (SourcePage, error)
 }
 
+// SourceCheckpoint stores pending feed rows and the cursor used to resume a sync.
 type SourceCheckpoint struct {
 	Status SourceStatus `json:"status"`
 	Rows   []Record     `json:"rows"`
@@ -30,27 +35,16 @@ func sameRun(a, b SourceStatus) bool {
 	return a.Platform == b.Platform && a.Account == b.Account && a.AsOf == b.AsOf && a.From == b.From && a.To == b.To
 }
 
+// Sync resumes a feed from its saved cursor and applies rows once the report reconciles.
 func (l *Ledger) Sync(ctx context.Context, feed SourceFeed, status SourceStatus) error {
 	if status.Expected < 0 || status.Expected > 500 || status.ExpectedExpenses < 0 {
 		return ErrSourceBatch
 	}
-	var current SourceCheckpoint
-	if err := l.repository.Update(func(state *State) (bool, error) {
-		if !slices.ContainsFunc(state.Records, func(row Record) bool { return row.ExternalKey != "" }) {
-			return false, ErrDemoMix
-		}
-		i := slices.IndexFunc(state.Checkpoints, func(saved SourceCheckpoint) bool { return sameRun(saved.Status, status) })
-		if i >= 0 {
-			current = state.Checkpoints[i]
-			return false, nil
-		}
-		current = SourceCheckpoint{Status: status}
-		state.Checkpoints = append(state.Checkpoints, current)
-		return true, nil
-	}); err != nil {
+	current, err := l.loadCheckpoint(status)
+	if err != nil {
 		return err
 	}
-	// The demo journal is capped at 500 operations. On real feeds the limit
+	// ponytail: the demo journal is capped at 500 operations. On real feeds the limit
 	// must be replaced with provider-aware page budgeting and persisted jobs.
 	for range 501 {
 		page, err := feed.Page(ctx, status, current.Next)
@@ -72,6 +66,24 @@ func (l *Ledger) Sync(ctx context.Context, feed SourceFeed, status SourceStatus)
 		current.Next = page.Next
 	}
 	return ErrSourceBatch
+}
+
+func (l *Ledger) loadCheckpoint(status SourceStatus) (SourceCheckpoint, error) {
+	var current SourceCheckpoint
+	err := l.repository.Update(func(state *State) (bool, error) {
+		if !slices.ContainsFunc(state.Records, func(row Record) bool { return row.ExternalKey != "" }) {
+			return false, ErrDemoMix
+		}
+		i := slices.IndexFunc(state.Checkpoints, func(saved SourceCheckpoint) bool { return sameRun(saved.Status, status) })
+		if i >= 0 {
+			current = state.Checkpoints[i]
+			return false, nil
+		}
+		current = SourceCheckpoint{Status: status}
+		state.Checkpoints = append(state.Checkpoints, current)
+		return true, nil
+	})
+	return current, err
 }
 
 func (l *Ledger) recordPage(current SourceCheckpoint, page SourcePage, complete bool) error {

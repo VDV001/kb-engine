@@ -8,17 +8,22 @@ import (
 )
 
 var (
-	ErrMovementLocked   = errors.New("эта операция поступила из отчета площадки. Обновите источник")
-	ErrMovementChanged  = errors.New("операция уже изменилась. Откройте ее заново")
+	// ErrMovementLocked indicates that a movement cannot be edited manually.
+	ErrMovementLocked = errors.New("эта операция поступила из отчета площадки. Обновите источник")
+	// ErrMovementChanged indicates that the requested revision is stale.
+	ErrMovementChanged = errors.New("операция уже изменилась. Откройте ее заново")
+	// ErrCorrectionReason indicates a missing or invalid reason for an edit.
 	ErrCorrectionReason = errors.New("укажите причину исправления")
 )
 
+// MovementEditRequest supplies replacement fields, the expected revision, and a reason.
 type MovementEditRequest struct {
 	Input    domain.MarketMovementInput `json:"input"`
 	Revision int                        `json:"revision"`
 	Reason   string                     `json:"reason"`
 }
 
+// Correction records the previous and current values of an edited movement.
 type Correction struct {
 	ID       int64                      `json:"id"`
 	Revision int                        `json:"revision"`
@@ -27,6 +32,7 @@ type Correction struct {
 	Current  domain.MarketMovementInput `json:"current"`
 }
 
+// EditableMovement is a manual receipt or sale with its current revision.
 type EditableMovement struct {
 	ID       int64                      `json:"id"`
 	Revision int                        `json:"revision"`
@@ -37,6 +43,7 @@ func manualMovement(row Record) bool {
 	return row.ExternalKey == "" && row.Source == nil && (row.Input.Kind == "receipt" || row.Input.Kind == "sale")
 }
 
+// Movement returns the editable receipt or sale with the given internal ID.
 func (l *Ledger) Movement(id int64) (EditableMovement, error) {
 	state, err := l.repository.Read()
 	if err != nil {
@@ -52,11 +59,13 @@ func (l *Ledger) Movement(id int64) (EditableMovement, error) {
 	return EditableMovement{ID: id, Revision: max(1, row.Version), Input: row.Input}, nil
 }
 
+// Corrections returns the stored audit history for manual edits.
 func (l *Ledger) Corrections() ([]Correction, error) {
 	state, err := l.repository.Read()
 	return state.Corrections, err
 }
 
+// Correct edits a manual movement at the expected revision and records the change after successful replay.
 func (l *Ledger) Correct(id int64, in MovementEditRequest) error {
 	in.Reason = strings.TrimSpace(in.Reason)
 	if !validCatalogText(in.Reason, 240) {
