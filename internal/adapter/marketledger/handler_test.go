@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -74,11 +75,6 @@ func TestDemoDoesNotMixWithManualLedger(t *testing.T) {
 }
 
 func TestReportExportFormatsAndFilter(t *testing.T) {
-	for _, program := range []string{"sqlite3"} {
-		if _, err := exec.LookPath(program); err != nil {
-			t.Skip("export test requires " + program)
-		}
-	}
 	handler := NewHandler(filepath.Join(t.TempDir(), "export-ledger.json"))
 	req := httptest.NewRequest("POST", "/api/import", bytes.NewBufferString("{}"))
 	req.Header.Set("Content-Type", "application/json")
@@ -91,12 +87,16 @@ func TestReportExportFormatsAndFilter(t *testing.T) {
 		t.Run(tc.format, func(t *testing.T) {
 			switch tc.format {
 			case "pdf":
-				if _, err := exec.LookPath(pdfHelper()); err != nil {
+				if runtime.GOOS == "windows" {
+					if _, err := windowsProgram("msedge.exe", filepath.Join("Microsoft", "Edge", "Application", "msedge.exe")); err != nil {
+						t.Skip("requires Microsoft Edge on Windows")
+					}
+				} else if _, err := exec.LookPath(pdfHelper()); err != nil {
 					t.Skip("requires the DVK native PDF helper")
 				}
 			case "doc":
 				if _, err := exec.LookPath("/usr/bin/textutil"); err != nil {
-					t.Skip("requires macOS textutil")
+					t.Skip("legacy DOC test requires macOS textutil")
 				}
 			}
 
