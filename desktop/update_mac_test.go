@@ -168,3 +168,43 @@ func TestBundleOf(t *testing.T) {
 		t.Error("a bare binary is not a bundle")
 	}
 }
+
+func TestInstallMacAcrossBundleNames(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		installed string
+		archive   string
+	}{
+		{"branded archive on legacy installation", "kb.app", "DVK Desktop.app"},
+		{"legacy archive on branded installation", "DVK Desktop.app", "kb.app"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			app := filepath.Join(dir, tt.installed)
+			executable := filepath.Join(app, macBinary)
+			if err := os.MkdirAll(filepath.Dir(executable), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(executable, []byte("old"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			archive := makeZip(t, zf{tt.archive + "/" + macBinary, "new", 0o755})
+			err := installMac(archive, app, func(candidate string) error {
+				if got := filepath.Base(candidate); got != tt.archive {
+					t.Fatalf("verified bundle = %q, want %q", got, tt.archive)
+				}
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got, err := os.ReadFile(executable); err != nil || string(got) != "new" {
+				t.Errorf("installed executable = %q, %v", got, err)
+			}
+			if got, err := os.ReadFile(filepath.Join(app+".old", macBinary)); err != nil || string(got) != "old" {
+				t.Errorf("backup executable = %q, %v", got, err)
+			}
+		})
+	}
+}

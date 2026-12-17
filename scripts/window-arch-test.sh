@@ -45,3 +45,25 @@ for name in kb kbengine kb-extract kb-listen kb-auth; do
 done
 check missing kb-listen reject
 check corrupt kb-extract reject
+
+# Exercise the exact local packaging recipe used by window-release.
+workspace="$tmp/release"
+app="$workspace/bin/DVK Desktop.app"
+mkdir -p "$app/Contents/MacOS"
+cp justfile "$workspace/"
+ln -s "$PWD/scripts" "$workspace/scripts"
+cp desktop/build/Info.plist "$app/Contents/Info.plist"
+for name in kb kbengine kb-extract kb-listen kb-auth; do
+  cp "$tmp/arm64" "$app/Contents/MacOS/$name"
+  /usr/bin/codesign --force --sign - "$app/Contents/MacOS/$name"
+done
+/usr/bin/codesign --force --sign - "$app"
+(cd "$workspace" && just window-mac-archive)
+/usr/bin/ditto -x -k "$workspace/dist/window/DVK-mac-arm64.zip" "$workspace/unpacked"
+# Unmatched globs disappear, so extra roots (including metadata) fail this check.
+(
+  shopt -s nullglob
+  entries=("$workspace"/unpacked/* "$workspace"/unpacked/.[!.]* "$workspace"/unpacked/..?*)
+  [[ ${#entries[@]} -eq 1 && ${entries[0]} == "$workspace/unpacked/DVK Desktop.app" ]]
+)
+echo "PASS release archive contains only DVK Desktop.app"
