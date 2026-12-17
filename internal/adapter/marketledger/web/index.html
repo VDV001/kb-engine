@@ -38,6 +38,7 @@
  <h2>Продажи, возвраты и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
  <div id="ml-sales"></div>
 </section>
+<section class="ml-panel" id="ml-unallocated-panel" hidden><h2>Расходы без привязки к товару</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Дата</th><th>Площадка</th><th>Причина</th><th>Сумма</th></tr></thead><tbody id="ml-unallocated"></tbody></table></div></section>
 <section class="ml-panel"><h2>Остатки по складам</h2><div class="mk-scroll ml-scroll">
  <table class="mk-table"><thead><tr><th>Склад</th><th>Товар</th><th>Количество</th><th>Стоимость</th></tr></thead><tbody id="ml-warehouses"></tbody></table>
 </div></section>
@@ -94,18 +95,20 @@
  <form id="ml-entry">
   <h2 id="ml-operation-title">Новая операция</h2>
   <div class="ml-form-grid">
-   <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option><option value="return">Возврат</option></select></label>
+   <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option><option value="return">Возврат</option><option value="charge">Расход без товара</option></select></label>
    <label>Дата<input name="date" type="date" required></label>
    <label class="non-return">Товар<input name="product" list="ml-catalog" maxlength="40" required placeholder="А или Б"><datalist id="ml-catalog"></datalist></label>
-   <label>Количество, шт.<input name="units" type="number" min="1" step="1" max="1000000" value="1" required></label>
+   <label class="stock-only">Количество, шт.<input name="units" type="number" min="1" step="1" max="1000000" value="1" required></label>
    <label class="non-return">Цена за штуку, ₽<input name="price" inputmode="decimal" placeholder="0,00" required></label>
    <label class="non-return">Склад<input name="warehouse" list="ml-warehouse-list" maxlength="40" placeholder="Общий склад"><datalist id="ml-warehouse-list"></datalist></label>
    <label class="return-only" hidden>Исходная продажа<select name="saleId"></select></label>
    <label class="return-only" hidden>Состояние товара<select name="restock"><option value="sellable">Можно снова продать</option><option value="unsellable">Нельзя снова продать</option></select></label>
-   <label class="sale-only" hidden>Площадка<select name="channel"><option>Ozon</option><option>Wildberries</option></select></label>
+   <label class="channel-only" hidden>Площадка<select name="channel"><option>Ozon</option><option>Wildberries</option></select></label>
    <label class="sale-only" hidden>Комиссия за всю продажу, ₽<input name="commission" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Логистика за всю продажу, ₽<input name="logistics" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Реклама за всю продажу, ₽<input name="advertising" inputmode="decimal" value="0"></label>
+   <label class="charge-only" hidden>Сумма расхода, ₽<input name="otherExpense" inputmode="decimal"></label>
+   <label class="charge-only" hidden>За что списали<input name="description" maxlength="100"></label>
    <label id="ml-edit-reason" hidden>Причина исправления<input name="reason" maxlength="120"></label>
   </div>
   <p id="ml-entry-error" role="alert" hidden></p>

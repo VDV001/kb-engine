@@ -103,9 +103,9 @@ function display(report) {
  displayOptions($("account-filter"),(report.accounts||[]).map(name=>[name,name==="manual"?"Ручной учет":name]),"Все кабинеты");
  displayOptions($("product-filter"),(report.products||[]).map(row=>[row.id,row.name]),"Все товары");
  const total = report.groups.find(g=>g.kind==="total");
- const expenses = g => g.commission+g.logistics+g.advertising;
+ const expenses = g => g.commission+g.logistics+g.advertising+(g.unallocated||0);
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
- $("expense-detail").textContent = "Комиссия "+money(total.commission)+" · логистика "+money(total.logistics)+" · реклама "+money(total.advertising);
+ $("expense-detail").textContent = "Комиссия "+money(total.commission)+" · логистика "+money(total.logistics)+" · реклама "+money(total.advertising)+(total.unallocated?" · без товара "+money(total.unallocated):"");
  $("units").textContent = "Продано "+total.soldUnits+" шт."+(total.returnedUnits?" · возвраты "+total.returnedUnits+" шт. на "+money(total.returnedRevenue):"");
  $("margin").textContent = total.revenue ? "Маржинальность "+number.format(100*total.profit/total.revenue)+"%" : "Маржинальность — без выручки";
  $("stock-hint").textContent = report.stock.reduce((sum,row)=>sum+row.units,0)+" шт. · все склады";
@@ -118,6 +118,10 @@ function display(report) {
  const names = [...new Set([...products.keys(),...stocks.keys()])].sort();
  tableRows("products",names.map(name=>[productName(name),money(products.get(name)?.revenue||0),money(products.get(name)?.profit||0), (stocks.get(name)?.units||0)+" шт. · "+money(stocks.get(name)?.value||0)]),4,"Нет товаров за выбранный период.");
  tableRows("channels",report.groups.filter(g=>g.kind==="channel").map(g=>[g.name,money(g.revenue),money(expenses(g)),money(g.profit)]),4,"Нет продаж за выбранный период.");
+
+ const unallocated=report.charges||[];
+ $("unallocated-panel").hidden=!unallocated.length;
+ tableRows("unallocated",unallocated.map(c=>[c.date,c.channel,c.description,money(c.otherExpense)]),4,"Расходов без товара нет.");
  tableRows("warehouses",report.stock.map(row=>[warehouseName(row.warehouse),productName(row.product),row.units,money(row.value)]),4,"Нет остатков.");
  tableRows("receipts",report.receipts.map(r=>[r.id,r.date,productName(r.product),r.units,money(r.unitPrice),money(r.units*r.unitPrice),report.editable?.[r.id]?editButton(r.id):""]),7,"Нет поступлений за выбранный период.");
  const journal=[
@@ -162,12 +166,17 @@ $("demo").onclick=async()=>{
 };
 let eligibleReturns=[];
 function toggleKind() {
- const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return";
+ const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return", isCharge=form.kind.value==="charge";
  for(const label of root.querySelectorAll(".sale-only")) label.hidden=!isSale;
  for(const label of root.querySelectorAll(".return-only")) label.hidden=!isReturn;
- for(const label of root.querySelectorAll(".non-return")) label.hidden=isReturn;
- form.product.required=!isReturn;
- form.price.required=!isReturn;
+ for(const label of root.querySelectorAll(".non-return")) label.hidden=isReturn||isCharge;
+ for(const label of root.querySelectorAll(".charge-only")) label.hidden=!isCharge;
+ for(const label of root.querySelectorAll(".channel-only")) label.hidden=!isSale&&!isCharge;
+ for(const label of root.querySelectorAll(".stock-only")) label.hidden=isCharge;
+ form.product.required=!isReturn&&!isCharge;
+ form.price.required=!isReturn&&!isCharge;
+ form.otherExpense.required=isCharge;
+ form.description.required=isCharge;
  form.saleId.required=isReturn;
  form.units.max=isReturn ? String(eligibleReturns.find(order=>String(order.id)===form.saleId.value)?.remaining||1) : "1000000";
 }
@@ -226,18 +235,19 @@ entry.onsubmit=async event=>{
  const submit=entry.querySelector('[type="submit"]');
  if(saving)return;
  try{
-  const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return";
+  const isSale=form.kind.value==="sale", isReturn=form.kind.value==="return", isCharge=form.kind.value==="charge";
   const raw=form.product.value.trim();
   const product=new Map([["А","A"],["Б","B"],["а","A"],["б","B"],["a","A"],["b","B"]]).get(raw) || raw;
   const prior=eligibleReturns.find(order=>String(order.id)===form.saleId.value);
   if(isReturn&&!prior)throw new MarketMessage("Выберите исходную продажу");
   const movement={
-   kind:form.kind.value,date:form.date.value,product:isReturn?prior.product:product,
-   units:Number(form.units.value),unitPrice:isReturn?0:parseMoney(form.price.value),
+   kind:form.kind.value,date:form.date.value,product:isCharge?"":isReturn?prior.product:product,
+   units:isCharge?0:Number(form.units.value),unitPrice:isReturn||isCharge?0:parseMoney(form.price.value),
    warehouse:isReturn?prior.warehouse:form.warehouse.value.trim(),
-   channel:isReturn?prior.channel:isSale?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
+   channel:isReturn?prior.channel:(isSale||isCharge)?form.channel.value:"",commission:isSale?parseMoney(form.commission.value):0,
    logistics:isSale?parseMoney(form.logistics.value):0,advertising:isSale?parseMoney(form.advertising.value):0,
-   originalSaleId:isReturn?prior.id:0,restockDisposition:isReturn?form.restock.value:""
+   originalSaleId:isReturn?prior.id:0,restockDisposition:isReturn?form.restock.value:"",
+   otherExpense:isCharge?parseMoney(form.otherExpense.value):0,description:isCharge?form.description.value:""
   };
   saving=true; syncExport();
   const fields=Array.from(entry.querySelectorAll("input, select, button"));

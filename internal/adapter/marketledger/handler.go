@@ -74,6 +74,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	}
 	view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return !keepMoney(s.ID, s.Channel, s.Product) })
 	view.Returns = slices.DeleteFunc(view.Returns, func(r domain.MarketReturn) bool { return !keepMoney(r.OriginalSaleID, r.Channel, r.Product) })
+	view.Charges = slices.DeleteFunc(view.Charges, func(c domain.MarketCharge) bool { return !keepMoney(c.ID, c.Channel, "") })
 	// Physical stock is independent of the sales channel and account.
 	if q.Product != "" {
 		view.Receipts = slices.DeleteFunc(view.Receipts, func(r domain.MarketReceipt) bool { return r.Product != q.Product })

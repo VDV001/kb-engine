@@ -24,6 +24,8 @@ const (
 )
 
 type MarketMovementInput struct {
+	OtherExpense       int64  `json:"otherExpense,omitzero"`
+	Description        string `json:"description,omitempty"`
 	Kind               string `json:"kind"`
 	Date               string `json:"date"`
 	Product            string `json:"product"`
@@ -45,7 +47,7 @@ type MarketMovement struct {
 
 func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error) {
 	in.Product = strings.TrimSpace(in.Product)
-	if id < 1 || in.Product == "" || !utf8.ValidString(in.Product) || strings.IndexFunc(in.Product, unicode.IsControl) >= 0 || len(in.Product) > 80 || !marketDate(in.Date) || in.Units < 1 || in.Units > 1_000_000 {
+	if id < 1 || (in.Product == "" && in.Kind != "charge") || !utf8.ValidString(in.Product) || strings.IndexFunc(in.Product, unicode.IsControl) >= 0 || len(in.Product) > 80 || !marketDate(in.Date) || (in.Kind != "charge" && in.Units < 1) || in.Units > 1_000_000 {
 		return nil, ErrMarketMovement
 	}
 	if !utf8.ValidString(in.Warehouse) || strings.IndexFunc(in.Warehouse, unicode.IsControl) >= 0 {
@@ -58,7 +60,7 @@ func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error
 	if in.Warehouse == "" {
 		in.Warehouse = marketDefaultWarehouse
 	}
-	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising} {
+	for _, amount := range []int64{in.UnitPrice, in.Commission, in.Logistics, in.Advertising, in.OtherExpense} {
 		if amount < 0 || amount > 1_000_000_000 {
 			return nil, ErrMarketMovement
 		}
@@ -66,7 +68,17 @@ func NewMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error
 	if in.Kind != "return" && (in.OriginalSaleID != 0 || in.RestockDisposition != "") {
 		return nil, ErrMarketMovement
 	}
+	if in.Kind != "charge" && (in.OtherExpense != 0 || in.Description != "") {
+		return nil, ErrMarketMovement
+	}
 	switch in.Kind {
+	case "charge":
+		in.Description = strings.TrimSpace(in.Description)
+		if in.Product != "" || in.Units != 0 || in.UnitPrice != 0 || (in.Channel != "Ozon" && in.Channel != "Wildberries") ||
+			in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0 || in.OtherExpense <= 0 || in.Description == "" ||
+			len(in.Description) > 240 || !utf8.ValidString(in.Description) || strings.IndexFunc(in.Description, unicode.IsControl) >= 0 {
+			return nil, ErrMarketMovement
+		}
 	case "receipt":
 		if in.Channel != "" || in.Commission != 0 || in.Logistics != 0 || in.Advertising != 0 {
 			return nil, ErrMarketMovement
@@ -135,7 +147,13 @@ type MarketReturn struct {
 	Allocations  []MarketAllocation `json:"allocations"`
 }
 
+type MarketCharge struct {
+	ID int64 `json:"id"`
+	MarketMovementInput
+}
+
 type MarketLedger struct {
+	Charges  []MarketCharge  `json:"charges"`
 	Receipts []MarketReceipt `json:"receipts"`
 	Sales    []MarketSale    `json:"sales"`
 	Returns  []MarketReturn  `json:"returns"`
@@ -168,7 +186,7 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 		if to != "" && in.Date > to {
 			continue
 		}
-		processed += in.Units*in.UnitPrice + in.Commission + in.Logistics + in.Advertising
+		processed += in.Units*in.UnitPrice + in.Commission + in.Logistics + in.Advertising + in.OtherExpense
 		if processed > marketReportLimit {
 			return MarketLedger{}, ErrMarketReportLimit
 		}
@@ -177,7 +195,7 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 	slices.SortFunc(ordered, func(a, b MarketMovement) int {
 		return cmp.Or(cmp.Compare(a.in.Date, b.in.Date), cmp.Compare(a.id, b.id))
 	})
-	view := MarketLedger{Receipts: []MarketReceipt{}, Sales: []MarketSale{}, Returns: []MarketReturn{}, Stock: []MarketStock{}}
+	view := MarketLedger{Charges: []MarketCharge{}, Receipts: []MarketReceipt{}, Sales: []MarketSale{}, Returns: []MarketReturn{}, Stock: []MarketStock{}}
 	lots := make(map[marketStockKey][]MarketAllocation)
 	sources := make(map[int64]marketReturnSource)
 	seen := make(map[int64]bool)
@@ -193,6 +211,10 @@ func CalculateMarketLedger(movements []MarketMovement, from, to string) (MarketL
 		seen[m.id] = true
 		key := in.stockKey()
 		switch in.Kind {
+		case "charge":
+			if in.Date >= from {
+				view.Charges = append(view.Charges, MarketCharge{ID: m.id, MarketMovementInput: in})
+			}
 		case "receipt":
 			lots[key] = append(lots[key], MarketAllocation{ReceiptID: m.id, Date: in.Date, Units: in.Units, UnitPrice: in.UnitPrice})
 			if in.Date >= from {

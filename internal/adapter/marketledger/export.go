@@ -89,7 +89,7 @@ func exportSections(q Query, view reportData) []exportSection {
 		case "total":
 			summary.rows = [][]any{{"Выручка, ₽", rub(g.Revenue)}, {"Себестоимость FIFO, ₽", rub(g.Cost)},
 				{"Комиссия, ₽", rub(g.Commission)}, {"Логистика, ₽", rub(g.Logistics)}, {"Реклама, ₽", rub(g.Advertising)},
-				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising)}, {"Прибыль до налогов, ₽", rub(g.Profit)}, {"Валовая выручка, ₽", rub(g.GrossRevenue)}, {"Возвраты выручки, ₽", rub(g.ReturnedRevenue)}}
+				{"Расходы, ₽", rub(g.Commission + g.Logistics + g.Advertising + g.Unallocated)}, {"Прибыль до налогов, ₽", rub(g.Profit)}, {"Валовая выручка, ₽", rub(g.GrossRevenue)}, {"Возвраты выручки, ₽", rub(g.ReturnedRevenue)}}
 			margin := "—"
 			if g.Revenue != 0 {
 				margin = fmt.Sprintf("%.2f%%", 100*float64(g.Profit)/float64(g.Revenue))
@@ -129,6 +129,13 @@ func exportSections(q Query, view reportData) []exportSection {
 			returns.rows = append(returns.rows, []any{r.OriginalSaleID, r.Date, r.Channel, view.productTitle(r.Product), r.Units, rub(-r.Revenue), rub(-r.Cost), rub(r.Profit)})
 		}
 		sections = append(sections, returns)
+	}
+	if len(view.Charges) > 0 {
+		charges := exportSection{name: "Расходы без товара", headers: []string{"Дата", "Площадка", "Причина", "Сумма, ₽"}}
+		for _, c := range view.Charges {
+			charges.rows = append(charges.rows, []any{c.Date, c.Channel, c.Description, rub(c.OtherExpense)})
+		}
+		sections = append(sections, charges)
 	}
 	if len(view.Sources.Status) > 0 {
 		s := exportSection{name: "Сверка источников", headers: []string{"Площадка", "Кабинет", "От", "До", "Строк получено", "Ожидалось", "Расхождение, ₽", "Статус"}}
