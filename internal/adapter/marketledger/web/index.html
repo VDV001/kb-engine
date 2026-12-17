@@ -23,6 +23,11 @@
  <button type="button" id="ml-export" class="btn">Сохранить отчет</button>
 </section>
 <p class="mk-err" id="ml-error" role="alert" hidden></p>
+<nav class="mk-seg ml-sections" aria-label="Разделы отчета">
+ <button class="btn" id="ml-go-operations" type="button">Операции</button>
+ <button class="btn" id="ml-go-catalog" type="button">Каталог и SKU</button>
+ <button class="btn" id="ml-go-sources" type="button">Сверка источников</button>
+</nav>
 <section class="mk-kpis ml-totals" aria-label="Итоги">
  <article class="mk-kpi"><h2>Выручка</h2><strong class="v" id="ml-revenue">—</strong><p id="ml-units"></p></article>
  <article class="mk-kpi"><h2>Себестоимость FIFO</h2><strong class="v" id="ml-cost">—</strong><p>Списано из закупочных партий</p></article>
@@ -34,7 +39,7 @@
  <section class="ml-panel"><h2>По товарам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Товар</th><th>Выручка</th><th>Прибыль</th><th>Остаток</th></tr></thead><tbody id="ml-products"></tbody></table></div></section>
  <section class="ml-panel"><h2>По площадкам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th></tr></thead><tbody id="ml-channels"></tbody></table></div></section>
 </div>
-<section class="ml-panel">
+<section class="ml-panel" id="ml-operations" tabindex="-1">
  <h2>Продажи, возвраты и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
  <div id="ml-sales"></div>
 </section>

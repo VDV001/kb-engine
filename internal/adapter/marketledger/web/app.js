@@ -139,7 +139,7 @@ function display(report) {
  tableRows("coverage",coverage.map(s=>[s.platform,s.account,s.from+" — "+s.to,s.received+" / "+s.expected,money(s.difference),s.complete?"Сверено":"Есть пропуск"]),6,"Отчеты площадок еще не загружены.");
  tableRows("source-changes",changes.map(s=>[s.key,s.date,s.asOf,s.previousRevision+" → "+s.revision,money(s.previousExpenses),money(s.expenses)]),6,"Корректировок пока нет.");
  $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
- if(coverage.some(s=>!s.complete)) $("status").append(" · Есть пропуск источника, сохранены последние сверенные данные");
+ if(coverage.some(s=>!s.complete)) $("status").append(" · По неполному кабинету показана последняя сверенная версия");
 }
 function syncExport() { $("export").disabled=!renderedQuery || saving || exporting; }
 async function refresh() {
@@ -155,6 +155,15 @@ async function refresh() {
  } catch(error) {
   if (revision===request) notifyFailure("Не удалось обновить отчет",error);
  }
+}
+for(const [button,section] of [["go-operations","operations"],["go-catalog","catalog-panel"],["go-sources","sources-panel"]]){
+ $(button).onclick=()=>{
+  const target=$(section);
+  if(target instanceof HTMLDetailsElement) target.open=true;
+  target.scrollIntoView({block:"start"});
+  const focusTarget=target.querySelector("summary") || target;
+  focusTarget.focus({preventScroll:true});
+ };
 }
 for (const control of filters) control.addEventListener("change",refresh);
 $("clear").onclick=()=>{for(const control of filters) control.value=""; void refresh();};
@@ -303,7 +312,7 @@ for(const [id,mode] of [["revision","revision"],["gap","gap"]]) {
   $("revision").disabled=$("gap").disabled=true;
   try {
    await api("reconcile",{mode}); await refresh();
-   if(notify) notify(mode==="revision"?"Данные сверены":"Есть пропуск источника",mode==="revision"?"Проверьте журнал корректировок":"Суммы сохранены по последней полной загрузке",mode==="revision"?"ok":"bad");
+   if(notify) notify(mode==="revision"?"Данные сверены":"Есть пропуск источника",mode==="revision"?"Проверьте журнал корректировок":"Последний полный итог сохранен для неполного кабинета",mode==="revision"?"ok":"bad");
   }catch(error){notifyFailure("Не удалось сверить источники",error);}
   finally{$("revision").disabled=$("gap").disabled=false;}
  };

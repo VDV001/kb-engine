@@ -64,3 +64,6 @@ body.market-ledger-page { margin: 0; font: 13px ui-monospace, Menlo, monospace; 
 .market-ledger .ml-catalog-forms button { justify-self: start; }
 .market-ledger .ml-catalog-forms .ml-actions { justify-content: start; margin-top: 2px; }
 @media(max-width:680px){.market-ledger .ml-catalog-forms{grid-template-columns:1fr}}
+
+.market-ledger .ml-sections { display:flex; gap:6px; flex-wrap:wrap; margin:0 18px; }
+.market-ledger :is(.ml-panel, .mk-kpis) { scroll-margin: 10px; }
