@@ -55,6 +55,7 @@ func TestReportSourceGapsRespectSelectedPeriodAndAccount(t *testing.T) {
 	statuses := []usecase.SourceStatus{
 		{Platform: "Ozon", Account: "primary", From: "2026-12-01", To: "2026-12-05", Complete: true},
 		{Platform: "Ozon", Account: "secondary", From: "2026-12-03", To: "2026-12-05"},
+		{Platform: "Ozon", Account: "secondary", From: "2026-12-01", To: "2026-12-10"},
 		{Platform: "Wildberries", Account: "primary", From: "2026-11-01", To: "2026-11-30"},
 	}
 	query := Query{From: "2026-12-03", To: "2026-12-03"}
