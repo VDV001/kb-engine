@@ -1,6 +1,7 @@
 package marketledger
 
 import (
+	"context"
 	"embed"
 	"encoding/json/v2"
 	"errors"
@@ -16,8 +17,50 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-func NewHandler(path string) http.Handler {
-	ledger := usecase.New(fileRepository(path))
+type Desk struct{ ledger *usecase.Ledger }
+
+func NewDesk(path string) *Desk           { return &Desk{ledger: usecase.New(fileRepository(path))} }
+func NewHandler(path string) http.Handler { return NewDesk(path).Handler() }
+
+type Query struct {
+	From    string `json:"from"`
+	To      string `json:"to"`
+	Channel string `json:"channel"`
+}
+
+var errChannel = errors.New("неизвестная площадка")
+
+type reportData struct {
+	domain.MarketLedger
+	Groups []reportGroup `json:"groups"`
+	Demo   bool          `json:"demo"`
+}
+
+func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
+	if q.Channel != "" && q.Channel != "Ozon" && q.Channel != "Wildberries" {
+		return reportData{}, errChannel
+	}
+	view, demo, err := d.ledger.Report(q.From, q.To)
+	if err != nil {
+		return reportData{}, err
+	}
+	groups, err := sqlReport(ctx, view.Sales, q.Channel)
+	if err != nil {
+		return reportData{}, err
+	}
+	if q.Channel != "" {
+		view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != q.Channel })
+	}
+	return reportData{MarketLedger: view, Groups: groups, Demo: demo}, nil
+}
+
+func readQuery(r *http.Request) Query {
+	q := r.URL.Query()
+	return Query{From: q.Get("from"), To: q.Get("to"), Channel: q.Get("channel")}
+}
+
+func (d *Desk) Handler() http.Handler {
+	ledger := d.ledger
 	mux := http.NewServeMux()
 	files, err := fs.Sub(assets, "web")
 	if err != nil {
@@ -50,31 +93,24 @@ func NewHandler(path string) http.Handler {
 		respond(w, ledger.Add(in))
 	})
 	mux.HandleFunc("GET /api/report", func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		channel := q.Get("channel")
-		if channel != "" && channel != "Ozon" && channel != "Wildberries" {
-			writeJSON(w, 400, map[string]string{"error": "Неизвестная площадка"})
-			return
-		}
-		view, demo, err := ledger.Report(q.Get("from"), q.Get("to"))
+		data, err := d.report(r.Context(), readQuery(r))
 		if err != nil {
 			respond(w, err)
 			return
 		}
-		groups, err := sqlReport(r.Context(), view.Sales, channel)
+		writeJSON(w, 200, data)
+	})
+	mux.HandleFunc("GET /api/export/{format}", func(w http.ResponseWriter, r *http.Request) {
+		file, err := d.Export(r.Context(), readQuery(r), r.PathValue("format"))
 		if err != nil {
-			writeJSON(w, 500, map[string]string{"error": "SQL-отчёт недоступен. Проверьте, что sqlite3 установлен и доступен в PATH."})
+			respond(w, err)
 			return
 		}
-		if channel != "" {
-			view.Sales = slices.DeleteFunc(view.Sales, func(s domain.MarketSale) bool { return s.Channel != channel })
-		}
-		writeJSON(w, 200, struct {
-			domain.MarketLedger
-			Groups []reportGroup `json:"groups"`
-			Demo   bool          `json:"demo"`
-		}{MarketLedger: view, Groups: groups, Demo: demo})
+		w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": file.Name}))
+		w.Header().Set("Content-Type", file.Type)
+		_, _ = w.Write(file.Data)
 	})
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -95,6 +131,18 @@ func acceptJSON(w http.ResponseWriter, r *http.Request) bool {
 func respond(w http.ResponseWriter, err error) {
 	if err == nil {
 		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if errors.Is(err, errFormat) || errors.Is(err, errChannel) {
+		writeJSON(w, 400, map[string]string{"error": err.Error()})
+		return
+	}
+	if errors.Is(err, errConverter) {
+		writeJSON(w, 503, map[string]string{"error": err.Error()})
+		return
+	}
+	if errors.Is(err, errSQL) {
+		writeJSON(w, 503, map[string]string{"error": "SQL-отчёт недоступен. Проверьте sqlite3."})
 		return
 	}
 	if errors.Is(err, domain.ErrMarketMovement) || errors.Is(err, domain.ErrMarketStock) || errors.Is(err, domain.ErrMarketPeriod) || errors.Is(err, usecase.ErrLimit) || errors.Is(err, usecase.ErrDemoMix) {

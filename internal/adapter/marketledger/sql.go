@@ -5,6 +5,7 @@ import (
 	_ "embed"
 	"encoding/hex"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -15,6 +16,8 @@ import (
 
 //go:embed report.sql
 var reportSQL string
+
+var errSQL = errors.New("SQL-отчёт недоступен")
 
 type reportGroup struct {
 	Kind        string `json:"kind"`
@@ -44,7 +47,7 @@ func sqlReport(ctx context.Context, sales []domain.MarketSale, channel string) (
 	cmd.Stdin = strings.NewReader(sql.String())
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("выполнить SQL-отчёт: %w", err)
+		return nil, fmt.Errorf("%w: %w", errSQL, err)
 	}
 	var groups []reportGroup
 	if err := json.Unmarshal(out, &groups); err != nil {

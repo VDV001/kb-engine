@@ -10,6 +10,7 @@ import (
 	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/kbserver"
+	"github.com/daniil/kb-engine/internal/adapter/marketledger"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
 	"github.com/daniil/kb-engine/internal/usecase/machines"
 	"github.com/daniil/kb-engine/internal/usecase/portrait"
@@ -32,6 +33,7 @@ type fileChecker interface {
 // page as window.go.main.App.<Method>.
 type App struct {
 	firstLaunch  bool
+	marketLedger *marketledger.Desk
 	update       *updateDesk // обновление окна по нажатию (update.go, #651)
 	ctx          context.Context
 	files        fileChecker
