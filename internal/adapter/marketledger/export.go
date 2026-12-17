@@ -56,8 +56,10 @@ func (d *Desk) Export(ctx context.Context, q Query, format string) (ExportFile, 
 		data, err = exportXLSX(sections)
 	case "pdf":
 		data, err = exportPDF(ctx, sections)
-	case "doc", "docx":
-		data, err = exportWord(ctx, sections, format)
+	case "docx":
+		data, err = exportDOCX(sections)
+	case "doc":
+		data, err = exportWord(ctx, sections)
 	}
 	if err != nil {
 		return ExportFile{}, err
@@ -207,7 +209,7 @@ func rtfText(out *strings.Builder, text string) {
 	}
 }
 
-func exportWord(ctx context.Context, sections []exportSection, format string) ([]byte, error) {
+func exportWord(ctx context.Context, sections []exportSection) ([]byte, error) {
 	var out strings.Builder
 	out.WriteString(`{\rtf1\ansi\uc1\deff0{\fonttbl{\f0 Arial;}}\paperw11907\paperh16839\margl790\margr790\f0\fs20
 \b\fs34 `)
@@ -252,15 +254,11 @@ func exportWord(ctx context.Context, sections []exportSection, format string) ([
 	out.WriteString("}")
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "/usr/bin/textutil", "-convert", format, "-format", "rtf", "-stdin", "-stdout")
+	cmd := exec.CommandContext(ctx, "/usr/bin/textutil", "-convert", "doc", "-format", "rtf", "-stdin", "-stdout")
 	cmd.Stdin = strings.NewReader(out.String())
 	result, err := cmd.Output()
-	magic := "PK"
-	if format == "doc" {
-		magic = "\xd0\xcf\x11\xe0"
-	}
-	if err != nil || !bytes.HasPrefix(result, []byte(magic)) {
-		return nil, fmt.Errorf("%w: %s", errConverter, format)
+	if err != nil || !bytes.HasPrefix(result, []byte("\xd0\xcf\x11\xe0")) {
+		return nil, fmt.Errorf("%w: DOC", errConverter)
 	}
 	return result, nil
 }
