@@ -155,7 +155,7 @@ function display(report) {
  const changes=sources.changes||[];
  $("source-actions").hidden=!report.demo;
  tableRows("coverage",coverage.map(s=>[s.platform,s.account,s.from+" — "+s.to,s.received+" / "+s.expected,money(s.difference),s.complete?"Сверено":"Есть пропуск"]),6,"Отчеты площадок еще не загружены.");
- tableRows("source-changes",changes.map(s=>[s.key,s.date,s.asOf,s.previousRevision+" → "+s.revision,money(s.previousExpenses),money(s.expenses)]),6,"Корректировок пока нет.");
+ tableRows("source-changes",changes.map(s=>[s.key,s.date,s.asOf,s.originalSaleId ? "Поздний возврат по продаже №"+s.originalSaleId : s.previousRevision+" → "+s.revision,s.originalSaleId ? "—" : money(s.previousExpenses),s.originalSaleId ? "—" : money(s.expenses)]),6,"Корректировок пока нет.");
  $("status").textContent=report.demo ? "Деморежим · Fake API и ручные операции · общий склад" : "Локальный журнал · можно добавить операцию или загрузить демоданные";
  if(coverage.some(s=>!s.complete)) $("status").append(" · По неполному кабинету показана последняя сверенная версия");
 }

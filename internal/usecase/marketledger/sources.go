@@ -35,6 +35,7 @@ type SourceBatch struct {
 
 // SourceChange records a new revision of a previously imported operation.
 type SourceChange struct {
+	OriginalSaleID   int64  `json:"originalSaleId,omitzero"`
 	Key              string `json:"key"`
 	Platform         string `json:"platform"`
 	Account          string `json:"account"`
@@ -102,10 +103,14 @@ func (s *State) applySource(batch SourceBatch) (bool, error) {
 	i := slices.IndexFunc(s.Sources.Status, func(prev SourceStatus) bool {
 		return sameSourceWindow(prev, status)
 	})
+	previousConfirmation := ""
+	if i >= 0 {
+		previousConfirmation = s.Sources.Status[i].LastConfirmedAsOf
+	}
 	if status.Complete {
 		status.LastConfirmedAsOf = status.AsOf
-	} else if i >= 0 {
-		status.LastConfirmedAsOf = s.Sources.Status[i].LastConfirmedAsOf
+	} else {
+		status.LastConfirmedAsOf = previousConfirmation
 	}
 	changed := i < 0 || s.Sources.Status[i] != status
 	if i < 0 {
@@ -116,7 +121,7 @@ func (s *State) applySource(batch SourceBatch) (bool, error) {
 	if !status.Complete {
 		return changed, nil
 	}
-	rowsChanged, err := s.applySourceRows(status, batch.Rows)
+	rowsChanged, err := s.applySourceRows(status, previousConfirmation != "", batch.Rows)
 	if err != nil {
 		return false, err
 	}
@@ -154,12 +159,16 @@ func validSourceAdvertising(row Record) bool {
 		row.Input.Kind == "sale" && row.Input.Advertising >= 0 && row.Input.Advertising <= 1_000_000_000)
 }
 
-func (s *State) applySourceRows(status SourceStatus, rows []Record) (bool, error) {
+func (s *State) applySourceRows(status SourceStatus, previouslyConfirmed bool, rows []Record) (bool, error) {
 	changed := false
 	for _, row := range rows {
 		index := slices.IndexFunc(s.Records, func(prev Record) bool { return prev.ExternalKey == row.ExternalKey })
 		if index < 0 {
 			s.Records = append(s.Records, row)
+			if previouslyConfirmed && row.Input.Kind == "return" {
+				s.Sources.Changes = append(s.Sources.Changes, SourceChange{Key: row.ExternalKey, Platform: status.Platform, Account: status.Account,
+					Date: row.Input.Date, AsOf: status.AsOf, Revision: row.Version, OriginalSaleID: row.Input.OriginalSaleID})
+			}
 			changed = true
 			continue
 		}
