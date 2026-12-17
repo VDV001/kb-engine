@@ -65,6 +65,7 @@ type Query struct {
 var errChannel = errors.New("неизвестная площадка")
 
 type reportData struct {
+	SourceGaps  []string                     `json:"sourceGaps,omitempty"`
 	Accounts    []string                     `json:"accounts"`
 	Editable    map[int64]bool               `json:"editable"`
 	Corrections []usecase.Correction         `json:"corrections"`
@@ -100,6 +101,7 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	}
 	accounts := slices.Sorted(maps.Keys(accountSet))
 	data := reportData{MarketLedger: view, Groups: groups, Demo: display.Demo, Products: display.Catalog.Products, Unmapped: display.Catalog.Unmapped, Sources: display.Sources, SaleOrigins: display.SaleOrigins, Editable: display.Editable, Corrections: display.Corrections, Accounts: accounts}
+	data.SourceGaps = reportSourceGaps(display.Sources.Status, q)
 	q.Revision = ""
 	encoded, err := json.Marshal(struct {
 		Query Query
@@ -112,6 +114,22 @@ func (d *Desk) report(ctx context.Context, q Query) (reportData, error) {
 	revision := sha256.Sum256(encoded)
 	data.Revision = hex.EncodeToString(revision[:])
 	return data, nil
+}
+
+func reportSourceGaps(statuses []usecase.SourceStatus, q Query) []string {
+	var gaps []string
+	for _, s := range statuses {
+		account := s.Platform + "/" + s.Account
+		if s.Complete || (q.Channel != "" && q.Channel != s.Platform) || (q.Account != "" && q.Account != account) {
+			continue
+		}
+		if (q.To != "" && q.To < s.From) || (s.To != "" && s.To < q.From) {
+			continue
+		}
+		gaps = append(gaps, account)
+	}
+	slices.Sort(gaps)
+	return gaps
 }
 
 func filterReportLedger(view domain.MarketLedger, saleOrigins map[int64]usecase.SaleOrigin, q Query) domain.MarketLedger {

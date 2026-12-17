@@ -47,8 +47,19 @@ type MarketMovementInput struct {
 
 // MarketMovement is a validated ledger event with an internal ID.
 type MarketMovement struct {
-	id int64
-	in MarketMovementInput
+	id       int64
+	in       MarketMovementInput
+	imported bool
+}
+
+// NewImportedMarketMovement preserves reported sales even when historical purchase lots are missing.
+func NewImportedMarketMovement(id int64, in MarketMovementInput) (*MarketMovement, error) {
+	m, err := NewMarketMovement(id, in)
+	if err != nil {
+		return nil, err
+	}
+	m.imported = true
+	return m, nil
 }
 
 // NewMarketMovement validates and normalizes a movement for ledger replay.
@@ -153,28 +164,31 @@ type MarketReceipt struct {
 
 // MarketAllocation records the quantity and cost drawn from a single receipt.
 type MarketAllocation struct {
-	ReceiptID int64  `json:"receiptId"`
-	Date      string `json:"date"`
-	Units     int64  `json:"units"`
-	UnitPrice int64  `json:"unitPrice"`
+	ReceiptID   int64  `json:"receiptId"`
+	Date        string `json:"date"`
+	Units       int64  `json:"units"`
+	UnitPrice   int64  `json:"unitPrice"`
+	UnknownCost bool   `json:"unknownCost,omitzero"`
 }
 
 // MarketSale reports a sale with its FIFO cost, expenses, and profit.
 type MarketSale struct {
 	ID int64 `json:"id"`
 	MarketMovementInput
-	Revenue     int64              `json:"revenue"`
-	Cost        int64              `json:"cost"`
-	Profit      int64              `json:"profit"`
-	Allocations []MarketAllocation `json:"allocations"`
+	Revenue          int64              `json:"revenue"`
+	Cost             int64              `json:"cost"`
+	Profit           int64              `json:"profit"`
+	Allocations      []MarketAllocation `json:"allocations"`
+	UnknownCostUnits int64              `json:"unknownCostUnits,omitzero"`
 }
 
 // MarketStock reports remaining units and cost for a product at one warehouse.
 type MarketStock struct {
-	Product   string `json:"product"`
-	Warehouse string `json:"warehouse"`
-	Units     int64  `json:"units"`
-	Value     int64  `json:"value"`
+	Product          string `json:"product"`
+	Warehouse        string `json:"warehouse"`
+	Units            int64  `json:"units"`
+	Value            int64  `json:"value"`
+	UnknownCostUnits int64  `json:"unknownCostUnits,omitzero"`
 }
 
 // MarketReturn reports signed adjustments on the return date. It reverses
@@ -184,11 +198,12 @@ type MarketStock struct {
 type MarketReturn struct {
 	ID int64 `json:"id"`
 	MarketMovementInput
-	Revenue      int64              `json:"revenue"`
-	OriginalCost int64              `json:"originalCost"`
-	Cost         int64              `json:"cost"`
-	Profit       int64              `json:"profit"`
-	Allocations  []MarketAllocation `json:"allocations"`
+	Revenue          int64              `json:"revenue"`
+	OriginalCost     int64              `json:"originalCost"`
+	Cost             int64              `json:"cost"`
+	Profit           int64              `json:"profit"`
+	Allocations      []MarketAllocation `json:"allocations"`
+	UnknownCostUnits int64              `json:"unknownCostUnits,omitzero"`
 }
 
 // MarketCharge reports a marketplace expense that is separate from sales.
@@ -305,7 +320,10 @@ func (r *marketReplay) applySale(m MarketMovement, visible bool) error {
 	key := in.stockKey()
 	allocations, queue, missing := takeMarketAllocations(r.lots[key], in.Units)
 	if missing > 0 {
-		return fmt.Errorf("%w: %s, %s, склад %s, еще %s", ErrMarketStock, in.Product, in.Date, in.Warehouse, formatMarketUnits(missing))
+		if !m.imported {
+			return fmt.Errorf("%w: %s, %s, склад %s, еще %s", ErrMarketStock, in.Product, in.Date, in.Warehouse, formatMarketUnits(missing))
+		}
+		allocations = append(allocations, MarketAllocation{Units: missing, UnknownCost: true})
 	}
 	r.lots[key] = queue
 	cost := marketAllocationsCost(allocations)
@@ -320,6 +338,7 @@ func (r *marketReplay) applySale(m MarketMovement, visible bool) error {
 		r.view.Sales = append(r.view.Sales, MarketSale{
 			ID: m.id, MarketMovementInput: in, Revenue: revenue, Cost: cost,
 			Profit: revenue - cost - in.Commission - in.Logistics - in.Advertising, Allocations: allocations,
+			UnknownCostUnits: unknownMarketCostUnits(allocations),
 		})
 	}
 	return nil
@@ -353,6 +372,7 @@ func (r *marketReplay) applyReturn(m MarketMovement, visible bool) error {
 		r.view.Returns = append(r.view.Returns, MarketReturn{
 			ID: m.id, MarketMovementInput: in, Revenue: revenue, OriginalCost: originalCost,
 			Cost: cost, Profit: revenue - cost, Allocations: allocations,
+			UnknownCostUnits: unknownMarketCostUnits(allocations),
 		})
 	}
 	return nil
@@ -364,7 +384,7 @@ func formatMarketUnits(units int64) string {
 
 func (r *marketReplay) collectStock() {
 	for key, queue := range r.lots {
-		stock := MarketStock{Product: key.product, Warehouse: key.warehouse, Value: marketAllocationsCost(queue)}
+		stock := MarketStock{Product: key.product, Warehouse: key.warehouse, Value: marketAllocationsCost(queue), UnknownCostUnits: unknownMarketCostUnits(queue)}
 		for _, lot := range queue {
 			stock.Units += lot.Units
 		}
@@ -397,4 +417,14 @@ func marketAllocationsCost(allocations []MarketAllocation) int64 {
 		cost += portion.Units * portion.UnitPrice
 	}
 	return cost
+}
+
+func unknownMarketCostUnits(allocations []MarketAllocation) int64 {
+	var units int64
+	for _, portion := range allocations {
+		if portion.UnknownCost {
+			units += portion.Units
+		}
+	}
+	return units
 }

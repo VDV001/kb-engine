@@ -10,9 +10,10 @@ WITH segments AS (
            SUM(revenue) AS revenue,
            SUM(cost) AS cost, SUM(commission) AS commission,
            SUM(logistics) AS logistics, SUM(advertising) AS advertising, SUM(unallocated) AS unallocated,
-           SUM(revenue - cost - commission - logistics - advertising - unallocated) AS profit
+           SUM(revenue - cost - commission - logistics - advertising - unallocated) AS profit,
+           SUM(unknown_cost_units) AS unknownCostUnits
     FROM segments GROUP BY kind, name
 )
 SELECT * FROM grouped
-UNION ALL SELECT 'total', '', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 , 0 WHERE NOT EXISTS (SELECT 1 FROM sale)
+UNION ALL SELECT 'total', '', 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 WHERE NOT EXISTS (SELECT 1 FROM sale)
 ORDER BY kind DESC, name;
