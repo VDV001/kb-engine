@@ -241,7 +241,7 @@ func TestRecoveryChecksWholeBackupBeforeWithdrawingLauncher(t *testing.T) {
 }
 
 func TestRenameLegacyLauncher(t *testing.T) {
-	for _, mode := range []string{"commit", "launch failure", "interrupted", "partial backup", "foreign destination", "foreign legacy"} {
+	for _, mode := range []string{"commit", "integration pending", "launch failure", "interrupted", "partial backup", "foreign destination", "foreign legacy", "foreign alias after commit"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := fixture(t)
 			const legacy = "kb.exe"
@@ -282,9 +282,7 @@ func TestRenameLegacyLauncher(t *testing.T) {
 			checkLaunch := func() {
 				t.Helper()
 				checkContent(t, dir, current, "new "+current)
-				if _, err := os.Lstat(filepath.Join(dir, legacy)); !errors.Is(err, os.ErrNotExist) {
-					t.Fatalf("legacy launcher still live: %v", err)
-				}
+				checkContent(t, dir, legacy, "new "+current)
 				checkContent(t, filepath.Join(tx.root, "old"), legacy, "previous window")
 			}
 			switch mode {
@@ -315,13 +313,39 @@ func TestRenameLegacyLauncher(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if mode == "commit" {
+			if mode == "commit" || mode == "integration pending" || mode == "foreign alias after commit" {
 				checkContent(t, dir, current, "new "+current)
 				archives, err := filepath.Glob(filepath.Join(filepath.Dir(dir), ".dvk-backup-*", "old", legacy))
 				if err != nil || len(archives) != 1 {
 					t.Fatalf("legacy backup: %v, %v", archives, err)
 				}
 				checkContent(t, filepath.Dir(archives[0]), legacy, "previous window")
+				if mode == "foreign alias after commit" {
+					put(t, dir, legacy, "foreign window")
+					if err := tx.finishLauncherMigration(); err == nil {
+						t.Fatal("accepted a changed compatibility copy")
+					}
+					checkContent(t, dir, legacy, "foreign window")
+					return
+				}
+				if mode == "integration pending" {
+					// Crash before writing the new Windows paths. The old paths
+					// must still work, and a repeated installer can finish.
+					checkContent(t, dir, legacy, "new "+current)
+					tx, err = prepare(dir, candidate)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := tx.apply(func() error { return nil }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if err := tx.finishLauncherMigration(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := os.Lstat(filepath.Join(dir, legacy)); !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("temporary legacy launcher still exists: %v", err)
+				}
 			} else {
 				checkContent(t, dir, legacy, "previous window")
 				checkContent(t, dir, "kbengine.exe", "old kbengine.exe")
