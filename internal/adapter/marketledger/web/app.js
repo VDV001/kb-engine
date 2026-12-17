@@ -7,7 +7,7 @@ if (!(entry instanceof HTMLFormElement) || !(dialog instanceof HTMLDialogElement
 const form = entry.elements;
 const price = new Intl.NumberFormat("ru-RU",{style:"currency",currency:"RUB",maximumFractionDigits:2,minimumFractionDigits:0});
 const number = new Intl.NumberFormat("ru-RU",{maximumFractionDigits:2});
-let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false, editing = null;
+let revision = 0, demoMode = false, renderedQuery = null, saving = false, exporting = false, editing = null, ledgerMode = "manual";
 const money = value => price.format(value / 100);
 const demoNames = new Map([["A","Товар А"],["B","Товар Б"]]);
 let productTitles = new Map(demoNames);
