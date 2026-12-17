@@ -426,6 +426,10 @@ func respond(w http.ResponseWriter, err error) {
 		writeJSON(w, 503, map[string]string{"error": "SQL-отчет недоступен. Проверьте sqlite3."})
 		return
 	}
+	if errors.Is(err, usecase.ErrSourceBatch) {
+		writeJSON(w, 422, map[string]string{"error": usecase.ErrSourceBatch.Error()})
+		return
+	}
 	for _, target := range [...]error{
 		domain.ErrMarketMovement,
 		domain.ErrMarketStock,
@@ -436,7 +440,6 @@ func respond(w http.ResponseWriter, err error) {
 		usecase.ErrDemoMix,
 		usecase.ErrCatalog,
 		usecase.ErrBindingChanged,
-		usecase.ErrSourceBatch,
 		usecase.ErrSyncInProgress,
 		usecase.ErrMovementLocked,
 		usecase.ErrMovementChanged,
