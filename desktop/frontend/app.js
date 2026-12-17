@@ -8008,6 +8008,25 @@ const MARKET_PANES = {
   wb: ["wb", "wb-orders", "wb-stocks"],
   management: ["management"],
 };
+async function openMarketManagement() {
+  const panel = $("#mk-management");
+  if (panel.dataset.status === "ready" || panel.dataset.status === "loading") return;
+  panel.dataset.status = "loading";
+  try {
+    const url = "/market-report/";
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("экран отчёта недоступен");
+    const doc = new DOMParser().parseFromString(await response.text(), "text/html");
+    const content = doc.querySelector(".market-ledger");
+    if (!content || typeof window.mountMarketReport !== "function") throw new Error("неполный комплект интерфейса");
+    panel.replaceChildren(...content.childNodes);
+    window.mountMarketReport(panel, url);
+    panel.dataset.status = "ready";
+  } catch (error) {
+    panel.dataset.status = "error";
+    if (!panel.hidden) mkErr("Отчёт не открыт: " + errText(error));
+  }
+}
 const marketSection = new Map();
 function mkTab(id, target, { deferDraftNiches = false } = {}) {
   const market = Object.keys(MARKET_PANES).find(name => MARKET_PANES[name].includes(id));
@@ -8026,11 +8045,7 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
   for (const t of document.querySelectorAll("[data-mk-tab]")) t.setAttribute("aria-selected", String(t.dataset.mkTab === id));
   for (const el of document.querySelectorAll('[data-mk-pane]')) el.hidden = el.dataset.mkPane !== id;
   $("#mk-mps-bar").hidden = id !== "niche" || !(mk.mpsOpen || mkIsMPS()); // панель MPStats — по своему состоянию
-  if (id === "management") {
-    const report = $("#mk-management");
-    if (!report.hasAttribute("src")) report.setAttribute("src", "/market-report/");
-    return;
-  }
+  if (id === "management") return openMarketManagement();
   if (id === "forecast") { fcRender(); if (native() && native().Connections) shCabinets().then((r) => { fc.cabs = r; fcRender(); }); } else if (id === "shop") return openShop(target); else if (id === "ads") return openAds(target); else if (id === "attention") return marketAttention.open(target); else if (id === "draft") marketDraft.open({ deferNiches: deferDraftNiches }); else if (market === "yandex") {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();

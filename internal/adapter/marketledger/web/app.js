@@ -1,5 +1,6 @@
 "use strict";
-const $ = id => document.getElementById(id);
+window.mountMarketReport = function(root, base) {
+const $ = id => root.querySelector('[id="ml-'+id+'"]');
 const filters = [$("from"), $("to"), $("channel")];
 const entry = $("entry"), dialog = $("operation");
 const form = entry.elements;
@@ -31,18 +32,18 @@ function tableRows(id,rows,span,message) {
  target.replaceChildren(...tr);
 }
 function saleDetail(s) {
- const details = el("details"); details.className = "sale";
+ const details = el("details"); details.className = "ml-sale";
  const caption = el("summary",s.date+" · "+s.channel+" · "+productName(s.product)+" · "+s.units+" шт.");
  const profit = el("span",money(s.profit)); profit.className = "amount"; caption.append(profit);
  const summary = el("p","Выручка "+money(s.revenue)+" · FIFO "+money(s.cost)+" · комиссия "+money(s.commission)+" · логистика "+money(s.logistics)+" · реклама "+money(s.advertising));
- const list = el("ul");
+ const list = el("ul"); list.className = "ml-lots";
  for (const a of s.allocations) list.append(el("li","Партия "+a.receiptId+" от "+a.date+": "+a.units+" × "+money(a.unitPrice)+" = "+money(a.units*a.unitPrice)));
  details.append(caption,summary,list);
  return details;
 }
 async function api(path,data) {
  const opts = data===undefined ? {} : {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)};
- const response = await fetch("api/"+path,opts);
+ const response = await fetch(new URL("api/"+path,new URL(base,location.href)),opts);
  const result = await response.json();
  if (!response.ok) throw new Error(result.error || "Не удалось выполнить операцию");
  return result;
@@ -56,6 +57,7 @@ function display(report) {
  const total = report.groups.find(g=>g.kind==="total");
  const expenses = g => g.commission+g.logistics+g.advertising;
  for (const [id,value] of Object.entries({revenue:total.revenue,cost:total.cost,expenses:expenses(total),profit:total.profit,stock:report.stock.reduce((sum,row)=>sum+row.value,0)})) $(id).textContent=money(value);
+ $("expense-detail").textContent = "Комиссия "+money(total.commission)+" · логистика "+money(total.logistics)+" · реклама "+money(total.advertising);
  $("units").textContent = "Продано "+total.units+" шт.";
  $("margin").textContent = total.revenue ? "Маржинальность "+number.format(100*total.profit/total.revenue)+"%" : "Маржинальность — без выручки";
  $("stock-hint").textContent = report.stock.reduce((sum,row)=>sum+row.units,0)+" шт. · общий склад";
@@ -89,7 +91,7 @@ $("demo").onclick=async()=>{
 };
 function toggleSale() {
  const active=form.kind.value==="sale";
- for(const label of document.querySelectorAll(".sale-only")) label.hidden=!active;
+ for(const label of root.querySelectorAll(".sale-only")) label.hidden=!active;
 }
 form.kind.onchange=toggleSale;
 $("cancel").onclick=()=>dialog.close();
@@ -131,3 +133,6 @@ entry.onsubmit=async event=>{
  finally{submit.disabled=false;}
 };
 void refresh();
+};
+const standaloneReport = document.querySelector("body.market-ledger-page .market-ledger");
+if (standaloneReport) window.mountMarketReport(standaloneReport, "./");

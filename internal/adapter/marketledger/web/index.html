@@ -2,44 +2,50 @@
 <html lang="ru">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Маркеты · Управленческий отчёт · DVK</title><link rel="stylesheet" href="style.css"><script src="app.js" defer></script></head>
-<body>
-<main>
-<header class="mast">
- <div><p class="brand">DVK <span>Маркеты</span></p><h1>Управленческий отчёт</h1><p class="lead">Продажи, расходы и товарные остатки Ozon и Wildberries.</p></div>
- <button type="button" id="demo" class="secondary">Загрузить демоданные</button>
-</header>
-<section class="toolbar" aria-label="Фильтры отчёта">
- <label>Начало периода<input type="date" id="from"></label><label>Конец периода<input type="date" id="to"></label>
- <label>Площадка<select id="channel"><option value="">Все площадки</option><option>Ozon</option><option>Wildberries</option></select></label>
- <button type="button" id="clear" class="secondary">Сбросить фильтры</button>
- <button type="button" id="new" class="primary">Добавить операцию</button>
-</section>
-<div id="status" role="status" aria-live="polite"></div><p id="error" role="alert" hidden></p>
-<section class="metrics" aria-label="Итоги">
- <article><h2>Выручка</h2><strong id="revenue">—</strong><p id="units"></p></article>
- <article><h2>Себестоимость FIFO</h2><strong id="cost">—</strong><p>Списано из закупочных партий</p></article>
- <article><h2>Расходы</h2><strong id="expenses">—</strong><p>Комиссия, логистика, реклама</p></article>
- <article class="profit"><h2>Прибыль до налогов</h2><strong id="profit">—</strong><p id="margin"></p></article>
- <article><h2>Стоимость остатков</h2><strong id="stock">—</strong><p id="stock-hint"></p></article>
-</section>
-<div class="two">
- <section class="panel"><h2>По товарам</h2><div class="table-scroll"><table><thead><tr><th>Товар</th><th>Выручка</th><th>Прибыль</th><th>Остаток</th></tr></thead><tbody id="products"></tbody></table></div></section>
- <section class="panel"><h2>По площадкам</h2><div class="table-scroll"><table><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th></tr></thead><tbody id="channels"></tbody></table></div></section>
+<body class="market-ledger-page">
+<main class="market-ledger">
+<div class="mk-lead ml-lead">
+ <div class="mk-lead-txt"><p class="mk-intro">Продажи, расходы и остатки</p><div id="ml-status" class="sh-src" role="status" aria-live="polite"></div></div>
+ <div class="mk-lead-acts">
+   <button type="button" id="ml-demo" class="btn">Загрузить демоданные</button>
+   <button type="button" id="ml-new" class="btn mk-main">Добавить операцию</button>
+ </div>
 </div>
-<section class="panel">
- <h2>Продажи и списание партий</h2><p class="hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
- <div id="sales"></div>
+<section class="sh-period ml-filters" aria-label="Фильтры отчёта">
+ <span class="sh-period-l">Период</span>
+ <label class="sh-date">с <input aria-label="Начало периода" type="date" id="ml-from"></label>
+ <label class="sh-date">по <input aria-label="Конец периода" type="date" id="ml-to"></label>
+ <select class="mk-sel" aria-label="Площадка" id="ml-channel"><option value="">Все площадки</option><option>Ozon</option><option>Wildberries</option></select>
+ <button type="button" id="ml-clear" class="btn">Сбросить</button>
+ <label class="sh-date">Выгрузка <select id="ml-export-format" class="mk-sel"><option>PDF</option><option>XLSX</option><option>DOCX</option><option>DOC</option></select></label>
+ <button type="button" id="ml-export" class="btn">Сохранить отчёт</button>
 </section>
-<section class="panel"><h2>Поступления</h2><div class="table-scroll"><table><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="receipts"></tbody></table></div></section>
-<details class="panel"><summary>Источники и правила расчёта</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Карточки OZ-A1 и WB-791 соответствуют товару А, OZ-B1 — товару Б. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
+<p class="mk-err" id="ml-error" role="alert" hidden></p>
+<section class="mk-kpis ml-totals" aria-label="Итоги">
+ <article class="mk-kpi"><h2>Выручка</h2><strong class="v" id="ml-revenue">—</strong><p id="ml-units"></p></article>
+ <article class="mk-kpi"><h2>Себестоимость FIFO</h2><strong class="v" id="ml-cost">—</strong><p>Списано из закупочных партий</p></article>
+ <article class="mk-kpi"><h2>Расходы</h2><strong class="v" id="ml-expenses">—</strong><p id="ml-expense-detail">Комиссия, логистика, реклама</p></article>
+ <article class="mk-kpi ml-profit"><h2>Прибыль до налогов</h2><strong class="v" id="ml-profit">—</strong><p id="ml-margin"></p></article>
+ <article class="mk-kpi"><h2>Стоимость остатков</h2><strong class="v" id="ml-stock">—</strong><p id="ml-stock-hint"></p></article>
+</section>
+<div class="ml-two">
+ <section class="ml-panel"><h2>По товарам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Товар</th><th>Выручка</th><th>Прибыль</th><th>Остаток</th></tr></thead><tbody id="ml-products"></tbody></table></div></section>
+ <section class="ml-panel"><h2>По площадкам</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Площадка</th><th>Выручка</th><th>Расходы</th><th>Прибыль</th></tr></thead><tbody id="ml-channels"></tbody></table></div></section>
+</div>
+<section class="ml-panel">
+ <h2>Продажи и списание партий</h2><p class="ml-hint">Откройте операцию, чтобы увидеть, какие поступления вошли в себестоимость.</p>
+ <div id="ml-sales"></div>
+</section>
+<section class="ml-panel"><h2>Поступления</h2><div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Партия</th><th>Дата</th><th>Товар</th><th>Количество</th><th>Цена за штуку</th><th>Сумма</th></tr></thead><tbody id="ml-receipts"></tbody></table></div></section>
+<details class="ml-panel"><summary>Источники и правила расчёта</summary><p>Ozon и Wildberries в деморежиме используют локальный Fake API. Карточки OZ-A1 и WB-791 соответствуют товару А, OZ-B1 — товару Б. Ручные операции хранятся в отдельном локальном журнале.</p><p>FIFO списывает самые ранние доступные партии на дату продажи с общего склада. Фильтр площадки меняет продажи и прибыль. Остатки и поступления остаются общими. Расходы учитываются на дату продажи. Возвраты, налоги и общехозяйственные расходы в демоверсии отсутствуют.</p></details>
 </main>
-<dialog id="operation" aria-labelledby="operation-title">
- <form id="entry">
-  <h2 id="operation-title">Новая операция</h2>
-  <div class="form-grid">
+<dialog class="more-card ml-dialog" id="ml-operation" aria-labelledby="ml-operation-title">
+ <form id="ml-entry">
+  <h2 id="ml-operation-title">Новая операция</h2>
+  <div class="ml-form-grid">
    <label>Что записать<select name="kind"><option value="receipt">Поступление</option><option value="sale">Продажу</option></select></label>
    <label>Дата<input name="date" type="date" required></label>
-   <label>Товар<input name="product" list="catalog" maxlength="40" required placeholder="А или Б"><datalist id="catalog"></datalist></label>
+   <label>Товар<input name="product" list="ml-catalog" maxlength="40" required placeholder="А или Б"><datalist id="ml-catalog"></datalist></label>
    <label>Количество, шт.<input name="units" type="number" min="1" step="1" max="1000000" value="1" required></label>
    <label>Цена за штуку, ₽<input name="price" inputmode="decimal" placeholder="0,00" required></label>
    <label class="sale-only" hidden>Площадка<select name="channel"><option>Ozon</option><option>Wildberries</option></select></label>
@@ -47,8 +53,8 @@
    <label class="sale-only" hidden>Логистика за всю продажу, ₽<input name="logistics" inputmode="decimal" value="0"></label>
    <label class="sale-only" hidden>Реклама за всю продажу, ₽<input name="advertising" inputmode="decimal" value="0"></label>
   </div>
-  <p id="entry-error" role="alert" hidden></p>
-  <div class="actions"><button type="button" id="cancel" class="secondary">Отмена</button><button class="primary" type="submit">Сохранить</button></div>
+  <p id="ml-entry-error" role="alert" hidden></p>
+  <div class="ml-actions"><button type="button" id="ml-cancel" class="btn">Отмена</button><button class="btn mk-main" type="submit">Сохранить</button></div>
  </form>
 </dialog>
 </body></html>
