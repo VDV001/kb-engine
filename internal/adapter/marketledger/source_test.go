@@ -37,6 +37,7 @@ func TestRevisionImportIsIdempotentAndReportsGaps(t *testing.T) {
 	verify(call("POST", "/api/reconcile", `{"mode":"gap"}`), "ok")
 	verify(call("GET", "/api/report", ""), `"profit":168000`)
 	verify(call("GET", "/api/report", ""), `"complete":false`)
+	verify(call("GET", "/api/sources", ""), `"nextCursor":"1"`)
 	verify(call("POST", "/api/reconcile", `{"mode":"revision"}`), "ok")
 	verify(call("GET", "/api/report", ""), `"complete":true`)
 }
