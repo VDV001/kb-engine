@@ -6187,9 +6187,9 @@ function clearModelResult(k) {
 }
 function showModelResult(k, ok, text) {
   const box = modelField(k,"result");
-  box.querySelector("span").textContent = text;
+  box.hidden = ok;
+  box.querySelector("span").textContent = ok ? "" : text;
   box.dataset.state = ok ? "ok" : "error";
-  box.hidden = false;
   toast(k === "chat" ? "Модель чата" : "Модель изображений", " · " + text, null, ok ? "info" : "bad");
 }
 async function checkModelDraft(k) {
