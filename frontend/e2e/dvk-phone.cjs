@@ -301,14 +301,14 @@ async function scenario(browser, width, wire) {
     }
     const presets = appearance.getByRole('group', { name: 'Наборы акцентов' });
     const own = presets.getByRole('button', { name: /^Твой выбор \(\d+\)$/ });
-    const all = presets.getByRole('button', { name: 'Все 6', exact: true });
+    const all = presets.getByRole('button', { name: 'Все 7', exact: true });
     const none = presets.getByRole('button', { name: 'Ничего', exact: true });
-    await expect(own).toHaveText('Твой выбор (3)');
+    await expect(own).toHaveText('Твой выбор (4)');
     await all.click();
     await expect(marker).toBeChecked();
-    await expect(own).toHaveText('Твой выбор (3)');
+    await expect(own).toHaveText('Твой выбор (4)');
     await none.click();
-    await expect(own).toHaveText('Твой выбор (3)');
+    await expect(own).toHaveText('Твой выбор (4)');
     await expect(frame).not.toBeChecked();
     await expect(chip).not.toBeChecked();
     await own.click();
@@ -327,7 +327,7 @@ async function scenario(browser, width, wire) {
     await density.selectOption('compact');
     await expect(page.locator('html')).toHaveAttribute('data-phone-density', 'compact');
     await marker.check();
-    await expect(own).toHaveText('Твой выбор (4)');
+    await expect(own).toHaveText('Твой выбор (5)');
     await appearanceTheme.selectOption('dark');
     await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
     if (screenshots) await page.screenshot({ path: join(screenshots, `phone-appearance-${width}.png`) });

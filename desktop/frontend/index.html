@@ -441,13 +441,11 @@
           <summary>Уведомления в Telegram</summary>
           <button class="btn task-help" type="button" data-task-help="ozon-telegram">Как настроить сводки</button>
           <p class="mk-intro">В режиме «По мере появления» DVK проверяет отчёты при запуске и каждые 15 минут. Дневная сводка приходит один раз за день, если после выбранного времени есть новые сигналы. DVK должен быть запущен.</p>
-          <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Для подключения откройте чат с ботом и запустите его, либо добавьте бота в нужную группу и разрешите ему писать.</p>
+          <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Получатель задаётся в общих настройках Telegram.</p>
           <form class="mk-plan-in" id="attention-telegram-form">
             <label>Магазин для уведомлений <select class="mk-sel" name="shopId"></select></label>
             <label>Реклама для уведомлений <select class="mk-sel" name="adsId"></select></label>
             <label>Сервер для ссылки <select class="mk-sel" name="linkServerId"></select></label>
-            <label>ID чата <input type="text" name="chatId" maxlength="20" autocomplete="off"></label>
-            <label>Токен бота <input type="password" name="token" placeholder="Пусто — сохранить прежний" autocomplete="off"></label>
             <label>Режим доставки <select class="mk-sel" name="delivery">
               <option value="instant">По мере появления</option>
               <option value="daily">Дневная сводка</option>
@@ -457,7 +455,7 @@
             <datalist id="attention-telegram-zones"></datalist>
             <label class="attention-telegram-opt-in"><input type="checkbox" name="enabled"> Включить автоотправку</label>
             <button class="btn mk-main" type="submit">Сохранить</button>
-            <button class="btn" type="button" id="attention-telegram-test">Отправить тест</button>
+            <button class="btn" type="button" data-mk-conn>Настройки Telegram</button>
             <button class="btn" type="button" id="attention-telegram-refresh">Обновить статус</button>
           </form>
           <p class="mk-intro" id="attention-telegram-status" role="status"></p>
@@ -866,6 +864,18 @@
     </div>
     <h3 class="look-h" data-view="look">Маркеты</h3>
     <div class="look-access" id="look-markets" data-view="look"></div>
+    <h3 class="look-h" data-view="look">Telegram</h3>
+    <div class="look-access" id="look-telegram" data-view="look">
+      <label>Палитра градиента <select id="telegram-palette" aria-label="Палитра Telegram">
+        <option value="cool">Холодная DVK</option><option value="spectrum">Спектр DVK</option>
+        <option value="emerald">Изумруд</option><option value="gold">Золото</option><option value="mono">Без цвета</option><option value="custom">Свои цвета</option>
+      </select></label>
+      <div id="telegram-palette-colors" hidden>
+        <label>Начальный цвет <input type="color" id="telegram-c1" value="#5e8fd0"></label>
+        <label>Конечный цвет <input type="color" id="telegram-c2" value="#8fc79a"></label>
+      </div>
+      <span class="muted">Карточка подключения, окно подписок и кнопки. Отдельные акценты можно отключать выше.</span>
+    </div>
     <h3 class="look-h" data-view="look">Доступы</h3>
     <div class="look-access" id="look-access" data-view="look"></div>
 
@@ -880,6 +890,34 @@
 
 
     <p class="mk-cn-intro" data-view="conn"><b>Куда и с каким доступом ходит окно.</b> Через API кабинетов маркетплейсов приходят только Ваши данные: продажи, заказы, остатки, деньги; продажи рынка и конкурентов дает MPStats по своему ключу или выгрузка файлом. Ключи и токены лежат в Связке ключей этого Мака, здесь не показываются и уходят только в свой сервис.</p>
+    <div class="mk-cn-grid conn-grid" id="conn-telegram-grid" data-view="conn" hidden>
+      <div class="mk-cn-card" id="conn-telegram-card">
+        <h4><i class="dot"></i>Telegram <span class="mk-cn-st" data-telegram-badge>не подключен</span></h4>
+        <p class="d">Подключите бота один раз и выберите нужные уведомления. При смене токена или чата автоотправка выключается.</p>
+        <details class="telegram-guide"><summary>Как создать своего бота</summary>
+          <ol><li>Откройте <button type="button" class="lnk" data-open-url="https://t.me/BotFather">@BotFather</button> и отправьте /newbot.</li><li>Задайте имя и уникальное имя пользователя бота.</li><li>Скопируйте токен в поле ниже, откройте чат бота и нажмите «Начать».</li><li>Нажмите «Найти чат», выберите нужный чат, отправьте тест и сохраните подключение.</li></ol>
+        </details>
+        <form class="conn-google" id="conn-telegram-form">
+          <label>Токен бота<input name="token" type="password" autocomplete="off" spellcheck="false"></label>
+          <label>ID чата<input name="chatId" type="text" maxlength="20" autocomplete="off" required></label>
+          <button class="btn" type="button" data-telegram-find>Найти чат</button>
+          <label data-telegram-destinations hidden>Найденные чаты<select class="mk-sel" data-telegram-chat-choice></select></label>
+          <p class="d">Запустите бота в личном чате или добавьте его в группу с правом отправки сообщений.</p>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-test>Отправить тест</button><button class="btn primary" type="submit" disabled>Сохранить</button></div>
+          <p class="conn-check" data-telegram-status role="status"></p>
+        </form>
+        <button class="btn" type="button" data-telegram-subscriptions-open>Настроить уведомления</button>
+      </div>
+      <dialog class="telegram-subscriptions" id="telegram-subscriptions-dialog" aria-labelledby="telegram-subscriptions-title" data-esc-own>
+        <header class="telegram-dialog-head"><h3 id="telegram-subscriptions-title">Подписки Telegram</h3><button class="btn" type="button" data-telegram-subscriptions-close aria-label="Закрыть">Закрыть</button></header>
+        <p class="d">Укажите, какие уведомления получать и когда.</p>
+        <div class="telegram-sub-row" data-telegram-sub="ozon">
+          <div><strong>Ozon</strong><p class="d">Отклонения по магазину и рекламе</p></div>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-ozon aria-pressed="false">Выключено</button><button class="btn" type="button" data-telegram-ozon-settings>Настроить</button></div>
+        </div>
+        <div data-telegram-more-subscriptions></div>
+      </dialog>
+    </div>
     <div class="mk-cn-grid conn-grid" id="conn-list" data-view="conn"></div>
     <div class="conn-add" data-view="conn">
       <div class="row"><button class="btn" id="conn-add-yandex" type="button" aria-controls="conn-yandex" aria-expanded="false">+ Магазин Яндекс Маркета</button><button class="btn" type="button" id="conn-add-google" aria-expanded="false" data-tip="Google Диск" data-tip-b="окно будет читать документы по ссылкам из чата; только чтение, вход хранится в Связке ключей">+ Подключить Google</button>
@@ -1262,6 +1300,7 @@
   <script src="ozon-analog-extension/handoff.js"></script>
   <script src="marketdraft.js"></script>
   <script src="marketattention.js"></script>
+  <script src="telegramconnection.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
   <script src="lessons.js"></script>

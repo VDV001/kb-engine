@@ -2354,6 +2354,9 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .source-connection:hover, .source-rights > summary:hover { color: var(--z-ink); }
 .source-connection:focus-visible, .source-rights > summary:focus-visible { outline: 1px solid var(--z-accent); outline-offset: 2px; }
 .source-rights[open] > summary { margin-bottom: 6px; }
+body:not(.no-source-rights) .source-rights[open] > summary {
+  background-image:var(--sp-cool); background-repeat:no-repeat; background-size:100% 1px; background-position:bottom;
+}
 .source-rights .capability-card { min-width: 0; }
 .source-rights .capability-scope > div { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 620px) {
@@ -2383,6 +2386,14 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .capability-details ul { padding-inline-start: 20px; margin: 0; }
 .capability-details[open] summary { margin-bottom: 6px; }
 .conn-grid .mk-cn-card.on { border-color: var(--z-rule); background: var(--z-bg); } /* рамка как у остальных Настроек (отзыв 15.11) */
+body:not(.no-connection-cards) #conn-list .mk-cn-card.on {
+  border-color:transparent;
+  background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box, var(--sp-cool) border-box;
+}
+body:not(.no-connection-fields) .conn-add .conn-google :is(input:not([type=checkbox]),select):focus-visible {
+  border-color:transparent;
+  background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,var(--sp-cool) border-box;
+}
 .conn-grid { grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); margin-bottom: 14px; }
 .conn-grid .mk-cn-card h4 { flex-wrap: wrap; overflow-wrap: anywhere; } /* адрес kb-сервера без пробелов не растягивает колонку (отзыв 16.11) */
 .conn-grid .mk-cn-card h4 small { color: var(--z-muted); font-weight: 400; }
@@ -2393,6 +2404,57 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .conn-grid .conn-quiet { display: flex; gap: 14px; justify-content: flex-end; font-size: 12px; }
 .conn-grid .conn-quiet .lnk { color: var(--z-muted); }
 .conn-grid .conn-quiet .lnk:hover { color: var(--z-ink); }
+.telegram-guide { font-size: 12px; color: var(--z-ink-2); }
+.telegram-guide summary { cursor: pointer; color: var(--z-accent); }
+.telegram-guide ol { padding-left: 20px; margin: 8px 0 0; line-height: 1.65; }
+.telegram-subscriptions {
+  position: fixed; inset: 0; width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 40px);
+  margin: auto; padding: 18px 20px; overflow: auto; color: var(--z-ink);
+  background: var(--z-bg-2); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
+  font: 13px var(--z-font); box-shadow: 0 12px 40px #0006;
+}
+.telegram-subscriptions::backdrop { background: var(--z-scrim); }
+.telegram-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.telegram-dialog-head h3 { margin: 0; font-size: 15px; }
+.telegram-subscriptions > .d { color: var(--z-muted); font-size: 12px; line-height: 1.5; margin: 10px 0 14px; }
+#conn-telegram-grid { align-items: start; }
+#conn-telegram-form [data-telegram-destinations][hidden] { display: none; }
+.telegram-sub-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 13px 0; border-top: 1px solid var(--z-rule); min-width: 0; }
+@media (max-width: 480px) { .telegram-sub-row { grid-template-columns: 1fr; gap: 8px; } }
+.telegram-sub-row strong { font-size: 13px; font-weight: 500; color: var(--z-ink); }
+.telegram-sub-row .d { margin: 4px 0 0; }
+.telegram-sub-row .btn[aria-pressed="true"] { border-color: var(--z-ok); color: var(--z-ok); background: color-mix(in srgb, var(--z-ok) 10%, var(--z-bg)); }
+.telegram-sub-row .btn:disabled { opacity: .6; }
+/* Telegram: use the same persistent accent registry as the rest of DVK. */
+body { --tg-grad:var(--sp-cool); }
+body[data-telegram-palette="spectrum"] { --tg-grad:var(--sp-all); }
+body[data-telegram-palette="emerald"] { --tg-grad:linear-gradient(100deg,#45a681,#59b9aa,#85bf69); }
+body[data-telegram-palette="gold"] { --tg-grad:linear-gradient(100deg,var(--z-sp1),var(--z-sp2),var(--z-sp3)); }
+body[data-telegram-palette="mono"] { --tg-grad:linear-gradient(100deg,var(--z-rule-2),var(--z-muted)); }
+#telegram-palette-colors[hidden] { display:none; }
+#look-telegram { display:grid; gap:8px; }
+#look-telegram[hidden] { display:none; }
+#look-telegram label { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#telegram-palette-colors { display:flex; flex-wrap:wrap; gap:12px; }
+body:not(.no-telegram-connection) #conn-telegram-card {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg), var(--z-bg)) padding-box, var(--tg-grad) border-box;
+}
+body:not(.no-telegram-connection) #conn-telegram-form input:focus-visible {
+  outline: 1px solid var(--z-sp5); outline-offset: 1px;
+}
+body:not(.no-telegram-dialog) .telegram-subscriptions {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg-2), var(--z-bg-2)) padding-box, var(--tg-grad) border-box;
+}
+body:not(.no-telegram-subscriptions) .telegram-sub-row .btn[aria-pressed="true"] {
+  border-color: transparent;
+  background: linear-gradient(color-mix(in srgb, var(--z-ok) 10%, var(--z-bg)),color-mix(in srgb,var(--z-ok) 10%,var(--z-bg))) padding-box, var(--tg-grad) border-box;
+}
+body:not(.no-telegram-actions) [data-telegram-subscriptions-open] {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg),var(--z-bg)) padding-box, var(--tg-grad) border-box;
+}
 /* Телефоны kb-сервера (#622): список, QR привязки. */
 .conn-phones { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--z-rule); }
 .conn-phone-help summary { color: var(--z-muted); cursor: pointer; font-size: 12px; }
@@ -2479,6 +2541,12 @@ body:not(.no-mk-spark) .mk-legend i.fc { border-image: linear-gradient(90deg, va
 .settings-nav .upd-run, .settings-nav .upd-run:hover { background: linear-gradient(100deg, var(--z-sp1), var(--z-sp2), var(--z-sp3), var(--z-sp4), var(--z-sp5), var(--z-sp6), var(--z-sp1)); background-size: 300% 100%; color: #10131a; }
 .settings-nav .upd-run:hover { filter: brightness(1.08); }
 .settings-nav .upd-run:disabled { opacity: .7; }
+body.no-update-accent :is(.upd-run, .settings-nav .upd-run, #update-cell.hot #update-btn) {
+  background:var(--z-accent); color:var(--z-accent-ink); animation:none;
+}
+body.no-update-accent .upd-run svg { stroke:var(--z-accent-ink); }
+body.no-update-accent .upd-ver b { background:none; color:var(--z-ink); }
+body.no-update-accent .upd-bar i { background:var(--z-accent); }
 
 /* Яндекс Маркет использует тему и карточки «Маркетов». */
 .ym-view { min-width: 0; }
@@ -2631,6 +2699,46 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 .mk-draft-panel li button { justify-self: start; max-width: 100%; }
 .mk-draft-panel li .lnk { text-align: start; overflow-wrap: anywhere; }
 .mk-draft-panel p { color: var(--z-muted); }
+body:not(.no-mk-draft-panels) .mk-draft-panel > h4::after {
+  content: ""; display: block; width: 100%; height: 1px; margin-top: 8px;
+  background: linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3),transparent);
+}
+body:not(.no-mk-draft-fields) .mk-draft-panel :is(input, select, textarea):focus-visible {
+  border-color:transparent; background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3)) border-box;
+}
+body:not(.no-mk-draft-analogs) #mk-draft-saved-analogs > h4 {
+  background-image:linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3),transparent);
+  background-repeat:no-repeat; background-size:100% 1px; background-position:bottom;
+}
+#mk-attention .mk-fc-run { padding-bottom: 8px; }
+body:not(.no-mk-attention) #mk-attention .mk-fc-run,
+body:not(.no-mk-attention) #attention-telegram[open] > summary {
+  background-image: linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3),transparent);
+  background-repeat:no-repeat; background-size:100% 1px; background-position:bottom;
+}
+body:not(.no-mk-attention-actions) .attention-items li > button:not(:disabled) {
+  border-color:transparent; background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3)) border-box;
+}
+body:not(.no-mk-ledger-totals) .market-ledger .ml-totals .mk-kpi {
+  position: relative; overflow: hidden;
+}
+body:not(.no-mk-ledger-totals) .market-ledger .ml-totals .mk-kpi::before {
+  content:""; position:absolute; inset:0 0 auto; height:2px; pointer-events:none;
+  background:linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3));
+}
+body:not(.no-mk-ledger-sections) .market-ledger details.ml-panel[open],
+body:not(.no-mk-ledger-sections) .market-ledger .ml-sections .btn {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg),var(--z-bg)) padding-box, linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3)) border-box;
+}
+body:not(.no-mk-ledger-panels) .market-ledger .ml-two > .ml-panel {
+  border-color:transparent; background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3)) border-box;
+}
+body:not(.no-mk-wb-reports) .wb-results .mk-kpi,
+body:not(.no-mk-wb-reports) .wb-results .wb-table-card {
+  border-color: transparent;
+  background: linear-gradient(var(--z-bg),var(--z-bg)) padding-box, linear-gradient(90deg,var(--mk1),var(--mk2),var(--mk3)) border-box;
+}
 
 .attention-items { list-style: none; margin: 0; padding: 0; }
 .attention-items li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem 0; border-top: 1px solid var(--z-line); }
@@ -2649,6 +2757,7 @@ body[data-mkd="dense"] #ads-result :is(th, td) { padding-block: 3px; }
 .tour { width: min(32rem, calc(100% - 1.5rem)); max-height: calc(100% - 1.5rem); overflow: auto; }
 .tour .task-guide-header { z-index: 1; }
 .tour .task-guide-header::before { content: ""; position: absolute; inset: 0 0 auto; height: 2px; background: var(--sp-all); }
+body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule); }
 #tour-progress { color: var(--z-ink-2); font: 12px var(--z-mono, monospace); }
 .tour h2 { margin: 0 0 6px; font-size: 1.3rem; line-height: 1.3; }
 .tour #tour-hint { color: var(--z-ink-2); }

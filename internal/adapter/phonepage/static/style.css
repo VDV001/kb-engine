@@ -399,6 +399,10 @@ body[data-view="desk"] #title { white-space: normal; line-height: 1.25; text-wra
 .phone-updates .appearance-row { min-height: 36px; }
 .phone-updates .btn { min-height: 44px; }
 .phone-update-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+:root[data-phone-update-accent] :is(#phone-update-check,#phone-update-apply) {
+  border:1px solid transparent; background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,linear-gradient(90deg,var(--phone-gradient-colors)) border-box; color:var(--z-ink);
+}
+:root[data-phone-update-accent] #update-now { text-decoration:underline; text-decoration-color:var(--z-sp5); text-underline-offset:3px; }
 #phone-update-result { margin-block: 10px; }
 #phone-release { font-size: 17px; }
 .phone-updates time { color: var(--z-muted); }

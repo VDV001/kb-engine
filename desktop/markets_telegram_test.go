@@ -41,8 +41,11 @@ func TestOzonTelegramOptInTestAndPersistentDedupe(t *testing.T) {
 		t.Fatal(err)
 	}
 	desk := &ozonTelegramDesk{settings: f, send: send, evaluate: (&App{settings: f}).ozonAttentionAt, now: func() time.Time { return now }}
-	input := telegramSettingsInput{ChatID: "-100123", Token: "123:fixture", AdsID: adsID}
-	if err := desk.save(input); err != nil {
+	if err := desk.saveConnection(telegramConnectionInput{ChatID: "-100123", Token: "123:fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	input := telegramSettingsInput{ChatID: "-100123", AdsID: adsID, DestinationRevision: desk.view().DestinationRevision}
+	if err := desk.saveSubscription(input, true); err != nil {
 		t.Fatal(err)
 	}
 	desk.check(t.Context())

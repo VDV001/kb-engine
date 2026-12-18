@@ -54,6 +54,7 @@ async function scenario(browser, width) {
       };
       const linkServers = [{ id: 'kb-fixture', name: 'Тестовый kb-сервер' }];
       let telegram = { enabled: false, shopId: '', adsId: '', chatId: '', dailyTime: '', timeZone: '', linkServerId: '' };
+      let common = { chatId: '', hasToken: false, status: '', lastError: '' };
       let failTelegramRead = true;
       window.telegramTests = 0;
       window.attentionCalls = [];
@@ -71,9 +72,9 @@ async function scenario(browser, width) {
             throw new Error('Тестовый сбой чтения кабинетов');
           }
           return [
-            { kind: 'ozon', enabled: true, name: 'Тестовый магазин', id: 'store' },
-            ...(window.addOtherStore ? [{ kind: 'ozon', enabled: true, name: 'Другой магазин', id: 'other-store' }] : []),
-            { kind: 'ozon-ads', enabled: true, name: 'Тестовая реклама', id: 'ads' },
+            { kind: 'ozon', enabled: true, own: true, ok: true, status: 'подключен', detail: 'Тестовый кабинет', name: 'Тестовый магазин', id: 'store' },
+            ...(window.addOtherStore ? [{ kind: 'ozon', enabled: true, own: true, ok: true, status: 'подключен', detail: 'Тестовый кабинет', name: 'Другой магазин', id: 'other-store' }] : []),
+            { kind: 'ozon-ads', enabled: true, own: true, ok: true, status: 'подключен', detail: 'Тестовый кабинет', name: 'Тестовая реклама', id: 'ads' },
           ];
         },
         MarketsOzonAttention: async (store, ads) => {
@@ -122,13 +123,16 @@ async function scenario(browser, width) {
             failTelegramRead = false;
             throw new Error('Тестовый сбой чтения Telegram');
           }
-          return { ...telegram, linkServers };
+          return { ...telegram, chatId: common.chatId, linkServers };
         },
-        MarketsOzonTelegramSave: async ({ token, ...settings }) => {
-          window.savedTelegram = { token, ...settings };
+        MarketsOzonSubscriptionSave: async (settings) => {
+          window.savedTelegram = settings;
           telegram = settings;
         },
-        MarketsOzonTelegramTest: async () => { window.telegramTests++; },
+        TelegramConnection: async () => ({ ...common }),
+        TelegramConnectionProbe: async () => {},
+        TelegramConnectionSave: async ({ chatId, token }) => { common = { ...common, chatId, hasToken: !!token }; },
+        TelegramConnectionTest: async () => { window.telegramTests++; common.status = 'Telegram принял тестовое сообщение.'; },
         TakeOzonHandoff: async () => {
           const link = pendingLink;
           pendingLink = undefined;
@@ -188,36 +192,40 @@ async function scenario(browser, width) {
     await notifications.getByText('Уведомления в Telegram').click();
     const telegramStatus = notifications.getByRole('status');
     const save = notifications.getByRole('button', { name: 'Сохранить' });
-    const testDelivery = notifications.getByRole('button', { name: 'Отправить тест' });
     const reloadStatus = notifications.getByRole('button', { name: 'Обновить статус' });
     await expect(telegramStatus).toContainText('Тестовый сбой чтения Telegram');
     await expect(save).toBeDisabled();
-    await expect(testDelivery).toBeDisabled();
     await reloadStatus.click();
     await expect(telegramStatus).toContainText('Автоотправка выключена');
+    await notifications.getByRole('button', { name: 'Настройки Telegram' }).click();
+    const commonCard = page.locator('#conn-telegram-card');
+    const token = commonCard.getByLabel('Токен бота');
+    await commonCard.getByLabel('ID чата').fill('42');
+    await token.fill('123:fixture');
+    await expect(commonCard.getByRole('button', { name: 'Сохранить' })).toBeDisabled();
+    await commonCard.getByRole('button', { name: 'Отправить тест' }).click();
+    await expect(commonCard.getByRole('status')).toContainText('Теперь сохраните');
+    await commonCard.getByRole('button', { name: 'Сохранить' }).click();
+    await expect(token).toHaveValue('');
+    await commonCard.getByRole('button', { name: 'Отправить тест' }).click();
+    await expect(commonCard.getByRole('status')).toContainText('Telegram принял тестовое сообщение');
+    await page.locator('#close-settings').click();
     await notifications.getByLabel('Магазин для уведомлений').selectOption('store');
     await notifications.getByLabel('Режим доставки').selectOption('daily');
     await notifications.getByLabel('Время сводки').fill('08:30');
     await notifications.getByLabel('Часовой пояс').fill('Asia/Yekaterinburg');
-    await notifications.getByLabel('ID чата').fill('42');
     const linkServer = notifications.getByLabel('Сервер для ссылки');
     await expect(linkServer).toBeVisible();
     await linkServer.selectOption('kb-fixture');
-    const token = notifications.getByLabel('Токен бота');
-    await token.fill('123:fixture');
     await notifications.getByLabel('Включить автоотправку').check();
-    await expect(testDelivery).toBeDisabled();
     await reloadStatus.click();
     await expect(notifications.getByLabel('Время сводки')).toHaveValue('08:30');
     await save.click();
     await expect(telegramStatus).toContainText('Настройки сохранены');
-    await expect(token).toHaveValue('');
     assert.deepEqual(await page.evaluate(() => window.savedTelegram), {
-      enabled: true, shopId: 'store', adsId: '', chatId: '42', token: '123:fixture',
+      enabled: true, shopId: 'store', adsId: '',
       dailyTime: '08:30', timeZone: 'Asia/Yekaterinburg', linkServerId: 'kb-fixture',
     });
-    await testDelivery.click();
-    await expect(telegramStatus).toContainText('Telegram принял тестовое сообщение');
     assert.equal(await page.evaluate(() => window.telegramTests), 1);
     await adsChoice.selectOption('');
     await expect(items).toHaveCount(1);
@@ -422,6 +430,7 @@ async function scenario(browser, width) {
   for (const width of [390, 1280]) {
     const browser = await chromium.launch({
       executablePath: process.env.DVK_CHROMIUM_BIN,
+      headless: process.env.DVK_E2E_VISIBLE !== "1",
       args: process.env.DVK_CHROMIUM_SINGLE_PROCESS === '1' ? ['--single-process', '--disable-gpu'] : [],
     });
     try {
