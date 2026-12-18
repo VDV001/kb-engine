@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Changed
+
+- В управленческом отчете разделы операций, каталога и сверки открываются через отдельные компактные кнопки в стиле DVK.
+
 ## [0.53.1] - 2026-12-18
 
 ### Fixed
