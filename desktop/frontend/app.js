@@ -6948,13 +6948,28 @@ function acLeave() {
   if (!ac || !ac.open) return;
   acClose();
 }
+let acLoadSeq = 0;
 async function acLoad() {
-  const ac = state.ac;
-  try { ac.list = (await native().AccessList(ac.q)) || []; }
-  catch (e) { ac.list = []; showError("Доступы не прочитать: " + errText(e)); }
-  if (!native().MachineList) return; // сборка окна без машин
-  try { ac.machines = (await native().MachineList(ac.q)) || []; }
-  catch (e) { ac.machines = []; showError("Машины не прочитать: " + errText(e)); }
+  const ac = state.ac, query = ac.q, seq = ++acLoadSeq;
+  const current = () => seq === acLoadSeq && ac.q === query;
+  const api = native();
+  // Ошибка чтения не означает, что в хранилище нет записей.
+  const read = async method => {
+    try {
+      if (typeof api?.[method] !== "function") return null;
+      const rows = await api[method](query);
+      if (rows == null) return [];
+      return Array.isArray(rows) ? rows : null;
+    } catch { return null; }
+  };
+  const list = await read("AccessList");
+  if (!current()) return false;
+  const machines = api?.MachineList ? await read("MachineList") : [];
+  if (!current()) return false;
+  Object.assign(ac, { list: list || [], machines: machines || [], listFailed: !list, machinesFailed: !machines });
+  const failure = acLoadFailure();
+  if (failure && !$("#access-view").hidden) toast(failure, "", null, "bad");
+  return true;
 }
 function acVaultHTML() {
   const L = acLook();
@@ -7022,11 +7037,39 @@ function acEditHTML(c) {
     ${f("password", key ? "новый ключ (пусто — не менять)" : "новый пароль (пусто — не менять)", "", "password")}
     <div class="ac-acts"><button type="button" class="ac-btn" data-ac="edit-cancel">Отмена</button><button class="ac-btn pri" type="submit">Сохранить · Touch ID</button></div></form>`;
 }
+function acLoadFailure() {
+  const ac = state.ac;
+  if (ac.mode === "mach") return ac.machinesFailed ? "Не удалось загрузить список машин" : "";
+  if (!ac.listFailed) return "";
+  return ac.mode === "key" ? "Не удалось загрузить ключи" : "Не удалось загрузить учетные записи";
+}
+
+function acEmptyGrid(label, addLabel) {
+  const failure = acLoadFailure();
+  if (failure) return `<div class="ac-grid">
+    <div class="ac-list" role="region" aria-label="${label}"><div class="ac-card"><b>${label}</b></div></div>
+    <div class="ac-card" role="alert">
+      <b style="color:var(--z-bad)">${failure}</b>
+      <span class="muted">Попробуйте еще раз. Если список не появится, перезапустите DVK Desktop.</span>
+      <div class="ac-acts"><button type="button" class="ac-btn" data-ac="retry-list">Повторить</button></div>
+    </div>
+  </div>`;
+  const { env, q } = state.ac;
+  const message = env ? "В этой среде нет совпадений" : q ? "По запросу ничего не найдено" : "Список пока пуст";
+  const hint = env ? "Выберите другую среду или покажите все." : q ? "Измените запрос в строке поиска." : `Нажмите «${addLabel}», чтобы создать первую запись.`;
+  return `<div class="ac-grid">
+    <div class="ac-list" role="region" aria-label="${label}"><div class="ac-card">
+      <b>${label}</b>${env ? '<button class="ac-btn" data-ac="reset-env">Все среды</button>' : ""}
+    </div></div>
+    <div class="ac-card" role="status"><b>${message}</b><span class="muted">${hint}</span></div>
+  </div>`;
+}
+
 // Хвост экрана учеток: форма, список и карточка (как было до машин).
 function acAccTailHTML(ac, list, cur, groups) {
-  const ofKind = ac.list.filter((c) => (ac.mode === "key") === (c.kind === "key")).length; // пусто ли у этой вкладки, а не у всего хранилища
+  const key = ac.mode === "key";
   return `${ac.adding ? acAddHTML() : ""}${ac.editing && cur && cur.id === ac.editing ? acEditHTML(cur) : ""}
-    ${list.length ? `<div class="ac-grid"><div class="ac-list" role="listbox" aria-label="Доступы">${groups}</div>${acCardHTML(cur)}</div>` : `<p class="muted">${ofKind ? "Под этот фильтр ничего нет." : ac.mode === "key" ? "Ключей пока нет: «Добавить ключ» хранит секрет без логина и адреса." : "Доступов пока нет: «Добавить доступ» или kbengine creds add в терминале."}</p>`}`;
+    ${list.length ? `<div class="ac-grid"><div class="ac-list" role="listbox" aria-label="Доступы">${groups}</div>${acCardHTML(cur)}</div>` : acEmptyGrid(key ? "Ключи" : "Учетки", key ? "Добавить ключ" : "Добавить доступ")}`;
 }
 function acInsideHTML() {
   const ac = state.ac, L = acLook(), sec = acLockSec();
@@ -7074,6 +7117,8 @@ async function acOpen() {
   acRender();
 }
 function acClose() {
+  clearTimeout(acQT);
+  acLoadSeq++;
   const ac = state.ac;
   for (const id of Object.keys(ac.shown)) { clearInterval(ac.timers[id]); delete ac.shown[id]; }
   clearInterval(ac.idle);
@@ -7168,7 +7213,7 @@ function acMachTailHTML() {
     return `<div class="ac-grp" style="--c:var(${AC_HUES[groups.indexOf(g) % AC_HUES.length]})"><div class="ac-gh"><b>${esc(g)}</b><span class="n">${n} ${plural(n, "машина", "машины", "машин")}</span></div>
       ${items.map((m) => `<button class="ac-acc" data-ac="msel" data-id="${esc(m.id)}" aria-selected="${cur && m.id === cur.id}"><span><i class="ac-lbl">машина</i> ${esc(m.name)}</span>${m.env ? `<span class="ac-env ${esc(m.env)}">${esc(m.envName)}</span>` : ""}</button>`).join("")}</div>`; }).join("");
   return `${ac.madding ? acMachFormHTML(null) : ""}${ac.mediting && cur && cur.id === ac.mediting ? acMachFormHTML(cur) : ""}
-    ${list.length ? `<div class="ac-grid"><div class="ac-list" role="listbox" aria-label="Машины">${left}</div>${acMachCardHTML(cur)}</div>` : `<p class="muted">${ac.machines.length ? "Под этот фильтр машин нет." : "Машин пока нет: «Добавить машину» заведет первую, а скан сам заполнит проекты на ней."}</p>`}`;
+    ${list.length ? `<div class="ac-grid"><div class="ac-list" role="listbox" aria-label="Машины">${left}</div>${acMachCardHTML(cur)}</div>` : acEmptyGrid("Машины", "Добавить машину")}`;
 }
 // Форма окна → то, что принимает Go: порт числом, проекты списком.
 function maInput(fd) {
@@ -7203,7 +7248,12 @@ async function acMCopyCmd(btn, id) {
 // Действия машин из общего обработчика кликов; true — клик обработан здесь.
 async function acMachClick(b, ac, id) {
   switch (b.dataset.ac) {
-    case "mode": ac.mode = b.dataset.mode; ac.adding = false; ac.editing = ""; ac.draft = {}; ac.scan = null; ac.confirmDel = ""; ac.mconfirm = ""; acRender(); break;
+    case "mode":
+      ac.mode = b.dataset.mode;
+      ac.adding = false; ac.editing = ""; ac.draft = {}; ac.scan = null; ac.confirmDel = ""; ac.mconfirm = "";
+      acRender();
+      $('#ac-body [data-ac="mode"][aria-pressed="true"]').focus();
+      break;
     case "msel": ac.msel = id; ac.mconfirm = ""; ac.mediting = ""; ac.mdraft = {}; ac.scan = null; acRender(); break;
     case "madd": ac.madding = !ac.madding; ac.mediting = ""; acRender(); if (ac.madding) $("#mach-add [name=name]").focus(); break;
     case "madd-cancel": ac.madding = false; ac.mdraft = {}; acRender(); break;
@@ -7316,7 +7366,21 @@ $("#access-view").addEventListener("click", async (e) => {
     case "open": acOpen(); break;
     case "close": acClose(); break;
     case "sel": ac.sel = id; ac.confirmDel = ""; ac.editing = ""; ac.draft = {}; acRender(); break;
-    case "env": ac.env = b.dataset.env; ac.confirmDel = ""; acRender(); break;
+    case "retry-list":
+      b.disabled = true;
+      if (await acLoad() && ac.open) {
+        acRender();
+        if (!acLoadFailure()) toast("Список загружен", "");
+        ($('#ac-body [data-ac="retry-list"]') || $("#ac-q")).focus();
+      }
+      break;
+    case "reset-env":
+    case "env":
+      ac.env = b.dataset.env || "";
+      ac.confirmDel = ac.mconfirm = "";
+      acRender();
+      $('#ac-body [data-ac="env"][aria-pressed="true"]').focus();
+      break;
     case "show": acShow(id); break;
     case "hide": acHide(id); break;
     case "copy": acCopy(id); break;
@@ -7342,9 +7406,22 @@ $("#access-view").addEventListener("click", async (e) => {
 let acQT = 0;
 $("#access-view").addEventListener("input", (e) => {
   if (e.target.id !== "ac-q") return;
+  acLoadSeq++;
   state.ac.q = e.target.value;
   clearTimeout(acQT);
-  acQT = setTimeout(async () => { await acLoad(); acRender(); const q = $("#ac-q"); q.focus(); q.setSelectionRange(q.value.length, q.value.length); }, 200);
+  acQT = setTimeout(async () => {
+    if (!await acLoad() || !state.ac.open) return;
+    const focused = document.activeElement;
+    const typing = focused.id === "ac-q";
+    acRender();
+    if (typing) {
+      const q = $("#ac-q");
+      q.focus();
+      q.setSelectionRange(q.value.length, q.value.length);
+    } else if (["mode", "env"].includes(focused.dataset.ac)) {
+      $(`#ac-body [data-ac="${focused.dataset.ac}"][aria-pressed="true"]`).focus();
+    }
+  }, 200);
 });
 $("#access-view").addEventListener("input", (e) => {
   const el = e.target;
