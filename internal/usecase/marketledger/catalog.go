@@ -58,6 +58,7 @@ type Catalog struct {
 
 // State is the persisted ledger, including its catalog, source metadata, and corrections.
 type State struct {
+	OzonJournal []OzonJournalDay   `json:"ozonJournal,omitempty"`
 	Corrections []Correction       `json:"corrections,omitempty"`
 	Checkpoints []SourceCheckpoint `json:"checkpoints,omitempty"`
 	Sources     Sources            `json:"sources"`

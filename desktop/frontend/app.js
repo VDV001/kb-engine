@@ -8086,7 +8086,11 @@ function loadMarketManagementClient() {
 }
 async function openMarketManagement() {
   const panel = $("#mk-management");
-  if (panel.dataset.status === "ready" || panel.dataset.status === "loading") return;
+  if (panel.dataset.status === "ready") {
+    panel.dispatchEvent(new Event("market-report-open"));
+    return;
+  }
+  if (panel.dataset.status === "loading") return;
   panel.dataset.status = "loading";
   try {
     const url = "/market-report/";

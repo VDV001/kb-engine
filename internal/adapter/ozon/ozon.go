@@ -520,13 +520,34 @@ var ErrCurrency = errors.New("начисление не в рублях")
 // сумме частей, дополняется строкой разницы: на счет приходит итог.
 func (c Client) Accruals(ctx context.Context, from, to time.Time) ([]markets.OzonAccrual, error) {
 	var out []markets.OzonAccrual
+	if err := c.eachAccrualDocument(ctx, from, to, func(doc markets.OzonAccrualDocument) {
+		out = append(out, doc.Lines...)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// AccrualDocuments returns one document per accrual in the inclusive date range.
+func (c Client) AccrualDocuments(ctx context.Context, from, to time.Time) ([]markets.OzonAccrualDocument, error) {
+	var out []markets.OzonAccrualDocument
+	if err := c.eachAccrualDocument(ctx, from, to, func(doc markets.OzonAccrualDocument) {
+		out = append(out, doc)
+	}); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c Client) eachAccrualDocument(ctx context.Context, from, to time.Time, visit func(markets.OzonAccrualDocument)) error {
 	first := time.Date(from.Year(), from.Month(), from.Day(), 0, 0, 0, 0, time.UTC)
 	last := time.Date(to.Year(), to.Month(), to.Day(), 0, 0, 0, 0, time.UTC)
 	for day := first; !day.After(last); day = day.AddDate(0, 0, 1) {
 		lastID := ""
+		seen := make(map[string]struct{})
 		for page := 0; ; page++ {
 			if page == maxPages {
-				return nil, ErrTooBig
+				return ErrTooBig
 			}
 			body := map[string]string{"date": day.Format(time.DateOnly)}
 			if lastID != "" {
@@ -534,27 +555,49 @@ func (c Client) Accruals(ctx context.Context, from, to time.Time) ([]markets.Ozo
 			}
 			var res accrualPage
 			if err := c.call(ctx, "/v1/finance/accrual/by-day", body, &res); err != nil {
-				return nil, fmt.Errorf("начисления за %s: %w", day.Format("02.01.2006"), err)
+				return fmt.Errorf("начисления за %s: %w", day.Format("02.01.2006"), err)
 			}
-			for _, a := range res.Accruals {
-				rows, err := a.rows(day)
-				if err != nil {
-					return nil, fmt.Errorf("начисление %d: %w", a.ID, err)
-				}
-				out = append(out, rows...)
+			if err := res.visit(day, visit); err != nil {
+				return err
 			}
 			if res.LastID == "" || res.LastID == lastID {
 				break
 			}
+			if _, repeated := seen[res.LastID]; repeated {
+				return fmt.Errorf("цикл курсоров начислений за %s: %w", day.Format("02.01.2006"), ErrTooBig)
+			}
+			seen[res.LastID] = struct{}{}
 			lastID = res.LastID
 		}
 	}
-	return out, nil
+	return nil
 }
 
 type accrualPage struct {
 	Accruals []accrualJSON `json:"accruals"`
 	LastID   string        `json:"last_id"`
+}
+
+func (p accrualPage) visit(day time.Time, visit func(markets.OzonAccrualDocument)) error {
+	if p.Accruals == nil {
+		return errors.New("в ответе Ozon нет списка начислений")
+	}
+	date := day.Format(time.DateOnly)
+	for _, a := range p.Accruals {
+		if a.Date != "" && a.Date != date {
+			return errors.New("ответ Ozon содержит начисление за другую дату")
+		}
+		total, err := a.Total.money()
+		if err != nil {
+			return fmt.Errorf("начисление %s: %w", a.ID, err)
+		}
+		rows, err := a.rows(day, total)
+		if err != nil {
+			return fmt.Errorf("начисление %s: %w", a.ID, err)
+		}
+		visit(markets.OzonAccrualDocument{ID: a.ID.String(), Day: day, Unit: a.Unit, Total: total, Lines: rows})
+	}
+	return nil
 }
 
 // amount is Ozon's money: сумма строкой и валюта.
@@ -584,10 +627,11 @@ type feeJSON struct {
 }
 
 type accrualJSON struct {
-	ID       int64  `json:"accrual_id"`
-	Unit     string `json:"unit_number"`
-	Category string `json:"accrued_category"`
-	Total    amount `json:"total_amount"`
+	ID       json.Number `json:"accrual_id"`
+	Date     string      `json:"date"`
+	Unit     string      `json:"unit_number"`
+	Category string      `json:"accrued_category"`
+	Total    amount      `json:"total_amount"`
 	Posting  *struct {
 		Products []struct {
 			SKU      int64 `json:"sku"`
@@ -649,11 +693,7 @@ func (a accrualJSON) parts() []part {
 }
 
 // rows splits one accrual into lines of day; разница итога и частей — строкой.
-func (a accrualJSON) rows(day time.Time) ([]markets.OzonAccrual, error) {
-	total, err := a.Total.money()
-	if err != nil {
-		return nil, err
-	}
+func (a accrualJSON) rows(day time.Time, total domain.Money) ([]markets.OzonAccrual, error) {
 	unit := "" // у NON_ITEM в unit_number — номер кампании или документа, не отправления
 	if a.Category == "POSTING" || a.Category == "ITEM" {
 		unit = a.Unit

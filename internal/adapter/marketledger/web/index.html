@@ -83,6 +83,24 @@
  <summary>Сверка источников</summary>
  <div class="ml-catalog-body">
   <p class="ml-hint">В отчете используется дата продажи. Даты начисления и выплаты доступны в деталях.</p>
+  <section id="ml-ozon-journal" hidden>
+   <h3>Начисления Ozon Seller</h3>
+   <p class="ml-hint">Сверка по дате начисления. Эти суммы остаются отдельно от продаж и себестоимости FIFO.</p>
+   <form id="ml-ozon-journal-form" class="ml-actions">
+    <label>Кабинет <select class="mk-sel" name="account" required></select></label>
+    <label>Дата начисления <input type="date" name="day" required></label>
+    <button class="btn mk-main" type="submit">Загрузить из Ozon</button>
+   </form>
+   <p class="ml-hint" id="ml-ozon-journal-status" role="status"></p>
+   <p class="mk-err" id="ml-ozon-journal-error" role="alert" hidden></p>
+   <div id="ml-ozon-journal-result" hidden>
+    <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Начисление</th><th>Отправление</th><th>Версия</th><th>На счет, ₽</th></tr></thead><tbody id="ml-ozon-journal-rows"></tbody></table></div>
+    <div id="ml-ozon-journal-changes" hidden>
+     <h4>Изменения начислений</h4>
+     <div class="mk-scroll ml-scroll"><table class="mk-table"><thead><tr><th>Начисление</th><th>Изменение</th><th>Было, ₽</th><th>Стало, ₽</th></tr></thead><tbody id="ml-ozon-journal-history"></tbody></table></div>
+    </div>
+   </div>
+  </section>
   <div class="ml-actions" id="ml-source-actions" hidden>
    <button id="ml-revision" class="btn" type="button">Загрузить корректировки</button>
    <button id="ml-gap" class="btn" type="button">Проверить неполную загрузку</button>
