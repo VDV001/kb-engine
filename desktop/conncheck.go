@@ -26,8 +26,9 @@ const checkTimeout = 30 * time.Second
 
 // checkEndpoints — адреса API; в окне — настоящие, в тестах — поддельные.
 type checkEndpoints struct {
-	Ozon, OzonAds, MPStats string
-	HTTP                   *http.Client
+	Ozon, OzonAds, MPStats                    string
+	WBAnalytics, WBFinance, WBFinanceControls string
+	HTTP                                      *http.Client
 }
 
 func liveEndpoints() checkEndpoints {
@@ -68,7 +69,11 @@ func (a *App) checkOzonCredentials(ctx context.Context, ep checkEndpoints, clien
 
 // CheckConnection is the «Проверить» button of a connection row.
 func (a *App) CheckConnection(id string) connCheck {
-	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	timeout := checkTimeout
+	if c, ok := a.settings.snapshot().cfg.Connection(id); ok && c.Kind == desktopconfig.ConnWildberries {
+		timeout = wbCheckTimeout
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, timeout)
 	defer cancel()
 	if c, ok := a.settings.snapshot().cfg.Connection(id); ok && c.Kind == desktopconfig.ConnGoogle {
 		if !c.Enabled {
@@ -159,9 +164,19 @@ func (f *folderSettings) checkConn(ctx context.Context, id string, ep checkEndpo
 	if bad != "" {
 		return failed(bad)
 	}
+	return f.checkSavedConn(ctx, c, key, ep)
+}
+
+func (f *folderSettings) checkSavedConn(ctx context.Context, c desktopconfig.Connection, key string, ep checkEndpoints) connCheck {
 	switch c.Kind {
 	case desktopconfig.ConnYandexMarket:
 		return checkYandexMarket(ctx, c.Account, key)
+	case desktopconfig.ConnWildberries:
+		client, err := f.wbCabinet(c.ID, ep)
+		if err != nil {
+			return failed(err.Error())
+		}
+		return checkWildberries(ctx, client)
 	case desktopconfig.ConnOzon:
 		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name)
 	case desktopconfig.ConnOzonAds:

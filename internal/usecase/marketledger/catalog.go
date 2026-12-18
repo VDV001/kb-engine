@@ -58,13 +58,14 @@ type Catalog struct {
 
 // State is the persisted ledger, including its catalog, source metadata, and corrections.
 type State struct {
-	OzonJournal []OzonJournalDay   `json:"ozonJournal,omitempty"`
-	Corrections []Correction       `json:"corrections,omitempty"`
-	Checkpoints []SourceCheckpoint `json:"checkpoints,omitempty"`
-	Sources     Sources            `json:"sources"`
-	Version     int                `json:"version"`
-	Records     []Record           `json:"records"`
-	Catalog     Catalog            `json:"catalog"`
+	OzonJournal  []OzonJournalDay   `json:"ozonJournal,omitempty"`
+	WBStatements []WBStatement      `json:"wbStatements,omitempty"`
+	Corrections  []Correction       `json:"corrections,omitempty"`
+	Checkpoints  []SourceCheckpoint `json:"checkpoints,omitempty"`
+	Sources      Sources            `json:"sources"`
+	Version      int                `json:"version"`
+	Records      []Record           `json:"records"`
+	Catalog      Catalog            `json:"catalog"`
 }
 
 func validCatalogText(s string, max int) bool {

@@ -217,6 +217,7 @@ func (g *googleDesk) Remove(id string) error {
 	g.mu.Lock()
 	delete(g.access, id)
 	g.mu.Unlock()
+	g.settings.dropWBClient(id)
 	if ads {
 		reportErr := g.settings.dropAdsReport(id)
 		keyErr := g.settings.tokens.Delete(connKeyAccount(id))

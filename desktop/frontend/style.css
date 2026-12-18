@@ -2831,3 +2831,19 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 
 #telegram-problems-form[hidden], #telegram-problems-form [data-problems-time][hidden] { display: none; }
 #telegram-problems-form { margin: 0 0 12px; }
+/* Wildberries — независимые оперативный и финансовый отчеты. */
+.wb-view { min-width: 0; }
+.wb-controls, .wb-results { display: grid; gap: 12px; margin-inline: 18px; }
+.wb-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.wb-note { margin: 0 18px; overflow-wrap: anywhere; }
+.wb-results .wb-note { margin: 0; }
+.wb-note:empty { display: none; }
+.wb-results > div { min-width: 0; display: grid; gap: 12px; }
+.wb-view .mk-scroll { overflow: auto; }
+.wb-view .mk-table th, .wb-view .mk-table td { white-space: nowrap; }
+.wb-view[data-wb-section="wb-orders"] [data-wb-report="finance"],
+.wb-view[data-wb-section="wb-stocks"] .wb-dates,
+.wb-view[data-wb-section="wb-stocks"] [data-wb-report]:not([data-wb-report="stocks"]),
+.wb-view[data-wb-section="wb-forecast"] [data-wb-report]:not([data-wb-report="forecast"]),
+.wb-view:not([data-wb-section="wb-stocks"]) [data-wb-report="stocks"],
+.wb-view:not([data-wb-section="wb-forecast"]) [data-wb-report="forecast"] { display: none; }

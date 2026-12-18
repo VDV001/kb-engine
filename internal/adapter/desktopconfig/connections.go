@@ -22,6 +22,8 @@ const (
 	ConnSpeech ConnKind = "speech"
 	// ConnOzon — кабинет Ozon Seller API: Account — Client-Id, ключ в Связке.
 	ConnOzon ConnKind = "ozon"
+	// ConnWildberries reads seller reports with a token in the keychain.
+	ConnWildberries ConnKind = "wildberries"
 	// ConnYandexMarket reads orders and stocks by campaign ID.
 	ConnYandexMarket ConnKind = "yandex-market"
 	// ConnOzonAds — Ozon Performance API: Account — Client ID, секрет в Связке.

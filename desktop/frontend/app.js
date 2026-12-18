@@ -1683,13 +1683,14 @@ $("#storage-list").addEventListener("click", async (e) => {
   } catch (err) { storageConfirm = null; showError(errText(err)); }
   renderStorage();
 });
-const CONN_KIND = { "yandex-market": "Яндекс Маркет", model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
+const CONN_KIND = { wildberries: "кабинет Wildberries", "yandex-market": "Яндекс Маркет", model: "модель", kbserver: "kb-сервер", google: "Google Диск", speech: "распознавание речи", ozon: "кабинет Ozon", "ozon-ads": "Ozon Реклама", mpstats: "MPStats" };
 // CHAT_CONN — подключения, которые чат спрашивает (кабинет Ozon, MPStats): у них
 // кнопка «Чату» и плашка в ряду «ищет в».
 const CHAT_CONN = { ozon: "Ozon", mpstats: "MPStats", "yandex-market": "Яндекс Маркет" };
 function connLabel(c) { return `${CHAT_CONN[c.kind] || c.kind} · ${c.name || c.kind}`; }
 // Что случится после удаления — у каждого вида свое (ревью #605).
 const CONN_DEL_NOTE = {
+  wildberries: "Токен удалится из Связки ключей. Отчеты кабинета больше не будут загружаться.",
   "yandex-market": "Ключ удалится из системного хранилища. Данные магазина больше не будут загружаться.",
   ozon: "Ключ сотрется из Связки ключей, «Магазин» перестанет загружать этот кабинет.",
   "ozon-ads": "Секрет и последний рекламный отчет удалятся.",
@@ -1705,9 +1706,9 @@ let connConfirm = null;
 // Подключения — одна страница на все окно (отзыв 15.11): карточки по макету
 // «Маркетов» — что дает ключ (плашки), последний обмен, проверка, разрешение чату;
 // вкладка «Подключения» в «Маркетах» ведет сюда же.
-const CONN_HEAD = { "yandex-market": "Яндекс Маркет", ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
-const CONN_ABOUT = { ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
-const CONN_GIVES = { "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
+const CONN_HEAD = { wildberries: "Wildberries", "yandex-market": "Яндекс Маркет", ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
+const CONN_ABOUT = { wildberries: "Персональный токен Wildberries API, только чтение. Доступ к финансам проверяется при загрузке отчета.", ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
+const CONN_GIVES = { wildberries: ["заказы", "выкупы", "отмены", "возвраты", "финансовый отчет"], "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
 const capabilityStatus = {
@@ -1933,7 +1934,7 @@ async function renderConnections(fresh) {
     (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
     (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
     (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
-    stub("Wildberries", "ждет токен", "wait", "Токен API с категориями «Статистика» и «Аналитика», только чтение; подключение — в работе (#600)", ["продажи", "заказы", "остатки", "цены и скидки"]) +
+    (has("wildberries") ? "" : stub("Wildberries", "не подключен", "", "Токен API с категорией «Аналитика», только чтение", CONN_GIVES.wildberries, `<button class="btn primary" type="button" data-conn-add="wildberries">+ Кабинет Wildberries</button>`)) +
     (has("yandex-market") ? "" : stub("Яндекс Маркет", "не подключен", "", "ID кампании и API-ключ с правами на чтение", CONN_GIVES["yandex-market"],
       `<button class="btn primary" type="button" data-conn-yandex-add>Подключить Яндекс Маркет</button>`)) +
     (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
@@ -2117,6 +2118,7 @@ $("#conn-list").addEventListener("click", async (e) => {
   const add = e.target.closest("[data-conn-add]");
   if (add) {
     hideTip();
+    if (add.dataset.connAdd === "wildberries") return showWBConnection();
     if (add.dataset.connAdd === "ozon") return showOzonForm();
     if (add.dataset.connAdd === "ozon-ads") return showOzonAdsForm(true);
     return showMPStatsForm();
@@ -2236,6 +2238,43 @@ $("#conn-list").addEventListener("click", async (e) => {
 // maskConnKeys прячет набранные ключи подключений: после «Добавить» (удачного
 // или нет), при сворачивании формы и закрытии настроек — открытым ключ не остается.
 function maskConnKeys() { for (const id of ["conn-s-key", "conn-o-key", "conn-g-secret", "conn-m-key", "conn-ads-secret"]) maskKey(id); }
+function showWBConnection() {
+  $("#conn-wb").hidden = false;
+  $("#conn-add-wb").setAttribute("aria-expanded", "true");
+  focusSoon("#conn-wb-key");
+}
+$("#conn-add-wb").addEventListener("click", () => {
+  const form = $("#conn-wb");
+  if (form.hidden) return showWBConnection();
+  form.hidden = true;
+  $("#conn-add-wb").setAttribute("aria-expanded", "false");
+});
+$("#conn-wb").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget, button = form.querySelector("button[type=submit]");
+  const note = $("#conn-wb-note"), app = native();
+  if (button.disabled) return;
+  if (!app?.AddWildberriesConnection) {
+    note.textContent = "Подключения доступны в окне приложения DVK.";
+    return;
+  }
+  const key = $("#conn-wb-key"), name = $("#conn-wb-name");
+  button.disabled = key.disabled = name.disabled = true;
+  note.textContent = "Проверяем категорию «Аналитика» в Wildberries…";
+  try {
+    const row = await app.AddWildberriesConnection(name.value, key.value);
+    note.textContent = "Добавлено: " + row.name;
+    name.value = "";
+    toast("Подключено", " · " + row.name);
+    await renderConnections();
+  } catch (error) {
+    note.textContent = errText(error);
+    toast("Wildberries: не добавлено", " · " + note.textContent, null, "bad");
+  } finally {
+    key.value = "";
+    button.disabled = key.disabled = name.disabled = false;
+  }
+});
 // showMPStatsForm opens the MPStats form (не переключает: кнопка карточки только открывает, ревью #628).
 function showMPStatsForm() {
   $("#conn-mpstats").hidden = false;
@@ -2501,6 +2540,7 @@ function closeSettings() {
   ++settingsOpening;
   hideTip();
   maskConnKeys();
+  if (!$("#conn-wb-key").disabled) $("#conn-wb-key").value = "";
   panel.classList.remove("open");
   $("#toast").style.removeProperty("--toast-bottom");
   panel.setAttribute("aria-hidden", "true");
@@ -2515,6 +2555,7 @@ function closeSettings() {
   if (target?.isConnected && !target.closest("[hidden]")) target.focus();
   else $("#q").focus();
   chatNoteDialog.resume();
+  if (state.tab === "module:markets" && mkPlatform() === "wb") openWildberries();
 }
 const settingsOpen = () => panel.classList.contains("open");
 
@@ -7608,7 +7649,10 @@ $("#mk-retry").addEventListener("click", () => {
   if (mk.wanted) mkRead(mk.wanted.path, mk.wanted.picks);
 });
 async function openMarkets() {
-  if (!mk.first) return;
+  if (!mk.first) {
+    if (mkPlatform() === "wb") openWildberries();
+    return;
+  }
   mk.first = false;
   mkRender();
   if (!native() || !native().MarketsRead) return mkErr("Экран «Ниша» работает в окне приложения.");
@@ -8115,7 +8159,7 @@ $("#rv-go").addEventListener("click", async () => {
 const MARKET_PANES = {
   ozon: ["niche", "forecast", "shop", "draft", "attention", "ads", "plan", "rivals"],
   yandex: ["yandex", "yandex-orders", "yandex-stocks"],
-  wb: ["wb", "wb-orders", "wb-stocks"],
+  wb: ["wb", "wb-orders", "wb-stocks", "wb-forecast"],
   management: ["management"],
 };
 function loadMarketManagementClient() {
@@ -8187,7 +8231,9 @@ function mkTab(id, target, { deferDraftNiches = false } = {}) {
     $("[data-market-content=yandex]").dataset.ymSection = id;
     if (switchedMarket || id === "yandex") openYandexMarket();
   } else if (market === "wb") {
-    $("#wb-title").textContent = id === "wb-orders" ? "Заказы магазина" : id === "wb-stocks" ? "Остатки магазина" : "Ваш магазин";
+    $("#wb-title").textContent = id === "wb-orders" ? "Заказы магазина" : id === "wb-stocks" ? "Остатки магазина" : id === "wb-forecast" ? "Базовый прогноз" : "Ваш магазин";
+    $("[data-market-content=wb]").dataset.wbSection = id;
+    openWildberries();
   } else if (id === "plan") plPage(); else if (id === "rivals") rvPage(); else mkRender(); // «Ниша» сама решает, что из нее видно
 }
 $("#markets-view").addEventListener("click", (e) => {
@@ -11347,6 +11393,229 @@ $("#conn-yandex").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+
+try {
+  const saved = Number(localStorage.getItem("wb-forecast-horizon"));
+  if (Number.isInteger(saved) && saved >= 1 && saved <= 365) $("#wb-horizon").value = String(saved);
+} catch { /* выбор на этот сеанс */ }
+const wbState = { busy: false, seq: 0, selection: {}, orders: null, finance: null, stocks: null, forecast: null };
+const wbValue = (value) => value == null || value === "" ? "—" : esc(String(value));
+const wbDecimal = value => value == null ? "—" : wbValue(Number(value).toFixed(2));
+const wbMoney = (value) => value == null || value === "" ? "—" : esc(String(value)) + " ₽";
+const wbOrderFields = [
+  ["orders", "Заказы в выборке"], ["buyouts", "Выкупы"], ["cancelled", "Отмены"],
+  ["returns", "Возвраты"], ["defective", "Брак"],
+  ["unknown", "Другие статусы"],
+  ["orderedValue", "Сумма заказов", wbMoney], ["buyoutValue", "Сумма выкупов", wbMoney],
+];
+const wbFinanceFields = [
+  ["revenue", "Выручка", wbMoney], ["commission", "Комиссия", wbMoney],
+  ["logistics", "Логистика", wbMoney], ["forPay", "К перечислению за товар", wbMoney],
+  ["other", "Прочие удержания", wbMoney], ["bankPayment", "Итого к оплате", wbMoney],
+];
+function wbSelection() {
+  return ["#wb-cabinet", "#wb-from", "#wb-to", "#wb-horizon"].map(id => $(id).value);
+}
+function wbSyncReports() {
+  const [id, from, to, horizon] = wbSelection();
+  const keys = {orders: [id, from, to], finance: [id, from, to], stocks: [id], forecast: [id, from, to, horizon]};
+  for (const [kind, parts] of Object.entries(keys)) {
+    const key = JSON.stringify(parts);
+    if (wbState.selection[kind] === key) continue;
+    wbState.selection[kind] = key;
+    wbState[kind] = null;
+    $("#wb-" + kind + "-results").hidden = true;
+    $("#wb-" + kind + "-note").textContent = "";
+  }
+}
+function wbSetBusy(busy) {
+  wbState.busy = busy;
+  $("#wb-shop").querySelectorAll("button, select, input").forEach(control => { control.disabled = busy; });
+}
+async function openWildberries() {
+  const app = native(), note = $("#wb-note"), form = $("#wb-shop");
+  if (wbState.busy) return;
+  if (!app?.Connections) {
+    note.textContent = "Кабинеты Wildberries доступны в приложении DVK.";
+    return;
+  }
+  const seq = ++wbState.seq, select = $("#wb-cabinet"), previous = select.value;
+  try {
+    const rows = (await app.Connections()).filter(row => row.kind === "wildberries" && row.enabled);
+    if (seq !== wbState.seq || wbState.busy) return;
+    select.replaceChildren(...rows.map(row => new Option(row.name, row.id)));
+    if (rows.some(row => row.id === previous)) select.value = previous;
+    if (!$("#wb-to").value) {
+      const today = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
+      const yesterday = new Date(today + "T00:00:00Z");
+      yesterday.setUTCDate(yesterday.getUTCDate() - (yesterday.getUTCDay() || 7));
+      const from = new Date(yesterday);
+      from.setUTCDate(from.getUTCDate() - 6);
+      $("#wb-from").value = from.toISOString().slice(0, 10);
+      $("#wb-to").value = yesterday.toISOString().slice(0, 10);
+    }
+    form.hidden = rows.length === 0;
+    note.textContent = rows.length ? "" : "Подключите кабинет Wildberries в настройках.";
+    wbSyncReports();
+  } catch (error) {
+    if (seq !== wbState.seq) return;
+    note.textContent = errText(error);
+    toast("Wildberries: подключения недоступны", " · " + note.textContent, null, "bad");
+  }
+}
+function wbKpis(view, fields) {
+  return '<div class="mk-kpis">' + fields.map(([field, label, render = wbValue]) =>
+    `<div class="mk-kpi"><div class="k">${label}</div><div class="v">${render(view?.[field])}</div></div>`).join("") + "</div>";
+}
+function wbTable(title, rows, fields) {
+  const section = document.createElement("section");
+  section.className = "mk-cn-card wb-table-card";
+  const list = Array.isArray(rows) ? rows : [];
+  section.innerHTML = `<h4>${title} · ${fmt(list.length)}</h4>`;
+  if (!list.length) {
+    section.insertAdjacentHTML("beforeend", '<p class="muted">Нет данных.</p>');
+    return section;
+  }
+  const scroll = document.createElement("div");
+  scroll.className = "mk-scroll";
+  const table = document.createElement("table");
+  table.className = "mk-table";
+  table.innerHTML = `<thead><tr>${fields.map(([, label]) => `<th scope="col">${label}</th>`).join("")}</tr></thead><tbody></tbody>`;
+  scroll.append(table);
+  section.append(scroll);
+  const pager = document.createElement("button");
+  pager.type = "button";
+  pager.className = "btn";
+  let offset = 0;
+  function showNext() {
+    const page = list.slice(offset, offset + 100);
+    table.tBodies[0].insertAdjacentHTML("beforeend", page.map(row => `<tr>${fields.map(([field, , render = wbValue]) =>
+      `<td>${render(row[field])}</td>`).join("")}</tr>`).join(""));
+    offset += page.length;
+    pager.hidden = offset >= list.length;
+    pager.textContent = `Показать еще (${fmt(offset)} из ${fmt(list.length)})`;
+  }
+  pager.addEventListener("click", showNext);
+  section.append(pager);
+  showNext();
+  return section;
+}
+function wbRender(kind, view) {
+  const result = $("#wb-" + kind + "-results");
+  result.replaceChildren();
+  if (kind === "orders") {
+    result.innerHTML = '<p class="muted">Заказы по дате последнего статуса. Сумма выкупов по цене продавца; финансовая выручка сверяется отдельно.</p>' + wbKpis(view, wbOrderFields);
+    result.append(wbTable("По товарам", view.rows, [["sku", "SKU"], ["article", "Артикул"], ...wbOrderFields]));
+  } else if (kind === "stocks") {
+    result.innerHTML = '<p class="muted">Доступное количество и товары в пути показаны отдельно. Отрицательный ID — агрегат WB; разбивка по складам РФ может быть недоступна. WB обновляет данные каждые 30 минут. Указано время получения отчета; источники и страницы могут обновляться независимо. Учет складских операций DVK независим.</p>';
+    for (const [source, title] of [[view.fbw, "FBW / FBO — склады WB"], [view.fbs, "FBS — склады продавца (включая другие модели продавца)"]]) {
+      const status = document.createElement("p");
+      status.className = "muted";
+      status.textContent = title + " · " + (source?.report?.loadedAt || "Источник недоступен: " + (source?.warning || "нет ответа"));
+      result.append(status);
+      if (source?.report) {
+        result.append(wbTable(title, source.report.rows, [
+          ["nmId", "Артикул WB"], ["chrtId", "Размер"], ["warehouseId", "ID склада"],
+          ["warehouseName", "Склад"], ["regionName", "Регион"], ["quantity", "Доступно"],
+          ["inWayToClient", "К клиенту"], ["inWayFromClient", "От клиента"],
+        ]));
+      }
+    }
+  } else if (kind === "forecast") {
+    result.innerHTML = '<p class="muted">Заказы и выкупы из воронки продаж по дате заказа. Выкупы, отмены и возвраты могут уточняться позже. Финансовая реализация сверяется отдельно. Прогноз = количество за выбранные календарные дни / число дней × горизонт. «—» означает отсутствие данных. Прогноз не учитывает сезонность.</p>';
+    result.append(wbTable("Прогноз на " + wbValue(view.horizon) + " дней по " + wbValue(view.days) + " дням истории", view.rows, [
+      ["nmId", "Артикул WB"], ["article", "Артикул продавца"], ["title", "Товар"],
+      ["orders", "Заказы"], ["buyouts", "Выкупы"], ["ordersPerDay", "Заказов в день", wbDecimal],
+      ["buyoutsPerDay", "Выкупов в день", wbDecimal], ["forecastOrders", "Прогноз заказов", wbDecimal],
+      ["forecastBuyouts", "Прогноз выкупов", wbDecimal],
+    ]));
+  } else {
+    if (!view.confirmed) {
+      result.innerHTML = '<p class="muted">За этот период нет подтвержденного снимка. Нажмите «Обновить финансовый снимок».</p>';
+      result.hidden = false;
+      return;
+    }
+    result.innerHTML = '<p class="muted">Сверено с итогами отчетов реализации. Комиссия и эквайринг уже учтены в сумме к перечислению за товар. Итого к оплате не является чистой прибылью.</p>' + wbKpis(view.totals, wbFinanceFields);
+    result.append(wbTable("Юнит-экономика по товарам до себестоимости", view.products, [
+      ["sku","SKU",value=>value ? wbValue(value) : "Без SKU"],
+      ["netUnits","Продано минус возвращено"],
+      ["revenue","Выручка",wbMoney],["commission","Комиссия",wbMoney],["logistics","Логистика",wbMoney],
+      ["other","Прочие удержания",wbMoney],["bankPayment","К оплате",wbMoney],["perUnit","На единицу до себестоимости",wbMoney],
+    ]));
+    result.append(wbTable("Операции", view.rows, [
+      ["id", "ID"], ["sku", "SKU"], ["kind", "Операция"], ["amount", "Сумма", wbMoney],
+      ...wbFinanceFields.filter(([field]) => ["commission", "logistics", "forPay","other","bankPayment"].includes(field)),
+    ]));
+    result.append(wbTable("Изменения снимка", view.changes, [
+      ["id", "ID"], ["kind", "Изменение",value=>wbValue({added:"Добавлено",revised:"Изменено",removed:"Исключено"}[value]||value)], ["previous", "Было",wbMoney], ["current", "Стало",wbMoney],
+    ]));
+  }
+  result.hidden = false;
+}
+async function wbLoad(kind, refresh = false) {
+  const app = native(), note = $("#wb-" + kind + "-note");
+  if (wbState.busy || !$("#wb-cabinet").reportValidity()) return;
+  if (kind !== "stocks" && (!$("#wb-from").reportValidity() || !$("#wb-to").reportValidity())) return;
+  if (kind === "forecast" && !$("#wb-horizon").reportValidity()) return;
+  const [id, from, to, horizon] = wbSelection();
+  if (kind !== "stocks" && from > to) {
+    note.textContent = "Дата начала должна быть не позже даты окончания.";
+    toast("Wildberries", " · " + note.textContent, null, "bad");
+    return;
+  }
+  wbSyncReports();
+  wbSetBusy(true);
+  note.textContent = kind === "stocks" ? "Загружаем два источника остатков (до 5 минут)…" : kind === "forecast" ? "Загружаем воронку продаж (до 5 минут)…" : kind === "orders" ? "Загружаем заказы…" : refresh ? "Обновляем финансовый снимок…" : "Читаем сохраненный финансовый снимок…";
+  try {
+    const method = {orders: "MarketsWBLoad", finance: "MarketsWBFinance", stocks: "MarketsWBStocks", forecast: "MarketsWBForecast"}[kind];
+    if (!app?.[method]) {
+      throw new Error("Отчет пока недоступен в этой сборке DVK.");
+    }
+    const view = kind === "stocks" ? await app[method](id) : kind === "forecast" ? await app[method](id, from, to, Number(horizon)) : kind === "orders" ? await app[method](id, from, to) : await app[method](id, from, to, refresh);
+    if (!view) throw new Error("Снимок недоступен. Попробуйте обновить отчет.");
+    wbState[kind] = view;
+    wbRender(kind, view);
+    const date = kind === "finance" ? view.checkedAt : view.loadedAt;
+    const confirmed = kind === "finance" ? (view.confirmed ? " · сверено" : " · подтверждение отсутствует") : "";
+    const accountName = [...$("#wb-cabinet").options].find(option=>option.value===id)?.textContent;
+    note.textContent = [accountName || view.account, [view.from, view.to].filter(Boolean).join(" — "), date].filter(Boolean).join(" · ") + confirmed;
+    if (kind === "stocks") {
+      const completed = [view.fbw, view.fbs].filter(source => source?.report).length;
+      note.textContent += completed === 2 ? " · Оба источника получены" : completed === 1 ? " · Источники неполны: получен один из двух" : " · Ни один источник не получен";
+      if (completed !== 2) {
+        toast("Wildberries", " · " + note.textContent, null, "bad");
+        return;
+      }
+    }
+    toast("Wildberries", " · " + ({orders: "Заказы загружены", finance: "Финансовый снимок открыт", stocks: "Остатки проверены", forecast: "Прогноз рассчитан"}[kind]));
+  } catch (error) {
+    const previous = wbState[kind];
+    const previousDate = previous?.[kind === "finance" ? "checkedAt" : "loadedAt"];
+    note.textContent = errText(error) + (previous ? " · Показан предыдущий снимок" + (previousDate ? " от " + previousDate : "") : "");
+    toast("Wildberries: отчет недоступен", " · " + errText(error), null, "bad");
+  } finally {
+    wbSetBusy(false);
+  }
+}
+$("#wb-open-settings").addEventListener("click", async () => {
+  await openSettings("conn");
+  if (!$("#wb-cabinet").options.length) showWBConnection();
+});
+$("#wb-shop").addEventListener("change", event => {
+  if (event.target.id === "wb-horizon" && event.target.validity.valid) {
+    try { localStorage.setItem("wb-forecast-horizon", event.target.value); } catch { /* выбор на этот сеанс */ }
+  }
+  wbSyncReports();
+});
+$("#wb-shop").addEventListener("submit", event => {
+  event.preventDefault();
+  const section = $("[data-market-content=wb]").dataset.wbSection;
+  wbLoad(section === "wb-stocks" ? "stocks" : section === "wb-forecast" ? "forecast" : "orders");
+});
+$("#wb-stocks-load").addEventListener("click", () => wbLoad("stocks"));
+$("#wb-forecast-load").addEventListener("click", () => wbLoad("forecast"));
+$("#wb-finance").addEventListener("click", () => wbLoad("finance"));
+$("#wb-finance-refresh").addEventListener("click", () => wbLoad("finance", true));
 
 let ymCabinet = "";
 let ymOpenSeq = 0;
