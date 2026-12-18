@@ -356,15 +356,7 @@ func (a *App) MarketsOzonTelegramSendNow(revision uint64) error {
 
 func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 	cfg := d.config()
-	if ctx.Err() != nil || (!cfg.Enabled && !manual) || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
-		if manual {
-			d.checkStatus = "Проверьте подключение и статус доставки Telegram."
-		}
-		return false
-	}
-
-	if manual && cfg.LinkServerID == "" {
-		d.checkStatus = "Выберите сервер для ссылки на сводку и сохраните настройки."
+	if !d.deliveryAllowed(ctx, cfg, manual) {
 		return false
 	}
 
@@ -379,22 +371,8 @@ func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 			return false
 		}
 	}
-	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
-	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
-		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
-		d.checkStatus = "Для проверки нужны свежие завершённые отчёты выбранных кабинетов."
-		return false
-	}
-
-	seen := make(map[string]bool)
-	for key, until := range cfg.Seen {
-		if signal, ok := strings.CutPrefix(key, prefix); ok && until.After(now) {
-			seen[signal] = true
-		}
-	}
-	batch := markets.PlanAttentionNotification(report.AttentionResult, cfg.ShopID, cfg.AdsID, seen)
-	if len(batch.Keys) == 0 {
-		d.checkStatus = "Новых сигналов в проверенных отчётах нет."
+	batch, ok := d.planNotification(cfg, now, prefix)
+	if !ok {
 		return false
 	}
 	token, err := d.token()
@@ -406,6 +384,48 @@ func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 		return false
 	}
 
+	return d.sendNotification(ctx, cfg, batch, token, prefix, dailyKey, now)
+}
+
+func (d *ozonTelegramDesk) deliveryAllowed(ctx context.Context, cfg desktopconfig.OzonTelegram, manual bool) bool {
+	if ctx.Err() != nil || (!cfg.Enabled && !manual) || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
+		if manual {
+			d.checkStatus = "Проверьте подключение и статус доставки Telegram."
+		}
+		return false
+	}
+
+	if manual && cfg.LinkServerID == "" {
+		d.checkStatus = "Выберите сервер для ссылки на сводку и сохраните настройки."
+		return false
+	}
+
+	return true
+}
+
+func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now time.Time, prefix string) (markets.AttentionNotification, bool) {
+	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
+	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
+		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
+		d.checkStatus = "Для проверки нужны свежие завершённые отчёты выбранных кабинетов."
+		return markets.AttentionNotification{}, false
+	}
+
+	seen := make(map[string]bool)
+	for key, until := range cfg.Seen {
+		if signal, ok := strings.CutPrefix(key, prefix); ok && until.After(now) {
+			seen[signal] = true
+		}
+	}
+	batch := markets.PlanAttentionNotification(report.AttentionResult, cfg.ShopID, cfg.AdsID, seen)
+	if len(batch.Keys) == 0 {
+		d.checkStatus = "Новых сигналов в проверенных отчётах нет."
+		return markets.AttentionNotification{}, false
+	}
+	return batch, true
+}
+
+func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconfig.OzonTelegram, batch markets.AttentionNotification, token, prefix, dailyKey string, now time.Time) bool {
 	// ponytail: the journal preserves dedupe across restarts, including interrupted
 	// requests. The transport only retries an explicit 429 within its wait budget.
 	// A durable outbox would be needed to resume that wait after restarting DVK.
