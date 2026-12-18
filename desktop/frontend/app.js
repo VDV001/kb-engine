@@ -8335,6 +8335,7 @@ $("#markets-view").addEventListener("click", (e) => {
 // «Маркеты → Реклама»: окно показывает последний отчёт кабинета и выбранный период.
 let adsSeq = 0, adsReport = null, adsReportRevision = 0, adsScenarioSeq = 0;
 const adsPending = new Map(), adsSelections = new Map();
+const adsPendingHint = "Ozon ещё формирует отчёт. DVK проверяет готовность первые несколько минут, пока эта вкладка открыта. Можно нажать «Проверить готовность» вручную.";
 const adsLoadHint = "Загрузите статистику для выбранной кампании и периода.";
 const adsWindow = () => ({ campaign: $("#ads-campaign").value, from: $("#ads-from").value, to: $("#ads-to").value });
 const adsSameWindow = (a, b) => !!a && a.campaign === b.campaign && a.from === b.from && a.to === b.to;
@@ -8710,6 +8711,60 @@ $("#ads-profit-copy").addEventListener("click", async () => {
   }
 });
 
+let adsCheckTimer, adsCheckKey = "", adsChecks = 0;
+function adsPreparing(pending, showHint = true, message = "") {
+  clearTimeout(adsCheckTimer);
+  const button = $("#ads-load");
+  button.dataset.pending = pending ? "true" : "";
+  if (pending && native()?.MarketsOzonAdsCheck) {
+    const id = $("#ads-cab").value, selected = adsWindow(), seq = adsSeq;
+    const key = JSON.stringify([id, selected]);
+    if (adsCheckKey !== key) { adsCheckKey = key; adsChecks = 0; }
+    if (adsChecks < 12) adsCheckTimer = setTimeout(() => {
+      if (seq !== adsSeq || id !== $("#ads-cab").value || !adsSameWindow(selected, adsWindow()) ||
+          !$("#mk-ads").getClientRects().length || document.hidden || button.disabled || adsPending.has(id)) return;
+      adsChecks++;
+      $("#ads-form").requestSubmit();
+    }, 15000);
+  }
+  $("#ads-load").textContent = pending ? "Проверить готовность" : "Загрузить статистику";
+  if (pending && showHint) $("#ads-note").textContent = message || adsPendingHint;
+}
+
+function adsRestorePending(job) {
+  const campaigns = $("#ads-campaign");
+  let option = [...campaigns.options].find(o => o.value === job.campaign);
+  if (!option) {
+    option = new Option(`Кампания ${job.campaign} · незавершённый отчёт`, job.campaign);
+    option.dataset.pendingOnly = "true";
+    campaigns.add(option);
+  }
+  option.disabled = false;
+  campaigns.value = job.campaign;
+  $("#ads-from").value = job.from;
+  $("#ads-to").value = job.to;
+  if (adsReport && !adsSameWindow(adsReport, job)) adsRenderReport(null);
+  adsSelections.set($("#ads-cab").value, adsWindow());
+  $("#ads-load").disabled = adsPending.has($("#ads-cab").value);
+  adsPreparing(true, true, job.pendingMessage);
+}
+
+let adsPendingReadSeq = 0;
+async function adsReadPending(showHint = true) {
+  const app = native(), id = $("#ads-cab").value, selected = adsWindow(), seq = adsSeq, readSeq = ++adsPendingReadSeq;
+  adsPreparing(false);
+  if (!app?.MarketsOzonAdsPending || adsPending.has(id)) return;
+  const current = () => readSeq === adsPendingReadSeq && seq === adsSeq && id === $("#ads-cab").value && adsSameWindow(selected, adsWindow()) && !adsPending.has(id);
+  try {
+    const pending = await app.MarketsOzonAdsPending(id);
+    if (!current() || !pending) return;
+    if (adsSameWindow(pending, selected)) adsPreparing(true, showHint, pending.pendingMessage);
+    else if (showHint) adsRestorePending(pending);
+  } catch (err) {
+    if (current() && showHint) $("#ads-note").textContent = errText(err);
+  }
+}
+
 function adsRetryState(action) {
   const retry = $("#ads-retry");
   retry.hidden = !action;
@@ -8718,6 +8773,7 @@ function adsRetryState(action) {
 
 async function openAds(target) {
   adsRetryState(null);
+  adsPreparing(false);
   const seq = ++adsSeq, app = native(), note = $("#ads-note"), select = $("#ads-cab");
   select.disabled = true;
   $("#ads-load").disabled = true;
@@ -8748,6 +8804,7 @@ async function openAds(target) {
 
 async function adsSelectCabinet(target, pinnedReport) {
   adsRetryState(null);
+  adsPreparing(false);
   const seq = ++adsSeq, id = $("#ads-cab").value, campaigns = $("#ads-campaign"), note = $("#ads-note");
   campaigns.replaceChildren();
   $("#ads-load").disabled = true;
@@ -8761,10 +8818,15 @@ async function adsSelectCabinet(target, pinnedReport) {
   const pending = !sourceWindow && inFlight && (!beforeLoad || adsSameWindow(inFlight.window, beforeLoad)) ? inFlight.promise : undefined;
   note.textContent = pending ? "Ozon готовит отчет…" : "Читаю список кампаний…";
   const savedRequest = pinnedReport ?? app.MarketsOzonAdsLast(id);
-  const [list, saved, loading] = await Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
+  const requests = Promise.allSettled([app.MarketsOzonAdsCampaigns(id), savedRequest, pending]);
+  const [active] = await Promise.allSettled([app.MarketsOzonAdsPending?.(id)]);
+  if (seq !== adsSeq) return;
+  if (!sourceWindow && !inFlight && active.status === "fulfilled" && active.value) adsRestorePending(active.value);
+  const [list, saved, loading] = await requests;
   if (seq !== adsSeq) return;
   if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
-  const candidate = (loading.status === "fulfilled" && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
+  const preparing = loading.status === "fulfilled" && loading.value?.pending;
+  const candidate = (loading.status === "fulfilled" && !preparing && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
   const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
     candidate.from === sourceWindow.from && candidate.to === sourceWindow.to && candidate.loadedAt === sourceWindow.loadedAt;
   // Пока список кампаний пуст, человек всё равно может изменить даты.
@@ -8801,6 +8863,9 @@ async function adsSelectCabinet(target, pinnedReport) {
   else if (sourceWindow && !sourceMatches) note.textContent = "Исходный отчёт CPC уже заменён или недоступен. Проверьте отклонения ещё раз.";
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
   $("#ads-load").disabled = !campaigns.value || campaigns.selectedOptions[0]?.disabled || adsPending.has(id);
+  if (!sourceWindow && preparing) adsRestorePending(loading.value);
+  else if (!sourceWindow && active.status === "fulfilled" && active.value && !loading.value?.loadedAt) adsRestorePending(active.value);
+  else if (!sourceWindow && active.status === "rejected") note.textContent = errText(active.reason);
 }
 
 $("#ads-cab").addEventListener("change", () => void adsSelectCabinet());
@@ -8810,10 +8875,11 @@ for (const selector of ["#ads-campaign", "#ads-from", "#ads-to"]) {
     if (id) adsSelections.set(id, adsWindow());
     const selected = $("#ads-campaign").selectedOptions[0];
     $("#ads-load").disabled = !selected || selected.disabled || adsPending.has(id);
-    if (adsSameWindow(adsReport, adsWindow())) return;
+    if (adsSameWindow(adsReport, adsWindow())) { void adsReadPending(); return; }
     if (adsReport) adsRenderReport(null);
     $("#ads-note").textContent = adsPending.has($("#ads-cab").value)
       ? "Предыдущий запрос ещё выполняется." : adsLoadHint;
+    void adsReadPending();
   });
 }
 $("#ads-q").addEventListener("input", () => adsRenderRows());
@@ -8826,8 +8892,11 @@ $("#ads-form").addEventListener("submit", async (e) => {
   if (adsReport && !adsSameWindow(adsReport, selected)) adsRenderReport(null);
   button.disabled = true;
   note.textContent = "Ozon готовит отчет…";
+  let failed = false;
   try {
-    const pending = app.MarketsOzonAdsReport(id, selected.campaign, selected.from, selected.to);
+    const method = button.dataset.pending && app.MarketsOzonAdsCheck ? "MarketsOzonAdsCheck" : "MarketsOzonAdsReport";
+    clearTimeout(adsCheckTimer);
+    const pending = app[method](id, selected.campaign, selected.from, selected.to);
     adsPending.set(id, { window: selected, promise: pending });
     const report = await pending;
     if (seq !== adsSeq) return;
@@ -8835,14 +8904,27 @@ $("#ads-form").addEventListener("submit", async (e) => {
       note.textContent = adsLoadHint;
       return;
     }
+    if (report.pending) { adsRestorePending(report); return; }
     if (!adsSameWindow(report, selected)) throw new Error("Получен отчёт за другую кампанию или период. Повторите загрузку.");
+    adsPreparing(false);
+    adsCheckKey = "";
+    const option = $("#ads-campaign").selectedOptions[0];
+    if (option?.dataset.pendingOnly) {
+      option.textContent = `Кампания ${report.campaign} · сохранённый отчёт`;
+      option.disabled = true;
+    }
     $("#ads-q").value = "";
     adsRenderReport(report);
     note.textContent = report.rows?.length ? "" : "За этот период нет статистики по товарам.";
   } catch (err) {
-    if (seq === adsSeq) note.textContent = adsSameWindow(selected, adsWindow()) ? errText(err) : adsLoadHint;
+    failed = true;
+    if (seq === adsSeq && adsSameWindow(selected, adsWindow())) {
+      note.textContent = errText(err);
+      toast("Ozon Реклама: отчёт недоступен", " · " + note.textContent, null, "bad");
+    } else if (seq === adsSeq) note.textContent = adsLoadHint;
   } finally {
     adsPending.delete(id);
+    if (id === $("#ads-cab").value && (failed || !adsSameWindow(selected, adsWindow()))) void adsReadPending(!failed);
     const option = $("#ads-campaign").selectedOptions[0];
     if (id === $("#ads-cab").value && option && !option.disabled) button.disabled = false;
   }

@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
+	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 	"github.com/daniil/kb-engine/internal/adapter/ozonads"
 	"github.com/daniil/kb-engine/internal/domain"
@@ -55,6 +57,8 @@ type adsReportView struct {
 	BidsWarnings   []string     `json:"bidsWarnings,omitempty"`
 	HistoryWarning string       `json:"historyWarning,omitempty"`
 	Rows           []adsProduct `json:"rows"`
+	Pending        bool         `json:"pending,omitzero"`
+	PendingMessage string       `json:"pendingMessage,omitempty"`
 }
 
 type adsScenarioView struct {
@@ -130,7 +134,7 @@ func ozonAdsError(err error) string {
 	case errors.Is(err, ozonads.ErrInvalidPeriod):
 		return "выберите период до 62 дней включительно"
 	case errors.Is(err, context.DeadlineExceeded):
-		return "Ozon не успел подготовить отчёт: попробуйте снова"
+		return "Ozon не ответил вовремя. Повторите проверку отчёта"
 	default:
 		return "Ozon Реклама: " + err.Error()
 	}
@@ -222,12 +226,28 @@ func (f *folderSettings) replaceOzonAdsSecret(ctx context.Context, ep checkEndpo
 }
 
 func (f *folderSettings) storeOzonAdsReplacement(ctx context.Context, conn desktopconfig.Connection, previous, secret string) error {
+	path := f.adsPendingPath(conn.Account)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return filelock.WithContext(ctx, path, func() error {
+		return f.storeOzonAdsReplacementLocked(ctx, conn, previous, secret)
+	})
+}
+
+func (f *folderSettings) storeOzonAdsReplacementLocked(ctx context.Context, conn desktopconfig.Connection, previous, secret string) error {
+	f.ozonAdsMu.Lock()
+	defer f.ozonAdsMu.Unlock()
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	current, err := findOzonAdsConnection(f.cfg, conn.ID)
+	cfg, err := desktopconfig.Read(f.path)
+	if err != nil {
+		return err
+	}
+	current, err := findOzonAdsConnection(cfg, conn.ID)
 	if err != nil {
 		return err
 	}
@@ -279,6 +299,26 @@ func (f *folderSettings) ozonAdsConnection(id string) (desktopconfig.Connection,
 		return desktopconfig.Connection{}, errors.New("рекламный кабинет выключен")
 	}
 	return conn, nil
+}
+
+// readAdsClient uses the persisted connection for account-locked report work.
+func (f *folderSettings) readAdsClient(id string, ep checkEndpoints) (ozonads.Client, error) {
+	cfg, err := desktopconfig.Read(f.path)
+	if err != nil {
+		return ozonads.Client{}, err
+	}
+	conn, err := findOzonAdsConnection(cfg, id)
+	if err != nil {
+		return ozonads.Client{}, err
+	}
+	if !conn.Enabled {
+		return ozonads.Client{}, errors.New("рекламный кабинет выключен")
+	}
+	secret, reason := f.connKey(conn)
+	if reason != "" {
+		return ozonads.Client{}, errors.New(reason)
+	}
+	return adsClient(ep, conn.Account, secret), nil
 }
 
 func (f *folderSettings) ozonAdsClient(id string, ep checkEndpoints) (ozonads.Client, error) {
@@ -334,34 +374,174 @@ func (a *App) MarketsOzonAdsLast(id string) (*adsReportView, error) {
 	return a.settings.lastAdsReport(id)
 }
 
+// MarketsOzonAdsPending checks local state without querying Ozon.
+func (a *App) MarketsOzonAdsPending(id string) (*adsReportView, error) {
+	conn, err := a.settings.ozonAdsConnection(id)
+	if err != nil {
+		return nil, err
+	}
+	job, err := readAdsPending(a.settings.adsPendingPath(conn.Account))
+	if err != nil || job == nil {
+		return nil, err
+	}
+	return new(job.view()), nil
+}
+
 // MarketsOzonAdsReport loads one CPC campaign for the selected date range.
 func (a *App) MarketsOzonAdsReport(id, campaign, from, to string) (adsReportView, error) {
-	ctx, cancel := context.WithTimeout(a.ctx, 105*time.Second)
+	ctx, cancel := context.WithTimeout(a.ctx, 45*time.Second)
 	defer cancel()
 	return a.settings.loadAdsReport(ctx, liveEndpoints(), id, campaign, from, to, time.Now)
 }
 
+// MarketsOzonAdsCheck resumes an existing job only, including automatic checks.
+func (a *App) MarketsOzonAdsCheck(id, campaign, from, to string) (adsReportView, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, 45*time.Second)
+	defer cancel()
+	return a.settings.loadAdsReportMode(ctx, liveEndpoints(), id, campaign, from, to, time.Now, true)
+}
+
 func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, id, campaign, from, to string, now func() time.Time) (adsReportView, error) {
+	return f.loadAdsReportMode(ctx, ep, id, campaign, from, to, now, false)
+}
+
+func (f *folderSettings) loadAdsReportMode(ctx context.Context, ep checkEndpoints, id, campaign, from, to string, now func() time.Time, resumeOnly bool) (adsReportView, error) {
 	cl, err := f.ozonAdsClient(id, ep)
 	if err != nil {
 		return adsReportView{}, err
 	}
-	// Performance API позволяет одну выгрузку на аккаунт, даже если локальных подключений несколько.
 	if _, busy := f.adsRunning.LoadOrStore(cl.ClientID, struct{}{}); busy {
 		return adsReportView{}, errors.New("для этого аккаунта Ozon уже готовится отчёт")
 	}
 	defer f.adsRunning.Delete(cl.ClientID)
-	campaigns, err := cl.Campaigns(ctx)
-	if err != nil {
+	path := f.adsPendingPath(cl.ClientID)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return adsReportView{}, err
+	}
+	var view adsReportView
+	err = filelock.WithContext(ctx, path, func() error {
+		current, err := f.readAdsClient(id, ep)
+		if err != nil {
+			return err
+		}
+		if current.ClientID != cl.ClientID {
+			return errors.New("рекламный кабинет изменился")
+		}
+		view, err = f.loadAdsReportLocked(ctx, current, id, campaign, from, to, path, now, resumeOnly)
+		return err
+	})
+	return view, err
+}
+
+func (f *folderSettings) loadAdsReportLocked(ctx context.Context, cl ozonads.Client, id, campaign, from, to, pendingPath string, now func() time.Time, resumeOnly bool) (adsReportView, error) {
+	if err := ozonads.ValidateReportRequest(campaign, from, to, ""); err != nil {
 		return adsReportView{}, errors.New(ozonAdsError(err))
 	}
-	if !slices.ContainsFunc(campaigns, func(c ozonads.Campaign) bool { return c.ID == campaign }) {
-		return adsReportView{}, errors.New("в кабинете нет такой кампании с оплатой за клик")
-	}
-	rows, err := cl.Report(ctx, campaign, from, to)
+	job, err := readAdsPending(pendingPath)
 	if err != nil {
-		return adsReportView{}, errors.New(ozonAdsError(err))
+		return adsReportView{}, err
 	}
+	if job != nil && !job.matches(campaign, from, to) {
+		return job.view(), nil
+	}
+	if job == nil && resumeOnly {
+		return f.completedAdsReport(id, campaign, from, to)
+	}
+	rows, pending, err := f.fetchAdsRows(ctx, cl, campaign, from, to, pendingPath, job, now)
+	if pending != nil {
+		return *pending, err
+	}
+	if err != nil {
+		return adsReportView{}, err
+	}
+	view := adsViewWithBids(ctx, cl, campaign, from, to, rows, now)
+	return f.persistAdsReport(id, cl, pendingPath, view)
+}
+
+func (f *folderSettings) completedAdsReport(id, campaign, from, to string) (adsReportView, error) {
+	saved, err := f.lastAdsReport(id)
+	if err != nil {
+		return adsReportView{}, err
+	}
+	if saved != nil && saved.Campaign == campaign && saved.From == from && saved.To == to {
+		return *saved, nil
+	}
+	return adsReportView{}, errors.New("незавершённый отчёт больше не найден. Загрузите статистику для выбранного периода")
+}
+
+func (j adsPendingJob) matches(campaign, from, to string) bool {
+	return j.Campaign == campaign && j.From == from && j.To == to
+}
+
+func (f *folderSettings) fetchAdsRows(ctx context.Context, cl ozonads.Client, campaign, from, to, pendingPath string, job *adsPendingJob, now func() time.Time) ([]ozonads.Row, *adsReportView, error) {
+
+	starting := job == nil
+	job, err := prepareAdsJob(ctx, cl, campaign, from, to, pendingPath, job)
+	if errors.Is(err, ozonads.ErrPreparing) {
+		return nil, new(job.view()), nil
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	reportCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
+	save := func(uuid string) error {
+		return saveAdsPending(pendingPath, &adsPendingJob{Campaign: campaign, From: from, To: to, Created: job.Created, UUID: uuid})
+	}
+	var rows []ozonads.Row
+	if starting {
+		rows, err = cl.StartReport(reportCtx, campaign, from, to, func() error {
+			job.Created = now().UTC()
+			return saveAdsPending(pendingPath, job)
+		}, save)
+	} else {
+		rows, err = cl.ResumeReport(reportCtx, campaign, from, to, job.UUID, save)
+	}
+	cancel()
+	return finishAdsFetch(rows, err, pendingPath, job)
+}
+
+func prepareAdsJob(ctx context.Context, cl ozonads.Client, campaign, from, to, pendingPath string, job *adsPendingJob) (*adsPendingJob, error) {
+	if job == nil {
+		campaigns, err := cl.Campaigns(ctx)
+		if err != nil {
+			return nil, errors.New(ozonAdsError(err))
+		}
+		if !slices.ContainsFunc(campaigns, func(c ozonads.Campaign) bool { return c.ID == campaign }) {
+			return nil, errors.New("в кабинете нет такой кампании с оплатой за клик")
+		}
+		return &adsPendingJob{Campaign: campaign, From: from, To: to}, nil
+	}
+	if job.UUID == "" {
+		uuid, err := cl.RecoverReport(ctx, campaign, from, to, job.Created)
+		if err != nil {
+			return job, ozonads.ErrPreparing
+		}
+		job.UUID = uuid
+		if err := saveAdsPending(pendingPath, job); err != nil {
+			return nil, err
+		}
+	}
+	return job, nil
+}
+
+func finishAdsFetch(rows []ozonads.Row, err error, pendingPath string, job *adsPendingJob) ([]ozonads.Row, *adsReportView, error) {
+	if err == nil {
+		return rows, nil, nil
+	}
+	if errors.Is(err, ozonads.ErrReportFailed) || errors.Is(err, ozonads.ErrSubmitRejected) {
+		return nil, nil, errors.Join(errors.New(ozonAdsError(err)), clearAdsPending(pendingPath))
+	}
+	if errors.Is(err, ozonads.ErrPreparing) || job.UUID == "" {
+		saved, readErr := readAdsPending(pendingPath)
+		if readErr == nil && saved != nil {
+			return nil, new(saved.view()), nil
+		}
+		return nil, nil, errors.New(ozonAdsError(errors.Join(err, readErr)))
+	}
+	return nil, nil, errors.New(ozonAdsError(err))
+}
+
+func adsViewWithBids(ctx context.Context, cl ozonads.Client, campaign, from, to string, rows []ozonads.Row, now func() time.Time) adsReportView {
 	view := adsReportView{Campaign: campaign, Model: "CPC", From: from, To: to, LoadedAt: now(), Rows: make([]adsProduct, 0, len(rows))}
 	skus := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -406,10 +586,18 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 		}
 	}
 
+	return view
+}
+
+func (f *folderSettings) persistAdsReport(id string, cl ozonads.Client, pendingPath string, view adsReportView) (adsReportView, error) {
 	f.ozonAdsMu.Lock()
 	defer f.ozonAdsMu.Unlock()
-	if _, err := f.ozonAdsConnection(id); err != nil {
+	current, err := f.readAdsClient(id, checkEndpoints{})
+	if err != nil {
 		return adsReportView{}, err
+	}
+	if current.ClientID != cl.ClientID || current.Secret != cl.Secret {
+		return adsReportView{}, errors.New("подключение изменилось. Повторите проверку отчёта")
 	}
 	if err := f.saveAdsReport(id, view); err != nil {
 		return adsReportView{}, fmt.Errorf("отчёт не сохранён на диске: %w", err)
@@ -417,7 +605,79 @@ func (f *folderSettings) loadAdsReport(ctx context.Context, ep checkEndpoints, i
 	if err := f.saveAdsHistory(id, view); err != nil {
 		view.HistoryWarning = "Не удалось сохранить рекламные наблюдения на этом компьютере."
 	}
+	if err := clearAdsPending(pendingPath); err != nil {
+		return adsReportView{}, err
+	}
 	return view, nil
+}
+
+// A single durable intent is scoped to the real Performance Client ID.
+type adsPendingJob struct {
+	Campaign string    `json:"campaign"`
+	From     string    `json:"from"`
+	To       string    `json:"to"`
+	Created  time.Time `json:"created"`
+	UUID     string    `json:"uuid,omitempty"`
+}
+
+func (j adsPendingJob) view() adsReportView {
+	view := adsReportView{Campaign: j.Campaign, From: j.From, To: j.To, Model: "CPC", Pending: true}
+	if j.UUID == "" {
+		view.PendingMessage = "Запрос мог быть принят Ozon. Проверяем существующий отчёт; новый запрос не отправляется."
+	}
+	return view
+}
+
+func (f *folderSettings) adsPendingPath(account string) string {
+	sum := sha256.Sum256([]byte(account))
+	return filepath.Join(filepath.Dir(f.path), "ozon-ads", "pending", fmt.Sprintf("%x.json", sum))
+}
+
+func readAdsPending(path string) (*adsPendingJob, error) {
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var job adsPendingJob
+	if err := json.Unmarshal(data, &job); err != nil || job.Created.IsZero() || ozonads.ValidateReportRequest(job.Campaign, job.From, job.To, job.UUID) != nil {
+		return nil, errors.New("сохранённый запрос рекламного отчёта повреждён; обратитесь в поддержку DVK")
+	}
+	return &job, nil
+}
+
+func saveAdsPending(path string, job *adsPendingJob) error {
+	if err := writeAdsFile(path, func(w io.Writer) error { return json.NewEncoder(w).Encode(job) }); err != nil {
+		return err
+	}
+	// Sync the rename and the two directories that may have just been created.
+	// ponytail: Windows directory handles do not support Sync; the file itself
+	// is synced. Power-loss durability there needs a Windows-specific flush.
+	if runtime.GOOS == "windows" {
+		return nil
+	}
+	dir := filepath.Dir(path)
+	for range 3 {
+		d, err := os.Open(dir)
+		if err != nil {
+			return err
+		}
+		if err := errors.Join(d.Sync(), d.Close()); err != nil {
+			return err
+		}
+		dir = filepath.Dir(dir)
+	}
+	return nil
+}
+
+func clearAdsPending(path string) error {
+	err := os.Remove(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	return err
 }
 
 func (f *folderSettings) adsReportPath(id string) string {

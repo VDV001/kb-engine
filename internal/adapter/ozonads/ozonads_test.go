@@ -1,13 +1,17 @@
 package ozonads
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 type transportFunc func(*http.Request) (*http.Response, error)
@@ -148,5 +152,110 @@ func TestAuthorizationErrorsAndRedirect(t *testing.T) {
 		if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "private-secret") {
 			t.Errorf("HTTP %d: %v", tc.code, err)
 		}
+	}
+}
+
+func TestResumeReportTimeoutAndRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var id string
+		var submits, polls int
+		ready, blocked := false, false
+		c := Client{ClientID: "client", Secret: "secret", HTTP: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+			switch req.URL.Path {
+			case "/api/client/token":
+				return response(200, `{"access_token":"access"}`), nil
+			case "/api/client/statistics":
+				submits++
+				return response(200, `{"UUID":"job-42"}`), nil
+			case "/api/client/statistics/job-42":
+				polls++
+				if blocked {
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				if ready {
+					return response(200, `{"state":"OK"}`), nil
+				}
+				return response(200, `{"state":"IN_PROGRESS"}`), nil
+			case "/api/client/statistics/report":
+				if req.URL.Query().Get("UUID") != id {
+					t.Fatal("wrong report UUID")
+				}
+				return response(200, "SKU;Показы;Клики;Расход;Заказы;Выручка\n123;10;1;2;1;10\n"), nil
+			default:
+				t.Fatalf("unexpected endpoint: %s", req.URL.Path)
+				return nil, nil
+			}
+		})}}
+		save := func(value string) error { id = value; return nil }
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if _, err := c.ResumeReport(ctx, "42", "2026-10-01", "2026-10-01", id, save); !errors.Is(err, ErrPreparing) || id != "job-42" {
+			t.Fatalf("pending: %q, %v", id, err)
+		}
+		if _, err := c.ResumeReport(t.Context(), "42", "2026-10-01", "2026-10-01", id, save); !errors.Is(err, ErrPreparing) {
+			t.Fatalf("second pending check: %v", err)
+		}
+		blocked = true
+		requestCtx, stop := context.WithTimeout(t.Context(), time.Second)
+		defer stop()
+		if _, err := c.ResumeReport(requestCtx, "42", "2026-10-01", "2026-10-01", id, save); !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPreparing) {
+			t.Fatalf("transport timeout must be distinguished from preparing: %v", err)
+		}
+		blocked = false
+		ready = true
+		rows, err := c.ResumeReport(t.Context(), "42", "2026-10-01", "2026-10-01", id, save)
+		if err != nil || len(rows) != 1 || submits != 1 || polls != 5 {
+			t.Fatalf("resume: rows=%v, submits=%d, polls=%d, err=%v", rows, submits, polls, err)
+		}
+	})
+}
+
+func TestRecoverReportMatchesExactRequestAndCreationTime(t *testing.T) {
+	t.Parallel()
+	const from, to = "2026-10-01", "2026-10-03"
+	created := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	item := func(id, kind, campaign, start, end, group string, at time.Time) string {
+		return fmt.Sprintf(`{"meta":{"UUID":%q,"kind":%q,"createdAt":%q,"request":{"campaigns":[%q],"dateFrom":%q,"dateTo":%q,"groupBy":%q}}}`, id, kind, at.Format(time.RFC3339), campaign, start, end, group)
+	}
+	exact := item("exact", "STATS", "42", from, to, "NO_GROUP_BY", created.Add(time.Second))
+	noise := []string{
+		item("older", "STATS", "42", from, to, "NO_GROUP_BY", created.Add(-time.Second)),
+		item("later", "STATS", "42", from, to, "NO_GROUP_BY", created.Add(time.Minute)),
+		item("other-campaign", "STATS", "43", from, to, "NO_GROUP_BY", created),
+		item("other-period", "STATS", "42", from, from, "NO_GROUP_BY", created),
+		item("other-group", "STATS", "42", from, to, "DATE", created),
+		item("other-kind", "VIDEO", "42", from, to, "NO_GROUP_BY", created),
+	}
+	for _, tc := range []struct {
+		name   string
+		extras []string
+		want   string
+	}{
+		{"unique", []string{exact}, "exact"},
+		{"missing", nil, ""},
+		{"ambiguous", []string{exact, item("another", "STATS", "42", from, to, "NO_GROUP_BY", created.Add(2*time.Second))}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			items := append(slices.Clone(noise), tc.extras...)
+			c := Client{ClientID: "account", Secret: "fixture", HTTP: &http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
+				switch req.URL.Path {
+				case "/api/client/token":
+					return response(200, `{"access_token":"account-token"}`), nil
+				case "/api/client/statistics/externallist":
+					if req.Method != http.MethodGet || req.Header.Get("Authorization") != "Bearer account-token" || req.URL.Query().Get("page") != "1" {
+						t.Fatal("wrong recovery request")
+					}
+					return response(200, fmt.Sprintf(`{"total":"%d","items":[%s]}`, len(items), strings.Join(items, ","))), nil
+				default:
+					t.Fatalf("unexpected request: %s", req.URL.Path)
+					return nil, nil
+				}
+			})}}
+			got, err := c.RecoverReport(t.Context(), "42", from, to, created)
+			if got != tc.want || (tc.want == "" && !errors.Is(err, ErrPreparing)) || (tc.want != "" && err != nil) {
+				t.Fatalf("recovered %q, err=%v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }

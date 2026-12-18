@@ -8,8 +8,9 @@ function setup(backend) {
   document.body.innerHTML = new DOMParser().parseFromString(html, "text/html").querySelector("#mk-ads").outerHTML
   const select = (selector) => document.querySelector(selector)
   const script = app.slice(app.indexOf('let adsSeq'), app.indexOf('// Ниша из MPStats (#580): обе ниши'))
-  const loadAds = new Function('$', 'native', 'errText', 'esc', 'fmt', 'shOzonSKU', script + '\nreturn { openAds, adsSelectCabinet }')
-  return { select, ...loadAds(select, () => backend, String, String, String, String) }
+  const toast = vi.fn()
+  const loadAds = new Function('$', 'native', 'errText', 'esc', 'fmt', 'shOzonSKU', 'toast', script + '\nreturn { openAds, adsSelectCabinet }')
+  return { select, toast, ...loadAds(select, () => backend, String, String, String, String, toast) }
 }
 
 it('ожидает текущую выгрузку при возвращении к рекламному кабинету', async () => {
@@ -138,4 +139,85 @@ it('отбрасывает историю прежнего SKU и различа
   expect([...select('#ads-history-days').querySelectorAll('tbody tr td')].map(cell => cell.textContent)).toEqual([
     '5', '0', '0 %', '—', '0,00 ₽', '—', expect.any(String),
   ])
+})
+
+it('показывает готовящийся отчёт и повторную проверку без уведомления об ошибке', async () => {
+  const dates = { campaign: '42', from: '2026-11-02', to: '2026-11-03' }
+  let pending = true
+  const report = vi.fn(async () => ({ ...dates, pending: true }))
+  const backend = {
+    Connections: async () => [{ id: 'one', name: 'one', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
+    MarketsOzonAdsLast: async () => null,
+    MarketsOzonAdsPending: async () => pending ? { ...dates, pending: true } : null,
+    MarketsOzonAdsReport: report,
+  }
+  const { select, toast, openAds } = setup(backend)
+  await openAds()
+  select('#ads-from').value = dates.from
+  select('#ads-to').value = dates.to
+  select('#ads-to').dispatchEvent(new Event('change'))
+  await vi.waitFor(() => expect(select('#ads-load').textContent).toBe('Проверить готовность'))
+  const submit = () => select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  submit()
+  await vi.waitFor(() => expect(select('#ads-load').disabled).toBe(false))
+  expect(select('#ads-note').textContent).toContain('ещё формирует отчёт')
+  expect(select('#ads-summary').hidden).toBe(true)
+  expect(toast).not.toHaveBeenCalled()
+  pending = false
+  report.mockRejectedValueOnce('Сервер не смог сформировать отчёт')
+  submit()
+  await vi.waitFor(() => expect(toast).toHaveBeenCalledWith(expect.any(String), expect.stringContaining('Сервер не смог'), null, 'bad'))
+  expect(select('#ads-note').textContent).toContain('Сервер не смог')
+  expect(select('#ads-load').textContent).toBe('Загрузить статистику')
+})
+
+it('восстанавливает незавершённый отчёт без списка кампаний', async () => {
+  const job = { campaign: '99', from: '2026-11-02', to: '2026-11-03', pending: true, pendingMessage: 'Запрос мог быть принят Ozon' }
+  const report = vi.fn(async () => ({ ...job, pending: false, rows: [] }))
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'one', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => { throw Error('список недоступен') },
+    MarketsOzonAdsLast: async () => null,
+    MarketsOzonAdsPending: async () => job,
+    MarketsOzonAdsReport: report,
+  })
+  await openAds()
+  expect(select('#ads-campaign').value).toBe(job.campaign)
+  expect(select('#ads-from').value).toBe(job.from)
+  expect(select('#ads-to').value).toBe(job.to)
+  expect(select('#ads-load').disabled).toBe(false)
+  expect(select('#ads-note').textContent).toContain(job.pendingMessage)
+  select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(report).toHaveBeenCalledWith('one', job.campaign, job.from, job.to))
+})
+
+it('автоматически проверяет только выбранный видимый отчёт и ограничивает число проверок', async () => {
+  vi.useFakeTimers()
+  try {
+    const job = { campaign: '42', from: '2026-11-02', to: '2026-11-03', pending: true }
+    const check = vi.fn(async () => job)
+    const submit = vi.fn()
+    const { select, openAds } = setup({
+      Connections: async () => [{ id: 'one', name: 'one', kind: 'ozon-ads', enabled: true }],
+      MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
+      MarketsOzonAdsLast: async () => null,
+      MarketsOzonAdsPending: async () => job,
+      MarketsOzonAdsCheck: check,
+      MarketsOzonAdsReport: submit,
+    })
+    vi.spyOn(select('#mk-ads'), 'getClientRects').mockReturnValue([{}])
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(false)
+    await openAds()
+    await vi.advanceTimersByTimeAsync(210000)
+    expect(check).toHaveBeenCalledTimes(12)
+    expect(submit).not.toHaveBeenCalled()
+    expect(select('#ads-load').disabled).toBe(false)
+    select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(check).toHaveBeenCalledTimes(13)
+  } finally {
+    vi.restoreAllMocks()
+    vi.useRealTimers()
+  }
 })
