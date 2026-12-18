@@ -1376,6 +1376,7 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
   const opening = ++settingsOpening;
   if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
+  if (panel.dataset.view === "conn" && view !== "conn") invalidateOzonCheck();
   panel.dataset.view = view;
   $("#settings-title").textContent = VIEWS[view].title;
   $("#settings-cmd").textContent = VIEWS[view].cmd;
@@ -2281,29 +2282,76 @@ $("#conn-speech").addEventListener("submit", async (e) => {
   maskConnKeys();
   renderConnections();
 });
+const ozonForm = $("#conn-ozon"), ozonCheck = $("#conn-o-check"), ozonAdd = $("#conn-o-add"), ozonNote = $("#conn-o-note");
+let ozonRevision = 0, ozonBusy = false;
+function invalidateOzonCheck() {
+  ++ozonRevision;
+  ozonNote.textContent = "";
+  ozonNote.classList.remove("ok", "bad");
+}
+function setOzonBusy(busy) {
+  ozonBusy = ozonCheck.disabled = ozonAdd.disabled = busy;
+}
 function showOzonForm() {
-  const f = $("#conn-ozon");
-  f.hidden = false;
+  ozonForm.hidden = false;
   $("#conn-add-ozon").setAttribute("aria-expanded", "true");
   focusSoon("#conn-o-id");
 }
 $("#conn-add-ozon").addEventListener("click", () => {
   maskConnKeys();
-  if (!$("#conn-ozon").hidden) { $("#conn-ozon").hidden = true; $("#conn-add-ozon").setAttribute("aria-expanded", "false"); return; }
+  if (!ozonForm.hidden) {
+    invalidateOzonCheck();
+    ozonForm.hidden = true;
+    $("#conn-add-ozon").setAttribute("aria-expanded", "false");
+    return;
+  }
   showOzonForm();
 });
-$("#conn-ozon").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!native() || !native().AddOzonConnection) return void ($("#conn-o-note").textContent = "Подключения меняются в окне приложения.");
+ozonForm.addEventListener("input", invalidateOzonCheck);
+ozonCheck.addEventListener("click", async () => {
+  if (ozonBusy) return;
+  invalidateOzonCheck();
+  const app = native();
+  if (!app?.CheckOzonCredentials) return void (ozonNote.textContent = "Подключения проверяются в окне приложения.");
+  const revision = ozonRevision;
+  maskConnKeys();
+  setOzonBusy(true);
+  ozonNote.textContent = "Проверяю доступ к Ozon…";
   try {
-    const r = await native().AddOzonConnection($("#conn-o-name").value, $("#conn-o-id").value, $("#conn-o-key").value, $("#conn-o-share").checked);
-    $("#conn-o-note").textContent = "Добавлено: " + r.name + ". Загрузите его в «Маркеты → Магазин».";
+    let r;
+    try { r = await app.CheckOzonCredentials($("#conn-o-id").value, $("#conn-o-key").value); }
+    catch { r = { ok: false, note: "Не удалось проверить подключение Ozon — попробуйте еще раз" }; }
+    if (revision !== ozonRevision) return;
+    ozonNote.textContent = r.note;
+    ozonNote.classList.add(r.ok ? "ok" : "bad");
+    toast(r.ok ? "Проверено" : "Не прошла проверка", " · " + r.note, null, r.ok ? "info" : "bad");
+  } finally { setOzonBusy(false); }
+});
+ozonForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (ozonBusy) return;
+  invalidateOzonCheck();
+  if (!native()?.AddOzonConnection) return void (ozonNote.textContent = "Подключения меняются в окне приложения.");
+  const revision = ozonRevision, key = $("#conn-o-key").value;
+  setOzonBusy(true);
+  maskConnKeys();
+  try {
+    const r = await native().AddOzonConnection($("#conn-o-name").value, $("#conn-o-id").value, key, $("#conn-o-share").checked);
+    if (revision !== ozonRevision) return;
+    ozonNote.textContent = "Добавлено: " + r.name + ". Загрузите его в «Маркеты → Магазин».";
     toast("Добавлено", ` · «${r.name}»`);
     for (const id of ["#conn-o-name", "#conn-o-id", "#conn-o-key"]) $(id).value = "";
     $("#conn-o-share").checked = false;
-  } catch (err) { $("#conn-o-note").textContent = errText(err); toast("Не добавлено", ` · Кабинет Ozon: ${errText(err)}`, null, "bad"); }
-  maskConnKeys();
-  renderConnections();
+  } catch (err) {
+    if (revision !== ozonRevision) return;
+    const note = key.trim() ? errText(err).replaceAll(key.trim(), "[скрыто]") : errText(err);
+    ozonNote.textContent = note;
+    toast("Не добавлено", ` · Кабинет Ozon: ${note}`, null, "bad");
+  } finally {
+    setOzonBusy(false);
+    maskConnKeys();
+    renderConnections();
+  }
 });
 let adsCredentialEdit = null;
 const adsCredentialForm = $("#conn-ozon-ads"), adsCredentialAdd = $("#conn-add-ozon-ads");
@@ -2444,6 +2492,7 @@ window.addEventListener("focus", () => {
 });
 
 function closeSettings() {
+  invalidateOzonCheck();
   ++settingsOpening;
   hideTip();
   maskConnKeys();

@@ -37,11 +37,8 @@ const ozonTimeout = 5 * time.Minute
 // AddOzon saves an Ozon cabinet as a connection.
 func (f *folderSettings) AddOzon(name, clientID, key string, share bool) (connRow, error) {
 	name, clientID, key = strings.TrimSpace(name), strings.TrimSpace(clientID), strings.TrimSpace(key)
-	if clientID == "" || strings.IndexFunc(clientID, func(r rune) bool { return !unicode.IsDigit(r) }) >= 0 {
-		return connRow{}, errors.New("Client-Id — номер кабинета из цифр: Ozon Seller → Настройки → Seller API")
-	}
-	if key == "" {
-		return connRow{}, errors.New("нужен API-ключ: Ozon Seller → Настройки → Seller API")
+	if err := validateOzonCredentials(clientID, key); err != nil {
+		return connRow{}, err
 	}
 	if name == "" {
 		name = "Ozon " + clientID
@@ -58,6 +55,16 @@ func (f *folderSettings) AddOzon(name, clientID, key string, share bool) (connRo
 		return connRow{}, err
 	}
 	return f.ozonConn(conn), nil
+}
+
+func validateOzonCredentials(clientID, key string) error {
+	if clientID == "" || strings.IndexFunc(clientID, func(r rune) bool { return !unicode.IsDigit(r) }) >= 0 {
+		return errors.New("Client-Id — номер кабинета из цифр: Ozon Seller → Настройки → Seller API")
+	}
+	if key == "" {
+		return errors.New("нужен API-ключ: Ozon Seller → Настройки → Seller API")
+	}
+	return nil
 }
 
 func (f *folderSettings) ozonConn(c desktopconfig.Connection) connRow {

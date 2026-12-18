@@ -941,6 +941,8 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .conn-check { grid-column: 1 / -1; font-size: 12px; color: var(--z-muted); }
 .conn-check.ok { color: var(--z-ok); }
 .conn-check.bad { color: var(--z-bad); }
+.conn-ozon-actions .btn { inline-size: calc(8ch + 30px); }
+.conn-ozon-actions #conn-o-check { padding-inline: 8px; }
 .key-row { display: flex; gap: 6px; align-items: center; }
 .key-row input { flex: 1; min-width: 0; }
 .conn-google .key-row .reveal { align-self: stretch; width: 44px; height: auto; } /* поле подключений выше 30px: глаз в рост поля */

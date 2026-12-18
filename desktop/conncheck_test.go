@@ -54,6 +54,55 @@ func TestAddMPStats(t *testing.T) {
 	}
 }
 
+func TestCheckOzonCredentialsReadOnly(t *testing.T) {
+	s, tok, _ := newServerSettings(t)
+	row, err := s.AddOzon("Сохраненный кабинет", "42", "stored-key", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writes := 0
+	tok.touch = func() { writes++ }
+	tok.gets = make(map[string]int)
+	a := &App{settings: s}
+	ep := checkEndpoints{Ozon: "https://example.invalid", HTTP: &http.Client{Transport: ozonShopTestTransport{fakeOzonHandler()}}}
+	for _, tc := range []struct {
+		name, clientID, key, note string
+		ok                        bool
+	}{
+		{"valid", " 42 ", " k-1 ", "товаров в кабинете 2", true},
+		{"bad token", "42", "bad-token", "не принят", false},
+		{"bad client", "wrong", "k-1", "Client-Id", false},
+		{"empty token", "42", " ", "нужен API-ключ", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := a.checkOzonCredentials(t.Context(), ep, tc.clientID, tc.key)
+			if got.OK != tc.ok || !strings.Contains(got.Note, tc.note) {
+				t.Errorf("unexpected result: %+v", got)
+			}
+		})
+	}
+	if writes != 0 || len(tok.gets) != 0 || len(tok.m) != 1 || tok.m[connKeyAccount(row.ID)] != "stored-key" {
+		t.Fatal("draft check accessed or changed Keychain")
+	}
+	if conns := s.snapshot().cfg.Connections; len(conns) != 1 || conns[0].ID != row.ID {
+		t.Fatal("draft check changed saved connections")
+	}
+}
+
+func TestCheckOzonCredentialsHidesAPIError(t *testing.T) {
+	const key = "synthetic-secret"
+	s, _, _ := newServerSettings(t)
+	a := &App{settings: s}
+	ep := checkEndpoints{Ozon: "https://example.invalid", HTTP: &http.Client{Transport: ozonShopTestTransport{http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = fmt.Fprintf(w, `{"message":%q}`, r.Header.Get("Api-Key"))
+	})}}}
+	got := a.checkOzonCredentials(t.Context(), ep, "42", key)
+	if got.OK || got.Note == "" || strings.Contains(got.Note, key) {
+		t.Fatal("unsafe draft check result")
+	}
+}
+
 // «Проверить» у каждого подключения (отзыв владельца 13.11): живой запрос туда,
 // куда подключение ходит, и итог словами.
 func TestCheckConnection(t *testing.T) {
