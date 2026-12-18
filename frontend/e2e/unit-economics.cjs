@@ -148,7 +148,7 @@ async function open(browser, width, colorScheme) {
 async function verifyOzonErrors(browser, width, scheme) {
   const { page, errors } = await open(browser, width, scheme);
   try {
-    const message = 'Ozon не принял ключ. Проверьте подключение.';
+    const message = 'ключ кабинета «Тестовый кабинет» не принят: проверьте Client-Id и ключ в Ozon Seller → Настройки → Seller API';
     await page.evaluate(message => {
       const app = window.go.main.App;
       const load = app.MarketsOzon;
@@ -174,6 +174,9 @@ async function verifyOzonErrors(browser, width, scheme) {
     await expect(toast).toHaveClass(/show/);
     await expect(toast).toContainText('Не удалось загрузить кабинет Ozon');
     await expect(shopError).toContainText(message);
+    await expect(shopError.locator('strong')).toHaveText('Не удалось загрузить кабинет Ozon');
+    await expect(shopError.locator('.dvk-inline-error-dismiss')).toBeVisible();
+    if (output) await shopError.screenshot({ path: join(output, `ozon-shop-error-${width}-${scheme}.png`) });
     await page.clock.fastForward(12_100);
     await expect(toast).not.toHaveClass(/show/);
     await page.getByRole('tab', { name: 'Ниша', exact: true }).click();
@@ -193,14 +196,22 @@ async function verifyOzonErrors(browser, width, scheme) {
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
     await page.getByRole('button', { name: 'Подключения', exact: true }).click();
     const check = page.locator('[data-conn-check="test-store"]');
-    const note = page.locator('[data-conn-name="Тестовый кабинет"] .conn-check.bad');
+    const card = page.locator('[data-conn-name="Тестовый кабинет"]');
+    const note = card.locator('.dvk-inline-error');
     await check.click();
-    await expect(toast).toHaveAttribute('data-placement', 'settings');
+    await expect(toast).toHaveAttribute('data-placement', '');
+    await expect(toast).toHaveCSS('bottom', '24px');
+    await expect(toast).toHaveCSS('left', '24px');
     await expect(note).toContainText(message);
+    await expect(note.locator('strong')).toHaveText('Не удалось проверить подключение');
+    await expect(card.locator('.mk-cn-st.bad')).toHaveText('ошибка проверки');
+    assert.ok(await note.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'error card must fit its layout');
+    if (output) await note.screenshot({ path: join(output, `ozon-connection-error-${width}-${scheme}.png`) });
     await page.clock.fastForward(12_100);
     await expect(toast).not.toHaveClass(/show/);
     await page.locator('[data-conn-name="Тестовый кабинет"]').getByRole('button', { name: 'Скрыть ошибку' }).click();
     await expect(note).toBeHidden();
+    await expect(card.locator('.mk-cn-st.bad')).toHaveText('ошибка проверки');
     await check.click();
     await expect(note).toContainText(message);
     await page.evaluate(() => { window.unitConnRetry = true; });
@@ -209,6 +220,7 @@ async function verifyOzonErrors(browser, width, scheme) {
     await expect(note).toContainText(message);
     await page.evaluate(() => window.finishOzonConnRetry());
     await expect(note).toBeHidden();
+    await expect(card.locator('.mk-cn-st.ok')).toHaveText('подключен');
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
