@@ -6953,16 +6953,22 @@ async function acLoad() {
   const ac = state.ac, query = ac.q, seq = ++acLoadSeq;
   const current = () => seq === acLoadSeq && ac.q === query;
   const api = native();
-  let list = [], machines = [];
-  try { list = (await api.AccessList(query)) || []; }
-  catch (e) { if (current()) showError("Доступы не прочитать: " + errText(e)); }
+  // Ошибка чтения не означает, что в хранилище нет записей.
+  const read = async method => {
+    try {
+      if (typeof api?.[method] !== "function") return null;
+      const rows = await api[method](query);
+      if (rows == null) return [];
+      return Array.isArray(rows) ? rows : null;
+    } catch { return null; }
+  };
+  const list = await read("AccessList");
   if (!current()) return false;
-  if (api.MachineList) {
-    try { machines = (await api.MachineList(query)) || []; }
-    catch (e) { if (current()) showError("Машины не прочитать: " + errText(e)); }
-  }
+  const machines = api?.MachineList ? await read("MachineList") : [];
   if (!current()) return false;
-  Object.assign(ac, { list, machines });
+  Object.assign(ac, { list: list || [], machines: machines || [], listFailed: !list, machinesFailed: !machines });
+  const failure = acLoadFailure();
+  if (failure && !$("#access-view").hidden) toast(failure, "", null, "bad");
   return true;
 }
 function acVaultHTML() {
@@ -7031,7 +7037,23 @@ function acEditHTML(c) {
     ${f("password", key ? "новый ключ (пусто — не менять)" : "новый пароль (пусто — не менять)", "", "password")}
     <div class="ac-acts"><button type="button" class="ac-btn" data-ac="edit-cancel">Отмена</button><button class="ac-btn pri" type="submit">Сохранить · Touch ID</button></div></form>`;
 }
+function acLoadFailure() {
+  const ac = state.ac;
+  if (ac.mode === "mach") return ac.machinesFailed ? "Не удалось загрузить список машин" : "";
+  if (!ac.listFailed) return "";
+  return ac.mode === "key" ? "Не удалось загрузить ключи" : "Не удалось загрузить учетные записи";
+}
+
 function acEmptyGrid(label, addLabel) {
+  const failure = acLoadFailure();
+  if (failure) return `<div class="ac-grid">
+    <div class="ac-list" role="region" aria-label="${label}"><div class="ac-card"><b>${label}</b></div></div>
+    <div class="ac-card" role="alert">
+      <b style="color:var(--z-bad)">${failure}</b>
+      <span class="muted">Попробуйте еще раз. Если список не появится, перезапустите DVK Desktop.</span>
+      <div class="ac-acts"><button type="button" class="ac-btn" data-ac="retry-list">Повторить</button></div>
+    </div>
+  </div>`;
   const { env, q } = state.ac;
   const message = env ? "В этой среде нет совпадений" : q ? "По запросу ничего не найдено" : "Список пока пуст";
   const hint = env ? "Выберите другую среду или покажите все." : q ? "Измените запрос в строке поиска." : `Нажмите «${addLabel}», чтобы создать первую запись.`;
@@ -7344,6 +7366,14 @@ $("#access-view").addEventListener("click", async (e) => {
     case "open": acOpen(); break;
     case "close": acClose(); break;
     case "sel": ac.sel = id; ac.confirmDel = ""; ac.editing = ""; ac.draft = {}; acRender(); break;
+    case "retry-list":
+      b.disabled = true;
+      if (await acLoad() && ac.open) {
+        acRender();
+        if (!acLoadFailure()) toast("Список загружен", "");
+        ($('#ac-body [data-ac="retry-list"]') || $("#ac-q")).focus();
+      }
+      break;
     case "reset-env":
     case "env":
       ac.env = b.dataset.env || "";
