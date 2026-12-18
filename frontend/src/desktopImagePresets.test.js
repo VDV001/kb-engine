@@ -25,7 +25,7 @@ it('заполняет адрес и модель без сохранения и
   const preset = $('#img-preset')
   expect(preset.value).toBe('vercel-pro')
   expect($('#img-key-saved').hidden).toBe(false)
-  expect(preset.options).toHaveLength(5)
+  expect(preset.options).toHaveLength(6)
 
   $('#img-key').value = 'typed-for-vercel'
   preset.value = 'openrouter-2'
@@ -116,7 +116,7 @@ it('просит ключ OpenRouter вместо сообщения об усп
   await vi.waitFor(() => expect($('#img-note').textContent).toContain('API-ключ OpenRouter'))
   expect($('#img-note').textContent).toContain('MPStats')
   expect(backend.SetImageSettings).not.toHaveBeenCalled()
-  expect(toast).not.toHaveBeenCalled()
+  expect(toast).toHaveBeenCalledWith('Нужен ключ', expect.any(String), null, 'bad')
   expect(preset.value).toBe('openrouter-2')
   preset.value = 'vercel-2'
   preset.dispatchEvent(new Event('change'))
@@ -171,4 +171,68 @@ it('запоминает формат сохранения независимо 
   } finally {
     localStorage.clear()
   }
+})
+
+it('подставляет Seedream 4.5 и запоминает формат без полей', async () => {
+  localStorage.clear()
+  try {
+    const { $, backend } = await settings({ url: '', hasKey: false })
+    const preset = $('#img-preset')
+    preset.value = 'vercel-seedream'
+    preset.dispatchEvent(new Event('change'))
+    expect($('#img-url').value).toBe('https://ai-gateway.vercel.sh/v1')
+    expect($('#img-name').value).toBe('bytedance/seedream-4.5')
+    const format = $('#img-export-format')
+    format.value = 'crop'
+    format.dispatchEvent(new Event('change'))
+    expect(backend.SetImageSettings).not.toHaveBeenCalled()
+    expect((await settings({ url: '', hasKey: false })).$('#img-export-format').value).toBe('crop')
+  } finally {
+    localStorage.clear()
+  }
+})
+
+it('кадрирует в 3:4 без полей и растяжения по выбранной оси', () => {
+  const app = readFileSync('../desktop/frontend/app.js', 'utf8')
+  const crop = new Function(app.slice(app.indexOf('function shCropRect('), app.indexOf('function shOwnImageStatus(')) + '\nreturn shCropRect')()
+  expect(crop(2048, 2048, 50)).toEqual([256, 0, 1536, 2048])
+  expect(crop(2048, 2048, 100)).toEqual([512, 0, 1536, 2048])
+  expect(crop(900, 1800, 0)).toEqual([0, 0, 900, 1200])
+  expect(crop(900, 1800, 100)).toEqual([0, 600, 900, 1200])
+  expect(crop(900, 1200, 50)).toEqual([0, 0, 900, 1200])
+})
+
+it('не отключает модель очисткой полей и не переносит набранный ключ на другой сервер', async () => {
+  const { $, backend } = await settings({url: 'https://ai-gateway.vercel.sh/v1',model: 'bytedance/seedream-4.5',hasKey:true})
+  $('#chat-url').value = 'https://first.example/v1'
+  $('#chat-url').dispatchEvent(new Event('input',{bubbles:true}))
+  $('#chat-key').value = 'test'
+  $('#chat-url').value = 'https://other.example/v1'
+  $('#chat-url').dispatchEvent(new Event('input',{bubbles:true}))
+  expect($('#chat-key').value).toBe('')
+  $('#chat-url').value = ''
+  $('#img-url').value = ''
+  $('#img-name').value = ''
+  $('#chat-model').dispatchEvent(new Event('submit',{cancelable:true}))
+  await Promise.resolve()
+  expect(backend.SetImageSettings).not.toHaveBeenCalled()
+  expect($('#img-result').textContent).toContain('Отключить')
+})
+
+it('проверяет без сохранения и игнорирует ответ после смены модели', async () => {
+  const { $, backend, toast } = await settings({url:'https://ai-gateway.vercel.sh/v1',model:'google/gemini-3-pro-image',hasKey:true})
+  const pending = Promise.withResolvers()
+  backend.CheckModelConnection = vi.fn(() => pending.promise)
+  $('#img-check').click()
+  expect($('#img-check').disabled).toBe(true)
+  $('#img-preset').value='vercel-seedream'
+  $('#img-preset').dispatchEvent(new Event('change',{bubbles:true}))
+  expect($('#img-key-saved').hidden).toBe(false)
+  pending.resolve({ok:true,note:'Устаревший ответ'})
+  await Promise.resolve()
+  expect(toast).not.toHaveBeenCalled()
+  expect($('#img-result').hidden).toBe(true)
+  expect($('#chat-settings-save').disabled).toBe(false)
+  expect(backend.SetImageSettings).not.toHaveBeenCalled()
+  expect(backend.SetChatSettings).not.toHaveBeenCalled()
 })
