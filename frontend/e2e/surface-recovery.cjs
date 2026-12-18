@@ -52,6 +52,16 @@ async function phoneRecovery(page) {
   let polls = 0;
   let working = false;
   await page.route('**/*', route => serve(route, (r, pathname) => {
+    if (pathname === '/api/mail' && r.request().method() === 'HEAD') {
+      const token = r.request().headers()['x-kb-token'];
+      return r.fulfill({ status: token === 'fixture-token' ? 204 : 401 });
+    }
+    if (r.request().method() === 'POST' && /^\/api\/mail\/desk-link-[a-z0-9-]+$/.test(pathname)) {
+      const body = r.request().postDataJSON();
+      assert.deepEqual(Object.keys(body), ['sealed']);
+      assert.ok(body.sealed);
+      return r.fulfill({ status: 204 });
+    }
     if (pathname === '/api/mail' && r.request().method() === 'GET') {
       polls++;
       return working ? r.fulfill({ json: { messages: [], more: false } }) : r.fulfill({ status: 503 });
@@ -62,13 +72,17 @@ async function phoneRecovery(page) {
   await expect(page.getByRole('heading', { name: 'Подключите телефон к DVK' })).toBeVisible();
   await expect(page.locator('#unpaired')).toContainText('Подключить телефон');
   const key = Buffer.alloc(32, 28).toString('base64url');
+  await page.goto(site + '/m/?fixture=rejected#pair=expired-token.' + key);
+  await expect(page.locator('#note')).toContainText('Ссылка привязки больше не действует');
+  await expect(page.locator('#shell')).toBeHidden();
+  assert.equal(new URL(page.url()).hash, '');
   await page.goto(site + '/m/?fixture=pair#pair=fixture-token.' + key);
   await expect(page.locator('#shell')).toBeVisible();
   assert.equal(new URL(page.url()).hash, '');
   await page.reload();
   await expect(page.locator('#shell')).toBeVisible();
-  await expect(page.getByRole('status')).toContainText('Нет связи с kb-сервером');
-  await page.getByRole('button', { name: 'Компьютер', exact: true }).first().click();
+  await expect(page.locator('#note')).toContainText('Нет связи с kb-сервером');
+  await page.getByRole('button', { name: 'Связь и уведомления', exact: true }).first().click();
   await expect(page.locator('#desk-view')).toBeVisible();
   const before = polls;
   working = true;
@@ -76,7 +90,7 @@ async function phoneRecovery(page) {
   await retry.focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => polls).toBeGreaterThan(before);
-  await expect(page.getByRole('status')).toBeHidden();
+  await expect(page.locator('#note')).toBeHidden();
   await page.getByRole('button', { name: 'Назад', exact: true }).click();
   await page.getByRole('button', { name: 'Поиск', exact: true }).click();
   await expect(page.getByRole('searchbox', { name: 'Поиск по базе и файлам' })).toBeVisible();
