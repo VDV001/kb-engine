@@ -421,6 +421,95 @@ bindingApply.onclick=async()=>{
   if(notify) notify("Привязка сохранена","","ok");
  }catch(error){resetBindingPreview();notifyFailure("Не удалось сохранить привязку",error);}
 };
+const ozonLineLabels={sale:"Продажа или возврат выручки",commission:"Вознаграждение Ozon",service:"Услуга",rest:"Разница с итогом источника"};
+const ozonChangeLabels={added:"Добавлено",revised:"Изменено",removed:"Исключено из сверенного отчета"};
+function exactRubles(value) {
+ const cents=BigInt(value), amount=cents<0n?-cents:cents;
+ return (cents<0n?"−":"")+number.format(amount/100n)+","+String(amount%100n).padStart(2,"0")+" ₽";
+}
+function ozonOperation(op) {
+ const detail=el("details"), caption=el("summary",op.unit?op.id+" · "+op.unit:op.id), lines=el("ul");
+ for(const line of op.lines||[]) {
+  const fields=[ozonLineLabels[line.kind]||line.kind,line.sku&&"SKU "+line.sku,line.typeId&&"код "+line.typeId,line.units&&line.units+" шт.",exactRubles(line.amount)];
+  lines.append(el("li",fields.filter(Boolean).join(" · ")));
+ }
+ detail.append(caption,lines);
+ return detail;
+}
+function showOzonJournal(view) {
+ $("ozon-journal-result").hidden=!view.confirmed;
+ if(!view.confirmed) {$("ozon-journal-status").textContent="За эту дату данные еще не загружены.";return;}
+ $("ozon-journal-status").textContent="Сверено по API · итог Ozon "+exactRubles(view.controlTotal)+
+  " · в журнале "+exactRubles(view.total)+" · "+new Date(view.checkedAt).toLocaleString("ru-RU");
+ tableRows("ozon-journal-rows",(view.operations||[]).map(op=>[ozonOperation(op),op.unit||"—",op.revision,exactRubles(op.total)]),4,"Ozon подтвердил, что начислений за этот день нет.");
+ const changes=view.changes||[];
+ $("ozon-journal-changes").hidden=changes.length===0;
+ tableRows("ozon-journal-history",changes.slice().reverse().map(c=>[
+  c.id,ozonChangeLabels[c.kind]+" · "+new Date(c.at).toLocaleString("ru-RU"),exactRubles(c.previous),exactRubles(c.current),
+ ]),4,"Изменений нет.");
+}
+async function setupOzonJournal(app) {
+ if(typeof app?.MarketsManagementOzonAccounts!=="function"||typeof app.MarketsManagementOzonJournal!=="function")return;
+ const sourceForm=$("ozon-journal-form"), {account,day}=sourceForm.elements, submit=sourceForm.querySelector("button[type=submit]");
+ const yesterday=new Date(); yesterday.setDate(yesterday.getDate()-1);
+ day.value=yesterday.toLocaleDateString("sv-SE");
+ $("ozon-journal").hidden=false;
+ let seq=0, accountsSeq=0;
+ const pendingBySelection=new Map();
+ async function load(refresh) {
+  const request=++seq;
+  feedback($("ozon-journal-error"),"");
+  if(!account.value||!day.value){$("ozon-journal-result").hidden=true;$("ozon-journal-status").textContent="Выберите кабинет и дату начисления.";submit.disabled=false;return;}
+  if(!refresh) $("ozon-journal-result").hidden=true;
+  submit.disabled=true;
+  $("ozon-journal-status").textContent=refresh?"Получаю начисления Ozon…":"Проверяю локальный журнал…";
+  try {
+   const selection={account:account.value,day:day.value};
+   const key=JSON.stringify(selection);
+   let pending=pendingBySelection.get(key);
+   if(refresh&&!pending) {
+    pending=app.MarketsManagementOzonJournal({...selection,refresh:true}).finally(()=>pendingBySelection.delete(key));
+    pendingBySelection.set(key,pending);
+   }
+   if(!refresh&&pending) await pending.catch(()=>{});
+   if(request!==seq)return;
+   const view=await (refresh?pending:app.MarketsManagementOzonJournal({...selection,refresh:false}));
+   if(request===seq)showOzonJournal(view);
+  } catch(error) {
+   if(request!==seq)return;
+   const message=typeof error==="string"?error:error?.message||"Повторите загрузку.";
+   $("ozon-journal-status").textContent=$("ozon-journal-result").hidden?"Сверка за эту дату не подтверждена.":"Показана последняя сверенная версия.";
+   feedback($("ozon-journal-error"),message);
+   if(notify)notify("Не удалось прочитать начисления",message,"bad");
+  } finally {if(request===seq)submit.disabled=false;}
+ }
+ async function loadAccounts() {
+  const request=++accountsSeq;
+  try {
+   const accounts=await app.MarketsManagementOzonAccounts();
+   if(request!==accountsSeq)return;
+   const selected=account.value;
+   displayOptions(account,accounts.map(c=>[c.id,c.name]),"Выберите кабинет Ozon");
+   account.value=accounts.some(c=>c.id===selected)?selected:accounts[0]?.id||"";
+   if(!account.value) {
+    ++seq;
+    submit.disabled=true;
+    $("ozon-journal-result").hidden=true;
+    feedback($("ozon-journal-error"),"");
+    $("ozon-journal-status").textContent="Добавьте или включите кабинет Ozon Seller в настройках подключений.";
+    return;
+   }
+   await load(false);
+  } catch {
+   if(request===accountsSeq)feedback($("ozon-journal-error"),"Не удалось прочитать список кабинетов Ozon.");
+  }
+ }
+ root.addEventListener("market-report-open",()=>void loadAccounts());
+ sourceForm.addEventListener("change",()=>void load(false));
+ sourceForm.addEventListener("submit",event=>{event.preventDefault();void load(true);});
+ await loadAccounts();
+}
+void setupOzonJournal(window.go?.main?.App);
 void refresh();
 };
 const standaloneReport = document.querySelector("body.market-ledger-page .market-ledger");

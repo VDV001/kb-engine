@@ -28,6 +28,15 @@ type OzonAccrual struct {
 	Amount domain.Money
 }
 
+// OzonAccrualDocument — начисление Ozon с итогом и разбивкой по строкам.
+type OzonAccrualDocument struct {
+	ID    string
+	Day   time.Time // день начисления, полночь UTC
+	Unit  string    // исходный unit_number Ozon
+	Total domain.Money
+	Lines []OzonAccrual
+}
+
 // ShopEconomy — деньги магазина за период теми же строками, что «Экономика
 // магазина» в кабинете Ozon; Total — сколько пришло на счет.
 type ShopEconomy struct {
