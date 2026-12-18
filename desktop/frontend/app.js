@@ -1497,18 +1497,93 @@ function renderArtifacts() {
   clearTimeout(verTimer);
   verTimer = setTimeout(() => { const fresh = verFresh; verFresh = false; loadArtifacts(fresh); }, verFresh ? 0 : 200);
 }
-async function loadArtifacts(fresh) {
+// A single refresh while the tab is visible. Reuse the version book's minute
+// cache, and leave an active edit, comparison or keyboard action in place.
+let verChecking = false, verLoading = 0;
+function canCheckVersions() {
+  return state.tab === "artifacts" && !document.hidden && verSeen &&
+    !verUI.noteFor && !verUI.describe && !verUI.busy.size && !verUI.cmp &&
+    !document.querySelector("dialog[open]") && !$("#ver-list").contains(document.activeElement);
+}
+async function checkVersions() {
+  if (verChecking || verLoading || !canCheckVersions()) return;
+  verChecking = true;
+  try { await loadArtifacts(false, true); } finally { verChecking = false; }
+}
+setInterval(checkVersions, 60_000);
+window.addEventListener("focus", checkVersions);
+
+function reviewIteration(f, j) {
+  const v = f.versions[j], parent = f.versions[j - 1];
+  if (!v?.review || !parent || document.querySelector("#ver-review")) return;
+  const dialog = document.createElement("dialog");
+  dialog.id = "ver-review";
+  dialog.className = "more-card chat-note-dialog";
+  dialog.dataset.escOwn = "";
+  dialog.setAttribute("aria-labelledby", "ver-review-title");
+  dialog.innerHTML = `<form>
+    <h2 id="ver-review-title">Новая версия документа</h2>
+    <p>${esc(v.path)}</p>
+    <p class="muted">Сравнение с файлом «${esc(parent.path.split(/[\\/]/).pop())}» от ${esc(parent.date)}</p>
+    <fieldset>
+      <label for="ver-about">Описание документа</label>
+      <input id="ver-about" name="about" maxlength="160" required>
+      <label for="ver-changes">Что изменилось</label>
+      <textarea id="ver-changes" name="changes" maxlength="337" required></textarea>
+      <small>DVK сравнил файлы на компьютере. Подтверждение сохранит только заметку к версии. Файлы останутся без изменений.</small>
+      <div role="alert" style="color:var(--z-bad)" hidden></div>
+      <div class="chat-note-actions">
+        <button type="button" class="btn">Позже</button>
+        <button type="submit" class="btn primary">Подтвердить</button>
+      </div>
+    </fieldset></form>`;
+  const form = dialog.querySelector("form"), fields = form.querySelector("fieldset");
+  const about = form.elements.about, changes = form.elements.changes, error = form.querySelector('[role="alert"]');
+  about.value = f.name.slice(0, 160);
+  changes.value = v.note.slice(0, 337);
+  dialog.oncancel = e => { if (fields.disabled) e.preventDefault(); };
+  dialog.onclose = () => dialog.remove();
+  form.querySelector('[type="button"]').onclick = () => dialog.close();
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (fields.disabled) return;
+    if (!about.value.trim() || !changes.value.trim()) {
+      error.hidden = false;
+      error.textContent = "Заполните описание документа и укажите, что изменилось.";
+      return;
+    }
+    error.hidden = true;
+    fields.disabled = true;
+    try {
+      await native().VersionConfirmExternal(v.path, v.review, about.value, changes.value);
+    } catch {
+      fields.disabled = false;
+      error.hidden = false;
+      error.textContent = "Не удалось сохранить заметку. Проверьте, что файл доступен и не изменился. Если он изменился, скопируйте текст и откройте «Артефакты» заново.";
+      return;
+    }
+    dialog.close();
+    toast("Заметка к версии сохранена", "");
+    await loadArtifacts(false);
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+async function loadArtifacts(fresh, background = false) {
   if (state.tab !== "artifacts") return; // таймер дожил до ухода с вкладки
   const box = $("#ver-list"), q = state.q || "";
   if (!native() || !native().Versions) { box.innerHTML = `<p class="muted">Артефакты видны в окне приложения.</p>`; return; }
-  const seq = ++verSeq;
-  if (!box.firstChild) box.innerHTML = `<p class="muted">Собираю документы…</p>`;
+  const seq = background ? verSeq : ++verSeq;
+  if (!background) verLoading = seq;
+  if (!background && !box.firstChild) box.innerHTML = `<p class="muted">Собираю документы…</p>`;
   let fams = [];
   const live = () => seq === verSeq && state.tab === "artifacts"; // ответ не перетирает ни новый запрос, ни другой экран
-  try { fams = (await native().Versions(q, fresh)) || []; } catch (e) { if (live()) { $("#count").textContent = ""; box.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; } return; }
+  try { fams = (await native().Versions(q, fresh)) || []; } catch (e) { if (live() && !background) { $("#count").textContent = ""; box.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; } return; }
+  finally { if (!background && verLoading === seq) verLoading = 0; }
+  if (background && (!canCheckVersions() || JSON.stringify(fams) === JSON.stringify(verUI.fams))) return;
   if (!live()) return;
   $("#count").textContent = fams.length ? `${fams.length} ${plural(fams.length, "документ", "документа", "документов")}` : "";
-  if (!fams.length) { box.innerHTML = `<p class="muted">${q ? "Ничего не нашлось." : "Документов с несколькими версиями нет. Одинокий файл находится по имени в строке поиска."}</p>`; return; }
+  if (!fams.length) { verUI.fams = []; box.innerHTML = `<p class="muted">${q ? "Ничего не нашлось." : "Документов с несколькими версиями нет. Одинокий файл находится по имени в строке поиска."}</p>`; return; }
   verUI.fams = fams;
   if (fresh) verUI.cmp = null; // свежий обход: показанное сравнение могло устареть
   const known = new Set(fams.flatMap((f) => f.versions.map((v) => v.path)));
@@ -1537,6 +1612,7 @@ function verRow(v, fi, j, f) {
     : v.mark ? `<span class="ver-mark">${esc(v.mark)}</span>` : "";
   return `<div class="ver-row${v.current ? " cur" : ""}"><span class="ver-date">${esc(v.date)}</span><span class="ver-note">${v.current ? `<b class="ver-badge">актуальная</b> ` : ""}${esc(v.note)} · ${sizeText(v.size)}</span><span class="ver-path">${esc(v.path)}</span>${
     (v.dups || []).map((d) => `<span class="ver-dup">${esc(d)}</span>`).join("")}${mark}<span class="ver-acts">${
+    v.review && native()?.VersionConfirmExternal ? verBtn("review", v.path, "Новая версия · Проверить", "Сравнить с предыдущей версией и подтвердить заметку", `data-fam="${fi}" data-index="${j}"`) : ""}${
     verBtn("open", v.path, "Открыть", "Открыть файл")}${verBtn("preview", v.path, "Просмотр", "Быстрый просмотр (Quick Look)")}${verBtn("reveal", v.path, "В Finder", "Показать в Finder")}${
     verBtn("current", v.path, v.current ? "Снять «актуальная»" : "Актуальная", "Один значок на документ", `data-on="${v.current ? 1 : 0}"`)}${verBtn("note", v.path, "Заметка", "Заметка к версии")}${verDescribeBtn(f, j, v)}<label class="ver-pick"><input type="checkbox" data-act="pick" data-path="${esc(v.path)}" data-fam="${fi}" ${verUI.pick.includes(v.path) ? "checked" : ""}> сравнить</label></span></div>`;
 }
@@ -1610,6 +1686,7 @@ $("#ver-list").addEventListener("click", async (e) => {
     else if (act === "preview") await native().Preview(path);
     else if (act === "current") { await native().VersionCurrent(path, b.dataset.on !== "1"); await loadArtifacts(false); }
     else if (act === "note") { verUI.noteFor = path; verUI.noteDraft = verUI.drafts[path] ?? null; delete verUI.drafts[path]; verPaint(); $("#ver-list [data-note-in]")?.focus(); }
+    else if (act === "review") reviewIteration(verUI.fams[+b.dataset.fam], +b.dataset.index);
     else if (act === "pick") verPick(path, +b.dataset.fam, b.checked);
     else if (act === "compare") await verCompare(+b.dataset.fam);
     else if (act === "cmp-close") { verUI.cmp = null; verPaint(); }
@@ -3631,7 +3708,7 @@ const ACCENTS = [
   ["mh-heat", "Здоровье: ритм", "клетки ритма градиентом"],
   ["ac-buttons", "Машины: главные кнопки", "«Сканировать машину», «Запустить скан» и «Сохранить» в форме машины"],
   ["scan-run", "Машины: ход скана", "бегущая полоса, пока идет скан по ssh"],
-  ["art-buttons", "Артефакты: кнопки версии", "Открыть, Просмотр, В Finder, Актуальная, Заметка, Описать — рамкой градиента; палитра в «Артефакты» ниже"],
+  ["art-buttons", "Артефакты: кнопки версии", "Открыть, Просмотр, В Finder, Актуальная, Заметка, Описать, Новая версия — рамкой градиента; палитра в «Артефакты» ниже"],
   ["art-pick", "Артефакты: «сравнить»", "отметка и подпись цветом палитры"],
   ["mk-title", "Маркеты: заголовок", "слово «Маркеты» градиентом; палитра в «Маркеты» ниже"],
   ["mk-tab", "Маркеты: вкладка", "рамка раздела и черта под шапкой"],

@@ -507,3 +507,152 @@ func TestDesk_SlowWalkDoesNotBlockMarks(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestExternalReview(t *testing.T) {
+	for _, tc := range []string{"confirm", "replace", "remove", "marked", "changed parent", "duplicate", "other source"} {
+		t.Run(tc, func(t *testing.T) {
+			root := t.TempDir()
+			first := filepath.Join(root, "КП_2026_11_01.docx")
+			next := filepath.Join(root, "КП_2026_11_02.docx")
+			docxFile(t, first, "Цена 100")
+			d := deskOver(t, root)
+			read := func() []VersionView {
+				t.Helper()
+				fs, err := d.Families(t.Context(), "кп", true)
+				if err != nil || len(fs) != 1 {
+					t.Fatalf("families: %v %v", fs, err)
+				}
+				return fs[0].Versions
+			}
+			if read()[0].Review != "" {
+				t.Fatal("proposal on initial scan")
+			}
+			if tc == "duplicate" {
+				raw, err := os.ReadFile(first)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(next, raw, 0600); err != nil {
+					t.Fatal(err)
+				}
+				if vs := read(); len(vs) != 1 || vs[0].Review != "" {
+					t.Fatal("duplicate proposed")
+				}
+				return
+			}
+			docxFile(t, next, "Цена 120")
+			if tc == "other source" {
+				replacement := deskOver(t, root)
+				d.source = replacement.source
+				if read()[1].Review != "" {
+					t.Fatal("crossed source boundary")
+				}
+				return
+			}
+			v := read()[1]
+			if v.Review == "" || read()[1].Review != v.Review {
+				t.Fatal("missing or unstable proposal")
+			}
+			if _, err := os.Stat(d.marksPath); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("wrote before confirmation")
+			}
+			before, err := os.ReadFile(next)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch tc {
+			case "remove":
+				if err := os.Rename(next, next+".old"); err != nil {
+					t.Fatal(err)
+				}
+			case "replace":
+				docxFile(t, next, "Цена 130")
+			case "changed parent":
+				docxFile(t, first, "Цена 90")
+			case "marked":
+				if err := d.Mark(next, "Своя заметка"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			confirm := func() error {
+				return d.ConfirmExternal(t.Context(), next, v.Review, "КП", "Цена изменилась")
+			}
+			if tc != "confirm" {
+				if confirm() == nil {
+					t.Fatal("stale confirmation accepted")
+				}
+				if tc == "marked" && read()[1].Mark != "Своя заметка" {
+					t.Fatal("overwrote note")
+				}
+				return
+			}
+			if err := confirm(); err != nil {
+				t.Fatal(err)
+			}
+			if confirm() == nil {
+				t.Fatal("duplicate confirmation")
+			}
+			after, err := os.ReadFile(next)
+			if err != nil || !bytes.Equal(before, after) {
+				t.Fatal("document changed")
+			}
+			d = restarted(t, root, d)
+			got := read()[1]
+			if got.Mark != "КП · Цена изменилась" || got.Review != "" {
+				t.Fatalf("reopened %+v", got)
+			}
+		})
+	}
+}
+
+func TestExternalBatch(t *testing.T) {
+	root := t.TempDir()
+	d := deskOver(t, root)
+	put := func(i int) {
+		docxFile(t, filepath.Join(root, fmt.Sprintf("КП_2026_11_%02d.docx", i)), fmt.Sprintf("Цена %d", i))
+	}
+	put(1)
+	if _, err := d.Families(t.Context(), "", true); err != nil {
+		t.Fatal(err)
+	}
+	put(2)
+	put(3)
+	for range 2 {
+		fs, err := d.Families(t.Context(), "", true)
+		if err != nil || len(fs) != 1 || len(fs[0].Versions) != 3 {
+			t.Fatal(err)
+		}
+		for i, v := range fs[0].Versions {
+			if (v.Review != "") != (i > 0) {
+				t.Fatalf("proposal mismatch at %d", i)
+			}
+		}
+	}
+}
+
+func TestReturningFileIsNotNew(t *testing.T) {
+	root := t.TempDir()
+	d := deskOver(t, root)
+	docxFile(t, filepath.Join(root, "КП_2026_11_01.docx"), "Цена 100")
+	next := filepath.Join(root, "КП_2026_11_02.docx")
+	docxFile(t, next, "Цена 120")
+	scan := func() []FamilyView {
+		t.Helper()
+		fs, err := d.Families(t.Context(), "кп", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fs
+	}
+	scan()
+	if err := os.Rename(next, next+".old"); err != nil {
+		t.Fatal(err)
+	}
+	scan()
+	if err := os.Rename(next+".old", next); err != nil {
+		t.Fatal(err)
+	}
+	if scan()[0].Versions[1].Review != "" {
+		t.Fatal("old document proposed after a missed scan")
+	}
+}

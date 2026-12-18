@@ -41,6 +41,7 @@ type VersionView struct {
 	Dups    []string `json:"dups"`
 	Mark    string   `json:"mark"`    // заметка владельца
 	Current bool     `json:"current"` // значок «актуальная»
+	Review  string   `json:"review,omitempty"`
 	hash    string
 }
 
@@ -68,6 +69,7 @@ type Desk struct {
 	src      *localfiles.Source // для какого источника собран список
 	at       time.Time
 	cache    []FamilyView
+	seen     scanHistory
 	marks    map[string]versionMark // отметки владельца; nil — еще не читались
 	stamp    fileStamp              // каким был файл заметок при чтении: другой процесс мог его записать
 	marksErr error                  // файл заметок не прочитался: записи отклоняются, чтобы не затереть его
@@ -119,6 +121,9 @@ func (d *Desk) withMarks(fams []FamilyView) []FamilyView {
 		out[i].Versions = slices.Clone(f.Versions)
 		for j, v := range out[i].Versions {
 			m := marks[markKey(v)]
+			if m.Note != "" || m.Current || d.marksErr != nil {
+				out[i].Versions[j].Review = ""
+			}
 			out[i].Versions[j].Mark, out[i].Versions[j].Current = m.Note, m.Current
 		}
 	}
@@ -196,6 +201,10 @@ func setMark(marks map[string]versionMark, key string, m versionMark) {
 func (d *Desk) update(path string, change func(marks map[string]versionMark, key string, fam []VersionView)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	return d.updateLocked(path, change)
+}
+
+func (d *Desk) updateLocked(path string, change func(map[string]versionMark, string, []VersionView)) error {
 	i, j, ok := d.find(path)
 	if !ok {
 		return errors.New("такой версии в списке нет")
@@ -321,6 +330,12 @@ func (d *Desk) collect(ctx context.Context, src *localfiles.Source, fresh bool) 
 	disambiguate(next)
 	sortViews(next)
 	d.mu.Lock()
+	if d.src == src {
+		d.seen.propose(d.cache, next)
+	} else {
+		d.seen = scanHistory{paths: map[string]bool{}, hashes: map[string]bool{}}
+	}
+	d.seen.remember(next)
 	d.cache, d.src, d.at = next, src, time.Now()
 	d.mu.Unlock()
 	return next, nil
@@ -455,3 +470,104 @@ func samples(ls []string) string {
 // MarksPath is the file of the notes and badges; нужен окну и тестам, чтобы
 // знать, где они лежат.
 func (d *Desk) MarksPath() string { return d.marksPath }
+
+// Keep only file identities for the active source, not historical document text.
+// A missing directory during one scan must not turn old files into new proposals.
+type scanHistory struct {
+	paths  map[string]bool
+	hashes map[string]bool
+}
+
+func (h *scanHistory) remember(fams []FamilyView) {
+	for _, f := range fams {
+		for _, v := range f.Versions {
+			h.paths[v.Path] = true
+			for _, path := range v.Dups {
+				h.paths[path] = true
+			}
+			h.hashes[v.hash] = true
+		}
+	}
+}
+
+func (h *scanHistory) propose(old, next []FamilyView) {
+	pending := map[string]string{}
+	for _, f := range old {
+		for _, v := range f.Versions {
+			if v.Review != "" {
+				pending[v.Path] = v.Review
+			}
+		}
+	}
+	for _, f := range next {
+		for j := 1; j < len(f.Versions); j++ {
+			v, prev := &f.Versions[j], f.Versions[j-1]
+			v.Review = h.candidate(prev, *v, pending[v.Path])
+		}
+	}
+}
+
+func (h *scanHistory) candidate(prev, v VersionView, pending string) string {
+	if v.hash == "" || prev.hash == "" || len(v.Dups) > 0 {
+		return ""
+	}
+	token := prev.hash + ":" + v.hash
+	if pending == token {
+		return token
+	}
+	if h.paths[v.Path] || h.hashes[v.hash] || (!h.paths[prev.Path] && prev.Review == "") {
+		return ""
+	}
+	return token
+}
+
+// ConfirmExternal records a local note only for the reviewed pair of revisions.
+// A fresh scan rejects replacements, vanished files and changed source settings.
+func (d *Desk) ConfirmExternal(ctx context.Context, path, review, description, change string) error {
+	description, change = strings.TrimSpace(description), strings.TrimSpace(change)
+	note := description + " · " + change
+	if description == "" || change == "" || len([]rune(note)) > MaxNoteRunes {
+		return errors.New("заполните оба поля, до 500 знаков вместе")
+	}
+	return d.confirmNote(ctx, path, review, note)
+}
+
+func (d *Desk) confirmNote(ctx context.Context, path, review, note string) error {
+	stale := errors.New("список версий изменился, откройте его заново")
+	src := d.source()
+	if src == nil || review == "" {
+		return stale
+	}
+	if _, err := d.collect(ctx, src, true); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if src != d.src || src != d.source() {
+		return stale
+	}
+	i, j, ok := d.find(path)
+	if !ok || j < 1 {
+		return stale
+	}
+	versions := d.cache[i].Versions
+	v := versions[j]
+	if !d.reviewable(v, path, review) {
+		return stale
+	}
+	err := d.updateLocked(path, func(marks map[string]versionMark, key string, _ []VersionView) {
+		marks[key] = versionMark{Note: note, Parent: versions[j-1].hash}
+	})
+	if err == nil {
+		// Readers may still be using the previous immutable snapshot.
+		snapshot := slices.Clone(d.cache)
+		snapshot[i].Versions = slices.Clone(versions)
+		snapshot[i].Versions[j].Review = ""
+		d.cache = snapshot
+	}
+	return err
+}
+
+func (d *Desk) reviewable(v VersionView, path, review string) bool {
+	return v.Path == path && v.Review == review && d.loadedMarks()[markKey(v)].empty() && d.marksErr == nil
+}
