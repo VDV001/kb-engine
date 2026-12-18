@@ -17,6 +17,7 @@ import (
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/filelock"
+	"github.com/daniil/kb-engine/internal/adapter/wildberries"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/usage"
 )
@@ -63,6 +64,8 @@ type sourcesView struct {
 // (привязки Wails), а не через HTTP API: иначе любой, кто достучался до API,
 // мог бы направить индекс на чужие папки.
 type folderSettings struct {
+	wbClientsMu   sync.Mutex
+	wbClients     map[string]*wildberries.Client
 	localFinances *localFinanceHost
 	browserTok    browserTokenCache              // токен «Браузера», пока файл не изменился (browserproxy.go)
 	ozonPosts     ozonPostCache                  // отправления кабинетов Ozon на 10 минут (markets_ozon.go)

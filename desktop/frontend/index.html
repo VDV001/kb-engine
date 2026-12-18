@@ -245,6 +245,7 @@
         <button class="mk-tab" type="button" role="tab" aria-selected="true" data-mk-tab="wb">Магазин</button>
         <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-orders">Заказы</button>
         <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-stocks">Остатки</button>
+        <button class="mk-tab" type="button" role="tab" aria-selected="false" data-mk-tab="wb-forecast">Прогноз</button>
       </nav>
       <section id="mk-management" class="mk-shop market-ledger" data-mk-pane="management" aria-label="Управленческий отчет" hidden></section>
       <div class="mk-lead" data-mk-pane="niche">
@@ -301,20 +302,50 @@
         <p class="muted ym-note" id="ym-note" role="status" aria-atomic="true"></p>
         <div class="ym-results" id="ym-results" hidden></div>
       </section>
-      <section class="mk-shop" data-market-content="wb" aria-label="Wildberries" hidden>
+      <section class="mk-shop wb-view" data-market-content="wb" data-wb-section="wb" aria-label="Wildberries" hidden>
         <div class="mk-lead">
           <div class="mk-lead-txt"><p class="mk-intro" id="wb-title">Ваш магазин</p></div>
-          <div class="mk-lead-acts">
-            <select class="mk-sel" aria-label="Кабинет Wildberries" aria-describedby="wb-note" disabled><option>Кабинет не подключен</option></select>
-            <button class="btn mk-main" type="button" aria-describedby="wb-note" disabled>Загрузить из Wildberries</button>
+          <div class="mk-lead-acts"><button class="btn" type="button" id="wb-open-settings">Подключения Wildberries</button></div>
+        </div>
+        <form class="wb-controls" id="wb-shop" novalidate hidden>
+          <div class="sh-period" role="group" aria-label="Кабинет и период">
+            <select class="mk-sel" id="wb-cabinet" aria-label="Кабинет Wildberries" required></select>
+            <span class="sh-period-l wb-dates">Период</span>
+            <label class="sh-date wb-dates">с <input id="wb-from" type="date" required></label>
+            <label class="sh-date wb-dates">по <input id="wb-to" type="date" required></label>
           </div>
+          <div class="wb-actions" data-wb-report="stocks">
+            <button class="btn mk-main" type="button" id="wb-stocks-load">Загрузить остатки</button>
+          </div>
+          <div class="wb-actions" data-wb-report="forecast">
+            <label class="sh-date">Горизонт, дней <input id="wb-horizon" type="number" min="1" max="365" value="30" required></label>
+            <button class="btn mk-main" type="button" id="wb-forecast-load">Рассчитать прогноз</button>
+          </div>
+          <div class="wb-actions" data-wb-report="orders">
+            <button class="btn mk-main" type="submit" id="wb-load">Загрузить заказы из Wildberries</button>
+          </div>
+          <div class="wb-actions" data-wb-report="finance">
+            <button class="btn" type="button" id="wb-finance">Открыть финансовый снимок</button>
+            <button class="btn" type="button" id="wb-finance-refresh">Обновить финансовый снимок</button>
+          </div>
+        </form>
+        <p class="muted wb-note" id="wb-note" role="status" aria-atomic="true"></p>
+        <div class="wb-results" data-wb-report="orders">
+          <p class="muted wb-note" id="wb-orders-note" role="status"></p>
+          <div id="wb-orders-results" hidden></div>
         </div>
-        <div class="sh-period" role="group" aria-label="Период">
-          <span class="sh-period-l">Период</span>
-          <label class="sh-date">с <input type="date" disabled></label>
-          <label class="sh-date">по <input type="date" disabled></label>
+        <div class="wb-results" data-wb-report="finance">
+          <p class="muted wb-note" id="wb-finance-note" role="status"></p>
+          <div id="wb-finance-results" hidden></div>
         </div>
-        <p class="mk-empty" id="wb-note" role="status" aria-atomic="true">Данные появятся после настройки подключения Wildberries.</p>
+        <div class="wb-results" data-wb-report="stocks">
+          <p class="muted wb-note" id="wb-stocks-note" role="status"></p>
+          <div id="wb-stocks-results" hidden></div>
+        </div>
+        <div class="wb-results" data-wb-report="forecast">
+          <p class="muted wb-note" id="wb-forecast-note" role="status"></p>
+          <div id="wb-forecast-results" hidden></div>
+        </div>
       </section>
       <div class="mk-shop" id="mk-shop" data-mk-pane="shop" hidden>
         <div class="mk-lead"><div class="mk-lead-txt"><p class="mk-intro" data-tip="Ваш магазин" data-tip-b="из кабинета Ozon по ключу или из отчета «Аналитика → По товарам»: что заказали, что выкупили, где отмены и отказы, где кончается товар и что с этим делать">Ваш магазин: продажи, отмены, остатки и советы</p>
@@ -932,7 +963,7 @@
     <div class="mk-cn-grid conn-grid" id="conn-list" data-view="conn"></div>
     <div class="conn-add" data-view="conn">
       <div class="row"><button class="btn" id="conn-add-yandex" type="button" aria-controls="conn-yandex" aria-expanded="false">+ Магазин Яндекс Маркета</button><button class="btn" type="button" id="conn-add-google" aria-expanded="false" data-tip="Google Диск" data-tip-b="окно будет читать документы по ссылкам из чата; только чтение, вход хранится в Связке ключей">+ Подключить Google</button>
-      <button class="btn" type="button" id="conn-add-speech" aria-expanded="false" data-tip="Распознавание речи" data-tip-b="свой сервер для диктовки вместо Apple Speech: whisper.cpp, faster-whisper или OpenAI">+ Распознавание речи</button><button class="btn" type="button" id="conn-add-ozon" aria-expanded="false" data-tip="Кабинет Ozon" data-tip-b="ключ Seller API: «Маркеты» читают заказы, остатки и начисления; только чтение">+ Кабинет Ozon</button><button class="btn" type="button" id="conn-add-ozon-ads" aria-expanded="false" aria-controls="conn-ozon-ads">+ Ozon Реклама</button><button class="btn" type="button" id="conn-add-mpstats" aria-expanded="false" data-tip="MPStats" data-tip-b="ключ API MPStats: «Прогноз» берет продажи ниши по дням без выгрузки файлом">+ MPStats</button></div>
+      <button class="btn" type="button" id="conn-add-speech" aria-expanded="false" data-tip="Распознавание речи" data-tip-b="свой сервер для диктовки вместо Apple Speech: whisper.cpp, faster-whisper или OpenAI">+ Распознавание речи</button><button class="btn" type="button" id="conn-add-ozon" aria-expanded="false" data-tip="Кабинет Ozon" data-tip-b="ключ Seller API: «Маркеты» читают заказы, остатки и начисления; только чтение">+ Кабинет Ozon</button><button class="btn" type="button" id="conn-add-ozon-ads" aria-expanded="false" aria-controls="conn-ozon-ads">+ Ozon Реклама</button><button class="btn" type="button" id="conn-add-wb" aria-controls="conn-wb" aria-expanded="false">+ Кабинет Wildberries</button><button class="btn" type="button" id="conn-add-mpstats" aria-expanded="false" data-tip="MPStats" data-tip-b="ключ API MPStats: «Прогноз» берет продажи ниши по дням без выгрузки файлом">+ MPStats</button></div>
       <form class="conn-google" id="conn-yandex" hidden>
         <p class="muted">Заказы и остатки доступны в «Маркеты → Яндекс Маркет». Создайте ключ с правами на чтение в кабинете продавца.</p>
         <label>Название магазина<input name="name" autocomplete="off" placeholder="Можно не заполнять"></label>
@@ -940,6 +971,13 @@
         <label>API-ключ<input id="conn-yandex-key" name="key" type="password" required autocomplete="off" spellcheck="false"></label>
         <button class="btn primary" type="submit">Проверить и добавить</button>
         <p class="muted" id="conn-yandex-note" role="status"></p>
+      </form>
+      <form class="conn-google" id="conn-wb" hidden>
+        <p class="muted">Создайте персональный токен API Wildberries с категорией «Аналитика», только чтение. Для финансового отчета нужна также категория «Финансы». Токен хранится в Связке ключей. Данные доступны в «Маркеты → Wildberries».</p>
+        <label>Название магазина<input id="conn-wb-name" autocomplete="off" maxlength="80" placeholder="Мой магазин"></label>
+        <label>Токен API<input id="conn-wb-key" type="password" required autocomplete="off" spellcheck="false"></label>
+        <button class="btn primary" type="submit">Проверить и добавить</button>
+        <p class="muted" id="conn-wb-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-mpstats" hidden>
         <p class="muted">Аналитика ниш MPStats для «Маркеты → Прогноз»: продажи ниши Ozon по дням за прошлый год и сейчас — без выгрузки файлом. Ключ — на сайте MPStats: Профиль → API (тариф с доступом к API). Окно проверит ключ, сохранит его в Связке ключей и отправит только в MPStats; каждый запрос тратит лимит тарифа.</p>
