@@ -24,7 +24,7 @@ var (
 	ErrTooBig     = errors.New("ответ шлюза больше предела")
 )
 
-// Client draws through URL/chat/completions.
+// Client uses the gateway endpoint appropriate for the configured image model.
 type Client struct {
 	URL      string // адрес шлюза с /v1
 	Model    string
@@ -53,6 +53,9 @@ type imageURL struct {
 }
 
 type reply struct {
+	Data []struct {
+		Base64 string `json:"b64_json"`
+	} `json:"data"`
 	ProviderMetadata struct {
 		Gateway struct {
 			Cost json.RawMessage `json:"cost"`
@@ -70,24 +73,47 @@ type reply struct {
 	} `json:"choices"`
 }
 
-// Generate draws a picture for the prompt; refs — референсы, уходят data URL.
+// Generate sends one request. Never retry a paid edit through a different endpoint.
 func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Image, error) {
-	content := []part{{Type: "text", Text: prompt}}
+	base := strings.TrimRight(c.URL, "/")
+	edit := base == "https://ai-gateway.vercel.sh/v1" && c.Model == "bytedance/seedream-4.5"
+	endpoint, payload := c.payload(edit, prompt, refs)
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return Image{}, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+endpoint, bytes.NewReader(body))
+	if err != nil {
+		return Image{}, err
+	}
+	return c.send(req, edit)
+}
+
+func (c Client) payload(edit bool, prompt string, refs [][]byte) (string, map[string]any) {
+	images := make([]imageURL, 0, len(refs))
 	for _, r := range refs {
-		content = append(content, part{Type: "image_url", ImageURL: &imageURL{URL: "data:" + http.DetectContentType(r) + ";base64," + base64.StdEncoding.EncodeToString(r)}})
+		images = append(images, imageURL{URL: "data:" + http.DetectContentType(r) + ";base64," + base64.StdEncoding.EncodeToString(r)})
 	}
-	body, err := json.Marshal(map[string]any{
-		"model":      c.Model,
-		"modalities": []string{"text", "image"},
-		"messages":   []map[string]any{{"role": "user", "content": content}},
-	})
-	if err != nil {
-		return Image{}, err
+	if edit {
+		options := map[string]any{"model": c.Model, "prompt": prompt, "size": "1728x2304", "n": 1}
+		if len(images) == 0 {
+			return "/images/generations", options
+		}
+		inputs := make([]map[string]string, len(images))
+		for i, im := range images {
+			inputs[i] = map[string]string{"image_url": im.URL}
+		}
+		options["images"] = inputs
+		return "/images/edits", options
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.URL, "/")+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return Image{}, err
+	content := []part{{Type: "text", Text: prompt}}
+	for i := range images {
+		content = append(content, part{Type: "image_url", ImageURL: &images[i]})
 	}
+	return "/chat/completions", map[string]any{"model": c.Model, "modalities": []string{"text", "image"}, "messages": []map[string]any{{"role": "user", "content": content}}}
+}
+
+func (c Client) send(req *http.Request, edit bool) (Image, error) {
 	req.Header.Set("Authorization", "Bearer "+c.Key)
 	req.Header.Set("Content-Type", "application/json")
 	// Редирект не идет: ключ и фото не уходят ни на чужой хост, ни на тот же по http (ревью #683).
@@ -111,6 +137,23 @@ func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Ima
 	var r reply
 	if json.Unmarshal(raw, &r) != nil {
 		return Image{}, ErrNoImage
+	}
+	return r.image(edit)
+}
+
+func (r reply) image(edit bool) (Image, error) {
+	if edit {
+		img := Image{Cost: r.cost()}
+		if len(r.Data) == 0 {
+			return img, ErrNoImage
+		}
+		data, err := base64.StdEncoding.DecodeString(r.Data[0].Base64)
+		mime := http.DetectContentType(data)
+		if err != nil || !slices.Contains(rasterTypes, mime) {
+			return img, ErrNoImage
+		}
+		img.Data, img.MIME = data, mime
+		return img, nil
 	}
 	if len(r.Choices) == 0 || len(r.Choices[0].Message.Images) == 0 {
 		return Image{Cost: r.cost()}, ErrNoImage // шлюз мог списать за вызов без картинки: цена — в журнал
