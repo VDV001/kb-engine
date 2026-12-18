@@ -8,6 +8,10 @@ parse this file itself: `kbengine changelog --in CHANGELOG.md --out changelog.js
 
 ## [Unreleased]
 
+### Fixed
+
+- Настройка палитры Telegram отображается только в разделе «Оформление».
+
 ## [0.53.0] - 2026-12-18
 
 ### Added
