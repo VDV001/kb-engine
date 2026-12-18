@@ -20,38 +20,41 @@ import (
 )
 
 const (
+	// Keep the original account so configured bots work without re-entering the token.
 	ozonTelegramAccount   = "ozon-attention-telegram-bot"
 	ozonTelegramEvery     = 15 * time.Minute
 	ozonTelegramDailyTick = time.Minute
 	// Alert windows age out of EvaluateAttention after 48 hours.
 	ozonTelegramKeep        = 96 * time.Hour
-	ozonTelegramTest        = "DVK · тестовое уведомление Ozon. Бот может отправлять сообщения в этот чат."
+	ozonTelegramTest        = "DVK · тестовое уведомление. Бот может отправлять сообщения в этот чат."
 	ozonTelegramUnconfirmed = "Доставка не подтверждена. DVK не повторяет попытку для этих сигналов."
 )
 
 type telegramSettingsInput struct {
-	Enabled      bool   `json:"enabled"`
-	ShopID       string `json:"shopId"`
-	AdsID        string `json:"adsId"`
-	ChatID       string `json:"chatId"`
-	Token        string `json:"token"`
-	DailyTime    string `json:"dailyTime"`
-	TimeZone     string `json:"timeZone"`
-	LinkServerID string `json:"linkServerId"`
+	Enabled             bool   `json:"enabled"`
+	ShopID              string `json:"shopId"`
+	AdsID               string `json:"adsId"`
+	ChatID              string `json:"chatId"`
+	Token               string `json:"token"`
+	DailyTime           string `json:"dailyTime"`
+	TimeZone            string `json:"timeZone"`
+	LinkServerID        string `json:"linkServerId"`
+	DestinationRevision uint64 `json:"destinationRevision"`
 }
 
 type telegramSettingsView struct {
-	Enabled      bool                 `json:"enabled"`
-	ShopID       string               `json:"shopId"`
-	AdsID        string               `json:"adsId"`
-	ChatID       string               `json:"chatId"`
-	DailyTime    string               `json:"dailyTime"`
-	TimeZone     string               `json:"timeZone"`
-	LastSent     string               `json:"lastSent"`
-	LastError    string               `json:"lastError"`
-	CheckStatus  string               `json:"checkStatus"`
-	LinkServerID string               `json:"linkServerId"`
-	LinkServers  []telegramLinkServer `json:"linkServers"`
+	Enabled             bool                 `json:"enabled"`
+	ShopID              string               `json:"shopId"`
+	AdsID               string               `json:"adsId"`
+	ChatID              string               `json:"chatId"`
+	DailyTime           string               `json:"dailyTime"`
+	TimeZone            string               `json:"timeZone"`
+	LastSent            string               `json:"lastSent"`
+	LastError           string               `json:"lastError"`
+	CheckStatus         string               `json:"checkStatus"`
+	LinkServerID        string               `json:"linkServerId"`
+	LinkServers         []telegramLinkServer `json:"linkServers"`
+	DestinationRevision uint64               `json:"destinationRevision"`
 }
 
 type ozonTelegramDesk struct {
@@ -78,7 +81,10 @@ func (a *App) MarketsOzonTelegramTest() error {
 }
 
 func (d *ozonTelegramDesk) config() desktopconfig.OzonTelegram {
-	return d.settings.snapshot().cfg.OzonTelegram
+	current := d.settings.snapshot().cfg
+	cfg := current.OzonTelegram
+	cfg.ChatID = current.TelegramDestination().ChatID
+	return cfg
 }
 
 func (d *ozonTelegramDesk) view() telegramSettingsView {
@@ -89,8 +95,9 @@ func (d *ozonTelegramDesk) view() telegramSettingsView {
 	out := telegramSettingsView{Enabled: cfg.Enabled, ShopID: cfg.ShopID, AdsID: cfg.AdsID,
 		DailyTime: cfg.DailyTime, TimeZone: cfg.TimeZone, LinkServerID: cfg.LinkServerID,
 		LinkServers: linkServers(current), LastError: cfg.LastError, CheckStatus: d.checkStatus}
-	if cfg.ChatID != 0 {
-		out.ChatID = strconv.FormatInt(cfg.ChatID, 10)
+	out.DestinationRevision = current.TelegramDestination().Revision
+	if chat := current.TelegramDestination().ChatID; chat != 0 {
+		out.ChatID = strconv.FormatInt(chat, 10)
 	}
 	if !cfg.LastSent.IsZero() {
 		out.LastSent = cfg.LastSent.Format(time.RFC3339)
@@ -99,8 +106,27 @@ func (d *ozonTelegramDesk) view() telegramSettingsView {
 }
 
 func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
+	return d.saveSubscription(in, false)
+}
+
+// MarketsOzonSubscriptionSave changes only the Ozon subscription.
+func (a *App) MarketsOzonSubscriptionSave(in telegramSettingsInput) error {
+	return a.ozonTelegram.saveSubscription(in, true)
+}
+
+func (d *ozonTelegramDesk) saveSubscription(in telegramSettingsInput, subscriptionOnly bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if subscriptionOnly {
+		if in.DestinationRevision != d.settings.snapshot().cfg.TelegramDestination().Revision {
+			return errors.New("подключение Telegram изменилось — обновите настройки подписки")
+		}
+		in.ChatID = strconv.FormatInt(d.config().ChatID, 10)
+		if in.ChatID == "0" {
+			in.ChatID = ""
+		}
+		in.Token = ""
+	}
 	in.ChatID = strings.TrimSpace(in.ChatID)
 	in.Token = strings.TrimSpace(in.Token)
 	in.DailyTime = strings.TrimSpace(in.DailyTime)
@@ -137,12 +163,18 @@ func (d *ozonTelegramDesk) save(in telegramSettingsInput) error {
 			return errors.New("выберите включённый кабинет Ozon для уведомлений")
 		}
 	}
-	undo, err := d.stageToken(in.Token, in.Enabled)
+	undo, tokenChanged, err := d.stageToken(in.Token, in.Enabled)
 	if err != nil {
 		return err
 	}
 	next := f.cfg
 	cfg := &next.OzonTelegram
+	destination := next.TelegramDestination()
+	if destination.ChatID != chatID || tokenChanged {
+		resetTelegramDelivery(cfg)
+		destination = desktopconfig.TelegramConnection{ChatID: chatID, Revision: destination.Revision + 1}
+	}
+	next.Telegram = &destination
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
 		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
@@ -174,28 +206,31 @@ func ozonDailySchedule(wallTime, timeZone string) (*domain.DailySchedule, error)
 	return domain.NewDailySchedule(wallTime, zone)
 }
 
-func (d *ozonTelegramDesk) stageToken(token string, required bool) (func() error, error) {
+func (d *ozonTelegramDesk) stageToken(token string, required bool) (func() error, bool, error) {
 	noop := func() error { return nil }
 	if token == "" && !required {
-		return noop, nil
+		return noop, false, nil
 	}
 	if token != "" && !telegram.ValidToken(token) {
-		return nil, errors.New("проверьте формат токена бота Telegram")
+		return nil, false, errors.New("проверьте формат токена бота Telegram")
 	}
 	store := d.settings.tokens
 	old, err := store.Get(ozonTelegramAccount)
 	exists := err == nil
 	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
-		return nil, errors.New(keychainNote)
+		return nil, false, errors.New(keychainNote)
 	}
 	if token == "" {
 		if !exists || old == "" {
-			return nil, errors.New("укажите токен бота Telegram")
+			return nil, false, errors.New("укажите токен бота Telegram")
 		}
-		return noop, nil
+		return noop, false, nil
+	}
+	if exists && old == token {
+		return noop, false, nil
 	}
 	if err := store.Set(ozonTelegramAccount, token); err != nil {
-		return nil, errors.New("токен Telegram не удалось сохранить в хранилище ключей")
+		return nil, false, errors.New("токен Telegram не удалось сохранить в хранилище ключей")
 	}
 	return func() error {
 		var err error
@@ -208,7 +243,7 @@ func (d *ozonTelegramDesk) stageToken(token string, required bool) (func() error
 			return errors.New("предыдущий токен Telegram не удалось восстановить в хранилище ключей")
 		}
 		return nil
-	}, nil
+	}, true, nil
 }
 
 func (d *ozonTelegramDesk) token() (string, error) {
@@ -227,23 +262,35 @@ func (d *ozonTelegramDesk) test(ctx context.Context) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	cfg := d.config()
+	destination := d.settings.snapshot().cfg.TelegramDestination()
+	var err error
 	if cfg.ChatID == 0 {
-		return errors.New("сначала сохраните ID чата Telegram")
-	}
-	token, err := d.token()
-	if err != nil {
-		return err
-	}
-	if err := d.send(ctx, token, cfg.ChatID, ozonTelegramTest); err != nil {
-		return err
-	}
-	if clearDeliveryPause(&cfg) {
-		if err := d.writeDelivery(cfg); err != nil {
-			return errors.New("Telegram принял тест. Статус проверки не удалось сохранить в DVK")
+		err = errors.New("сначала сохраните ID чата Telegram")
+	} else {
+		var token string
+		token, err = d.token()
+		if err == nil {
+			err = d.send(ctx, token, cfg.ChatID, ozonTelegramTest)
 		}
-		d.checkStatus = ""
 	}
-	return nil
+	destination.TestStatus, destination.TestError = "", ""
+	if err != nil {
+		destination.TestError = err.Error()
+	} else {
+		destination.TestStatus = "Telegram принял тестовое сообщение."
+		if clearDeliveryPause(&cfg) {
+			d.checkStatus = ""
+		}
+	}
+	f := d.settings
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	next := f.cfg
+	next.Telegram, next.OzonTelegram = &destination, cfg
+	if saveErr := f.saveConfigLocked(next); saveErr != nil {
+		return errors.Join(err, errors.New("статус проверки Telegram не удалось сохранить в DVK"))
+	}
+	return err
 }
 
 func clearDeliveryPause(cfg *desktopconfig.OzonTelegram) bool {

@@ -2018,6 +2018,7 @@ const appearanceToggles = Object.entries({
   deskFrame: $("appearance-desk-frame"),
   deskAccent: $("appearance-desk-accent"),
   header: $("appearance-header"),
+  updateAccent: $("appearance-update-accent"),
 });
 const deskToneInput = $("appearance-desk-tone");
 

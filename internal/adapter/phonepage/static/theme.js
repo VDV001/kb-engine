@@ -15,7 +15,7 @@ try {
 globalThis.dvkPhoneAppearance = (() => {
   const storageKey = "dvk-phone-appearance";
   const defaults = Object.freeze({ mode: "mine", palette: "cool", frame: true, selection: false, author: true,
-    deskFrame: false, deskAccent: false, header: true, deskTone: "normal", density: "normal" });
+    deskFrame: false, deskAccent: false, header: true, updateAccent: true, deskTone: "normal", density: "normal" });
   const modes = new Set(["mine", "all", "none"]);
   const palettes = new Set(["cool", "warm", "spectrum"]);
   const tones = new Set(["soft", "normal", "bold"]);
@@ -25,7 +25,7 @@ globalThis.dvkPhoneAppearance = (() => {
   function accents() {
     if (settings.mode === "mine") return settings;
     const enabled = settings.mode === "all";
-    return { frame: enabled, selection: enabled, author: enabled, deskFrame: enabled, deskAccent: enabled, header: enabled };
+    return { frame: enabled, selection: enabled, author: enabled, deskFrame: enabled, deskAccent: enabled, header: enabled, updateAccent: enabled };
   }
 
   function apply(input) {
@@ -38,6 +38,7 @@ globalThis.dvkPhoneAppearance = (() => {
       deskFrame: typeof input?.deskFrame === "boolean" ? input.deskFrame : defaults.deskFrame,
       deskAccent: typeof input?.deskAccent === "boolean" ? input.deskAccent : defaults.deskAccent,
       header: typeof input?.header === "boolean" ? input.header : defaults.header,
+      updateAccent: typeof input?.updateAccent === "boolean" ? input.updateAccent : defaults.updateAccent,
       density: densities.has(input?.density) ? input.density : defaults.density,
       deskTone: tones.has(input?.deskTone) ? input.deskTone : defaults.deskTone,
     };
@@ -50,6 +51,7 @@ globalThis.dvkPhoneAppearance = (() => {
     root.toggleAttribute("data-phone-desk-frame", active.deskFrame);
     root.toggleAttribute("data-phone-desk-accent", active.deskAccent);
     root.toggleAttribute("data-phone-header-accent", active.header);
+    root.toggleAttribute("data-phone-update-accent", active.updateAccent);
     root.dataset.phoneDensity = settings.density;
     root.dataset.phoneDeskTone = settings.deskTone;
   }

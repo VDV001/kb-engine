@@ -1863,7 +1863,12 @@ async function updateCapabilityAccess(button) {
     await renderConnections();
   }
 }
+const openTelegramConnection = initTelegramConnection($("#conn-telegram-grid"), native,
+  (message, bad) => toast("Telegram", " · " + message, null, bad ? "bad" : "info", "settings"),
+  () => marketAttention.refreshTelegram(),
+  () => { closeSettings(); openHelpMarket("attention"); $("#attention-telegram").open = true; });
 async function renderConnections(fresh) {
+  void openTelegramConnection();
   const list = $("#conn-list"), seq = ++connSeq;
   if (!native() || !native().Connections) { list.innerHTML = `<p class="muted">Подключения видны в окне приложения.</p>`; return; }
   let rows = [];
@@ -3496,7 +3501,16 @@ const ACCENTS = [
   ["help-search", "Справка: поиск", "рамка поиска в фокусе"],
   ["help-nav", "Справка: раздел", "переливающаяся черта у открытого раздела"],
   ["help-anim", "Справка: появление", "строки раздела выезжают по очереди"],
+  ["lesson-edge", "Справка: учебные задания", "градиентная линия в шапке учебного окна"],
+  ["update-accent", "Обновление DVK", "спектр доступного обновления, номера версии и шкалы загрузки"],
   ["capability-edge", "Подключения: линии возможностей", "градиентные линии слева у карточек встроенных возможностей"],
+  ["connection-cards", "Подключения: карточки сервисов", "контур активных подключений градиентом"],
+  ["connection-fields", "Подключения: поля форм", "цветная рамка поля при вводе данных"],
+  ["source-rights", "Источники: права агента", "градиентное подчеркивание открытого раздела прав"],
+  ["telegram-connection", "Telegram: карточка подключения", "градиентная рамка подключения и контура полей в фокусе"],
+  ["telegram-dialog", "Telegram: окно подписок", "градиентный кант отдельной панели подписок"],
+  ["telegram-subscriptions", "Telegram: активные подписки", "холодный спектр рамки включенной подписки"],
+  ["telegram-actions", "Telegram: кнопка настройки", "градиентная рамка кнопки открытия подписок"],
   ["fin-src", "Финансы: источник", "имя источника данных над витриной"],
   ["mm-title", "Память: заголовок", "слово «Память» спектром"],
   ["mm-meter", "Память: шкала", "заполнение горячего слоя спектром; у потолка оранжевая, выше красная"],
@@ -3522,6 +3536,15 @@ const ACCENTS = [
   ["mk-ads", "Маркеты: реклама", "рамка последнего рекламного отчета градиентом"],
   ["mk-load", "Маркеты: загрузка кабинета", "заливка полосы «Загрузить из Ozon» градиентом и блик по ней"],
   ["mk-unit", "Маркеты: юнит-экономика", "рамка результата расчета по товару градиентом"],
+  ["mk-draft-panels", "Маркеты: новая карточка", "градиентные линии заголовков редактора карточки"],
+  ["mk-draft-fields", "Маркеты: поля карточки", "градиентная рамка поля при фокусе"],
+  ["mk-draft-analogs", "Маркеты: аналоги товара", "тонкая цветная линия под заголовком сохраненных аналогов"],
+  ["mk-attention", "Маркеты: проверка отклонений", "градиентная линия в шапке проверки отчетов и настроек сводки"],
+  ["mk-attention-actions", "Маркеты: переход к отклонениям", "цветные рамки кнопок перехода к исходным отчетам"],
+  ["mk-ledger-totals", "Маркеты: итоги управленческого отчета", "спектр в верхней линии карточек показателей"],
+  ["mk-ledger-sections", "Маркеты: разделы отчета", "градиентная рамка открытого раздела и кнопок перехода"],
+  ["mk-ledger-panels", "Маркеты: сводные таблицы", "градиентные рамки таблиц по товарам и площадкам"],
+  ["mk-wb-reports", "Wildberries: отчеты", "цветовые акценты карточек финансового отчета и итогов"],
 ];
 const ACCENT_IDS = ACCENTS.map((a) => a[0]);
 state.accents = { mode: "", off: [] }; // режим "" — твой выбор: все, кроме off
@@ -3537,6 +3560,7 @@ function applyAccents() {
   document.body.dataset.helpText = helpTextSize();
   document.body.dataset.helpNav = helpNavigation();
   mkApply(); // палитра, анимация, график и плотность «Маркетов»
+  telegramLookApply();
   refreshTabs(); // вид шапки — тоже в оформлении; render возвращает числа у вкладок
 }
 function renderAccentList() {
@@ -3581,7 +3605,30 @@ function renderAccents() {
   renderLookHealth();
   renderLookArtifacts();
   renderLookMarkets();
+  renderLookTelegram();
 }
+function telegramLook() {
+  const look = state.accents.look || {}, allowed = ["cool","spectrum","emerald","gold","mono","custom"];
+  const palette = allowed.includes(look["telegram-grad"]) ? look["telegram-grad"] : "cool";
+  return {palette, c1:/^#[0-9a-f]{6}$/i.test(look["telegram-c1"]||"")?look["telegram-c1"]:"#5e8fd0",c2:/^#[0-9a-f]{6}$/i.test(look["telegram-c2"]||"")?look["telegram-c2"]:"#8fc79a"};
+}
+function telegramLookApply() {
+  const {palette,c1,c2}=telegramLook();
+  document.body.dataset.telegramPalette=palette;
+  if(palette==="custom")document.body.style.setProperty("--tg-grad",`linear-gradient(100deg,${c1},${c2})`);
+  else document.body.style.removeProperty("--tg-grad");
+}
+function renderLookTelegram() {
+  const {palette,c1,c2}=telegramLook();
+  $("#telegram-palette").value=palette;
+  $("#telegram-palette-colors").hidden=palette!=="custom";
+  $("#telegram-c1").value=c1;$("#telegram-c2").value=c2;
+  for(const el of $("#look-telegram").querySelectorAll("input,select"))el.disabled=!native();
+}
+$("#look-telegram").addEventListener("change",event=>{
+  const key={"telegram-palette":"telegram-grad","telegram-c1":"telegram-c1","telegram-c2":"telegram-c2"}[event.target.id];
+  if(key)saveAccents({...state.accents,look:{...state.accents.look,[key]:event.target.value}});
+});
 // «Оформление → Здоровье памяти»: палитра, перелив и громкость сигнала (accents.look).
 // По умолчанию перелив включен: сигнал должен бросаться в глаза.
 const MH_GRADS = { spectrum: "Спектр DVK", gold: "Золото", ice: "Лед", dusk: "Закат", mono: "Без цвета", custom: "Свои цвета" };
@@ -11404,7 +11451,7 @@ const marketAttention = initMarketAttention($("#mk-attention"), native, (pane, t
     return;
   }
   return mkTab(pane, target);
-});
+}, (message, bad) => toast("Telegram · Ozon", " · " + message, null, bad ? "bad" : "info"));
 const marketDraft = initMarketDraft($("#mk-draft"), native, shCabinets, mkReadNichePaths, async (added, isCurrent) => {
   const startingTab = state.tab;
   await initialModules;

@@ -10,13 +10,12 @@ const initMarketAttention = (() => {
   const date = new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short" });
   const formatDay = (day) => day.split("-").reverse().join(".");
 
-  function initTelegram(root, native) {
+  function initTelegram(root, native, notify) {
     const panel = root.querySelector("#attention-telegram");
     const form = root.querySelector("#attention-telegram-form");
-    const test = root.querySelector("#attention-telegram-test");
     const refresh = root.querySelector("#attention-telegram-refresh");
     const status = root.querySelector("#attention-telegram-status");
-    const { shopId, adsId, linkServerId, chatId, token, enabled, delivery, dailyTime, timeZone } = form.elements;
+    const { shopId, adsId, linkServerId, enabled, delivery, dailyTime, timeZone } = form.elements;
     const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
     const zones = root.querySelector("#attention-telegram-zones");
     for (const zone of new Set(["UTC", localZone, ...(Intl.supportedValuesOf?.("timeZone") ?? [])])) {
@@ -37,9 +36,9 @@ const initMarketAttention = (() => {
 
     function show(view, note) {
       saved = view;
-      test.disabled = busy || dirty || !view.chatId;
       status.textContent = [
         note,
+        view.chatId ? "Общий чат Telegram настроен." : "Настройте общий чат Telegram.",
         view.enabled ? "Автоотправка включена." : "Автоотправка выключена.",
         view.enabled && view.lastSent ? "Последняя отправка " + date.format(new Date(view.lastSent)) + "." : "",
         view.enabled ? view.checkStatus : "",
@@ -64,15 +63,16 @@ const initMarketAttention = (() => {
       } catch (error) {
         status.textContent = (typeof error === "string" ? error : error?.message) ||
           "Действие не удалось. Попробуйте ещё раз.";
+        notify(status.textContent, true);
       } finally {
         busy = false;
         for (const control of form.elements) control.disabled = !saved && control !== refresh;
-        test.disabled = dirty || !saved?.chatId;
       }
     }
 
     async function load(app) {
       const view = await app.MarketsOzonTelegram();
+      if (saved && saved.destinationRevision !== view.destinationRevision) dirty=false;
       choices(shopId, connections.filter((row) => row.kind === "ozon"),
         dirty ? shopId.value : view.shopId, "Не выбран", "Кабинет недоступен");
       choices(adsId, connections.filter((row) => row.kind === "ozon-ads"),
@@ -81,7 +81,6 @@ const initMarketAttention = (() => {
         "Без ссылки", "Сервер недоступен");
       if (!dirty) {
         enabled.checked = view.enabled;
-        chatId.value = view.chatId;
         delivery.value = view.dailyTime || view.timeZone ? "daily" : "instant";
         dailyTime.value = view.dailyTime || "09:00";
         timeZone.value = view.timeZone || localZone;
@@ -93,37 +92,41 @@ const initMarketAttention = (() => {
     form.addEventListener("input", () => {
       updateDeliveryFields();
       dirty = true;
-      test.disabled = true;
-      status.textContent = "Сохраните изменения перед отправкой теста.";
+      status.textContent = "Есть несохранённые изменения.";
     });
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       void perform(async (app) => {
-        await app.MarketsOzonTelegramSave({
+        await app.MarketsOzonSubscriptionSave({
           enabled: enabled.checked, shopId: shopId.value, adsId: adsId.value,
-          chatId: chatId.value, token: token.value, linkServerId: linkServerId.value,
+          linkServerId: linkServerId.value,
+          ...(saved?.destinationRevision != null && {destinationRevision:saved.destinationRevision}),
           ...(delivery.value === "daily" && { dailyTime: dailyTime.value, timeZone: timeZone.value }),
         });
-        token.value = "";
         dirty = false;
         show(await app.MarketsOzonTelegram(), "Настройки сохранены.");
+        notify("Настройки сохранены.", false);
       });
     });
-    test.addEventListener("click", () => void perform(async (app) => {
-      await app.MarketsOzonTelegramTest();
-      show(await app.MarketsOzonTelegram(), "Telegram принял тестовое сообщение.");
-    }));
     refresh.addEventListener("click", () => void perform(load));
 
-    return async (rows) => {
+    const open = async (rows) => {
       if (!native()?.MarketsOzonTelegram) return;
       connections = rows;
       panel.hidden = false;
       await perform(load);
     };
+    open.refresh = async () => {
+      if (!saved) return;
+      await perform(async (app) => {
+        await load(app);
+        if (!saved.enabled) enabled.checked = false;
+      });
+    };
+    return open;
   }
 
-  function initMarketAttention(root, native, openSource) {
+  function initMarketAttention(root, native, openSource, notify = () => {}) {
     const shop = root.querySelector("#attention-shop");
     const ads = root.querySelector("#attention-ads");
     const status = root.querySelector("#attention-status");
@@ -135,7 +138,7 @@ const initMarketAttention = (() => {
     const chosen = {};
     const initialChoice = {};
     let request = 0;
-    const openTelegram = initTelegram(root, native);
+    const openTelegram = initTelegram(root, native, notify);
 
     try {
       const saved = JSON.parse(localStorage.getItem(selectionKey));
@@ -259,7 +262,7 @@ const initMarketAttention = (() => {
         submit.disabled = false;
       }
     }
-    return { open, version: () => request };
+    return { open, refreshTelegram: openTelegram.refresh, version: () => request };
   }
   return initMarketAttention;
 })();
