@@ -15,11 +15,13 @@ function initTelegramConnection(root, native, notify, onSaved = () => {}, openOz
   let busy = false;
   let dirty = false;
   let checked = false;
+  const problems = initTelegramProblems(root, native, notify, () => !busy && !dirty && !!saved?.hasToken && !!saved?.chatId);
 
   function buttons() {
     test.disabled = busy || !chatId.value.trim() || !(token.value.trim() || saved?.hasToken);
     save.disabled = busy || !dirty || !checked;
     if (ozon) ozon.disabled = busy || dirty || !saved?.hasToken || !saved?.chatId || (!saved?.ozonReady && !saved?.ozonEnabled);
+    problems.buttons();
   }
 
   function show(view) {
@@ -50,6 +52,7 @@ function initTelegramConnection(root, native, notify, onSaved = () => {}, openOz
     try {
       await action();
       show(await native().TelegramConnection());
+      await problems.refresh();
       if (message) notify(message, false);
     } catch (error) {
       const note = typeof error === "string" ? error : error?.message || "Действие не удалось.";
@@ -134,7 +137,7 @@ function initTelegramConnection(root, native, notify, onSaved = () => {}, openOz
     checked=false;
     buttons();
   });
-  openSubscriptions?.addEventListener("click",()=>dialog.showModal());
+  openSubscriptions?.addEventListener("click",()=>{dialog.showModal(); void problems.refresh();});
   dialog?.addEventListener("keydown",event=>{if(event.key==="Escape")event.stopPropagation();});
   root.querySelector("[data-telegram-subscriptions-close]")?.addEventListener("click",()=>dialog.close());
   ozonSettings?.addEventListener("click",()=>{dialog.close();openOzon();});
@@ -155,4 +158,82 @@ function initTelegramConnection(root, native, notify, onSaved = () => {}, openOz
     root.hidden = !native()?.TelegramConnection;
     if (!root.hidden && !dirty) await perform(async () => {});
   };
+}
+
+function initTelegramProblems(root, native, notify, ready) {
+  const toggle = root.querySelector("[data-telegram-problems]");
+  const settings = root.querySelector("[data-telegram-problems-settings]");
+  const form = root.querySelector("#telegram-problems-form");
+  const status = root.querySelector("[data-telegram-problems-status]");
+  const last = root.querySelector("[data-telegram-problems-last]");
+  const time = form.querySelector("[data-problems-time]");
+  const {mode, dailyTime} = form.elements;
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  let current = null, editing = null, busy = false;
+  let refreshRevision = 0;
+
+  function buttons() {
+    toggle.disabled = settings.disabled = busy || !current || !ready();
+    for (const control of form.elements) control.disabled = busy || !ready() || (control === dailyTime && mode.value !== "daily");
+  }
+  function show(view) {
+    current = view;
+    toggle.setAttribute("aria-pressed", String(view.enabled));
+    toggle.textContent = view.enabled ? "Включено" : "Выключено";
+    status.textContent = view.status;
+    last.textContent = view.lastSent ? "Последняя отправка: " + new Date(view.lastSent).toLocaleString() : "Отправок пока не было";
+    buttons();
+  }
+  async function refresh() {
+    if (!native()?.ProblemsTelegram || busy) return;
+    const revision = ++refreshRevision;
+    try {
+      const view = await native().ProblemsTelegram();
+      if (revision === refreshRevision && !busy) show(view);
+    } catch (error) { if (revision === refreshRevision && !busy) notify(typeof error === "string" ? error : error?.message || "Не удалось прочитать подписку.", true); }
+  }
+  function closeForm() {
+    editing = null;
+    form.hidden = true;
+    settings.setAttribute("aria-expanded", "false");
+  }
+  function changeMode() { time.hidden = mode.value !== "daily"; buttons(); }
+  settings.addEventListener("click", () => {
+    if (!form.hidden) { closeForm(); return; }
+    editing = current;
+    mode.value = current.dailyTime ? "daily" : "instant";
+    dailyTime.value = current.dailyTime || "09:00";
+    form.querySelector("[data-problems-zone]").textContent = zone;
+    form.hidden = false;
+    settings.setAttribute("aria-expanded", "true");
+    changeMode();
+    mode.focus();
+  });
+  mode.addEventListener("change", changeMode);
+  form.querySelector("[data-problems-cancel]").addEventListener("click", closeForm);
+  root.querySelector("#telegram-subscriptions-dialog").addEventListener("close", closeForm);
+  async function save(input) {
+    ++refreshRevision;
+    busy = true;
+    buttons();
+    try {
+      await native().ProblemsTelegramSave(input);
+      closeForm();
+      notify("Подписка «Проблемы DVK» сохранена.", false);
+    } catch (error) {
+      notify(typeof error === "string" ? error : error?.message || "Подписку не удалось сохранить.", true);
+      closeForm();
+    } finally { busy = false; await refresh(); buttons(); }
+  }
+  toggle.addEventListener("click", () => {
+    if (toggle.disabled) return;
+    void save({enabled: !current.enabled, dailyTime: current.dailyTime, timeZone:current.timeZone, destinationRevision:current.destinationRevision});
+  });
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!editing || busy || !ready()) return;
+    const daily = mode.value === "daily";
+    void save({enabled: editing.enabled, dailyTime:daily ? dailyTime.value : "", timeZone:daily ? zone : "", destinationRevision:editing.destinationRevision});
+  });
+  return {buttons, refresh};
 }

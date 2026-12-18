@@ -455,6 +455,7 @@
             <datalist id="attention-telegram-zones"></datalist>
             <label class="attention-telegram-opt-in"><input type="checkbox" name="enabled"> Включить автоотправку</label>
             <button class="btn mk-main" type="submit">Сохранить</button>
+            <button class="btn" type="button" id="attention-telegram-send-now" disabled>Отправить сводку сейчас</button>
             <button class="btn" type="button" data-mk-conn>Настройки Telegram</button>
             <button class="btn" type="button" id="attention-telegram-refresh">Обновить статус</button>
           </form>
@@ -911,6 +912,16 @@
       <dialog class="telegram-subscriptions" id="telegram-subscriptions-dialog" aria-labelledby="telegram-subscriptions-title" data-esc-own>
         <header class="telegram-dialog-head"><h3 id="telegram-subscriptions-title">Подписки Telegram</h3><button class="btn" type="button" data-telegram-subscriptions-close aria-label="Закрыть">Закрыть</button></header>
         <p class="d">Укажите, какие уведомления получать и когда.</p>
+        <div class="telegram-sub-row" data-telegram-sub="problems">
+          <div><strong>Проблемы DVK</strong><p class="d">Количество проблем и их уровни</p><p class="d" data-telegram-problems-status role="status"></p><p class="d" data-telegram-problems-last></p></div>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-problems aria-pressed="false" disabled>Выключено</button><button class="btn" type="button" data-telegram-problems-settings aria-expanded="false" aria-controls="telegram-problems-form" disabled>Настроить</button></div>
+        </div>
+        <form class="conn-google" id="telegram-problems-form" hidden>
+          <p class="d">Уведомления содержат только количество проблем и уровни. Они отправляются, пока DVK запущен.</p>
+          <label>Расписание <select name="mode" class="mk-sel"><option value="instant">При появлении</option><option value="daily">Дневная сводка</option></select></label>
+          <label data-problems-time hidden>Местное время <input name="dailyTime" type="time" value="09:00" required><span data-problems-zone></span></label>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-problems-cancel>Отмена</button><button class="btn primary" type="submit">Сохранить</button></div>
+        </form>
         <div class="telegram-sub-row" data-telegram-sub="ozon">
           <div><strong>Ozon</strong><p class="d">Отклонения по магазину и рекламе</p></div>
           <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-ozon aria-pressed="false">Выключено</button><button class="btn" type="button" data-telegram-ozon-settings>Настроить</button></div>
