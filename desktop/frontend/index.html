@@ -710,14 +710,15 @@
               </div>
             </div>
           </div>
-          <details class="voice-guide">
-            <summary><span id="dictation-mode"></span><span>Как говорить?</span></summary>
-            <div class="voice-guide-body">
-              <p id="dictation-guide"></p>
-              <p id="conversation-guide"><b>Разговор голосом</b> · Кнопка с волной рядом с микрофоном. Говорите без нажатий между фразами. После паузы DVK отправит вопрос, прочитает ответ и снова начнет слушать. Для остановки нажмите на волну или Esc.</p>
+          <div class="voice-guide">
+            <span id="dictation-mode"></span>
+            <button type="button" id="voice-guide-toggle" aria-expanded="false" aria-controls="voice-guide-body">Как говорить?</button>
+            <div class="voice-guide-body" id="voice-guide-body" hidden>
+              <p id="dictation-guide"><b>Диктовка</b> · <span id="dictation-hint"></span></p>
+              <p id="conversation-guide"><b>Разговор голосом</b> · Нажмите волну рядом с микрофоном. После паузы DVK отправит вопрос, прочитает ответ и снова начнет слушать. Чтобы остановить разговор, нажмите волну еще раз или Esc.</p>
               <button class="btn" type="button" id="dictation-prefs">Настроить микрофон</button>
             </div>
-          </details>
+          </div>
         </form>
         <p class="muted chat-note" id="chat-note"></p>
       </div>
