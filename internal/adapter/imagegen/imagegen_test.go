@@ -196,3 +196,61 @@ func TestGenerateReadsOpenRouterUsageCost(t *testing.T) {
 		t.Fatalf("generated image: mime=%q cost=%q err=%v", got.MIME, got.Cost, err)
 	}
 }
+
+func TestSeedreamVercel(t *testing.T) {
+	ref, err := base64.StdEncoding.DecodeString(pngB64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []bool{false, true} {
+		calls := 0
+		client := imagegen.Client{URL: "https://ai-gateway.vercel.sh/v1/", Model: "bytedance/seedream-4.5", Key: "fixture", HTTP: &http.Client{Transport: imageGatewayTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			if req.Method != "POST" || req.URL.Path != "/v1/images/edits" || req.Header.Get("Authorization") != "Bearer fixture" {
+				t.Error("wrong route")
+			}
+			var payload struct {
+				Model, Prompt, Size string
+				Images              []struct {
+					URL string `json:"image_url"`
+				}
+				N int
+			}
+			if json.NewDecoder(req.Body).Decode(&payload) != nil || payload.Model != "bytedance/seedream-4.5" || payload.Prompt != "Товар" || payload.N != 1 || payload.Size != "1728x2304" || len(payload.Images) != 1 || payload.Images[0].URL != "data:image/png;base64,"+pngB64 {
+				t.Error("invalid input")
+			}
+			encoded := pngB64
+			if bad {
+				encoded = base64.StdEncoding.EncodeToString([]byte("<svg/>"))
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"cost":0.04},"data":[{"b64_json":"` + encoded + `"}]}`))}, nil
+		})}}
+		got, err := client.Generate(t.Context(), "Товар", [][]byte{ref})
+		if calls != 1 || got.Cost != "0.04" {
+			t.Fatal("retry or missing cost")
+		}
+		if bad && !errors.Is(err, imagegen.ErrNoImage) {
+			t.Fatal("accepted non-raster")
+		}
+		if !bad && (err != nil || got.MIME != "image/png") {
+			t.Fatal("missing image", err)
+		}
+	}
+}
+
+func TestSeedreamNoReference(t *testing.T) {
+	c := imagegen.Client{URL: "https://ai-gateway.vercel.sh/v1", Model: "bytedance/seedream-4.5", Key: "fixture", HTTP: &http.Client{Transport: imageGatewayTransport(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path != "/v1/images/generations" {
+			t.Fatal("wrong endpoint")
+		}
+		var data map[string]any
+		if json.NewDecoder(r.Body).Decode(&data) != nil || data["images"] != nil || data["prompt"] != "x" {
+			t.Fatal("wrong input")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":[{"b64_json":"` + pngB64 + `"}]}`))}, nil
+	})}}
+	result, err := c.Generate(t.Context(), "x", nil)
+	if err != nil || result.MIME != "image/png" || result.Cost != "" {
+		t.Fatalf("bad result %v", err)
+	}
+}

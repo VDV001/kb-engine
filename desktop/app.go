@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/daniil/kb-engine/desktop/internal/ozonhandoff"
@@ -448,7 +449,19 @@ func (a *App) Speak(text string) error {
 func (a *App) Voices() []string { return russianVoices() }
 
 // CloudVoices lists the cloud voices for the settings (#478).
-func (a *App) CloudVoices() []cloudVoice { return cloudVoices }
+func (a *App) CloudVoices() []voiceOption {
+	options := make([]voiceOption, 0, len(cloudVoices))
+	for _, v := range cloudVoices {
+		kind, _, _ := strings.Cut(v.ID, ":")
+		options = append(options, voiceOption{cloudVoice: v, Model: ttsModel[kind]})
+	}
+	return options
+}
+
+type voiceOption struct {
+	cloudVoice
+	Model string `json:"model"`
+}
 
 // PreviewVoice says a sample phrase with voice for the settings (#478).
 func (a *App) PreviewVoice(voice string) error {
@@ -732,4 +745,16 @@ func (a *App) VersionConfirmExternal(path, review, description, change string) e
 		return errNoVersions
 	}
 	return a.versions.ConfirmExternal(a.ctx, path, review, description, change)
+}
+
+// DisconnectChatKey removes only the saved chat credential after confirmation.
+func (a *App) DisconnectChatKey(address, model string) error {
+	f := a.chat.settings
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c := f.cfg.Chat.WithDefaults()
+	if address != c.URL || model != c.Model {
+		return errors.New("настройки чата изменились, откройте их заново")
+	}
+	return f.tokens.Delete(chatKeyAccount)
 }

@@ -640,3 +640,25 @@ func TestChat_PhoneTurnReportsContext(t *testing.T) {
 		t.Errorf("no provider count — no ring: %+v, %v", a, err)
 	}
 }
+
+func TestDisconnectChatKeyKeepsImagesAndSettings(t *testing.T) {
+	d, _, tok, _ := newTestChatDesk(t)
+	app := App{chat: d}
+	tok.m[chatKeyAccount] = "sample"
+	tok.m[imageKeyAccount] = "separate"
+	old := d.Settings()
+	if err := app.DisconnectChatKey(old.URL, "another-model"); err == nil || !d.Settings().HasKey {
+		t.Fatal("stale disconnect")
+	}
+	tok.delErr = errors.New("storage failure")
+	if err := app.DisconnectChatKey(old.URL, old.Model); err == nil || !d.Settings().HasKey {
+		t.Fatal("failed deletion")
+	}
+	tok.delErr = nil
+	if err := app.DisconnectChatKey(old.URL, old.Model); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.Settings(); got.HasKey || got.Model != old.Model || got.URL != old.URL || tok.m[imageKeyAccount] != "separate" {
+		t.Fatal("wrong settings or key removed")
+	}
+}
