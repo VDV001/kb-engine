@@ -81,8 +81,7 @@ func (a *App) TelegramConnectionDiscover(token string) ([]telegram.ChatDestinati
 	return (telegram.Client{}).DiscoverChats(ctx, token)
 }
 
-// ponytail: share the existing desktop lock and transport while Ozon is the sole
-// consumer. Move them to a dedicated notification service when a second sender arrives.
+// Both subscriptions share the destination lock and transport.
 func (d *ozonTelegramDesk) connectionView() telegramConnectionView {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -125,6 +124,8 @@ func (d *ozonTelegramDesk) saveConnection(in telegramConnectionInput) error {
 		// A new recipient requires explicit opt-in in the subscription UI.
 		next.OzonTelegram.Enabled = false
 		destination = desktopconfig.TelegramConnection{ChatID: chat, Revision: destination.Revision + 1}
+		next.ProblemsTelegram.ResetDestination(destination.Revision)
+		d.problemsStatus = ""
 	}
 	next.Telegram = &destination
 	next.OzonTelegram.ChatID = chat // compatibility with previous DVK versions

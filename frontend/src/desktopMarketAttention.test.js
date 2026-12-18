@@ -113,3 +113,32 @@ it('показывает сохранённый общий бот и отпра�
   await vi.waitFor(() => expect(notify).toHaveBeenLastCalledWith('Чат недоступен', true))
   expect(root.querySelector('[data-telegram-status]').textContent).toBe('Чат недоступен')
 })
+
+it('настраивает расписание проблем DVK отдельно от явного включения', async () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const root = new DOMParser().parseFromString(html, 'text/html').querySelector('#conn-telegram-grid')
+  const code = readFileSync('../desktop/frontend/telegramconnection.js', 'utf8')
+  const init = new Function(code + '\nreturn initTelegramConnection')()
+  const state = { enabled: false, dailyTime: '', timeZone: '', destinationRevision: 7, status: 'Подписка выключена.', lastSent: '' }
+  const app = {
+    TelegramConnection: async () => ({ chatId: '42', hasToken: true }),
+    ProblemsTelegram: async () => ({ ...state }),
+    ProblemsTelegramSave: vi.fn(async input => Object.assign(state, input)),
+  }
+  await init(root, () => app, vi.fn())()
+  const toggle = root.querySelector('[data-telegram-problems]')
+  const settings = root.querySelector('[data-telegram-problems-settings]')
+  const form = root.querySelector('#telegram-problems-form')
+  expect(toggle.getAttribute('aria-pressed')).toBe('false')
+  settings.click()
+  expect(form.hidden).toBe(false)
+  form.elements.mode.value = 'daily'
+  form.elements.mode.dispatchEvent(new Event('change'))
+  form.elements.dailyTime.value = '08:30'
+  form.dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(toggle.disabled).toBe(false))
+  expect(app.ProblemsTelegramSave).toHaveBeenLastCalledWith({ enabled: false, dailyTime: '08:30', timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', destinationRevision: 7 })
+  toggle.click()
+  await vi.waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'))
+  expect(app.ProblemsTelegramSave).toHaveBeenLastCalledWith({ enabled: true, dailyTime: '08:30', timeZone: state.timeZone, destinationRevision: 7 })
+})

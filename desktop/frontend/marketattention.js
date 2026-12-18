@@ -14,6 +14,7 @@ const initMarketAttention = (() => {
     const panel = root.querySelector("#attention-telegram");
     const form = root.querySelector("#attention-telegram-form");
     const refresh = root.querySelector("#attention-telegram-refresh");
+    const sendNow = root.querySelector("#attention-telegram-send-now");
     const status = root.querySelector("#attention-telegram-status");
     const { shopId, adsId, linkServerId, enabled, delivery, dailyTime, timeZone } = form.elements;
     const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
@@ -36,13 +37,14 @@ const initMarketAttention = (() => {
 
     function show(view, note) {
       saved = view;
+      if(sendNow)sendNow.disabled=busy||dirty||!view.chatId||!view.linkServerId||!(view.shopId||view.adsId);
       status.textContent = [
         note,
         view.chatId ? "Общий чат Telegram настроен." : "Настройте общий чат Telegram.",
         view.enabled ? "Автоотправка включена." : "Автоотправка выключена.",
-        view.enabled && view.lastSent ? "Последняя отправка " + date.format(new Date(view.lastSent)) + "." : "",
-        view.enabled ? view.checkStatus : "",
-        view.enabled ? view.lastError : "",
+        view.lastSent ? "Последняя отправка " + date.format(new Date(view.lastSent)) + "." : "",
+        view.checkStatus,
+        view.lastError,
       ].filter(Boolean).join(" ");
     }
 
@@ -67,6 +69,7 @@ const initMarketAttention = (() => {
       } finally {
         busy = false;
         for (const control of form.elements) control.disabled = !saved && control !== refresh;
+        if(sendNow)sendNow.disabled=dirty||!saved?.chatId||!saved?.linkServerId||!(saved?.shopId||saved?.adsId);
       }
     }
 
@@ -92,6 +95,7 @@ const initMarketAttention = (() => {
     form.addEventListener("input", () => {
       updateDeliveryFields();
       dirty = true;
+      if(sendNow)sendNow.disabled=true;
       status.textContent = "Есть несохранённые изменения.";
     });
     form.addEventListener("submit", (event) => {
@@ -109,6 +113,15 @@ const initMarketAttention = (() => {
       });
     });
     refresh.addEventListener("click", () => void perform(load));
+    sendNow?.addEventListener("click",()=>{
+      if(dirty||sendNow.disabled)return;
+      void perform(async app=>{
+        if(!app?.MarketsOzonTelegramSendNow)throw new Error("Разовая сводка недоступна в этой версии DVK.");
+        await app.MarketsOzonTelegramSendNow(saved.destinationRevision||0);
+        show(await app.MarketsOzonTelegram(),"Разовая сводка отправлена.");
+        notify("Разовая сводка отправлена.",false);
+      });
+    });
 
     const open = async (rows) => {
       if (!native()?.MarketsOzonTelegram) return;

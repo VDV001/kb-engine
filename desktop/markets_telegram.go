@@ -62,10 +62,12 @@ type ozonTelegramDesk struct {
 	send         func(context.Context, string, int64, string) error
 	sendWithLink func(context.Context, string, int64, string, string, string) error
 	evaluate     func(time.Time, string, string) attentionView
+	problems     func() problemsView
 	now          func() time.Time
 
-	mu          sync.Mutex // настройки, тест и фоновая отправка последовательно
-	checkStatus string
+	mu             sync.Mutex // настройки, тест и фоновая отправка последовательно
+	checkStatus    string
+	problemsStatus string
 }
 
 func (a *App) MarketsOzonTelegram() telegramSettingsView {
@@ -173,6 +175,8 @@ func (d *ozonTelegramDesk) saveSubscription(in telegramSettingsInput, subscripti
 	if destination.ChatID != chatID || tokenChanged {
 		resetTelegramDelivery(cfg)
 		destination = desktopconfig.TelegramConnection{ChatID: chatID, Revision: destination.Revision + 1}
+		next.ProblemsTelegram.ResetDestination(destination.Revision)
+		d.problemsStatus = ""
 	}
 	next.Telegram = &destination
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
@@ -304,6 +308,7 @@ func clearDeliveryPause(cfg *desktopconfig.OzonTelegram) bool {
 func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
 	nextInstant := d.now().Add(ozonTelegramEvery)
 	d.check(ctx)
+	d.checkProblems(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -316,6 +321,7 @@ func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
 			instantDue := !now.Before(nextInstant)
 			if instantDue {
 				nextInstant = now.Add(ozonTelegramEvery)
+				d.checkProblems(ctx)
 			}
 			if cfg := d.config(); instantDue || cfg.DailyTime != "" || cfg.TimeZone != "" {
 				d.check(ctx)
@@ -327,23 +333,57 @@ func (d *ozonTelegramDesk) run(ctx context.Context, ticks <-chan time.Time) {
 func (d *ozonTelegramDesk) check(ctx context.Context) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.checkLocked(ctx, false)
+}
+
+// MarketsOzonTelegramSendNow sends one summary of new signals to the saved chat.
+// It never enables automatic dispatch or changes its schedule.
+func (a *App) MarketsOzonTelegramSendNow(revision uint64) error {
+	d := a.ozonTelegram
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if revision != d.settings.snapshot().cfg.TelegramDestination().Revision {
+		return errors.New("подключение Telegram изменилось — обновите настройки подписки")
+	}
+	if d.checkLocked(a.ctx, true) {
+		return nil
+	}
+	if d.checkStatus != "" {
+		return errors.New(d.checkStatus)
+	}
+	return errors.New("сводка не отправлена — проверьте настройки Telegram")
+}
+
+func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 	cfg := d.config()
-	if ctx.Err() != nil || !cfg.Enabled || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
-		return
+	if ctx.Err() != nil || (!cfg.Enabled && !manual) || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
+		if manual {
+			d.checkStatus = "Проверьте подключение и статус доставки Telegram."
+		}
+		return false
+	}
+
+	if manual && cfg.LinkServerID == "" {
+		d.checkStatus = "Выберите сервер для ссылки на сводку и сохраните настройки."
+		return false
 	}
 
 	now := d.now()
 	prefix := fmt.Sprintf("%x:", sha256.Sum256([]byte(strconv.FormatInt(cfg.ChatID, 10))))
-	dailyKey, status := dailySummarySlot(cfg, prefix, now)
-	if status != "" {
-		d.checkStatus = status
-		return
+	dailyKey := ""
+	if !manual {
+		var status string
+		dailyKey, status = dailySummarySlot(cfg, prefix, now)
+		if status != "" {
+			d.checkStatus = status
+			return false
+		}
 	}
 	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
 	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
 		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
 		d.checkStatus = "Для проверки нужны свежие завершённые отчёты выбранных кабинетов."
-		return
+		return false
 	}
 
 	seen := make(map[string]bool)
@@ -355,15 +395,15 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	batch := markets.PlanAttentionNotification(report.AttentionResult, cfg.ShopID, cfg.AdsID, seen)
 	if len(batch.Keys) == 0 {
 		d.checkStatus = "Новых сигналов в проверенных отчётах нет."
-		return
+		return false
 	}
 	token, err := d.token()
 	if err != nil {
 		d.checkStatus = err.Error()
-		return
+		return false
 	}
 	if ctx.Err() != nil {
-		return
+		return false
 	}
 
 	// ponytail: the journal preserves dedupe across restarts, including interrupted
@@ -375,7 +415,7 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 		origin := ozonSummaryOrigin(d.settings.snapshot().cfg, cfg.LinkServerID)
 		if origin == nil || d.sendWithLink == nil {
 			d.checkStatus = "Сервер для ссылки на сводку недоступен. Проверьте настройки Telegram."
-			return
+			return false
 		}
 		origin.Path = "/m/ozon-summary.html"
 		origin.Fragment = stageOzonTelegramSummary(&cfg, batch, now)
@@ -393,7 +433,7 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 	cfg.Seen, cfg.LastError = pending, ozonTelegramUnconfirmed
 	if err := d.writeDelivery(cfg); err != nil {
 		d.checkStatus = "Не удалось записать журнал уведомлений. Проверьте доступ к настройкам DVK."
-		return
+		return false
 	}
 	d.checkStatus = ""
 	title := "DVK · Ozon — новые сигналы"
@@ -409,6 +449,7 @@ func (d *ozonTelegramDesk) check(ctx context.Context) {
 		sendErr = d.sendWithLink(ctx, token, cfg.ChatID, message, "Открыть в DVK", link)
 	}
 	d.finishDelivery(cfg, previous, sendErr)
+	return sendErr == nil
 }
 
 // finishDelivery commits the outcome while check still holds the delivery lock.

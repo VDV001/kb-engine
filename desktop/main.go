@@ -143,7 +143,7 @@ func run() error {
 	app.ozonPreview.OfferLink(ozonLink)
 	app.ozonTelegram = &ozonTelegramDesk{settings: settings, send: (telegram.Client{}).SendMessage,
 		sendWithLink: (telegram.Client{}).SendMessageWithLink,
-		evaluate:     app.ozonAttentionAt, now: time.Now}
+		evaluate:     app.ozonAttentionAt, now: time.Now, problems: func() problemsView { return app.Problems(true) }}
 	app.update = newUpdateDesk(version, ghrelease.Client{Base: ghrelease.Releases, HTTP: &http.Client{Timeout: 5 * time.Minute}},
 		releasePublicKey(), goruntime.GOOS+"-"+goruntime.GOARCH, applyBuild(app, home))
 	app.update.dir = filepath.Dir(cfgPath) // метка «окно обновилось» рядом с настройками

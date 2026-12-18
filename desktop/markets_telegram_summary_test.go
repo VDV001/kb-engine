@@ -132,3 +132,37 @@ func TestOzonTelegramCheckSavesLocalSourceBeforeSendingHTTPSLink(t *testing.T) {
 		t.Fatalf("summary sent %d times", calls)
 	}
 }
+
+func TestOzonTelegramSendNowDoesNotEnableAutomaticDelivery(t *testing.T) {
+	now := time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC)
+	f := &folderSettings{path: filepath.Join(t.TempDir(), "config.json"), tokens: &fakeTokens{m: map[string]string{ozonTelegramAccount: "123:fixture"}}, cfg: desktopconfig.Config{
+		Sources:      []desktopconfig.Source{{ID: "server", Kind: desktopconfig.KindServer, URL: "https://kb.fixture.test/", Enabled: true}},
+		OzonTelegram: desktopconfig.OzonTelegram{ChatID: 42, ShopID: "seller", LinkServerID: "server", DailyTime: "23:00", TimeZone: "UTC"},
+	}}
+	f.publish()
+	calls := 0
+	d := &ozonTelegramDesk{settings: f, now: func() time.Time { return now }, evaluate: func(time.Time, string, string) attentionView {
+		return attentionView{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "fixture", Window: markets.AttentionWindow{LoadedAt: now}}}}
+	}, sendWithLink: func(_ context.Context, _ string, _ int64, _, _ string, link string) error {
+		calls++
+		u, err := url.Parse(link)
+		if err != nil || u.Host != "kb.fixture.test" || u.Fragment == "" {
+			t.Fatalf("invalid link: %v", err)
+		}
+		return nil
+	}}
+	a := &App{ctx: t.Context(), ozonTelegram: d}
+	d.check(t.Context())
+	if calls != 0 {
+		t.Fatal("disabled subscription sent automatically")
+	}
+	if err := a.MarketsOzonTelegramSendNow(0); err != nil || calls != 1 {
+		t.Fatalf("manual send: %v, %d", err, calls)
+	}
+	if d.config().Enabled {
+		t.Fatal("manual send enabled automatic delivery")
+	}
+	if err := a.MarketsOzonTelegramSendNow(0); err == nil || calls != 1 {
+		t.Fatalf("duplicate send: %v, %d", err, calls)
+	}
+}

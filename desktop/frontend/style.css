@@ -2828,3 +2828,6 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
   #tour .task-guide-header .hp-title { display: none; }
   #tour .task-guide-header button { padding-inline: 6px; }
 }
+
+#telegram-problems-form[hidden], #telegram-problems-form [data-problems-time][hidden] { display: none; }
+#telegram-problems-form { margin: 0 0 12px; }
