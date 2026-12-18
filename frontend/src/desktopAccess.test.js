@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { openDesktopPage } from './desktopTestPage.js'
 
 it('keeps the access list when a mode or environment has no matches', async () => {
@@ -55,4 +55,33 @@ it('ignores a late response from a previous access search', async () => {
   win.acRender()
   expect(win.document.querySelector('#ac-q').value).toBe('new')
   expect(win.document.querySelector('#ac-body').textContent).not.toContain('Stale')
+})
+
+it('distinguishes a failed load from an empty list and retries without exposing errors', async () => {
+  const api = { AccessOpen: async () => {}, MachineList: async () => [] }
+  const win = openDesktopPage(async () => Response.json({ indexed: 1, skipped: 0, hits: [] }), api)
+  win.matchMedia = () => ({ matches: true })
+  win.acRender()
+  await win.acOpen()
+  win.showModule('access')
+  await vi.waitFor(() => expect(win.document.querySelector('#toast').dataset.tone).toBe('bad'))
+  const view = win.document.querySelector('#access-view')
+  const failure = () => view.querySelector('.ac-grid [role="alert"]')
+  expect(failure()?.textContent).toContain('Не удалось загрузить учетные записи')
+  expect(view.textContent).not.toMatch(/AccessList|not a function|Список пока пуст/)
+  expect(win.document.querySelector('#toast').textContent).not.toContain('AccessList')
+  win.go.main.App.AccessList = async () => { throw new Error('private-detail') }
+  await win.acLoad()
+  win.acRender()
+  expect(failure().textContent).toContain('Повторить')
+  expect(view.textContent).not.toContain('private-detail')
+  win.go.main.App.AccessList = async () => []
+  win.go.main.App.MachineList = async () => { throw new Error('private-detail') }
+  failure().querySelector('button').click()
+  await vi.waitFor(() => expect(failure()).toBeNull())
+  expect(view.textContent).toContain('Список пока пуст')
+  expect(win.document.querySelector('#toast').textContent).toContain('Список загружен')
+  view.querySelector('[data-mode="mach"]').click()
+  expect(failure().textContent).toContain('Не удалось загрузить список машин')
+  expect(view.textContent).not.toContain('private-detail')
 })
