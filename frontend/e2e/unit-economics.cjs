@@ -192,6 +192,10 @@ async function verifyOzonErrors(browser, width, scheme) {
     await expect(shopError).toContainText(message);
     await page.evaluate(() => window.finishOzonShopRetry());
     await expect(shopError).toBeHidden();
+    await expect(toast).toContainText('Загружено из Ozon');
+    await expect(toast).toHaveCSS('left', '24px');
+    await expect(toast).toHaveCSS('bottom', '24px');
+    await expect(page.locator('#sh-progress-t')).not.toContainText('Загружено из Ozon');
 
     await page.getByRole('button', { name: 'Настройки', exact: true }).click();
     await page.getByRole('button', { name: 'Подключения', exact: true }).click();

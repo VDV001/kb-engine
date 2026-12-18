@@ -9333,7 +9333,7 @@ async function shRead(src) {
     Object.assign(sh, { sel: 0, only: null, adv: "" }, sh.sort ? {} : { sort: "ordered", dir: -1 });
     shSave();
     if (oz && [...$("#sh-cab").options].some((o) => o.value === sh.v.path)) $("#sh-cab").value = sh.v.path;
-    done = `${oz ? "Загружено из Ozon" : "Отчет прочитан"}: товаров ${fmt(sh.v.products.length)}`;
+    if (!oz) done = `Отчет прочитан: товаров ${fmt(sh.v.products.length)}`;
   } catch (e) {
     const message = errText(e);
     if (oz) {
@@ -9349,6 +9349,14 @@ async function shRead(src) {
     stop(done);
   }
   shRender(true);
+  if (oz && loaded) {
+    shLastLine();
+    if (sh.v.costsErr) {
+      toast("Магазин загружен с предупреждением", " · подробности в разделе «Магазин»", null, "bad");
+    } else {
+      toast("Загружено из Ozon", " · товаров " + fmt(sh.v.products.length));
+    }
+  }
 }
 // Этапы «Загрузить из Ozon» в порядке полосы; события «markets:stage» шлет
 // загрузчик кабинета (markets_ozon.go). Начисления и возвраты читаются
