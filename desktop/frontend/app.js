@@ -4805,9 +4805,7 @@ function renderMicChoices() {
   const [label, hint] = MIC_MODES[cur] || MIC_MODES[""];
   $("#chat-mic-note").textContent = hint;
   $("#dictation-mode").textContent = "Диктовка · " + label;
-  $("#dictation-guide").textContent = "Диктовка · Кнопка микрофона справа в поле вопроса. " + hint;
-  $("#dictation-mode").closest("summary").dataset.tip = "Диктовка · " + label;
-  $("#dictation-mode").closest("summary").dataset.tipB = hint;
+  $("#dictation-hint").textContent = "Микрофон справа в поле вопроса. " + hint;
 }
 // renderAccValues: в заголовке раздела — выбранное, чтобы видеть все, не раскрывая.
 const factsLine = (n, wait) => `${n} ${plural(n, "факт", "факта", "фактов")}` + (wait ? ` · ${wait} ждут` : "");
@@ -5459,7 +5457,15 @@ const dict = { on: false, base: "", send: false };
 // слушает сам: пауза отправляет, после ответа слушает снова.
 const micMode = () => (chatState.settings && chatState.settings.mic) || "";
 const micLoop = { on: false };
+function setVoiceGuide(open) {
+  const button = $("#voice-guide-toggle");
+  $("#voice-guide-body").hidden = !open;
+  button.setAttribute("aria-expanded", String(open));
+  button.textContent = open ? "Свернуть" : "Как говорить?";
+}
+$("#voice-guide-toggle").onclick = () => setVoiceGuide($("#voice-guide-body").hidden);
 $("#dictation-prefs").onclick = async () => {
+  setVoiceGuide(false);
   await openSettings("chat");
   $("#chat-mics").closest("details").open = true;
   $('#chat-mics [aria-pressed="true"]')?.focus();
@@ -5578,6 +5584,22 @@ function speakAnswer(text) {
 }
 if (window.runtime) window.runtime.EventsOn("speech", () => { if (voice.on) listenVoice(); });
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && voice.on) { e.preventDefault(); stopVoice(); } }, true);
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || $("#chat-view").hidden ||
+      $("#voice-guide-body").hidden || settingsOpen() || document.querySelector("dialog[open]") ||
+      !$("#chat-attach-menu").hidden || !$("#chat-mdl-pop").hidden || !$("#chat-ctx-pop").hidden) return;
+  e.preventDefault();
+  if (dict.on || micLoop.on) {
+    e.stopPropagation(); // Не останавливать ту же запись повторно в поле вопроса.
+    micLoop.on = false;
+    stopMic(false);
+    setMic(dict.on);
+    return;
+  }
+  const restore = $("#voice-guide-body").contains(document.activeElement);
+  setVoiceGuide(false);
+  if (restore) $("#voice-guide-toggle").focus();
+}, true);
 
 // --- Приложенное к вопросу (#436) -------------------------------------------------
 // «+»: файл с диска, найденное, ссылка. Ссылки из текста вопроса окно читает

@@ -2854,7 +2854,7 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 .chat-model { container-type: inline-size; }
 .chat-model :is(.acc,.acc-b,.key-field,.model-help,.voice-group) { min-width: 0; overflow-wrap: anywhere; }
 .chat-model .muted,.model-help,.mode-info,.voice-guide { font-size: 12px; line-height: 1.55; color: var(--z-muted); }
-.model-help summary,.voice-guide summary { cursor: pointer; color: var(--z-accent-hi); }
+.model-help summary { cursor: pointer; color: var(--z-accent-hi); }
 .model-help ol { padding-left: 21px; margin: 8px 0; }
 .model-help li + li { margin-top: 6px; }
 .model-help p,.voice-guide p { margin: 6px 0; }
@@ -2874,11 +2874,13 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 .voice-group { flex:1 0 100%; }
 .voice-provider,.voice-group-title { color:var(--z-ink); font-size:12px; font-weight:600; }
 .voice-group-title { margin:5px 0 8px; }
-.voice-guide { margin-top:5px; font-size:11px; }
-.voice-guide summary { display:flex; align-items:center; justify-content:space-between; gap:4px 12px; flex-wrap:wrap; }
-.voice-guide summary::-webkit-details-marker { display:none; }
-.voice-guide #dictation-mode { color:var(--z-muted); }
-.voice-guide-body { margin-top:6px; font-size:12px; max-height:28vh; overflow:auto; }
+.voice-guide { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin-top:3px; font-size:11px; }
+#voice-guide-toggle { display:inline-flex; align-items:center; gap:7px; margin-left:auto; padding:4px 6px; min-height:26px; font:inherit; cursor:pointer; color:var(--z-accent-hi); background:transparent; border:1px solid transparent; border-radius:var(--z-radius); }
+#voice-guide-toggle::after { content:""; width:5px; height:5px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-1px) rotate(45deg); }
+#voice-guide-toggle[aria-expanded=true]::after { transform:translateY(1px) rotate(225deg); }
+#voice-guide-toggle:hover, #voice-guide-toggle[aria-expanded=true] { background:var(--z-accent-wash); border-color:var(--z-rule-2); }
+.voice-guide-body { flex:1 0 100%; min-width:0; box-sizing:border-box; font-size:12px; max-height:28vh; overflow:auto; }
+.voice-guide-body p:first-child { margin-top:0; }
 .voice-guide-body b,.mode-info { color:var(--z-ink); }
 body:not(.no-model-head) .chat-model .acc[open] > summary .n { background:linear-gradient(110deg,var(--z-sp2),var(--z-sp4)); background-clip:text; -webkit-background-clip:text; color:transparent; }
 body:not(.no-model-choice) .chat-model .choices .btn[aria-pressed=true],
