@@ -106,14 +106,14 @@ function showTip(el) {
   tip.style.left = Math.max(8, Math.min(r.left, innerWidth - t.width - 8)) + "px";
   tip.style.top = (r.bottom + 8 + t.height <= innerHeight - 8 ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)) + "px";
   // Скрытый от VoiceOver элемент (ручка перетаскивания) описанием не снабжаем.
-  if (!el.closest('[aria-hidden="true"]')) el.setAttribute("aria-describedby", "tip");
+  if (!el.closest('[aria-hidden="true"]') && !el.hasAttribute("aria-describedby")) el.setAttribute("aria-describedby", "tip");
   tip.classList.remove("enter");
   void tip.offsetWidth; // перезапуск появления при переходе с одной подсказки на другую
   tip.classList.add("enter");
 }
 function hideTip() {
   clearTimeout(tipTimer);
-  tipFor?.removeAttribute("aria-describedby");
+  if (tipFor?.getAttribute("aria-describedby") === "tip") tipFor.removeAttribute("aria-describedby");
   tipFor = null;
   tip.hidden = true;
 }
@@ -129,6 +129,14 @@ document.addEventListener("mouseover", (e) => {
   tipTimer = setTimeout(() => el.isConnected && showTip(el), 400);
 });
 document.documentElement.addEventListener("mouseleave", hideTip);
+document.addEventListener("focusin", e => {
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, [data-sh-crop]:focus-visible')) return;
+  hideTip();
+  const el = e.target;
+  tipFor = el;
+  tipTimer = setTimeout(() => { if (el.isConnected && document.activeElement === el) showTip(el); },400);
+});
+document.addEventListener("focusout", e => { if (e.target === tipFor) hideTip(); });
 // Клик, клавиша, прокрутка и смена размера прячут: после них строка могла
 // перерисоваться или уехать, а место подсказки считается один раз.
 for (const ev of ["mousedown", "keydown", "wheel", "scroll"]) document.addEventListener(ev, hideTip, true);
@@ -1376,6 +1384,10 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
   const opening = ++settingsOpening;
   if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
+  if (panel.dataset.view === "chat" && view !== "chat") {
+    clearModelResult("chat");
+    clearModelResult("img");
+  }
   if (panel.dataset.view === "conn" && view !== "conn") invalidateOzonCheck();
   panel.dataset.view = view;
   $("#settings-title").textContent = VIEWS[view].title;
@@ -2680,6 +2692,8 @@ window.addEventListener("focus", () => {
 });
 
 function closeSettings() {
+  clearModelResult("chat");
+  clearModelResult("img");
   invalidateOzonCheck();
   ++settingsOpening;
   hideTip();
@@ -3674,6 +3688,10 @@ const ACCENTS = [
   ["switch", "Переключатель", "включенный тумблер"],
   ["tip", "Подсказка", "рамка всплывающей подсказки"],
   ["hover", "Наведение на строку", "мягкий перелив слева"],
+  ["model-head", "Чат и модель · разделы", "Номера раскрытых разделов настроек"],
+  ["model-choice", "Чат и модель · выбор", "Рамки выбранных голосов, способов записи и поиска"],
+  ["model-voice", "Чат и модель · озвучка", "Карточка активного голоса и модели"],
+  ["model-crop", "Маркеты · кадрирование", "Рамка предпросмотра 3:4 без полей"],
   ["chat-send", "Кнопка «Спросить»", "главная кнопка чата"],
   ["chat-field", "Поле вопроса в фокусе", "рамка поля чата"],
   ["chat-active", "Открытый чат", "перелив в колонке чатов"],
@@ -4674,6 +4692,7 @@ async function loadChatSettings() {
   try { chatState.settings = await native().ChatSettings(); } catch (e) { chatState.settings = null; showChatNote("Настройки чата не прочитаны: " + errText(e)); return; }
   const s = chatState.settings;
   $("#chat-url").value = s.url || "";
+  chatGateway = imageGatewayHost(s.url);
   $("#chat-name").value = s.model || "";
   $("#chat-mode").value = s.mode || "";
   $("#chat-ctx-win").value = s.contextWindow || "";
@@ -4682,8 +4701,8 @@ async function loadChatSettings() {
   setMic(dict.on);
   $("#chat-key").value = "";
   // Сохраненный ключ на страницу не возвращается; что он есть — говорит отметка (#496).
-  $("#chat-key-saved").hidden = !s.hasKey;
-  $("#chat-key").placeholder = s.hasKey ? "ключ в Связке ключей — пусто, чтобы оставить" : s.local ? "для модели на этом Маке не нужен" : "ключ провайдера";
+  clearModelResult("chat");
+  updateModelActions();
   renderChatNote();
   $("#chat-model-chip").textContent = (s.model || "").replace(/^[^/]+\//, "");
   renderMemSettings();
@@ -4709,26 +4728,41 @@ async function renderVoiceSettings() {
 const voiceTag = (v) => (/premium|преми/i.test(v) ? "премиум" : /enhanced|улучш/i.test(v) ? "улучшенный" : "");
 // renderVoiceChoices: кто читает (Mac или облако) и голос плашками, как в
 // english-hub (#478); выбранное — в скрытом поле формы, сохраняется сразу.
+const voiceBrand = id => id.startsWith("openai:") ? "OpenAI" : "Google";
 const ENGINE_NOTE = {
   mac: "Голоса macOS, без сети и без денег.",
-  cloud: "Gemini через Vercel AI Gateway — около 0,2 цента за реплику, «дороже» — OpenAI, около 0,8 цента. Ключ — ключ шлюза из «Модель».",
+  cloud: "Для озвучки текст ответа передается через Vercel AI Gateway. Используется ключ из раздела «Модель чата». Стоимость зависит от длины текста.",
 };
 const isCloud = (v) => /^(gemini|openai):/.test(v || "");
 function renderVoiceChoices() {
   const cur = $("#chat-voice-name").value, cloud = isCloud(cur);
   $("#chat-engines").querySelectorAll("[data-engine]").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.engine === "cloud") === cloud)));
   let all;
+  const provider = $("#voice-provider");
+  provider.hidden = !cloud;
   if (cloud) {
-    all = (chatState.cloudVoices || []).map((v) => [v.id, v.label, v.pricey ? "дороже" : v.tag]);
+    const voices = chatState.cloudVoices || [];
+    const active = voices.find(v => v.id === cur);
+    provider.textContent = active ? "Сейчас читает " + active.label + " · " + (active.model || voiceBrand(active.id)) : "Выберите голос";
+    all = voices.map(v => [v.id, v.label, v.tag]);
   } else {
     const list = chatState.voices || [];
     all = [["", "голос системы", ""], ...list.map((v) => [v, v.replace(/\s*\(.*\)$/, ""), voiceTag(v)])];
     if (cur && !list.includes(cur)) all.push([cur, cur + " — нет на этом Маке", ""]);
   }
-  $("#chat-voices").innerHTML = all.map(([v, name, tag]) =>
-    `<button type="button" class="btn" data-voice="${esc(v)}" aria-pressed="${v === cur}">${esc(name)}${tag ? `<small>${esc(tag)}</small>` : ""}</button>`).join("");
+  const buttons = rows => rows.map(([v, name, tag]) =>
+    `<button type="button" class="btn" data-voice="${esc(v)}" aria-pressed="${v === cur}" data-tip="${esc(name)}" data-tip-b="${cloud ? "Выбрать голос и оплатить пробную фразу через " + voiceBrand(v) : "Выбрать системный голос и прослушать пример бесплатно"}">${esc(name)}${tag ? `<small>${esc(tag)}</small>` : ""}</button>`).join("");
+  $("#chat-voices").innerHTML = cloud ? ["Google","OpenAI"].map(brand => {
+    const rows = all.filter(([v]) => voiceBrand(v) === brand);
+    if (!rows.length) return "";
+    const model = chatState.cloudVoices.find(v => v.id === rows[0][0]).model || "";
+    return `<div class="voice-group" role="group" aria-label="${brand}"><div class="voice-group-title">${brand} <small>${esc(model.split("/").pop())}</small></div><div class="choices">${buttons(rows)}</div></div>`;
+  }).join("") : buttons(all);
   $("#chat-voice-note").textContent = ENGINE_NOTE[cloud ? "cloud" : "mac"];
-  $("#voice-add-row").hidden = cloud;
+  if (cloud && (!chatState.settings?.hasKey || imageGatewayHost(chatState.settings.url) !== "ai-gateway.vercel.sh")) {
+    $("#chat-voice-note").textContent = "Чтобы голос заработал, подключите Vercel AI Gateway и сохраните его ключ в разделе «Модель чата».";
+  }
+  $("#voice-add-row").hidden = cloud || IS_WIN;
   const acc = $("#chat-accent").value;
   $("#chat-accents").querySelectorAll("[data-accent-v]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.accentV === acc)));
   $("#chat-accent-note").textContent = acc
@@ -4744,6 +4778,10 @@ function renderListenChoices() {
   const all = [...(IS_WIN ? [] : [["", "Mac (бесплатно)", true]]), ...Object.entries(CLOUD_LISTEN).map(([v, [n]]) => [v, n, true]), ...conns.map((c) => [c.id, c.name, c.enabled])];
   if (cur && !all.some(([v]) => v === cur)) all.push([cur, "удаленный сервер", false]);
   $("#chat-listens").innerHTML = all.map(([v, n, on]) => `<button type="button" class="btn" data-listen="${esc(v)}" aria-pressed="${v === cur}" ${on ? "" : "disabled"}>${esc(n)}${on ? "" : "<small>выключено</small>"}</button>`).join("");
+  $("#chat-listens").querySelectorAll("[data-listen]").forEach(b => {
+    b.dataset.tip = "Распознавание речи";
+    b.dataset.tipB = CLOUD_LISTEN[b.dataset.listen]?.[1] || (b.dataset.listen ? "Аудио будет отправлено на выбранный сервер." : "Системное распознавание речи на этом компьютере.");
+  });
   const AUTH = { denied: "macOS запретил распознавание речи: Системные настройки → Конфиденциальность → Распознавание речи → DVK", restricted: "распознавание речи закрыто политикой Мака", notDetermined: "macOS спросит разрешение на микрофон и распознавание при первой диктовке" };
   const conn = conns.find((c) => c.id === cur);
   $("#chat-listen-note").textContent = CLOUD_LISTEN[cur] ? CLOUD_LISTEN[cur][1]
@@ -4753,22 +4791,31 @@ function renderListenChoices() {
     : `Apple Speech на этом Маке${st.onDevice ? ", без сети: речь не уходит в Apple" : ", через сервер Apple"}.` + (AUTH[st.auth] ? " " + AUTH[st.auth] + "." : "");
 }
 const MIC_MODES = {
-  hold: ["Удерживать", "Держите кнопку микрофона (или пробел на ней) и говорите, отпустили — фраза ушла."],
-  "": ["Нажал - нажал", "Нажали — слушает, нажали еще раз — фраза ушла. Удобно для длинных мыслей."],
-  auto: ["Слушает сам", "Нажали один раз — микрофон слушает весь разговор, пауза отправляет фразу. Еще раз или Esc — стоп."],
+  hold: ["Удерживать", "Удерживайте микрофон, пока говорите. Отпустите, чтобы отправить вопрос. На клавиатуре удерживайте пробел или Enter на кнопке."],
+  "": ["Два нажатия", "Нажмите микрофон, произнесите вопрос и нажмите еще раз, чтобы отправить его. Esc остановит запись без отправки."],
+  auto: ["Слушает сам", "Нажмите микрофон один раз. После паузы в 1,2 секунды вопрос уйдет в чат. После ответа DVK снова начнет слушать. Остановите микрофон повторным нажатием или Esc."],
 };
 // renderMicChoices: режим микрофона плашками; хранится в скрытом поле формы.
 function renderMicChoices() {
   const cur = $("#chat-mic-mode").value;
-  $("#chat-mics").querySelectorAll("[data-mic]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mic === cur)));
-  $("#chat-mic-note").textContent = (MIC_MODES[cur] || MIC_MODES[""])[1];
+  $("#chat-mics").querySelectorAll("[data-mic]").forEach(b => {
+    b.setAttribute("aria-pressed", String(b.dataset.mic === cur));
+    [b.dataset.tip, b.dataset.tipB] = MIC_MODES[b.dataset.mic];
+  });
+  const [label, hint] = MIC_MODES[cur] || MIC_MODES[""];
+  $("#chat-mic-note").textContent = hint;
+  $("#dictation-mode").textContent = "Диктовка · " + label;
+  $("#dictation-guide").textContent = "Диктовка · Кнопка микрофона справа в поле вопроса. " + hint;
+  $("#dictation-mode").closest("summary").dataset.tip = "Диктовка · " + label;
+  $("#dictation-mode").closest("summary").dataset.tipB = hint;
 }
 // renderAccValues: в заголовке раздела — выбранное, чтобы видеть все, не раскрывая.
 const factsLine = (n, wait) => `${n} ${plural(n, "факт", "факта", "фактов")}` + (wait ? ` · ${wait} ждут` : "");
 function renderAccValues() {
   $("#acc-v-model").textContent = ($("#chat-name").value || $("#chat-name").placeholder).replace(/^[^/]+\//, "");
+  if (chatState.settings && !chatState.settings.local && !chatState.settings.hasKey) $("#acc-v-model").textContent = "Нужен ключ";
   const v = $("#chat-voice-name").value;
-  $("#acc-v-voice").textContent = isCloud(v) ? v.split(":")[1].replace(/^./, (c) => c.toUpperCase()) + " · облако" : (v ? v.replace(/\s*\(.*\)$/, "") : "голос системы") + " · Mac";
+  $("#acc-v-voice").textContent = isCloud(v) ? v.split(":")[1].replace(/^./, (c) => c.toUpperCase()) + " · " + voiceBrand(v) : (v ? v.replace(/\s*\(.*\)$/, "") : "голос системы") + " · Mac";
   $("#acc-v-mic").textContent = (MIC_MODES[$("#chat-mic-mode").value] || MIC_MODES[""])[0];
   const lb = $("#chat-listens").querySelector('[aria-pressed="true"]');
   $("#acc-v-listen").textContent = lb ? lb.firstChild.textContent : "Mac (бесплатно)";
@@ -5412,11 +5459,15 @@ const dict = { on: false, base: "", send: false };
 // слушает сам: пауза отправляет, после ответа слушает снова.
 const micMode = () => (chatState.settings && chatState.settings.mic) || "";
 const micLoop = { on: false };
-const MIC_TIP = { "": "нажмите и говорите, еще раз — фраза уйдет · Esc — стоп", hold: "держите и говорите, отпустили — фраза ушла", auto: "слушает сам: пауза отправляет фразу · еще раз или Esc — стоп" };
+$("#dictation-prefs").onclick = async () => {
+  await openSettings("chat");
+  $("#chat-mics").closest("details").open = true;
+  $('#chat-mics [aria-pressed="true"]')?.focus();
+};
 function setMic(on) {
   dict.on = on;
   $("#chat-mic").setAttribute("aria-pressed", String(on || micLoop.on));
-  $("#chat-mic").dataset.tipB = on ? "слушаю · " + MIC_TIP[micMode()] : MIC_TIP[micMode()];
+  $("#chat-mic").dataset.tipB = on ? "слушаю · " + (MIC_MODES[micMode()] || MIC_MODES[""])[1] : (MIC_MODES[micMode()] || MIC_MODES[""])[1];
 }
 // startMic listens; send — договоренное уходит вопросом само.
 async function startMic(pause, send) {
@@ -5874,8 +5925,9 @@ async function saveChatPart(patch, head, rest) {
     toast(head, rest, () => saveChatPart(before, "Вернул", " · как было"));
     // Где лежит портрет поменялось (и при «Вернуть» тоже) — портрет с нового места.
     if ("memoryDir" in patch || "memoryServer" in patch) await loadPortrait();
-  } catch (err) {
-    $("#chat-model-note").textContent = errText(err);
+  } catch {
+    $("#chat-model-note").textContent = "Не удалось применить выбор. Повторите попытку.";
+    toast("Не сохранено", " · " + head, null, "bad");
   }
   $("#chat-voice-name").value = chatState.settings.voice || "";
   $("#chat-accent").value = chatState.settings.accent || "";
@@ -5923,8 +5975,7 @@ $("#chat-listens").addEventListener("click", (e) => {
 });
 $("#chat-model").addEventListener("submit", async (e) => {
   e.preventDefault();
-  const save = $("#chat-settings-save");
-  if (save.disabled) return;
+  if (modelWriting) return;
   const note = $("#chat-model-note");
   // Прочие настройки (акцент, портрет) — как сохранены: SetChatSettings
   // заменяет настройки чата целиком.
@@ -5934,15 +5985,37 @@ $("#chat-model").addEventListener("submit", async (e) => {
     voice: $("#chat-voice-name").value, listen: $("#chat-listen").value, mic: $("#chat-mic-mode").value,
     contextWindow: parseInt($("#chat-ctx-win").value, 10) || 0,
   };
-  const chatKey = $("#chat-key").value;
+  const chatKey = $("#chat-key").value.trim();
   const imageURL = $("#img-url").value.trim(), imageModel = $("#img-name").value.trim(), imageKey = $("#img-key").value.trim();
   const chatChanged = chatKey || Object.entries(chat).some(([field, value]) =>
     value !== (saved[field] ?? (field === "contextWindow" ? 0 : "")));
   const imageChanged = !$("#img-model").hidden && (imageKey ||
     imageURL !== (savedImageSettings.url || "") || imageModel !== (savedImageSettings.model || ""));
   if (!chatChanged && !imageChanged) return;
-  save.disabled = true;
-  $("#img-off").disabled = true;
+  if (imageChanged && (!imageURL || !imageModel)) {
+    showModelResult("img",false,"Укажите адрес и имя модели. Для отключения верните прежние значения и нажмите «Отключить».");
+    return;
+  }
+  if (chatChanged && (!chat.url || !chat.model)) {
+    showModelResult("chat",false,"Укажите адрес API и имя модели чата.");
+    return;
+  }
+  if (chatChanged && hasKey && chat.url !== saved.url && !chatKey.trim()) {
+    showModelResult("chat",false,"Для другого адреса введите его API-ключ или сначала отключите прежний ключ чата.");
+    return;
+  }
+  if (imageChanged && imageURL && imageModel && !imageKey && !hasImageKeyFor(imageURL)) {
+    $("#img-note").dataset.missingKey = "true";
+    $("#img-note").textContent = missingImageKey(imageURL);
+    toast("Нужен ключ", " · " + $("#img-note").textContent, null, "bad");
+    $("#img-model").open = true;
+    $("#img-key").focus();
+    return;
+  }
+  if (chatChanged) clearModelResult("chat");
+  if (imageChanged) clearModelResult("img");
+  modelWriting = true;
+  updateModelActions();
   note.textContent = "";
   let chatSaved = false;
   let scope = "Модель чата";
@@ -5957,13 +6030,6 @@ $("#chat-model").addEventListener("submit", async (e) => {
     }
     if (imageChanged) {
       scope = "Модель изображений";
-      if (imageURL && imageModel && !imageKey && !hasImageKeyFor(imageURL)) {
-        $("#img-note").dataset.missingKey = "true";
-        $("#img-note").textContent = missingImageKey(imageURL);
-        note.textContent = chatSaved ? "Модель чата сохранена. Добавьте ключ для модели изображений." : "Добавьте ключ для модели изображений.";
-        $("#img-key").focus();
-        return;
-      }
       await native().SetImageSettings(imageURL, imageModel, imageKey);
       $("#img-note").textContent = "";
       await loadImageSettings();
@@ -5974,27 +6040,32 @@ $("#chat-model").addEventListener("submit", async (e) => {
     // ponytail: настройки сохраняются двумя вызовами. При сбое второго показываем
     // частичный результат и оставляем поля на месте. Для общей транзакции нужен один RPC.
     note.textContent = (chatSaved && scope === "Модель изображений" ? "Модель чата сохранена. " : "") +
-      `${scope} — ${errText(err)}`;
+      scope + " не сохранена. Проверьте адрес, имя модели и доступ к хранилищу ключей.";
+    showModelResult(scope === "Модель чата" ? "chat" : "img",false,note.textContent);
   } finally {
-    save.disabled = false;
-    $("#img-off").disabled = false;
+    modelWriting = false;
+    updateModelActions();
   }
 });
 
 // Модель изображений (#678): своя секция в «Чат и модель», свой ключ в Связке.
 const shImg = { on: false, model: "", asked: false }; // подключена ли своя модель изображений; asked — форма уже читалась для карточки
 let savedImageSettings = { url: "", hasKey: false };
-let imageGateway = "";
+let imageGateway = "", chatGateway = "";
 let imageSettingsRequest = 0;
 const imageExportPreferenceKey = "dvk-own-image-export-format";
 const imageExportPreference = $("#img-export-format");
 try {
-  if (localStorage.getItem(imageExportPreferenceKey) === "ozon") imageExportPreference.value = "ozon";
+  const preferred = localStorage.getItem(imageExportPreferenceKey);
+  if (["ozon", "crop"].includes(preferred)) imageExportPreference.value = preferred;
 } catch { /* без хранилища выбор действует до закрытия окна */ }
 imageExportPreference.addEventListener("change", () => {
   try { localStorage.setItem(imageExportPreferenceKey, imageExportPreference.value); } catch { /* выбор на этот сеанс */ }
   const fileFormat = $("#sh-card [data-sh-own-export]");
-  if (fileFormat && !fileFormat.hasAttribute("data-export-override")) fileFormat.value = imageExportPreference.value;
+  if (fileFormat && !fileFormat.hasAttribute("data-export-override")) {
+    fileFormat.value = imageExportPreference.value;
+    shOwnPreview(fileFormat.closest("figure"));
+  }
 });
 function imageGatewayHost(address) {
   try { return new URL(address).host; } catch { return ""; }
@@ -6023,6 +6094,7 @@ function syncImagePreset() {
   const option = Array.from(preset.options).find(({ dataset }) => dataset.url === url && dataset.model === model);
   preset.value = option?.value || "";
   $("#img-key-saved").hidden = !hasImageKeyFor(url);
+  $("#img-key").placeholder = hasImageKeyFor(url) ? "Пусто - оставить прежний ключ" : "Введите ключ шлюза";
   const note = $("#img-note");
   if (note.dataset.missingKey === "true") note.textContent = url && model && !hasImageKeyFor(url)
     ? missingImageKey(url) : "";
@@ -6047,7 +6119,7 @@ async function loadImageSettings({ form = true } = {}) {
   try {
     v = await native().ImageSettings();
   } catch (err) {
-    if (form && request === imageSettingsRequest) $("#img-note").textContent = "Настройки модели не прочитаны: " + errText(err);
+    if (form && request === imageSettingsRequest) showModelResult("img",false,"Не удалось загрузить настройки изображений. Откройте раздел повторно.");
     return;
   }
   if (request !== imageSettingsRequest) return;
@@ -6061,23 +6133,155 @@ async function loadImageSettings({ form = true } = {}) {
   maskKey("img-key");
   savedImageSettings = v;
   syncImagePreset();
-  $("#img-actions").hidden = !(v.url && v.model);
+  clearModelResult("img");
+  updateModelActions();
   $("#acc-v-image").textContent = shImg.on ? shImg.model.replace(/^[^/]+\//, "") : "Не подключена";
 }
 
 function refreshOwnImageCard() {
   if (sh.v && !$("#mk-shop").hidden && !$("#markets-view").hidden) shCard();
 }
-$("#img-off").addEventListener("click", async () => {
+let modelWriting = false;
+const checkSerial = { chat: 0, img: 0 };
+const modelField = (k, part) => $("#" + k + "-" + part);
+function modelChanges() {
+  const s = chatState.settings || {};
+  const chat = $("#chat-key").value.trim() || ["url","name","mode","ctx-win"].some(part => {
+    const value = modelField("chat",part).value.trim();
+    if (part === "ctx-win") return Number(value) !== (s.contextWindow || 0);
+    return value !== (s[part === "name" ? "model" : part] || "");
+  });
+  const img = !$("#img-model").hidden && ($("#img-key").value.trim() ||
+    $("#img-url").value.trim() !== (savedImageSettings.url || "") || $("#img-name").value.trim() !== (savedImageSettings.model || ""));
+  return { chat: !!chat, img: !!img };
+}
+function updateModelActions() {
+  const dirty = modelChanges();
+  for (const field of document.querySelectorAll("#chat-model .acc-b input:not([type=hidden]), #chat-model .acc-b select")) {
+    if (/^(chat-(url|name|mode|ctx-win|key)|img-(preset|url|name|key))$/.test(field.id)) field.disabled = modelWriting;
+  }
+  const pending = [dirty.chat && "чат", dirty.img && "изображения"].filter(Boolean);
+  $("#chat-settings-save").disabled = modelWriting || !pending.length;
+  $("#model-changes").textContent = modelWriting ? "Сохраняю…" : pending.length ? "Есть изменения · " + pending.join(" и ") : "Нет изменений в моделях";
+  $("#search-mode-note").textContent = ({
+    context: "DVK найдет фрагменты и приложит их к вопросу. Подходит для моделей без инструментов.",
+    tools: "Модель сама запросит нужные файлы. Используйте этот режим, если она поддерживает вызов инструментов.",
+  })[$("#chat-mode").value] || "DVK выберет способ поиска по имени модели. Если не уверены, оставьте этот вариант.";
+  const s = chatState.settings || {};
+  $("#chat-key-saved").hidden = !s.hasKey || $("#chat-url").value.trim() !== s.url;
+  $("#chat-key").placeholder = !$("#chat-key-saved").hidden ? "Пусто - оставить прежний ключ" : s.local ? "Для локальной модели ключ не обязателен" : "Введите ключ провайдера";
+  $("#chat-off").hidden = !s.hasKey;
+  $("#img-off").hidden = !savedImageSettings.url || !savedImageSettings.model;
+  for (const k of ["chat","img"]) {
+    modelField(k,"off").disabled = modelWriting || dirty[k];
+    modelField(k,"check").disabled = modelWriting || modelField(k,"check").getAttribute("aria-busy") === "true";
+  }
+}
+function clearModelResult(k) {
+  ++checkSerial[k];
+  modelField(k,"result").hidden = true;
+  const b = modelField(k,"check");
+  b.textContent = "Проверить подключение";
+  b.removeAttribute("aria-busy");
+  b.disabled = modelWriting;
+}
+function showModelResult(k, ok, text) {
+  const box = modelField(k,"result");
+  box.querySelector("span").textContent = text;
+  box.dataset.state = ok ? "ok" : "error";
+  box.hidden = false;
+  toast(k === "chat" ? "Модель чата" : "Модель изображений", " · " + text, null, ok ? "info" : "bad");
+}
+async function checkModelDraft(k) {
+  const b = modelField(k,"check");
+  if (b.disabled) return;
+  const ticket = ++checkSerial[k];
+  b.disabled = true;
+  b.setAttribute("aria-busy","true");
+  b.textContent = "Проверяю…";
+  modelField(k,"result").hidden = true;
   try {
-    await native().SetImageSettings("", "", "");
-    $("#img-note").textContent = "";
-    toast("Отключено", " · модель изображений; ключ стерт из Связки");
-    await loadImageSettings();
-    refreshOwnImageCard();
-  } catch (err) { $("#img-note").textContent = errText(err); }
-});
-
+    const result = await native().CheckModelConnection(k, ...["url","name","key"].map(part => modelField(k,part).value.trim()));
+    if (ticket === checkSerial[k]) showModelResult(k,result.ok,result.note);
+  } catch {
+    if (ticket === checkSerial[k]) showModelResult(k,false,"Проверка недоступна. Откройте DVK Desktop и повторите попытку.");
+  } finally {
+    if (ticket === checkSerial[k]) {
+      b.removeAttribute("aria-busy");
+      b.textContent = "Проверить подключение";
+      b.disabled = modelWriting;
+    }
+  }
+}
+function confirmModelOff(k) {
+  if (modelWriting || modelChanges()[k] || $("#model-confirm")) return;
+  const chat = k === "chat";
+  const saved = chat ? chatState.settings : savedImageSettings;
+  const dialog = document.createElement("dialog");
+  dialog.className = "more-card chat-note-dialog";
+  dialog.id = "model-confirm";
+  dialog.dataset.escOwn = "";
+  dialog.setAttribute("aria-labelledby","model-confirm-title");
+  dialog.innerHTML = '<h2 id="model-confirm-title"></h2><b></b><p></p><div class="chat-note-actions"><button class="btn" type="button" autofocus>Отмена</button><button type="button" class="btn danger">Отключить</button></div>';
+  dialog.querySelector("h2").textContent = chat ? "Отключить ключ чата?" : "Отключить модель изображений?";
+  dialog.querySelector("b").textContent = saved.model;
+  dialog.querySelector("p").textContent = (chat
+    ? "История и настройки чата сохранятся. Облачный чат и голосовые функции, использующие этот ключ, перестанут работать до повторного подключения. "
+    : "Ранее сохраненные изображения останутся на компьютере. Настройки чата не изменятся. ") +
+    "DVK удалит ключ из хранилища этого компьютера. У провайдера он останется действующим.";
+  dialog.onclose = () => dialog.remove();
+  dialog.querySelector("button").onclick = () => dialog.close();
+  dialog.querySelector(".danger").onclick = async () => {
+    if (modelWriting) return;
+    dialog.close();
+    clearModelResult(k);
+    modelWriting = true;
+    updateModelActions();
+    try {
+      if (chat) {
+        await native().DisconnectChatKey(saved.url,saved.model);
+        await loadChatSettings();
+      } else {
+        await native().SetImageSettings("", "", "");
+        await loadImageSettings();
+        refreshOwnImageCard();
+      }
+      toast("Отключено", chat ? " · ключ чата" : " · модель изображений");
+    } catch {
+      showModelResult(k,false,"Не удалось отключить модель. Проверьте доступ к хранилищу ключей.");
+    } finally {
+      modelWriting = false;
+      updateModelActions();
+    }
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+for (const k of ["chat","img"]) {
+  modelField(k,"check").onclick = () => checkModelDraft(k);
+  modelField(k,"off").onclick = () => confirmModelOff(k);
+  modelField(k,"result").querySelector("button").onclick = () => {
+    modelField(k,"result").hidden = true;
+    modelField(k,"check").focus();
+  };
+}
+function modelInput(e) {
+  const match = /^(chat|img)-(url|name|key|mode|ctx-win|preset)$/.exec(e.target.id);
+  if (!match) return;
+  if (e.target.id === "chat-url") {
+    const host = imageGatewayHost(e.target.value.trim());
+    if (host !== chatGateway) {
+      $("#chat-key").value = "";
+      maskKey("chat-key");
+      chatGateway = host;
+    }
+  }
+  clearModelResult(match[1]);
+  $("#chat-model-note").textContent = "";
+  updateModelActions();
+}
+$("#chat-model").addEventListener("input",modelInput);
+$("#chat-model").addEventListener("change",modelInput);
 // --- Портрет «Что DVK помнит обо мне» (#479, прототип 06.11, везде A) -------------
 // Окно хранит портрет в папке человека; новое из чатов ждет одобрения; каждое
 // изменение — подсказкой, где можно — с «Вернуть».
@@ -10113,35 +10317,59 @@ function shOwnCard(t, sku) {
     `<textarea class="sh-info-prompt" data-sh-own-prompt aria-label="Задание для своей модели" rows="4" placeholder="Что нарисовать: фон, 3–4 преимущества товара крупным текстом">${esc(t.ownPrompt ?? t.prompt ?? "")}</textarea>` +
     `<button class="btn mk-main" type="button" data-sh-own="gen" data-sku="${sku}"${t.ownBusy || empty ? " disabled" : ""}${mkTip("Нарисовать своей моделью", "платно: спишется по Вашему ключу, цену кадра назначает шлюз и окно ее заранее не знает; итог виден в «Статистике»; главное фото карточки уйдет модели как образец")}>${t.ownBusy ? "Рисую…" : "Нарисовать своей моделью"}</button>` +
     (t.ownErr ? `<div class="note">${esc(t.ownErr)}</div>` : "") +
-    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><label class="sh-image-format">Формат файла<select class="mk-sel" data-sh-own-export${t.ownExportFormat ? " data-export-override" : ""}><option value="original"${exportFormat !== "ozon" ? " selected" : ""}>Оригинал</option><option value="ozon"${exportFormat === "ozon" ? " selected" : ""}>3:4 с белыми полями</option></select></label><button class="btn" type="button" data-sh-own="save" data-sku="${sku}"${t.ownSaving ? " disabled" : ""}>Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
+    (t.own ? `<div class="sh-title-h">Готово · ${esc(t.own.model)}${t.own.cost ? ` · $${esc(t.own.cost)}` : ""}</div><div class="sh-ph-row sh-info-out"><figure><img src="${esc(t.own.data)}" alt="инфографика своей моделью" data-sh-own-image><figcaption class="note" role="status"></figcaption><label class="sh-image-format">Формат файла<select class="mk-sel" data-sh-own-export${t.ownExportFormat ? " data-export-override" : ""}><option value="original"${exportFormat === "original" ? " selected" : ""}>Оригинал</option><option value="ozon"${exportFormat === "ozon" ? " selected" : ""}>3:4 с белыми полями</option><option value="crop"${exportFormat === "crop" ? " selected" : ""}>3:4 без полей</option></select></label>
+    <label class="sh-image-format" data-sh-position hidden><span></span><input type="range" min="0" max="100" value="${t.ownPosition ?? 50}" data-sh-crop data-tip="Сдвинуть кадр" data-tip-b="Подвиньте изображение, чтобы товар и текст не попали под обрезку."></label>
+    <button class="btn" type="button" data-sh-own="save" data-sku="${sku}"${t.ownSaving ? " disabled" : ""}>Сохранить…</button></figure></div><div class="note">Перед загрузкой в Ozon проверьте текст на картинке: нейросеть могла исказить буквы.</div>` : "");
+}
+function shCropRect(w, h, position) {
+  const unit = Math.min(w / 3, h / 4);
+  const offset = Math.max(0, Math.min(100, position)) / 100;
+  return [(w - 3 * unit) * offset, (h - 4 * unit) * offset, 3 * unit, 4 * unit];
 }
 function shOwnImageStatus(event) {
   const img = event.target;
-  if (!(img instanceof HTMLImageElement) || !img.hasAttribute("data-sh-own-image")) return;
-  const note = img.nextElementSibling;
-  const { naturalWidth: w, naturalHeight: h } = img;
-  if (!w || !h) {
-    note.textContent = "Размер файла не определен.";
-    return;
-  }
-  const size = `${w} × ${h} px`;
-  note.textContent = w * 4 === h * 3
-    ? size + " · Пропорция 3:4."
-    : size + " · Перед загрузкой в Ozon приведите изображение к пропорции 3:4.";
+  if (img instanceof HTMLImageElement && img.hasAttribute("data-sh-own-image")) shOwnPreview(img.closest("figure"));
 }
-async function shOwnOzonFile(img, source) {
+function shOwnPreview(figure) {
+  const img = figure.querySelector("[data-sh-own-image]"), note = img.nextElementSibling;
+  const format = figure.querySelector("[data-sh-own-export]").value;
+  const slider = figure.querySelector("[data-sh-crop]"), control = slider.closest("label");
+  const { naturalWidth: w, naturalHeight: h } = img;
+  const exact = w * 4 === h * 3;
+  const crop = format === "crop" && !exact;
+  control.hidden = !crop;
+  img.classList.toggle("sh-crop-preview", crop);
+  img.classList.toggle("sh-pad-preview", format === "ozon" && !exact);
+  img.style.objectPosition = crop ? slider.value + "% " + slider.value + "%" : "";
+  control.querySelector("span").textContent = w * 4 > h * 3 ? "Сдвиг кадра по горизонтали" : "Сдвиг кадра по вертикали";
+  if (!w || !h) { note.textContent = "Размер файла не определен."; return; }
+  const size = w + " × " + h + " px";
+  if (exact) { note.textContent = size + " · Пропорция 3:4."; return; }
+  if (format === "original") { note.textContent = size + " · Для Ozon выберите формат 3:4."; return; }
+  const u = shOzonUnit(w, h, crop);
+  note.textContent = size + " → " + 3 * u + " × " + 4 * u + " px. " +
+    (crop ? "Края обрезаются. Проверьте товар и надписи." : "Весь кадр с белыми полями.");
+}
+function shOzonUnit(w, h, crop) {
+  return Math.max(1, Math.min(800, crop ? Math.floor(Math.min(w / 3, h / 4)) : Math.ceil(Math.max(w / 3, h / 4))));
+}
+async function shOwnOzonFile(img, source, crop = false, position = 50) {
   await img.decode();
   const { naturalWidth: width, naturalHeight: height } = img;
   if (!width || !height) throw new Error("Не удалось определить размер изображения.");
   if (width * 4 === height * 3) return source;
   // ponytail: ограничиваем копию 2400×3200, чтобы PNG поместился в текущий диалог
   // сохранения. Для больших кадров нужен потоковый экспорт через desktop.
-  const unit = Math.min(800, Math.ceil(Math.max(width / 3, height / 4)));
+  const unit = shOzonUnit(width, height, crop);
   const canvas = document.createElement("canvas");
   canvas.width = 3 * unit;
   canvas.height = 4 * unit;
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("Не удалось подготовить кадр 3:4.");
+  if (crop) {
+    ctx.drawImage(img, ...shCropRect(width, height, position), 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  }
   const scale = Math.min(1, canvas.width / width, canvas.height / height);
   const drawWidth = Math.max(1, Math.round(width * scale));
   const drawHeight = Math.max(1, Math.round(height * scale));
@@ -10160,6 +10388,14 @@ $("#sh-card").addEventListener("change", ({ target }) => {
   if (!t?.own) return;
   t.ownExportFormat = target.value;
   target.setAttribute("data-export-override", "");
+  shOwnPreview(target.closest("figure"));
+});
+$("#sh-card").addEventListener("input", ({ target }) => {
+  if (!target.matches("[data-sh-crop]")) return;
+  const product = sh.v?.products?.[sh.sel];
+  const info = product && shInfo.get(shInfoKey(product));
+  if (info) info.ownPosition = target.valueAsNumber;
+  shOwnPreview(target.closest("figure"));
 });
 document.addEventListener("input", (e) => {
   if (!e.target.matches("[data-sh-own-prompt]")) return;
@@ -10192,13 +10428,14 @@ document.addEventListener("click", async (e) => {
   if (b.dataset.shOwn === "save") {
     if (t.ownSaving || !t.own) return;
     const preview = b.closest("figure");
-    const useOzonFormat = preview.querySelector("[data-sh-own-export]").value === "ozon";
+    const format = preview.querySelector("[data-sh-own-export]").value;
+    const position = preview.querySelector("[data-sh-crop]").valueAsNumber;
     const result = t.own;
     const restoreFocus = document.activeElement === b;
     t.ownSaving = true;
     b.disabled = true;
     try {
-      const data = useOzonFormat ? await shOwnOzonFile(preview.querySelector("[data-sh-own-image]"), result.data) : result.data;
+      const data = format === "original" ? result.data : await shOwnOzonFile(preview.querySelector("[data-sh-own-image]"), result.data, format === "crop", position);
       const path = await native().MarketsImageSave(data, sku);
       if (path) toast("Сохранено", " · " + path);
     } catch (err) {
@@ -10223,6 +10460,7 @@ document.addEventListener("click", async (e) => {
   try {
     t.own = await native().MarketsImageGenerate(sh.v.path, sku, t.ownPrompt ?? t.prompt ?? "");
     delete t.ownExportFormat;
+    delete t.ownPosition;
   } catch (err) { t.ownErr = "Не нарисовано: " + errText(err); }
   t.ownBusy = false;
   if (sh.v && sh.v.products[sh.sel] && sh.v.products[sh.sel].sku === sku) shCard();
