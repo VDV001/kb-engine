@@ -1886,6 +1886,7 @@ async function renderConnections(fresh) {
     const server = r.kind === "kbserver";
     const ck = server ? null : connChecks[r.id];
     const on = !server && r.ok && (!r.own || r.enabled);
+    const checkFailed = ck?.ok === false || Boolean(ck?.busy && ck.note);
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
       : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
     const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : r.kind === "yandex-market" ? "сводка заказов и остатки по SKU" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
@@ -1900,16 +1901,20 @@ async function renderConnections(fresh) {
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
     const status = server
       ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
+      : checkFailed
+      ? '<span class="mk-cn-st bad">ошибка проверки</span>'
       : `<span class="mk-cn-st ${r.ok ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(r.ok ? "подключен" : r.status)}</span>`;
     const access = server ? `<p class="d">Авторизация · ${esc(r.status)}</p>` : "";
     const ckLine = (ck?.busy ? '<p class="mk-cn-last" role="status">Проверяю…</p>' : "") +
-      (ck?.note ? `<p class="mk-cn-last conn-check ${ck.ok ? "ok" : "bad"}" role="status">${ck.ok ? "✓ " : "✕ "}${esc(ck.note)}</p>${ck.ok ? "" : `<button class="lnk" type="button" data-conn-dismiss-check="${esc(r.id)}">Скрыть ошибку</button>`}` : "");
+      (ck?.note ? (ck.ok
+        ? `<p class="mk-cn-last conn-check ok" role="status">✓ ${esc(ck.note)}</p>`
+        : `<div class="dvk-inline-error"><div class="dvk-inline-error-copy" role="status"><span class="dvk-inline-error-icon" aria-hidden="true">!</span><div><strong>Не удалось проверить подключение</strong><p>${esc(ck.note)}</p></div></div><button class="btn dvk-inline-error-dismiss" type="button" data-conn-dismiss-check="${esc(r.id)}">Скрыть ошибку</button></div>`) : "");
     const l = last[r.id];
     const ex = r.kind !== "ozon" || !l ? "" : `<p class="mk-cn-last">${l.loadedAt ? `Последний обмен: ${esc(l.loadedAt)} · ${fmt(l.products)} ${plural(l.products, "товар", "товара", "товаров")}${l.windowFrom ? " с " + esc(l.windowFrom.split("-").reverse().join(".")) : ""}` : "Еще не загружался: «Маркеты» → «Магазин» → «Загрузить из Ozon»"}</p>`;
     const confirm = connConfirm === r.id ? `<p class="conn-confirm">Удалить «${esc(r.name)}»? ${CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google}
       <button class="btn" data-conn-del-yes="${esc(r.id)}">Удалить</button><button class="btn" data-conn-del-no>Отмена</button></p>` : "";
-    return `<div class="mk-cn-card${on ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}">
-    <h4><i class="dot ${on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} ${status}</h4>${access}
+    return `<div class="mk-cn-card${on && !checkFailed ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}">
+    <h4><i class="dot ${checkFailed ? "bad" : on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} ${status}</h4>${access}
     <p class="d${CONN_ABOUT[r.kind] ? "" : " clip"}">${esc(CONN_ABOUT[r.kind] || r.detail)}</p>${chips(CONN_GIVES[r.kind] || [])}
     <p class="d conn-uses clip">${CONN_ABOUT[r.kind] && /Client-Id \S+/.test(r.detail) ? esc(r.detail.match(/Client-Id \S+/)[0]) + " · " : ""}использует: ${esc((r.usedBy || []).join(", ") || "—")}</p>${ex}${ckLine}
     <div class="mk-cn-acts">${acts}</div>${phonesPanel(r.id)}${!r.own ? "" : `<div class="conn-quiet"><button class="lnk" data-conn-toggle="${esc(r.id)}" data-on="${!r.enabled}"${mkTip(r.enabled ? "Выключить" : "Включить", r.enabled ? "окно перестанет ходить сюда; ключ останется в Связке ключей" : "окно снова будет пользоваться подключением")}>${r.enabled ? "Выключить" : "Включить"}</button><button class="lnk bad" data-conn-del="${esc(r.id)}"${mkTip("Удалить", "подключение и его ключ сотрутся из Связки ключей; спросим еще раз")}>Удалить</button></div>`}${confirm}</div>`;
@@ -2201,7 +2206,7 @@ $("#conn-list").addEventListener("click", async (e) => {
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
     if (connChecks[id] !== pending) return;
     connChecks[id] = r;
-    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad", "settings");
+    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
     return renderConnections();
   }
   try {
@@ -9035,7 +9040,7 @@ async function shRead(src) {
     const message = errText(e);
     if (oz) {
       const title = "Не удалось загрузить кабинет Ozon";
-      shOzonLoadError(title + ". " + message);
+      shOzonLoadError(message);
       toast(title, " · " + message, null, "bad");
     } else mkErr("Не прочитал отчет: " + message);
   }
