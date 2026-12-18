@@ -51,6 +51,21 @@ func (a *App) AddMPStatsConnection(name, key string, share bool) (connRow, error
 	return a.settings.addMPStats(ctx, liveEndpoints(), name, key, share)
 }
 
+// CheckOzonCredentials checks a draft cabinet without accessing saved connections.
+func (a *App) CheckOzonCredentials(clientID, key string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return a.checkOzonCredentials(ctx, liveEndpoints(), clientID, key)
+}
+
+func (a *App) checkOzonCredentials(ctx context.Context, ep checkEndpoints, clientID, key string) connCheck {
+	clientID, key = strings.TrimSpace(clientID), strings.TrimSpace(key)
+	if err := validateOzonCredentials(clientID, key); err != nil {
+		return failed(err.Error())
+	}
+	return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: clientID, Key: key, HTTP: ep.HTTP}, "Ozon")
+}
+
 // CheckConnection is the «Проверить» button of a connection row.
 func (a *App) CheckConnection(id string) connCheck {
 	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
@@ -174,10 +189,17 @@ func checkOzonAds(ctx context.Context, cl ozonads.Client) connCheck {
 func checkOzon(ctx context.Context, cl ozon.Client, name string) connCheck {
 	st, err := cl.Stocks(ctx)
 	if err != nil {
-		if errors.Is(err, ozon.ErrUnauthorized) {
+		switch {
+		case errors.Is(err, ozon.ErrUnauthorized):
 			return failed("ключ кабинета «" + name + "» не принят: проверьте Client-Id и ключ в Ozon Seller → Настройки → Seller API")
+		case errors.Is(err, ozon.ErrTooMany), errors.Is(err, ozon.ErrTooBig):
+			return failed(ozonErr(name, err).Error())
+		case errors.Is(err, context.DeadlineExceeded):
+			return failed("Ozon не ответил вовремя — попробуйте проверить еще раз")
+		default:
+			// Ответ API может содержать переданный ключ; наружу его не передаем.
+			return failed("Ozon не удалось проверить — попробуйте еще раз")
 		}
-		return failed(ozonErr(name, err).Error())
 	}
 	return checked(fmt.Sprintf("ключ принят · товаров в кабинете %d", len(st)))
 }

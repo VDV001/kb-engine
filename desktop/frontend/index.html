@@ -915,8 +915,11 @@
         <label data-tip="Client-Id" data-tip-b="номер кабинета из цифр: Ozon Seller → Настройки → Seller API, рядом с ключом">Client-Id<input id="conn-o-id" inputmode="numeric" placeholder="номер кабинета, только цифры" autocomplete="off" spellcheck="false"></label>
         <label data-tip="API-ключ" data-tip-b="Ozon Seller → Настройки → Seller API → создать ключ; роли: только чтение (аналитика, финансы, товары)">API-ключ<span class="key-row"><input id="conn-o-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-o-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
         <label class="conn-check"><input id="conn-o-share" type="checkbox"> Давать цифры этого магазина модели чата: названия товаров, заказы и продажи уйдут провайдеру модели, когда Вы спросите о магазине</label>
-        <button class="btn primary" type="submit">Добавить</button>
-        <p class="muted" id="conn-o-note" role="status"></p>
+        <div class="mk-cn-acts conn-ozon-actions">
+          <button class="btn" id="conn-o-check" type="button">Проверить</button>
+          <button class="btn primary" id="conn-o-add" type="submit">Добавить</button>
+        </div>
+        <p class="conn-check" id="conn-o-note" role="status"></p>
       </form>
       <form class="conn-google" id="conn-ozon-ads" hidden>
         <p class="muted" data-conn-ads-add>Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
