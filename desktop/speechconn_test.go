@@ -28,7 +28,7 @@ func TestSpeechConnection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.Kind != "speech" || !row.OK || row.Status != "ключ в Связке ключей" || !strings.Contains(row.Detail, "large-v3") {
+	if row.Kind != "speech" || row.OK || row.Status != "сохранено · не проверено" || !strings.Contains(row.Detail, "large-v3") {
 		t.Fatalf("row = %+v", row)
 	}
 	id := row.ID

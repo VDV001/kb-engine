@@ -392,3 +392,263 @@ func TestNichesMPStats(t *testing.T) {
 		t.Error("reversed period accepted")
 	}
 }
+
+func TestDraftMPStatsCredentials(t *testing.T) {
+	ep := checkEndpoints{MPStats: "https://mpstats.invalid", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.Path != "/api/user/report_api_limit" {
+			t.Fatal("draft MPStats must only read limits")
+		}
+		if r.Header.Get("X-Mpstats-TOKEN") != "m-1" {
+			return wbFixtureResponse(401, ""), nil
+		}
+		return wbFixtureResponse(200, `{"available":10000,"use":4}`), nil
+	})}}
+	for _, tc := range []struct {
+		key string
+		ok  bool
+	}{
+		{" m-1 ", true},
+		{"bad", false},
+		{" ", false},
+	} {
+		got := checkMPStatsCredentials(t.Context(), ep, tc.key)
+		if got.OK != tc.ok || got.Note == "" {
+			t.Errorf("draft result = %+v, want ok=%v", got, tc.ok)
+		}
+	}
+}
+
+func TestDraftWildberriesCredentials(t *testing.T) {
+	ep := checkEndpoints{WBAnalytics: "https://wb.invalid/orders", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodPost || r.URL.Host != "wb.invalid" {
+			t.Fatal("draft Wildberries must only probe orders")
+		}
+		if r.Header.Get("Authorization") != "fixture-token" {
+			return wbFixtureResponse(401, "fixture-secret"), nil
+		}
+		return wbFixtureResponse(200, `{"data":{"snapshotTime":"2026-12-12T10:00:00+03:00","currency":"RUB","orders":[]}}`), nil
+	})}}
+	for _, tc := range []struct {
+		key string
+		ok  bool
+	}{
+		{" fixture-token ", true},
+		{"bad", false},
+		{" ", false},
+	} {
+		got := checkWildberriesCredentials(t.Context(), ep, tc.key)
+		if got.OK != tc.ok || got.Note == "" || strings.Contains(got.Note, "fixture-secret") {
+			t.Errorf("draft result = %+v, want ok=%v", got, tc.ok)
+		}
+	}
+}
+
+func TestDraftOzonAdsReplacementReadOnly(t *testing.T) {
+	settings, _, _ := newSourcesSettings(t)
+	const id = "ozads-fixture"
+	addAdsTestConnection(t, settings, id)
+	app := &App{settings: settings}
+	for _, tc := range []struct {
+		secret string
+		ok     bool
+	}{
+		{"new-secret", true},
+		{"rejected", false},
+		{"", false},
+	} {
+		got := app.checkOzonAdsCredentials(t.Context(), adsCredentialsEndpoint(t), id, "", tc.secret)
+		if got.OK != tc.ok || got.Note == "" {
+			t.Errorf("draft result = %+v, want ok=%v", got, tc.ok)
+		}
+	}
+	if key, err := settings.tokens.Get(connKeyAccount(id)); len(settings.snapshot().cfg.Connections) != 1 || err != nil || key != "test-secret" {
+		t.Fatal("draft replacement changed saved credentials")
+	}
+}
+
+func TestDraftSpeechCredentials(t *testing.T) {
+	ep := checkEndpoints{HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/models" {
+			t.Fatal("draft speech must only read models")
+		}
+		if r.URL.Host == "no-models.invalid" {
+			return wbFixtureResponse(404, ""), nil
+		}
+		if r.Header.Get("Authorization") != "Bearer fixture-token" {
+			return wbFixtureResponse(401, ""), nil
+		}
+		return wbFixtureResponse(200, `{"data":[{"id":"whisper-1"}]}`), nil
+	})}}
+	if got := checkSpeechCredentials(t.Context(), ep, "https://speech.invalid/v1", "fixture-token"); !got.OK {
+		t.Fatalf("valid speech draft: %+v", got)
+	}
+	if got := checkSpeechCredentials(t.Context(), ep, "https://speech.invalid/v1", "bad"); got.OK || got.Unavailable {
+		t.Fatalf("invalid speech key: %+v", got)
+	}
+	if got := checkSpeechCredentials(t.Context(), ep, "https://no-models.invalid/v1", "fixture-token"); got.OK || !got.Unavailable {
+		t.Fatalf("unsupported speech probe: %+v", got)
+	}
+	if got := checkSpeechCredentials(t.Context(), ep, "http://speech.invalid/v1", "fixture-token"); got.OK || got.Unavailable {
+		t.Fatalf("invalid speech URL: %+v", got)
+	}
+}
+
+func TestDraftYandexCredentialsRejectInvalidInputs(t *testing.T) {
+	app := &App{ctx: t.Context()}
+	for _, tc := range []struct{ campaign, key string }{
+		{"wrong", "fixture-key"},
+		{"42", " "},
+	} {
+		if got := app.CheckYandexMarketCredentials(tc.campaign, tc.key); got.OK || got.Note == "" {
+			t.Errorf("invalid credentials accepted: %+v", got)
+		}
+	}
+}
+
+func TestDraftWildberriesReusesSuccessfulProbeOnSave(t *testing.T) {
+	calls := 0
+	ep := checkEndpoints{WBAnalytics: "https://wb.invalid/orders", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		if r.Header.Get("Authorization") != "fixture-token" {
+			return wbFixtureResponse(401, ""), nil
+		}
+		return wbFixtureResponse(200, `{"data":{"snapshotTime":"2026-12-12T10:00:00+03:00","currency":"RUB","orders":[]}}`), nil
+	})}}
+	settings, _, _ := newSourcesSettings(t)
+	if _, got := settings.probeWBDraft(t.Context(), ep, "fixture-token"); !got.OK {
+		t.Fatal(got.Note)
+	}
+	if _, err := settings.addWildberries(t.Context(), ep, "Test", "fixture-token"); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected one read request, got %d", calls)
+	}
+	if _, got := settings.probeWBDraft(t.Context(), ep, "other-token"); got.OK {
+		t.Fatal("different key reused validation")
+	}
+}
+
+func TestNativeAddOzonChecksBeforeSave(t *testing.T) {
+	s, tok, _ := newServerSettings(t)
+	a := &App{settings: s}
+	ep := checkEndpoints{Ozon: "https://example.invalid", HTTP: &http.Client{Transport: ozonShopTestTransport{fakeOzonHandler()}}}
+	if _, err := a.addOzonConnection(t.Context(), ep, "Shop", "42", "bad-token", false); err == nil {
+		t.Fatal("invalid credentials saved")
+	}
+	if len(s.snapshot().cfg.Connections) != 0 || len(tok.m) != 0 {
+		t.Fatal("invalid credentials left persisted data")
+	}
+	if _, err := a.addOzonConnection(t.Context(), ep, "Shop", " 42 ", " k-1 ", false); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.snapshot().cfg.Connections) != 1 || len(tok.m) != 1 {
+		t.Fatal("valid credentials not saved")
+	}
+}
+
+func TestDraftWildberriesPerTokenRateGate(t *testing.T) {
+	for _, order := range [][]string{{"A", "A"}, {"A", "B", "A"}} {
+		t.Run(strings.Join(order, "/"), func(t *testing.T) {
+			calls := map[string]int{}
+			ep := checkEndpoints{WBAnalytics: "https://wb.invalid/orders", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				calls[r.Header.Get("Authorization")]++
+				return wbFixtureResponse(200, `{"data":{"snapshotTime":"2026-12-12T10:00:00+03:00","currency":"RUB","orders":[]}}`), nil
+			})}}
+			settings, tok, _ := newServerSettings(t)
+			for i, key := range order {
+				if i == len(order)-1 {
+					ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+					_, got := settings.probeWBDraft(ctx, ep, key)
+					cancel()
+					if got.OK {
+						t.Fatal("explicit probe reused earlier success")
+					}
+				} else if _, got := settings.probeWBDraft(t.Context(), ep, key); !got.OK {
+					t.Fatal(got.Note)
+				}
+			}
+			if calls["A"] != 1 || len(calls) != len(order)-1 || len(tok.m) != 0 || len(settings.snapshot().cfg.Connections) != 0 {
+				t.Fatal("rate gate bypassed or draft persisted")
+			}
+		})
+	}
+}
+
+func TestDraftWildberriesConcurrentSave(t *testing.T) {
+	calls := 0
+	ep := checkEndpoints{WBAnalytics: "https://wb.invalid/orders", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		calls++
+		return wbFixtureResponse(200, `{"data":{"snapshotTime":"2026-12-12T10:00:00+03:00","currency":"RUB","orders":[]}}`), nil
+	})}}
+	settings, tok, _ := newServerSettings(t)
+	if _, got := settings.probeWBDraft(t.Context(), ep, "A"); !got.OK {
+		t.Fatal(got.Note)
+	}
+	if _, got := settings.probeWBDraft(t.Context(), ep, "B"); !got.OK {
+		t.Fatal(got.Note)
+	}
+	var wg sync.WaitGroup
+	results := make(chan error, 2)
+	for range 2 {
+		wg.Go(func() {
+			_, err := settings.addWildberries(t.Context(), ep, "Test", "A")
+			results <- err
+		})
+	}
+	wg.Wait()
+	close(results)
+	successes := 0
+	for err := range results {
+		if err == nil {
+			successes++
+		}
+	}
+	if successes != 1 || calls != 2 || len(tok.m) != 1 || len(settings.snapshot().cfg.Connections) != 1 {
+		t.Fatal("duplicate save or probe; A/B/A must retain A's successful verification")
+	}
+}
+
+func TestSpeechOfflineAndNonModelsResponse(t *testing.T) {
+	s, _, _ := newServerSettings(t)
+	a := &App{settings: s}
+	row, err := a.AddSpeechConnection("offline", "https://speech.invalid/v1", "", "")
+	if err != nil || row.OK || !strings.Contains(row.Status, "не проверено") {
+		t.Fatalf("offline save: %+v, %v", row, err)
+	}
+	for _, body := range []string{"<html>OK</html>", `{"error":"unavailable"}`, `{"data":[null]}`, `{"data":["not a model"]}`} {
+		ep := checkEndpoints{HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			return wbFixtureResponse(200, body), nil
+		})}}
+		if got := s.checkConn(t.Context(), row.ID, ep); got.OK {
+			t.Fatal("false positive from non-models response")
+		}
+	}
+	ep := checkEndpoints{HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return nil, fmt.Errorf("offline fixture")
+	})}}
+	if got := s.checkConn(t.Context(), row.ID, ep); got.OK || !got.Unavailable {
+		t.Fatal("offline server must be explicitly unverified")
+	}
+}
+
+func TestDraftWildberriesExpiredVerificationCannotSave(t *testing.T) {
+	ep := checkEndpoints{WBAnalytics: "https://wb.invalid/orders", HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		return wbFixtureResponse(200, `{"data":{"snapshotTime":"2026-12-12T10:00:00+03:00","currency":"RUB","orders":[]}}`), nil
+	})}}
+	settings, tok, _ := newServerSettings(t)
+	if _, got := settings.probeWBDraft(t.Context(), ep, "A"); !got.OK {
+		t.Fatal(got.Note)
+	}
+	for _, draft := range settings.wbDrafts {
+		draft.checkedAt = time.Now().Add(-wbDraftTTL)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if _, err := settings.addWildberries(ctx, ep, "Test", "A"); err == nil {
+		t.Fatal("expired verification accepted")
+	}
+	if len(tok.m) != 0 || len(settings.snapshot().cfg.Connections) != 0 {
+		t.Fatal("expired verification persisted credentials")
+	}
+}

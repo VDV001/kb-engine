@@ -15,6 +15,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/mpstats"
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
 	"github.com/daniil/kb-engine/internal/adapter/ozonads"
+	"github.com/daniil/kb-engine/internal/adapter/wildberries"
 )
 
 // «Проверить» у каждого подключения (отзыв владельца 13.11): живой запрос
@@ -37,8 +38,9 @@ func liveEndpoints() checkEndpoints {
 
 // connCheck — итог «Проверить».
 type connCheck struct {
-	OK   bool   `json:"ok"`
-	Note string `json:"note"`
+	OK          bool   `json:"ok"`
+	Note        string `json:"note"`
+	Unavailable bool   `json:"unavailable,omitzero"`
 }
 
 func checked(note string) connCheck { return connCheck{OK: true, Note: note} }
@@ -67,6 +69,116 @@ func (a *App) checkOzonCredentials(ctx context.Context, ep checkEndpoints, clien
 	return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: clientID, Key: key, HTTP: ep.HTTP}, "Ozon")
 }
 
+// addOzonConnection is the native save path; no credentials are stored until
+// the read-only Seller API probe succeeds.
+func (a *App) addOzonConnection(ctx context.Context, ep checkEndpoints, name, clientID, key string, share bool) (connRow, error) {
+	if result := a.checkOzonCredentials(ctx, ep, clientID, key); !result.OK {
+		return connRow{}, errors.New(result.Note)
+	}
+	return a.settings.AddOzon(name, clientID, key, share)
+}
+
+// CheckWildberriesCredentials probes draft analytics access without saving a token.
+func (a *App) CheckWildberriesCredentials(key string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, wbCheckTimeout)
+	defer cancel()
+	_, result := a.settings.probeWBDraft(ctx, liveEndpoints(), key)
+	return result
+}
+
+func checkWildberriesCredentials(ctx context.Context, ep checkEndpoints, key string) connCheck {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return failed("Укажите токен Wildberries")
+	}
+	return checkWildberries(ctx, &wildberries.Client{Token: key, HTTP: ep.HTTP, AnalyticsURL: ep.WBAnalytics})
+}
+
+// CheckYandexMarketCredentials reads the campaign without saving credentials.
+func (a *App) CheckYandexMarketCredentials(campaign, key string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	if strings.TrimSpace(key) == "" {
+		return failed("Укажите API-ключ Яндекс Маркета")
+	}
+	return checkYandexMarket(ctx, campaign, strings.TrimSpace(key))
+}
+
+// CheckMPStatsCredentials checks the draft API token without writing it.
+func (a *App) CheckMPStatsCredentials(key string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return checkMPStatsCredentials(ctx, liveEndpoints(), key)
+}
+
+func checkMPStatsCredentials(ctx context.Context, ep checkEndpoints, key string) connCheck {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		return failed("Укажите ключ API MPStats")
+	}
+	l, err := (mpstats.Client{BaseURL: ep.MPStats, Token: key, HTTP: ep.HTTP}).Limits(ctx)
+	if err != nil {
+		return failed(mpstatsMessage(err))
+	}
+	return checked(fmt.Sprintf("ключ принят · запросов тарифа потрачено %d из %d", l.Used, l.Available))
+}
+
+// CheckOzonAdsCredentials probes a new or replacement Performance secret.
+func (a *App) CheckOzonAdsCredentials(id, clientID, secret string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return a.checkOzonAdsCredentials(ctx, liveEndpoints(), id, clientID, secret)
+}
+
+func (a *App) checkOzonAdsCredentials(ctx context.Context, ep checkEndpoints, id, clientID, secret string) connCheck {
+	if id != "" {
+		conn, err := findOzonAdsConnection(a.settings.snapshot().cfg, id)
+		if err != nil {
+			return failed(err.Error())
+		}
+		clientID = conn.Account
+	}
+	clientID, secret = strings.TrimSpace(clientID), strings.TrimSpace(secret)
+	if clientID == "" || secret == "" {
+		return failed("Укажите Client ID и секрет Ozon")
+	}
+	return checkOzonAds(ctx, adsClient(ep, clientID, secret))
+}
+
+// CheckSpeechCredentials uses the same /models probe as an existing speech connection.
+func (a *App) CheckSpeechCredentials(base, key string) connCheck {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return checkSpeechCredentials(ctx, liveEndpoints(), base, key)
+}
+
+func checkSpeechCredentials(ctx context.Context, ep checkEndpoints, base, key string) connCheck {
+	base = strings.TrimSpace(base)
+	if err := desktopconfig.CheckServerURL(base); err != nil {
+		return failed(err.Error())
+	}
+	status, body, err := getWithKey(ctx, strings.TrimRight(base, "/")+"/models", strings.TrimSpace(key), ep.HTTP)
+	if err != nil {
+		return connCheck{Unavailable: true, Note: "Сервер распознавания не отвечает — подключение можно сохранить без проверки."}
+	}
+	if status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented {
+		return connCheck{Unavailable: true, Note: "Сервер не поддерживает /models. Проверьте путь и адрес; для сервера диктовки можно продолжить без этой проверки."}
+	}
+	if status >= 200 && status <= 299 {
+		var list struct{ Data []struct{ ID string } }
+		if json.Unmarshal(body, &list) != nil || list.Data == nil {
+			return connCheck{Unavailable: true, Note: "Ответ /models не содержит списка моделей — подключение можно сохранить без проверки."}
+		}
+		for _, model := range list.Data {
+			if strings.TrimSpace(model.ID) == "" {
+				return connCheck{Unavailable: true, Note: "Ответ /models не содержит корректного списка моделей — подключение можно сохранить без проверки."}
+			}
+		}
+		return checked("Сервер отвечает · /models доступен")
+	}
+	return checkOpenAIResponse(status, body, err, "сервер распознавания")
+}
+
 // CheckConnection is the «Проверить» button of a connection row.
 func (a *App) CheckConnection(id string) connCheck {
 	timeout := checkTimeout
@@ -92,8 +204,8 @@ func (f *folderSettings) addMPStats(ctx context.Context, ep checkEndpoints, name
 	if name == "" {
 		name = "MPStats"
 	}
-	if _, err := (mpstats.Client{BaseURL: ep.MPStats, Token: key, HTTP: ep.HTTP}).Limits(ctx); err != nil {
-		return connRow{}, errors.New(mpstatsMessage(err))
+	if check := checkMPStatsCredentials(ctx, ep, key); !check.OK {
+		return connRow{}, errors.New(check.Note)
 	}
 	conn := desktopconfig.Connection{ID: "mpstats-" + randomString()[:8], Kind: desktopconfig.ConnMPStats, Name: name, Enabled: true, Share: share}
 	if err := desktopconfig.CheckConnections([]desktopconfig.Connection{conn}); err != nil {
@@ -182,13 +294,9 @@ func (f *folderSettings) checkSavedConn(ctx context.Context, c desktopconfig.Con
 	case desktopconfig.ConnOzonAds:
 		return checkOzonAds(ctx, adsClient(ep, c.Account, key))
 	case desktopconfig.ConnMPStats:
-		l, err := (mpstats.Client{BaseURL: ep.MPStats, Token: key, HTTP: ep.HTTP}).Limits(ctx)
-		if err != nil {
-			return failed(mpstatsMessage(err))
-		}
-		return checked(fmt.Sprintf("ключ принят · запросов тарифа потрачено %d из %d", l.Used, l.Available))
+		return checkMPStatsCredentials(ctx, ep, key)
 	case desktopconfig.ConnSpeech:
-		return checkOpenAI(ctx, c.URL, key, ep.HTTP, "сервер распознавания")
+		return checkSpeechCredentials(ctx, ep, c.URL, key)
 	}
 	return failed("этот вид подключения проверить нельзя")
 }
@@ -223,6 +331,10 @@ func checkOzon(ctx context.Context, cl ozon.Client, name string) connCheck {
 // 2xx; 401 и 403 — ключ, 429 — занят, 404 и перенаправление — не тот путь (ревью #605).
 func checkOpenAI(ctx context.Context, base, key string, hc *http.Client, what string) connCheck {
 	status, body, err := getWithKey(ctx, strings.TrimRight(base, "/")+"/models", key, hc)
+	return checkOpenAIResponse(status, body, err, what)
+}
+
+func checkOpenAIResponse(status int, body []byte, err error, what string) connCheck {
 	switch {
 	case err != nil:
 		return failed(what + " не отвечает: " + err.Error())

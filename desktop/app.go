@@ -493,7 +493,9 @@ func (a *App) AddSpeechConnection(name, url, model, key string) (connRow, error)
 
 // AddOzonConnection saves an Ozon cabinet: Client-Id и ключ Seller API.
 func (a *App) AddOzonConnection(name, clientID, key string, share bool) (connRow, error) {
-	return a.settings.AddOzon(name, clientID, key, share)
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return a.addOzonConnection(ctx, liveEndpoints(), name, clientID, key, share)
 }
 
 // SetOzonShare allows or forbids the chat model the cabinet's numbers.

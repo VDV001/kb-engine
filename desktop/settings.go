@@ -66,6 +66,9 @@ type sourcesView struct {
 type folderSettings struct {
 	wbClientsMu   sync.Mutex
 	wbClients     map[string]*wildberries.Client
+	wbDraftMu     sync.Mutex
+	wbDrafts      map[wbDraftKey]*wbDraftProbe
+	wbSaveMu      sync.Mutex
 	localFinances *localFinanceHost
 	browserTok    browserTokenCache              // токен «Браузера», пока файл не изменился (browserproxy.go)
 	ozonPosts     ozonPostCache                  // отправления кабинетов Ozon на 10 минут (markets_ozon.go)

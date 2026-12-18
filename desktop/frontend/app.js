@@ -1438,7 +1438,8 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
     return;
   }
   ++connSeq;
-  $("#conn-list").replaceChildren();
+  if (adsCredentialEdit) adsCredentialAdd.closest(".conn-service").append(adsCredentialForm);
+  $("#conn-saved").replaceChildren();
   $("#sources").replaceChildren();
   $("#add").replaceChildren();
   $("#save-settings").disabled = true;
@@ -1870,12 +1871,20 @@ const openTelegramConnection = initTelegramConnection($("#conn-telegram-grid"), 
   () => { closeSettings(); openHelpMarket("attention"); $("#attention-telegram").open = true; });
 async function renderConnections(fresh) {
   void openTelegramConnection();
-  const list = $("#conn-list"), seq = ++connSeq;
-  if (!native() || !native().Connections) { list.innerHTML = `<p class="muted">Подключения видны в окне приложения.</p>`; return; }
+  const list = $("#conn-saved"), seq = ++connSeq;
+  if (!native() || !native().Connections) {
+    if (adsCredentialEdit) adsCredentialAdd.closest(".conn-service").append(adsCredentialForm);
+    list.innerHTML = `<p class="muted">Подключения видны в окне приложения.</p>`; return; }
   let rows = [];
   const catalog = native().CapabilityCatalog ?
     native().CapabilityCatalog().then(rows => ({ rows }), error => ({ error: errText(error) })) : {};
-  try { rows = (await native().Connections()) || []; } catch (e) { if (seq === connSeq) list.innerHTML = `<p class="muted">${esc(errText(e))}</p>`; return; }
+  try { rows = (await native().Connections()) || []; } catch (e) {
+    if (seq === connSeq) {
+      if (adsCredentialEdit) adsCredentialAdd.closest(".conn-service").append(adsCredentialForm);
+      list.innerHTML = `<p class="muted">${esc(errText(e))}</p>`;
+    }
+    return;
+  }
   const capabilities = await catalog;
   if (capabilities.rows) capabilities.rows = capabilities.rows.filter(entry => !folderOperation(entry.operation));
   if (fresh && native().MarketsOzonLoadInfo) {
@@ -1892,7 +1901,7 @@ async function renderConnections(fresh) {
   const card = (r) => {
     const server = r.kind === "kbserver";
     const ck = server ? null : connChecks[r.id];
-    const on = !server && r.ok && (!r.own || r.enabled);
+    const on = !server && (r.ok || ck?.ok) && (!r.own || r.enabled);
     const checkFailed = ck?.ok === false || Boolean(ck?.busy && ck.note);
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
       : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
@@ -1902,7 +1911,7 @@ async function renderConnections(fresh) {
       ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
-    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
+    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-expanded="${adsCredentialEdit?.id === r.id}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
     const acts = r.own
       ? `${chk}${share}${go}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
@@ -1910,7 +1919,7 @@ async function renderConnections(fresh) {
       ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
       : checkFailed
       ? '<span class="mk-cn-st bad">ошибка проверки</span>'
-      : `<span class="mk-cn-st ${r.ok ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(r.ok ? "подключен" : r.status)}</span>`;
+      : `<span class="mk-cn-st ${on ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(on ? "подключен" : r.status)}</span>`;
     const access = server ? `<p class="d">Авторизация · ${esc(r.status)}</p>` : "";
     const ckLine = (ck?.busy ? '<p class="mk-cn-last" role="status">Проверяю…</p>' : "") +
       (ck?.note ? (ck.ok
@@ -1920,24 +1929,35 @@ async function renderConnections(fresh) {
     const ex = r.kind !== "ozon" || !l ? "" : `<p class="mk-cn-last">${l.loadedAt ? `Последний обмен: ${esc(l.loadedAt)} · ${fmt(l.products)} ${plural(l.products, "товар", "товара", "товаров")}${l.windowFrom ? " с " + esc(l.windowFrom.split("-").reverse().join(".")) : ""}` : "Еще не загружался: «Маркеты» → «Магазин» → «Загрузить из Ozon»"}</p>`;
     const confirm = connConfirm === r.id ? `<p class="conn-confirm">Удалить «${esc(r.name)}»? ${CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google}
       <button class="btn" data-conn-del-yes="${esc(r.id)}">Удалить</button><button class="btn" data-conn-del-no>Отмена</button></p>` : "";
-    return `<div class="mk-cn-card${on && !checkFailed ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}">
+    return `<div class="mk-cn-card${on && !checkFailed ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}" data-conn-id="${esc(r.id)}">
     <h4><i class="dot ${checkFailed ? "bad" : on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} ${status}</h4>${access}
     <p class="d${CONN_ABOUT[r.kind] ? "" : " clip"}">${esc(CONN_ABOUT[r.kind] || r.detail)}</p>${chips(CONN_GIVES[r.kind] || [])}
     <p class="d conn-uses clip">${CONN_ABOUT[r.kind] && /Client-Id \S+/.test(r.detail) ? esc(r.detail.match(/Client-Id \S+/)[0]) + " · " : ""}использует: ${esc((r.usedBy || []).join(", ") || "—")}</p>${ex}${ckLine}
     <div class="mk-cn-acts">${acts}</div>${phonesPanel(r.id)}${!r.own ? "" : `<div class="conn-quiet"><button class="lnk" data-conn-toggle="${esc(r.id)}" data-on="${!r.enabled}"${mkTip(r.enabled ? "Выключить" : "Включить", r.enabled ? "окно перестанет ходить сюда; ключ останется в Связке ключей" : "окно снова будет пользоваться подключением")}>${r.enabled ? "Выключить" : "Включить"}</button><button class="lnk bad" data-conn-del="${esc(r.id)}"${mkTip("Удалить", "подключение и его ключ сотрутся из Связки ключей; спросим еще раз")}>Удалить</button></div>`}${confirm}</div>`;
   };
-  const has = (k) => rows.some((r) => r.kind === k);
-  const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}${add ? `<div class="mk-cn-acts">${add}</div>` : ""}</div>`;
+  const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}<div class="mk-cn-acts">${add}</div></div>`;
   const openCaps = new Set(Array.from(list.querySelectorAll("details[open][data-capability-details]"), (el) => el.dataset.capabilityDetails));
   const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников еще не применены. Здесь показаны сохраненные подключения. <button class="btn" data-capability-sources>К изменениям</button></p>' : "";
+  for (const card of $("#conn-list").querySelectorAll("[data-conn-service]")) {
+    const kind = { wb: "wildberries", yandex: "yandex-market" }[card.dataset.connService] || card.dataset.connService;
+    const count = rows.filter(r => r.kind === kind && r.own).length;
+    card.querySelector("[data-draft-status]").textContent = count ? "добавлено: " + count : "не подключен";
+    card.querySelector("[aria-controls]").textContent = count ? "Добавить" : "Подключить";
+  }
+  const adsFocus = adsCredentialForm.contains(document.activeElement) ? document.activeElement : null;
+  const selection = adsFocus instanceof HTMLInputElement && adsFocus.selectionStart !== null
+    ? [adsFocus.selectionStart, adsFocus.selectionEnd, adsFocus.selectionDirection] : null;
+  if (adsCredentialEdit) adsCredentialAdd.closest(".conn-service").append(adsCredentialForm);
   list.innerHTML = pending + capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
-    (has("ozon") ? "" : stub("Ozon", "не подключен", "", "Client-Id и API-ключ с ролью «Только чтение» из кабинета продавца", CONN_GIVES.ozon, `<button class="btn primary" type="button" data-conn-add="ozon">+ Кабинет Ozon</button>`)) +
-    (has("ozon-ads") ? "" : stub("Ozon Реклама", "не подключен", "", "Performance API для кампаний с оплатой за клик", CONN_GIVES["ozon-ads"], `<button class="btn primary" type="button" data-conn-add="ozon-ads">+ Ozon Реклама</button>`)) +
-    (has("mpstats") ? "" : stub("MPStats", "не подключен", "", "Ключ API MPStats: ниши и сезон без выгрузки файлом", CONN_GIVES.mpstats, `<button class="btn primary" type="button" data-conn-add="mpstats">+ MPStats</button>`)) +
-    (has("wildberries") ? "" : stub("Wildberries", "не подключен", "", "Токен API с категорией «Аналитика», только чтение", CONN_GIVES.wildberries, `<button class="btn primary" type="button" data-conn-add="wildberries">+ Кабинет Wildberries</button>`)) +
-    (has("yandex-market") ? "" : stub("Яндекс Маркет", "не подключен", "", "ID кампании и API-ключ с правами на чтение", CONN_GIVES["yandex-market"],
-      `<button class="btn primary" type="button" data-conn-yandex-add>Подключить Яндекс Маркет</button>`)) +
     (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
+  if (adsCredentialEdit && !rows.some(r => r.id === adsCredentialEdit.id)) showOzonAdsForm(false);
+  if (adsCredentialEdit) {
+    placeAdsForm();
+    if (adsFocus) {
+      adsFocus.focus({ preventScroll: true });
+      if (selection) adsFocus.setSelectionRange(...selection);
+    }
+  }
   if (list.querySelector("[data-server-state]")) loadServerStates();
   connClipTips();
   dropStaleTip();
@@ -2115,14 +2135,6 @@ $("#conn-list").addEventListener("click", async (e) => {
     if (!$("#conn-ozon-ads button[type=submit]").disabled) showOzonAdsForm(true, { id: adsReplace.dataset.connAdsReplace, name });
     return;
   }
-  const add = e.target.closest("[data-conn-add]");
-  if (add) {
-    hideTip();
-    if (add.dataset.connAdd === "wildberries") return showWBConnection();
-    if (add.dataset.connAdd === "ozon") return showOzonForm();
-    if (add.dataset.connAdd === "ozon-ads") return showOzonAdsForm(true);
-    return showMPStatsForm();
-  }
   const ph = e.target.closest("[data-conn-phones]");
   if (ph) {
     const id = ph.dataset.connPhones;
@@ -2214,7 +2226,7 @@ $("#conn-list").addEventListener("click", async (e) => {
     try { r = await native().CheckConnection(id); } catch (err) { r = { ok: false, note: errText(err) }; }
     if (connChecks[id] !== pending) return;
     connChecks[id] = r;
-    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad");
+    toast(r.ok ? "Проверено" : "Не прошла проверка", ` · «${name}»: ${r.note}`, null, r.ok ? "info" : "bad", "settings");
     return renderConnections();
   }
   try {
@@ -2235,8 +2247,33 @@ $("#conn-list").addEventListener("click", async (e) => {
   } catch (err) { showError(errText(err)); toast("Не получилось", ` · «${name}»: ${errText(err)}`, null, "bad"); }
   renderConnections();
 });
-// maskConnKeys прячет набранные ключи подключений: после «Добавить» (удачного
-// или нет), при сворачивании формы и закрытии настроек — открытым ключ не остается.
+function closeDraft(id) {
+  const form = $("#conn-" + id), trigger = $("#conn-add-" + id);
+  draftStatus(form, "");
+  form.hidden = true;
+  trigger.setAttribute("aria-expanded", "false");
+  if (settingsOpen() && panel.dataset.view === "conn") trigger.focus({ preventScroll: true });
+}
+function lockDraftFields(form, locked) {
+  for (const input of form.querySelectorAll("input")) {
+    if (input.type === "checkbox") input.disabled = locked;
+    else input.readOnly = locked;
+  }
+}
+function connectDraftCheck(form, probe) {
+  initConnectionDraftCheck(form, probe, native, maskConnKeys, (note, bad) => toast(bad ? "Не прошла проверка" : "Подключение проверено", " · " + note, null, bad ? "bad" : "info", "settings"));
+}
+connectDraftCheck($("#conn-wb"), app => app.CheckWildberriesCredentials($("#conn-wb-key").value));
+connectDraftCheck($("#conn-yandex"), app => {
+  const fields = new FormData($("#conn-yandex"));
+  return app.CheckYandexMarketCredentials(fields.get("campaign"), fields.get("key"));
+});
+connectDraftCheck($("#conn-mpstats"), app => app.CheckMPStatsCredentials($("#conn-m-key").value));
+connectDraftCheck($("#conn-speech"), app => app.CheckSpeechCredentials($("#conn-s-url").value, $("#conn-s-key").value));
+connectDraftCheck($("#conn-ozon-ads"), app => app.CheckOzonAdsCredentials(
+  adsCredentialEdit?.id || "", $("#conn-ads-id").value, $("#conn-ads-secret").value));
+$("#conn-google").addEventListener("input", () => draftStatus($("#conn-google"), ""));
+// Маскируем введенные ключи при проверке, сохранении и закрытии настроек.
 function maskConnKeys() { for (const id of ["conn-s-key", "conn-o-key", "conn-g-secret", "conn-m-key", "conn-ads-secret"]) maskKey(id); }
 function showWBConnection() {
   $("#conn-wb").hidden = false;
@@ -2260,18 +2297,18 @@ $("#conn-wb").addEventListener("submit", async (event) => {
   }
   const key = $("#conn-wb-key"), name = $("#conn-wb-name");
   button.disabled = key.disabled = name.disabled = true;
-  note.textContent = "Проверяем категорию «Аналитика» в Wildberries…";
+  draftStatus(form, "Проверяем категорию «Аналитика» в Wildberries…");
   try {
     const row = await app.AddWildberriesConnection(name.value, key.value);
-    note.textContent = "Добавлено: " + row.name;
-    name.value = "";
+    draftStatus(form, "Добавлено: " + row.name, "ok");
+    name.value = key.value = "";
+    closeDraft("wb");
     toast("Подключено", " · " + row.name);
     await renderConnections();
   } catch (error) {
-    note.textContent = errText(error);
-    toast("Wildberries: не добавлено", " · " + note.textContent, null, "bad");
+    draftStatus(form, errText(error), "bad");
+    toast("Wildberries: не добавлено", " · " + note.textContent, null, "bad", "settings");
   } finally {
-    key.value = "";
     button.disabled = key.disabled = name.disabled = false;
   }
 });
@@ -2293,18 +2330,21 @@ $("#conn-mpstats").addEventListener("submit", async (e) => {
   maskConnKeys();
   if (!native() || !native().AddMPStatsConnection) return void ($("#conn-m-note").textContent = "Подключения меняются в окне приложения.");
   const go = $("#conn-m-go");
+  if (go.disabled) return;
   go.disabled = true;
-  $("#conn-m-note").textContent = "Проверяю ключ в MPStats…";
+  lockDraftFields(e.currentTarget, true);
+  draftStatus($("#conn-mpstats"), "Проверяю ключ в MPStats…");
   try {
     const r = await native().AddMPStatsConnection($("#conn-m-name").value, $("#conn-m-key").value, $("#conn-m-share").checked);
     $("#conn-m-note").textContent = "Ключ принят и сохранен: " + r.name + ". «Маркеты → Прогноз» и «Ниша» возьмут данные из MPStats" + (r.share ? ", чат — тоже." : ".");
     toast("Добавлено", ` · «${r.name}»: ключ MPStats принят`);
     for (const id of ["#conn-m-name", "#conn-m-key"]) $(id).value = "";
     $("#conn-m-share").checked = false;
+    closeDraft("mpstats");
   } catch (err) {
-    $("#conn-m-note").textContent = errText(err);
-    toast("Не добавлено", " · " + errText(err), null, "bad");
-  } finally { go.disabled = false; }
+    draftStatus($("#conn-mpstats"), errText(err), "bad");
+    toast("Не добавлено", " · " + errText(err), null, "bad", "settings");
+  } finally { go.disabled = false; lockDraftFields($("#conn-mpstats"), false); }
   renderConnections();
 });
 $("#conn-add-speech").addEventListener("click", () => {
@@ -2316,13 +2356,21 @@ $("#conn-add-speech").addEventListener("click", () => {
 });
 $("#conn-speech").addEventListener("submit", async (e) => {
   e.preventDefault();
+  const go = e.currentTarget.querySelector("[type=submit]");
+  if (go.disabled) return;
   if (!native() || !native().AddSpeechConnection) return void ($("#conn-s-note").textContent = "Подключения меняются в окне приложения.");
+  go.disabled = true;
+  lockDraftFields(e.currentTarget, true);
+  maskConnKeys();
+  draftStatus(e.currentTarget, "Сохраняю подключение…");
   try {
-    const r = await native().AddSpeechConnection($("#conn-s-name").value, $("#conn-s-url").value, $("#conn-s-model").value, $("#conn-s-key").value);
+    const app = native();
+    const r = await app.AddSpeechConnection($("#conn-s-name").value, $("#conn-s-url").value, $("#conn-s-model").value, $("#conn-s-key").value);
     $("#conn-s-note").textContent = "Добавлено: " + r.name + ". Выберите его в «Чат и модель → Распознавание».";
-    toast("Добавлено", ` · «${r.name}»`);
+    toast("Добавлено", ` · «${r.name}»: ${r.status}`, null, "info", "settings");
     for (const id of ["#conn-s-name", "#conn-s-url", "#conn-s-model", "#conn-s-key"]) $(id).value = "";
-  } catch (err) { $("#conn-s-note").textContent = errText(err); toast("Не добавлено", ` · Сервер распознавания: ${errText(err)}`, null, "bad"); }
+    closeDraft("speech");
+  } catch (err) { draftStatus($("#conn-speech"), errText(err), "bad"); toast("Не добавлено", ` · Сервер распознавания: ${errText(err)}`, null, "bad", "settings"); } finally { go.disabled = false; lockDraftFields($("#conn-speech"), false); }
   maskConnKeys();
   renderConnections();
 });
@@ -2342,6 +2390,7 @@ function showOzonForm() {
   focusSoon("#conn-o-id");
 }
 $("#conn-add-ozon").addEventListener("click", () => {
+  if (ozonBusy) return;
   maskConnKeys();
   if (!ozonForm.hidden) {
     invalidateOzonCheck();
@@ -2368,30 +2417,35 @@ ozonCheck.addEventListener("click", async () => {
     if (revision !== ozonRevision) return;
     ozonNote.textContent = r.note;
     ozonNote.classList.add(r.ok ? "ok" : "bad");
-    toast(r.ok ? "Проверено" : "Не прошла проверка", " · " + r.note, null, r.ok ? "info" : "bad");
+    toast(r.ok ? "Проверено" : "Не прошла проверка", " · " + r.note, null, r.ok ? "info" : "bad", "settings");
   } finally { setOzonBusy(false); }
 });
 ozonForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (ozonBusy) return;
-  invalidateOzonCheck();
+  ozonNote.classList.remove("ok", "bad");
   if (!native()?.AddOzonConnection) return void (ozonNote.textContent = "Подключения меняются в окне приложения.");
-  const revision = ozonRevision, key = $("#conn-o-key").value;
+  const key = $("#conn-o-key").value;
   setOzonBusy(true);
+  lockDraftFields(ozonForm, true);
   maskConnKeys();
   try {
-    const r = await native().AddOzonConnection($("#conn-o-name").value, $("#conn-o-id").value, key, $("#conn-o-share").checked);
-    if (revision !== ozonRevision) return;
+    ozonNote.textContent = "Проверяю доступ к Ozon…";
+    const app = native();
+    const r = await app.AddOzonConnection($("#conn-o-name").value, $("#conn-o-id").value, key, $("#conn-o-share").checked);
+    ++ozonRevision;
     ozonNote.textContent = "Добавлено: " + r.name + ". Загрузите его в «Маркеты → Магазин».";
     toast("Добавлено", ` · «${r.name}»`);
     for (const id of ["#conn-o-name", "#conn-o-id", "#conn-o-key"]) $(id).value = "";
     $("#conn-o-share").checked = false;
+    closeDraft("ozon");
   } catch (err) {
-    if (revision !== ozonRevision) return;
     const note = key.trim() ? errText(err).replaceAll(key.trim(), "[скрыто]") : errText(err);
     ozonNote.textContent = note;
-    toast("Не добавлено", ` · Кабинет Ozon: ${note}`, null, "bad");
+    ozonNote.classList.add("bad");
+    toast("Не добавлено", ` · Кабинет Ozon: ${note}`, null, "bad", "settings");
   } finally {
+    lockDraftFields(ozonForm, false);
     setOzonBusy(false);
     maskConnKeys();
     renderConnections();
@@ -2400,10 +2454,18 @@ ozonForm.addEventListener("submit", async (e) => {
 let adsCredentialEdit = null;
 const adsCredentialForm = $("#conn-ozon-ads"), adsCredentialAdd = $("#conn-add-ozon-ads");
 const adsCredentialSubmit = adsCredentialForm.querySelector("[type=submit]"), adsCredentialCancel = $("#conn-ads-cancel");
+function placeAdsForm() {
+  const target = adsCredentialEdit && $(`[data-conn-id="${CSS.escape(adsCredentialEdit.id)}"]`);
+  (target || adsCredentialAdd.closest(".conn-service")).append(adsCredentialForm);
+}
 function showOzonAdsForm(open, replacement = null) {
-  if (open && adsCredentialSubmit.disabled) return;
+  if (adsCredentialSubmit.disabled && open) return;
   const previous = adsCredentialEdit;
   adsCredentialEdit = replacement;
+  for (const trigger of $("#conn-list").querySelectorAll("[data-conn-ads-replace]")) {
+    trigger.setAttribute("aria-expanded", String(open && trigger.dataset.connAdsReplace === replacement?.id));
+  }
+  placeAdsForm();
   const replacing = !!replacement;
   maskConnKeys();
   adsCredentialForm.reset();
@@ -2414,8 +2476,8 @@ function showOzonAdsForm(open, replacement = null) {
   const intro = $("#conn-ads-replace-note");
   intro.hidden = !replacing;
   intro.textContent = replacing ? `Новый секрет для «${replacement.name}». Выберите тот же аккаунт Performance в Ozon. История и отчёты останутся в этом кабинете.` : "";
-  adsCredentialSubmit.textContent = replacing ? "Проверить и заменить" : "Проверить и добавить";
-  $("#conn-ads-note").textContent = "";
+  adsCredentialSubmit.textContent = replacing ? "Сохранить" : "Добавить";
+  draftStatus(adsCredentialForm, "");
   if (open) {
     focusSoon(replacing ? "#conn-ads-secret" : "#conn-ads-id");
   } else if (settingsOpen() && panel.dataset.view === "conn") {
@@ -2425,7 +2487,6 @@ function showOzonAdsForm(open, replacement = null) {
 }
 adsCredentialAdd.addEventListener("click", () => showOzonAdsForm(adsCredentialForm.hidden || !!adsCredentialEdit));
 adsCredentialCancel.addEventListener("click", () => showOzonAdsForm(false));
-$("#conn-ads-secret").addEventListener("input", () => { $("#conn-ads-note").textContent = ""; });
 adsCredentialForm.addEventListener("submit", async (e) => {
   e.preventDefault();
   if (adsCredentialSubmit.disabled) return;
@@ -2435,11 +2496,11 @@ adsCredentialForm.addEventListener("submit", async (e) => {
     note.textContent = "Подключения меняются в окне приложения.";
     return;
   }
-  const secretInput = $("#conn-ads-secret"), secretEye = adsCredentialForm.querySelector('[data-eye="conn-ads-secret"]');
-  secretInput.readOnly = true;
+  const secretEye = adsCredentialForm.querySelector('[data-eye="conn-ads-secret"]');
+  lockDraftFields(adsCredentialForm, true);
   secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = true;
   maskConnKeys();
-  note.textContent = "Проверяю доступ к Ozon…";
+  draftStatus(adsCredentialForm, "Проверяю доступ к Ozon…");
   try {
     const row = replacement
       ? await app.ReplaceOzonAdsSecret(replacement.id, fields.get("secret"))
@@ -2449,11 +2510,15 @@ adsCredentialForm.addEventListener("submit", async (e) => {
     toast(replacement ? "Ключ заменён" : "Добавлено", ` · «${row.name}»`);
     await renderConnections();
     if (replacement) showOzonAdsForm(false);
-    else note.textContent = "Подключено. Выберите кабинет в «Маркеты → Реклама».";
+    else {
+      adsCredentialAdd.disabled = false;
+      closeDraft("ozon-ads");
+    }
   } catch (err) {
-    note.textContent = errText(err);
+    draftStatus(adsCredentialForm, errText(err), "bad");
+    toast("Не удалось сохранить", " · " + errText(err), null, "bad", "settings");
   } finally {
-    secretInput.readOnly = false;
+    lockDraftFields(adsCredentialForm, false);
     secretEye.disabled = adsCredentialSubmit.disabled = adsCredentialCancel.disabled = adsCredentialAdd.disabled = false;
   }
 });
@@ -2469,20 +2534,22 @@ $("#conn-google").addEventListener("submit", async (e) => {
   if (!native() || !native().ConnectGoogle) return void ($("#conn-g-note").textContent = "Подключение Google — в окне приложения.");
   maskConnKeys(); // ожидание согласия — до 5 минут: секрет не висит открытым
   const go = $("#conn-g-go");
+  if (go.disabled) return;
   go.disabled = true;
-  $("#conn-g-note").textContent = "Жду согласия в браузере (до 5 минут)…";
+  lockDraftFields(e.currentTarget, true);
+  draftStatus($("#conn-google"), "Жду согласия в браузере (до 5 минут)…");
   try {
     const r = await native().ConnectGoogle($("#conn-g-id").value, $("#conn-g-secret").value);
     $("#conn-g-note").textContent = "Подключено: " + r.name;
     toast("Подключено", ` · «${r.name}»`);
     $("#conn-g-secret").value = "";
-    $("#conn-google").hidden = true;
-    $("#conn-add-google").setAttribute("aria-expanded", "false");
+    closeDraft("google");
   } catch (err) {
-    $("#conn-g-note").textContent = errText(err);
-    toast("Не подключено", ` · Google: ${errText(err)}`, null, "bad");
+    draftStatus($("#conn-google"), errText(err), "bad");
+    toast("Не подключено", ` · Google: ${errText(err)}`, null, "bad", "settings");
   } finally {
     go.disabled = false;
+    lockDraftFields($("#conn-google"), false);
     renderConnections();
   }
 });
@@ -2540,7 +2607,10 @@ function closeSettings() {
   ++settingsOpening;
   hideTip();
   maskConnKeys();
-  if (!$("#conn-wb-key").disabled) $("#conn-wb-key").value = "";
+  if (!$("#conn-wb-key").disabled) {
+    $("#conn-wb-key").value = "";
+    $("#conn-wb-key").dispatchEvent(new Event("input", { bubbles: true }));
+  }
   panel.classList.remove("open");
   $("#toast").style.removeProperty("--toast-bottom");
   panel.setAttribute("aria-hidden", "true");
@@ -7809,7 +7879,7 @@ $("#mk-mps").addEventListener("click", async () => {
   } catch (e) {
     if (seq !== mkSourceSeq || bar.hidden) return;
     mkErr(errText(e));
-    if (/подключения MPStats нет/.test(errText(e))) { await openSettings("conn"); $("#conn-mpstats").hidden = false; $("#conn-add-mpstats").setAttribute("aria-expanded", "true"); focusSoon("#conn-m-key"); }
+    if (/подключения MPStats нет/.test(errText(e))) { await openSettings("conn"); showMPStatsForm(); }
   }
 });
 $("#mk-mps-go").addEventListener("click", () => { hideTip(); const m = mk.pendingMps || mk.mps || {}; mkReadMPS($("#mk-mps-path").value, m.from, m.to, m.days); });
@@ -11357,7 +11427,6 @@ $("#conn-add-yandex").addEventListener("click", () => {
 });
 
 $("#conn-list").addEventListener("click", (event) => {
-  if (event.target.closest("[data-conn-yandex-add]")) showYandexConnection();
   const shop = event.target.closest("[data-conn-yandex-shop]");
   if (shop) {
     ymCabinet = shop.dataset.connYandexShop;
@@ -11377,20 +11446,22 @@ $("#conn-yandex").addEventListener("submit", async (event) => {
     return;
   }
   button.disabled = true;
-  note.textContent = "Проверяем магазин и ключ…";
+  lockDraftFields(form, true);
+  draftStatus(form, "Проверяем магазин и ключ…");
   try {
     const fields = new FormData(form);
     await app.AddYandexMarketConnection(fields.get("name"), fields.get("campaign"), fields.get("key"));
     form.reset();
     note.textContent = "";
-    form.hidden = true;
-    $("#conn-add-yandex").setAttribute("aria-expanded", "false");
+    closeDraft("yandex");
     await renderConnections();
-    $("#conn-list [data-conn-yandex-shop]")?.focus();
+    ($("#conn-list [data-conn-yandex-shop]") || $("#conn-add-yandex")).focus();
   } catch (error) {
-    note.textContent = errText(error);
+    draftStatus(form, errText(error), "bad");
+    toast("Не добавлено", " · Яндекс Маркет: " + errText(error), null, "bad", "settings");
   } finally {
     button.disabled = false;
+    lockDraftFields(form, false);
   }
 });
 
