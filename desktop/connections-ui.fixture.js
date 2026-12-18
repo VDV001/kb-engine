@@ -219,6 +219,11 @@ async (page) => {
   await form("ozon").locator("#conn-o-key").fill("fixture-good");
   await saveButton("ozon").click();
   await page.waitForFunction(() => window.fixture.rows.filter(r => r.kind === "ozon").length === 2);
+  assert(!await page.locator("#look-telegram").isVisible(), "Telegram palette hidden in Connections");
+  await page.locator('[data-go="look"]').click();
+  assert(await page.locator("#look-telegram").isVisible(), "Telegram palette visible only in Appearance");
+  await page.locator('[data-go="conn"]').click();
+  assert(!await page.locator("#look-telegram").isVisible(), "Telegram palette stays hidden after returning to Connections");
   await page.setViewportSize({ width: 600, height: 800 });
   await open("wb");
   assert(await status("wb").textContent() === "", "a fresh draft has no previous save status");
