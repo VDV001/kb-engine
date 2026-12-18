@@ -725,3 +725,11 @@ func (a *App) DropVersionProposal(id string) {
 
 // FirstLaunch reports whether this window created a new local profile.
 func (a *App) FirstLaunch() bool { return a.firstLaunch }
+
+// VersionConfirmExternal saves an approved description without editing the document.
+func (a *App) VersionConfirmExternal(path, review, description, change string) error {
+	if a.versions == nil {
+		return errNoVersions
+	}
+	return a.versions.ConfirmExternal(a.ctx, path, review, description, change)
+}
