@@ -52,12 +52,10 @@ func (f *folderSettings) speechConn(c desktopconfig.Connection) connRow {
 	switch {
 	case !c.Enabled:
 		r.Status = "выключено"
-	case err == nil:
-		r.Status, r.OK = "ключ в Связке ключей", true
-	case !errors.Is(err, keychain.ErrNotFound):
+	case err != nil && !errors.Is(err, keychain.ErrNotFound):
 		r.Status = keychainNote
 	default:
-		r.Status, r.OK = "без ключа", true
+		r.Status = "сохранено · не проверено"
 	}
 	return r
 }

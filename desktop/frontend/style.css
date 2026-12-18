@@ -487,9 +487,6 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
 .storage-list li[data-danger="true"] .conn-confirm { color: var(--z-bad); }
 .storage-list li[data-danger="true"] [data-st-yes] { border-color: var(--z-bad); color: var(--z-bad); }
 .storage-list .storage-total { color: var(--z-muted); font-size: 12px; padding: 10px 2px; list-style: none; border-bottom: 0; display: block; }
-.conn-add { display: flex; flex-direction: column; gap: 10px; }
-.conn-add > .btn { align-self: flex-start; }
-.conn-add > .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .conn-google { display: flex; flex-direction: column; gap: 8px; max-width: 560px; }
 .conn-google label { display: grid; gap: 4px; font-size: 12px; color: var(--z-muted); }
 .conn-google input { font: 12px var(--z-font); padding: 5px 8px; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); color: var(--z-ink); }
@@ -941,8 +938,6 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .conn-check { grid-column: 1 / -1; font-size: 12px; color: var(--z-muted); }
 .conn-check.ok { color: var(--z-ok); }
 .conn-check.bad { color: var(--z-bad); }
-.conn-ozon-actions .btn { inline-size: calc(8ch + 30px); }
-.conn-ozon-actions #conn-o-check { padding-inline: 8px; }
 .key-row { display: flex; gap: 6px; align-items: center; }
 .key-row input { flex: 1; min-width: 0; }
 .conn-google .key-row .reveal { align-self: stretch; width: 44px; height: auto; } /* поле подключений выше 30px: глаз в рост поля */
@@ -2390,7 +2385,7 @@ body:not(.no-connection-cards) #conn-list .mk-cn-card.on {
   border-color:transparent;
   background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box, var(--sp-cool) border-box;
 }
-body:not(.no-connection-fields) .conn-add .conn-google :is(input:not([type=checkbox]),select):focus-visible {
+body:not(.no-connection-fields) #conn-list .conn-google :is(input:not([type=checkbox]),select):focus-visible {
   border-color:transparent;
   background:linear-gradient(var(--z-bg),var(--z-bg)) padding-box,var(--sp-cool) border-box;
 }
@@ -2847,3 +2842,11 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 .wb-view[data-wb-section="wb-forecast"] [data-wb-report]:not([data-wb-report="forecast"]),
 .wb-view:not([data-wb-section="wb-stocks"]) [data-wb-report="stocks"],
 .wb-view:not([data-wb-section="wb-forecast"]) [data-wb-report="forecast"] { display: none; }
+
+/* Draft cards remain mounted while the list of saved connections refreshes. */
+.conn-card-group { display: contents; }
+.conn-grid .conn-service { align-self: start; }
+#conn-list .conn-google { max-width: none; min-width: 0; }
+.conn-draft-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.conn-draft-actions .btn { width: 100%; min-height: 34px; }
+#conn-list .conn-google .conn-check { overflow-wrap: anywhere; }
