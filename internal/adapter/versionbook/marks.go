@@ -12,6 +12,7 @@ import (
 // versionMark — что владелец отметил у версии: заметка и значок «актуальная».
 // Файлы документов не трогаются: отметки лежат рядом с config.json.
 type versionMark struct {
+	Parent  string `json:"parent,omitempty"`
 	Note    string `json:"note,omitempty"`
 	Current bool   `json:"current,omitempty"`
 }
