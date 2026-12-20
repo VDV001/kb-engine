@@ -260,3 +260,69 @@ it('различает одноимённые кампании по ID в спи
   expect([...list.options].map(o => o.text)).toEqual(['Весна · ID 41', 'Весна · ID 42', 'ID 43'])
   expect(select('#ads-summary').textContent).toContain('Весна · ID 42')
 })
+
+async function scenarioFixture(rows) {
+  const calculate = vi.fn(async () => ({ expenseCap: '450.00', drr: 5 }))
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'Реклама', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тест' }],
+    MarketsOzonAdsLast: async () => ({ campaign: '42', from: '2026-11-02', to: '2026-11-03', loadedAt: '2026-11-04T00:00:00Z', rows }),
+    MarketsOzonAdsScenario: calculate,
+  })
+  await openAds()
+  return { select, calculate }
+}
+
+it('считает ставку по выбранной строке одинакового SKU и сохраняет выбор при фильтрации', async () => {
+  const { select, calculate } = await scenarioFixture([
+    { sku: '101', clicks: 10, sales: '1000.00', spend: '50.00', currentBid: '6' },
+    { sku: '101', clicks: 90, sales: '9000.00', spend: '450.00', currentBid: '7' },
+    { sku: '202', clicks: 5, sales: '500.00', spend: '25.00' },
+  ])
+  const choice = select('#ads-scenario-sku')
+  choice.selectedIndex = 1
+  choice.dispatchEvent(new Event('change'))
+  select('#ads-scenario-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  expect(calculate).toHaveBeenCalledWith('5', 90, '9000.00')
+  expect(choice.options[0].text).not.toBe(choice.options[1].text)
+  expect(select('#ads-bid-b').value).toBe('7,00')
+  select('#ads-q').value = '101'
+  select('#ads-q').dispatchEvent(new Event('input'))
+  expect(choice.selectedIndex).toBe(1)
+  expect(select('#ads-scenario-base').textContent).toContain('90 кликов')
+  await Promise.resolve()
+  expect(select('#ads-scenario-answer').textContent).toBe('')
+})
+
+it('не завышает исходную ставку и поясняет доли копейки', async () => {
+  const { select } = await scenarioFixture([
+    { sku: '101', clicks: 1000, currentBid: '10.9995', competitiveBid: '0.004' },
+    { sku: '202', clicks: 0, currentBid: '1.15' },
+  ])
+  expect(select('#ads-bid-b').value).toBe('10,99')
+  expect(select('#ads-bid-c').value).toBe('')
+  expect(select('#ads-scenario-base').textContent).toContain('10,9995')
+  expect(select('#ads-scenario-base').textContent).toContain('меньше копейки')
+  select('#ads-scenario-sku').value = '202'
+  select('#ads-scenario-sku').dispatchEvent(new Event('change'))
+  expect(select('#ads-bid-b').value).toBe('1,15')
+  expect(select('#ads-scenario-base').textContent).not.toContain('меньше копейки')
+})
+
+it('оставляет выбранный уникальный SKU при обновлении отчёта и берёт новые клики', async () => {
+  const base = { campaign: '42', from: '2026-11-02', to: '2026-11-03', loadedAt: '2026-11-04T00:00:00Z' }
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'Реклама', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тест' }],
+    MarketsOzonAdsLast: async () => ({ ...base, rows: [{ sku: '101', clicks: 1 }, { sku: '202', clicks: 2 }] }),
+    MarketsOzonAdsReport: async () => ({ ...base, rows: [{ sku: '101', clicks: 3 }, { sku: '202', clicks: 95 }] }),
+  })
+  await openAds()
+  const choice = select('#ads-scenario-sku')
+  choice.value = '202'
+  choice.dispatchEvent(new Event('change'))
+  select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(select('#ads-load').disabled).toBe(false))
+  expect(choice.value).toBe('202')
+  expect(select('#ads-scenario-base').textContent).toContain('95 кликов')
+})

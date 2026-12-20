@@ -142,3 +142,34 @@ it('настраивает расписание проблем DVK отдель�
   await vi.waitFor(() => expect(toggle.getAttribute('aria-pressed')).toBe('true'))
   expect(app.ProblemsTelegramSave).toHaveBeenLastCalledWith({ enabled: true, dailyTime: '08:30', timeZone: state.timeZone, destinationRevision: 7 })
 })
+
+it('разрешает разовую сводку без ссылки и не показывает успех при отказе Telegram', async () => {
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const code = readFileSync('../desktop/frontend/marketattention.js', 'utf8')
+  const root = new DOMParser().parseFromString(html, 'text/html').querySelector('#mk-attention')
+  const init = new Function(code + '\nreturn initMarketAttention')()
+  const notify = vi.fn()
+  let paused = false
+  const app = {
+    Connections: async () => [{ id: 'seller', name: 'Магазин', enabled: true, kind: 'ozon' }],
+    MarketsOzonAttention: async () => ({ shop: 'ready', ads: 'missing', items: [] }),
+    MarketsOzonTelegram: async () => ({ shopId: 'seller', chatId: '42', linkServerId: '', destinationRevision: 7, awaitingDeliveryCheck: paused }),
+    MarketsOzonTelegramSendNow: vi.fn().mockRejectedValueOnce(new Error('HTTP 429')).mockResolvedValueOnce(undefined),
+  }
+  await init(root, () => app, vi.fn(), notify).open()
+  const send = root.querySelector('#attention-telegram-send-now')
+  expect(send.disabled).toBe(false)
+  paused = true
+  send.click()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('HTTP 429', true))
+  expect(app.MarketsOzonTelegramSendNow).toHaveBeenCalledExactlyOnceWith(7)
+  expect(notify).not.toHaveBeenCalledWith('Разовая сводка отправлена.', false)
+  expect(send.disabled).toBe(true)
+  paused = false
+  root.querySelector('#attention-telegram-refresh').click()
+  await vi.waitFor(() => expect(send.disabled).toBe(false))
+  send.click()
+  await vi.waitFor(() => expect(notify).toHaveBeenCalledWith('Разовая сводка отправлена.', false))
+  root.querySelector('[name=enabled]').click()
+  expect(send.disabled).toBe(true)
+})
