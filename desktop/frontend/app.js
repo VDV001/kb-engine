@@ -8724,6 +8724,7 @@ const adsDecimal = (value) => value == null || value === "" ? "—" : String(val
 const adsCount = (value) => value == null ? "—" : fmt(value);
 const adsPercent = (value) => value == null ? "—" : value.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " %";
 const adsMoney = (value) => value == null || value === "" ? "—" : adsDecimal(value) + " ₽";
+let adsScenarioRows = [];
 const adsBidFields = ["#ads-bid-a", "#ads-bid-b", "#ads-bid-c"];
 const adsHistory = $("#ads-history"), adsHistorySKU = $("#ads-history-sku");
 let adsHistorySeq = 0;
@@ -8743,7 +8744,7 @@ function adsRenderReport(report) {
   const summary = $("#ads-summary");
   summary.hidden = !report;
   $("#ads-details").hidden = $("#ads-result").hidden = !report?.rows?.length;
-  if (!report) { adsResetScenario(); adsHistoryOptions([]); return; }
+  if (!report) { adsScenarioRows = []; adsResetScenario(); adsHistoryOptions([]); return; }
   const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
   summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${adsStamp(report.loadedAt)}`;
   const loaded = new Date(report.loadedAt);
@@ -8802,13 +8803,21 @@ function adsRenderRows(resetBids = false) {
     $("#ads-count").textContent += " · Расход по всему отчёту: " + adsSpendSum(all) + ". " +
       "В показанных строках: " + adsSpendSum(rows) + "." + status;
   }
-  const select = $("#ads-scenario-sku"), previous = select.value;
-  select.replaceChildren(...rows.map((r) => new Option(r.sku, r.sku)));
-  if (rows.some((r) => r.sku === previous)) select.value = previous;
+  const select = $("#ads-scenario-sku");
+  const previous = adsScenarioRows[select.selectedIndex];
+  const counts = new Map();
+  for (const row of rows) counts.set(row.sku, (counts.get(row.sku) || 0) + 1);
+  adsScenarioRows = rows;
+  select.replaceChildren(...rows.map((row, index) => counts.get(row.sku) > 1
+    ? new Option(`${row.sku} · строка ${index + 1} · клики ${adsCount(row.clicks)}`, `${row.sku}:${index}`)
+    : new Option(row.sku, row.sku)));
+  const retained = rows.indexOf(previous);
+  if (retained >= 0) select.selectedIndex = retained;
+  else if (previous && counts.get(previous.sku) === 1) select.value = previous.sku;
   $("#ads-scenario").hidden = !rows.length;
   adsHistoryOptions(rows, resetBids);
   adsProfitOptions(rows);
-  if (resetBids || select.value !== previous) adsPrefillScenario();
+  if (resetBids || retained < 0) adsPrefillScenario();
   else adsResetScenario();
 }
 
@@ -8865,19 +8874,30 @@ adsHistory.addEventListener("toggle", adsReadHistory);
 adsHistorySKU.addEventListener("change", adsReadHistory);
 $("#ads-history-refresh").addEventListener("click", adsReadHistory);
 
+// Performance uses millionths of a ruble. The scenario accepts whole kopecks.
+function adsScenarioBid(raw, label, example) {
+  if (!raw) return { value: example, note: label + " — пример." };
+  const [rubles, fraction = ""] = String(raw).split(".");
+  const value = rubles + "," + (fraction + "00").slice(0, 2);
+  if (!/[1-9]/.test(fraction.slice(2))) return { value, note: "" };
+  const source = label + " в Ozon — " + adsMoney(raw);
+  if (value === "0,00") return { value: "", note: source + ", меньше копейки. Введите ставку для сравнения." };
+  return { value, note: source + ". Для примера округлили вниз до " + value + " ₽." };
+}
+
 function adsPrefillScenario() {
   const row = adsResetScenario();
   $("#ads-bid-a").value = "5";
-  $("#ads-bid-b").value = row?.currentBid ? Number(row.currentBid).toFixed(2).replace(".", ",") : "10";
-  $("#ads-bid-c").value = row?.competitiveBid ? Number(row.competitiveBid).toFixed(2).replace(".", ",") : "11";
+  $("#ads-bid-b").value = adsScenarioBid(row?.currentBid, "Б", "10").value;
+  $("#ads-bid-c").value = adsScenarioBid(row?.competitiveBid, "В", "11").value;
 }
 
 function adsResetScenario() {
   ++adsScenarioSeq;
   $("#ads-scenario-answer").replaceChildren();
-  const row = adsReport?.rows?.find((r) => r.sku === $("#ads-scenario-sku").value);
+  const row = adsScenarioRows[$("#ads-scenario-sku").selectedIndex];
   $("#ads-scenario-base").textContent = row
-    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)} · фактический расход ${adsMoney(row.spend)} · средний клик ${row.averageCpc == null ? "—" : adsMoney(row.averageCpc.toFixed(2))}. ${row.currentBid ? "" : "Б — пример. "}${row.competitiveBid ? "" : "В — пример."}`
+    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)} · фактический расход ${adsMoney(row.spend)} · средний клик ${row.averageCpc == null ? "—" : adsMoney(row.averageCpc.toFixed(2))}. ${adsScenarioBid(row.currentBid, "Б", "10").note} ${adsScenarioBid(row.competitiveBid, "В", "11").note}`
     : "";
   return row;
 }
