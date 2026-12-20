@@ -114,20 +114,25 @@ func ReadUnitSheet(rows [][]string, article, sku string) (UnitSheet, error) {
 		if err != nil {
 			return UnitSheet{}, err
 		}
-		var out UnitSheet
-		out.Cost, err = unitSheetMoney(row, cols, "cost")
-		if err != nil {
-			return UnitSheet{}, err
-		}
-		out.SitePrice, err = unitSheetMoney(row, cols, "buyer")
-		if err != nil {
-			return UnitSheet{}, err
-		}
-		if out.Cost == "" && out.SitePrice == "" {
-			return UnitSheet{}, errors.New("для товара обе суммы пусты")
-		}
-		out.RealizationPrice = out.SitePrice != "" && unitColumn(header[cols["buyer"]]) == "realization"
-		return out, nil
+		return parseUnitPrices(header, row, cols)
 	}
 	return UnitSheet{}, errors.New("нужны колонки «Артикул продавца» и одно из полей «Себестоимость», «Цена для покупателя в России», «Цена реализации»")
+}
+
+func parseUnitPrices(header, row []string, cols map[string]int) (UnitSheet, error) {
+	var out UnitSheet
+	var err error
+	out.Cost, err = unitSheetMoney(row, cols, "cost")
+	if err != nil {
+		return UnitSheet{}, err
+	}
+	out.SitePrice, err = unitSheetMoney(row, cols, "buyer")
+	if err != nil {
+		return UnitSheet{}, err
+	}
+	if out.Cost == "" && out.SitePrice == "" {
+		return UnitSheet{}, errors.New("для товара обе суммы пусты")
+	}
+	out.RealizationPrice = out.SitePrice != "" && unitColumn(header[cols["buyer"]]) == "realization"
+	return out, nil
 }
