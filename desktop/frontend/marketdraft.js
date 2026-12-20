@@ -393,13 +393,15 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       const fresh = Object.fromEntries(["title", "description", "color", "gender", "hashtags", "dimensions", "weight"].flatMap(name =>
         typeof result?.[name] === "string" && result[name].trim() ? [[name, result[name].trim()]] : [],
       ));
-      const article = result.article?.trim() || previous?.article || "";
+      const returnedArticle = result.article?.trim();
+      const article = returnedArticle || previous?.article || "";
       const changed = previous?.article && article !== previous.article;
       const values = changed ? fresh : { ...previous?.values, ...fresh };
       const carried = Object.keys(values).some(name => !Object.hasOwn(fresh, name));
+      const sourceID = returnedArticle || (kind === "sku" ? `SKU ${identifier}` : identifier);
       ownAccepted = {
         request, article, values,
-        source: `Ozon Seller, ${own.elements.cabinet.selectedOptions[0].textContent}, ${article || identifier}`,
+        source: `Ozon Seller, ${own.elements.cabinet.selectedOptions[0].textContent}, ${sourceID}`,
       };
       showOwn(ownAccepted);
       ownStatus.textContent = Object.keys(values).length
