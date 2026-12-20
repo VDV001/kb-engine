@@ -16,7 +16,8 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
   const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', 'shSaveCost', handoff + '\n' + calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1, saveCost)
+  const readSheet = vi.fn()
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitSheet: readSheet, MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1, saveCost)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -29,7 +30,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const submit = () => select('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  return { calculate, edit, product, render, saveCost, select, shop, submit }
+  return { readSheet, calculate, edit, product, render, saveCost, select, shop, submit }
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
@@ -271,4 +272,28 @@ describe('Юнит-экономика в карточке DVK', () => {
     render()
     expect(select('details').open).toBe(false)
   })
+})
+
+
+it('берёт данные из выгрузки только для пустых полей, сохраняя цену продавца', async () => {
+  localStorage.clear()
+  const {shop,product,readSheet,render,edit,select}=setup()
+  shop.v.source='ozon'
+  product.money=null
+  readSheet.mockResolvedValue({cost:'225.04',sitePrice:'899.10'})
+  const form=render()
+  edit('price','990')
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(()=>expect(form.elements.cost.value).toBe('225,04'))
+  expect(readSheet).toHaveBeenCalledWith('a','1')
+  expect(form.elements.sitePrice.value).toBe('899,10')
+  expect(form.elements.price.value).toBe('990')
+  expect(select('[data-sh-unit-source="cost"]').textContent).toContain('Выгрузка')
+  edit('cost','270')
+  edit('sitePrice','900')
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(()=>expect(select('[data-sh-sheet-status]').textContent).toContain('без изменений'))
+  expect(form.elements.cost.value).toBe('270')
+  expect(form.elements.sitePrice.value).toBe('900')
+  localStorage.clear()
 })
