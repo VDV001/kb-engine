@@ -170,9 +170,48 @@ func TestBidsReadPagedProductsAndBatchedCompetitive(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}
 	got := client.Bids(t.Context(), "42", append(skus, skus[0]))
-	if pages != 2 || batches != 2 || got.CurrentErr != nil || got.CompetitiveErr == nil ||
+	if !got.Members["1199"] || got.Members["1101"] || pages != 2 || batches != 2 || got.CurrentErr != nil || got.CompetitiveErr == nil ||
 		got.Current["1000"] != "5" || got.Current["1200"] != "10.9995" || got.Current["1199"] != "" ||
 		got.Competitive["1000"] != "11" || got.Competitive["1001"] != "" {
 		t.Fatalf("pages=%d batches=%d result=%+v", pages, batches, got)
+	}
+}
+
+func TestRejectAmbiguousSpend(t *testing.T) {
+	for _, csv := range []string{
+		"SKU;Показы;Клики;Расход, ₽;Расход, ₽\n101;100;1;10;20\n",
+		"SKU;Показы;Клики;Расход, ₽\n101;100;1;10\nИтого;100;1;20\n",
+	} {
+		if _, err := parseCSV([]byte(csv)); err == nil {
+			t.Fatal("ambiguous spend accepted")
+		}
+	}
+}
+
+func TestCampaignHeaderAndSpendInKopecks(t *testing.T) {
+	data := []byte(";Кампания №42\nSKU;Показы;Клики;Расход, ₽\n101;100;1;10,01\n102;0;0;0,02\nИтого;100;1;10,03\n")
+	if _, err := parseCampaignCSV(data, "43"); err == nil {
+		t.Fatal("wrong campaign accepted")
+	}
+	rows, err := parseCampaignCSV(data, "42")
+	if err != nil || len(rows) != 2 || rows[0].Spend.Kopecks() != 1001 || rows[1].Spend.Kopecks() != 2 {
+		t.Fatalf("spend mismatch: %v", err)
+	}
+}
+
+func TestMembershipDoesNotTreatMissingBidsAsAbsence(t *testing.T) {
+	snapshot := BidSnapshot{Members: map[string]bool{"42": true}}
+	if p := snapshot.Membership("42"); p == nil || !*p {
+		t.Fatal("member missing")
+	}
+	if p := snapshot.Membership("43"); p == nil || *p {
+		t.Fatal("non-member included")
+	}
+	snapshot.CurrentErr = io.ErrUnexpectedEOF
+	if snapshot.Membership("43") != nil {
+		t.Fatal("partial list cannot prove absence")
+	}
+	if (BidSnapshot{}).Membership("43") != nil {
+		t.Fatal("absent list cannot prove absence")
 	}
 }

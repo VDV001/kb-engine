@@ -27,6 +27,7 @@ type adsCampaign struct {
 }
 
 type adsProduct struct {
+	InCampaign        *bool    `json:"inCampaign,omitzero"`
 	SKU               string   `json:"sku"`
 	Impressions       uint64   `json:"impressions"`
 	Clicks            uint64   `json:"clicks"`
@@ -567,6 +568,7 @@ func adsViewWithBids(ctx context.Context, cl ozonads.Client, campaign, from, to 
 				Spend:     row.Spend.String(),
 				ActualDRR: row.ReportedDRR, OverallDRR: row.OverallDRR,
 				CurrentBid: bids.Current[row.SKU], CompetitiveBid: bids.Competitive[row.SKU]}
+			product.InCampaign = bids.Membership(row.SKU)
 			product.ModelAttributed = row.HasModelAttribution()
 			if product.ModelAttributed {
 				product.ModelSoldUnits = row.ModelSoldUnits

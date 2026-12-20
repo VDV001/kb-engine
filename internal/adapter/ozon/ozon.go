@@ -73,8 +73,11 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 			for _, p := range res.Postings {
 				out = append(out, p.posting(s.scheme))
 			}
-			if !res.HasNext || res.Cursor == "" || res.Cursor == cursor {
+			if !res.HasNext {
 				break
+			}
+			if strings.TrimSpace(res.Cursor) == "" || res.Cursor == cursor {
+				return nil, fmt.Errorf("отправления %s: Ozon сообщил о продолжении, но не вернул новый курсор. Повторите загрузку", s.scheme)
 			}
 			cursor = res.Cursor
 		}
@@ -118,16 +121,16 @@ func (c Client) StockTransit(ctx context.Context, skus []string) (map[string]mar
 	for batch := range slices.Chunk(skus, 100) { // Seller API allows at most 100 SKUs per request.
 		var res struct {
 			Items []struct {
-				SKU         int64 `json:"sku"`
-				ToCustomer  *int  `json:"outbound_pending_delivery"`
-				ToWarehouse *int  `json:"transit_stock_count"`
+				SKU         json.Number `json:"sku"`
+				ToCustomer  *int        `json:"outbound_pending_delivery"`
+				ToWarehouse *int        `json:"transit_stock_count"`
 			} `json:"items"`
 		}
 		if err := c.call(ctx, "/v1/analytics/stocks", map[string][]string{"skus": batch}, &res); err != nil {
-			return nil, fmt.Errorf("товары в пути: %w", err)
+			return out, fmt.Errorf("товары в пути: %w", err)
 		}
 		for _, item := range res.Items {
-			sku := strconv.FormatInt(item.SKU, 10)
+			sku := item.SKU.String()
 			if !slices.Contains(batch, sku) {
 				continue
 			}
@@ -239,7 +242,11 @@ func (c Client) Card(ctx context.Context, sku string) (Card, error) {
 
 // CardByArticle reads the catalog entry identified by the seller's article.
 func (c Client) CardByArticle(ctx context.Context, article string) (Card, error) {
-	return c.readCard(ctx, "offer_id", article)
+	card, err := c.readCard(ctx, "offer_id", article)
+	if err == nil && strings.TrimSpace(card.Article) != strings.TrimSpace(article) {
+		return Card{}, ErrNoCard
+	}
+	return card, err
 }
 
 func (c Client) readCard(ctx context.Context, field, value string) (Card, error) {
@@ -279,11 +286,7 @@ func (c Client) readCard(ctx context.Context, field, value string) (Card, error)
 	r := res.Result[0]
 	out := Card{Name: r.Name, Article: r.Article, Width: r.Width, Height: r.Height, Depth: r.Depth, Weight: r.Weight,
 		DimensionUnit: r.DimensionUnit, WeightUnit: r.WeightUnit}
-	for _, u := range append([]string{r.Primary}, r.Images...) {
-		if u != "" && !slices.Contains(out.Photos, u) {
-			out.Photos = append(out.Photos, u)
-		}
-	}
+	out.addImages(r.Primary, r.Images)
 	for _, a := range r.Complex {
 		if a.ID == attrVideo && len(a.Values) > 0 && a.Values[0].Value != "" {
 			out.Video = true
@@ -297,6 +300,14 @@ func (c Client) readCard(ctx context.Context, field, value string) (Card, error)
 		out.take(a.ID, vs)
 	}
 	return out, nil
+}
+
+func (out *Card) addImages(primary string, images []string) {
+	for _, u := range append([]string{primary}, images...) {
+		if u != "" && !slices.Contains(out.Photos, u) {
+			out.Photos = append(out.Photos, u)
+		}
+	}
 }
 
 // take puts the values of attribute id into the card: хештегов и цветов

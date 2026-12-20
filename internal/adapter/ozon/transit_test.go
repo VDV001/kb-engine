@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
 )
@@ -45,5 +46,33 @@ func TestStockTransitBatchesAndSumsBySKU(t *testing.T) {
 	}
 	if p := got["101"]; p.ToCustomer != nil || p.ToWarehouse == nil || *p.ToWarehouse != 4 {
 		t.Errorf("SKU 101 = %+v, want unknown to customers and 4 in supplies", p)
+	}
+}
+
+func TestTransitKeepsSuccessfulBatches(t *testing.T) {
+	skus := make([]string, 101)
+	for i := range skus {
+		skus[i] = strconv.Itoa(i + 1)
+	}
+	calls := 0
+	client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(_ *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"items":[{"sku":"1","outbound_pending_delivery":0,"transit_stock_count":3}]}`))}, nil
+		}
+		return &http.Response{StatusCode: 403, Body: io.NopCloser(strings.NewReader("{}"))}, nil
+	})}}
+	got, err := client.StockTransit(t.Context(), skus)
+	if err == nil || calls != 2 || got["1"].ToCustomer == nil || *got["1"].ToCustomer != 0 || got["1"].ToWarehouse == nil || *got["1"].ToWarehouse != 3 || got["101"].ToCustomer != nil {
+		t.Errorf("partial transit: calls=%d, rows=%d, err=%v", calls, len(got), err)
+	}
+}
+
+func TestIncompletePostingPageFails(t *testing.T) {
+	client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(_ *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"has_next":true,"postings":[{}]}`))}, nil
+	})}}
+	if rows, err := client.Postings(t.Context(), time.Now(), time.Now()); err == nil || rows != nil {
+		t.Fatal("partial page was accepted as a complete report")
 	}
 }

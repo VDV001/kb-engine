@@ -221,3 +221,27 @@ it('автоматически проверяет только выбранны�
     vi.useRealTimers()
   }
 })
+
+it('отделяет текущий состав от отчётных строк и не теряет их расход',async()=>{
+  const rows=[
+    {sku:'101',inCampaign:true,impressions:200,clicks:100,spend:'275.17',sales:'10000.00',averageCpc:2.7517},
+    {sku:'102',inCampaign:false,impressions:0,clicks:0,spend:'0.00',sales:'300.00'},
+    {sku:'103',inCampaign:false,impressions:10,clicks:1,spend:'3.03',sales:'0.00'},
+  ]
+  const {select,openAds}=setup({
+    Connections:async()=>[{id:'one',name:'Реклама',kind:'ozon-ads',enabled:true}],
+    MarketsOzonAdsCampaigns:async()=>[{id:'42',title:'Кампания'}],
+    MarketsOzonAdsLast:async()=>({campaign:'42',model:'CPC',from:'2026-11-02',to:'2026-11-03',loadedAt:'2026-11-04T00:00:00Z',rows}),
+  })
+  await openAds()
+  expect(select('#ads-rows').rows.length).toBe(1)
+  expect(select('#ads-count').textContent).toContain('278,20')
+  expect(select('#ads-scenario-base').textContent).toContain('275,17')
+  select('#ads-include-other').click()
+  expect(select('#ads-rows').rows.length).toBe(3)
+  expect(select('#ads-rows').textContent).toContain('вне текущего состава')
+  select('#ads-q').value='102'
+  select('#ads-q').dispatchEvent(new Event('input'))
+  expect(select('#ads-rows').rows.length).toBe(1)
+  expect(select('#ads-count').textContent).toContain('278,20')
+})

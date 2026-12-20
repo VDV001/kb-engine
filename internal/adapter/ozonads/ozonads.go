@@ -346,7 +346,7 @@ func (c Client) report(ctx context.Context, campaignID, from, to, id string, int
 		}
 		return nil, err
 	}
-	return parseCSV(data)
+	return parseCampaignCSV(data, campaignID)
 }
 
 // ValidateReportRequest validates report parameters before persisting an intent.

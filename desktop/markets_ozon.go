@@ -153,9 +153,11 @@ func (f *folderSettings) ozonShop(ctx context.Context, base string, hc *http.Cli
 	stage("stock")
 	// ponytail: use the FBO snapshot only. FBS requires a separate source with equivalent quantities.
 	// If Ozon refuses analytics, keep the rest of the shop and show unknown quantities.
-	transit, _ := cl.StockTransit(ctx, markets.OzonFBOSKUs(posts, stock))
+	skus := markets.OzonFBOSKUs(posts, stock)
+	transit, transitErr := cl.StockTransit(ctx, skus)
 	fn := fin()
 	l := shopLoad{Name: c.Name, From: from, To: to, Now: now, At: now, Posts: posts, Stock: stock, Transit: transit, Acc: fn.acc, Rets: fn.rets}
+	l.TransitWhy = transitWarning(len(skus), len(transit), transitErr)
 	if fn.accErr != nil { // причины — словами сразу: сохраненная загрузка их уже не разберет
 		l.AccWhy = economyErr(c.Name, fn.accErr)
 	}
@@ -204,12 +206,35 @@ type shopLoad struct {
 	At             time.Time // когда загружено
 	Posts          []markets.OzonPosting
 	Stock          []markets.OzonStock
+	TransitWhy     string                              `json:",omitempty"`
 	Transit        map[string]markets.OzonStockTransit `json:",omitempty"`
 	Acc            []markets.OzonAccrual               `json:"-"` // на диск — SavedAcc: у domain.Money поля закрыты
 	SavedAcc       []savedAccrual                      `json:"Acc"`
 	Rets           []markets.OzonReturn
 	AccWhy, RetWhy string             // отказ в начислениях и возвратах словами; "" — прочитаны
 	Gaps           []markets.DayRange // дни без данных: окно не загружалось дольше 90 дней
+}
+
+func transitWarning(requested, received int, err error) string {
+	switch {
+	case errors.Is(err, ozon.ErrUnauthorized):
+		return "Ozon ограничил доступ к данным в пути. Проверьте права аналитики Seller API."
+	case errors.Is(err, ozon.ErrTooMany):
+		return "Данные в пути получены частично. Повторите загрузку через минуту."
+	case err != nil:
+		return "Ozon не вернул все данные о товарах в пути. Проверьте подключение и повторите загрузку."
+	case requested > 0 && received == 0:
+		return "Ozon не вернул данные о товарах в пути для выбранных SKU. Прочерк не означает ноль."
+	default:
+		return ""
+	}
+}
+
+func (l shopLoad) transitWarning() string {
+	if l.TransitWhy == "" && len(l.Transit) == 0 && len(markets.OzonFBOSKUs(l.Posts, l.Stock)) > 0 {
+		return "В сохраненном отчете нет данных о товарах в пути. Обновите магазин, чтобы получить их из Ozon."
+	}
+	return l.TransitWhy
 }
 
 // history is the load as a cabinet history for MergeShop.
@@ -295,6 +320,7 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 		return shopView{}, err
 	}
 	v := shopViewOf(rep)
+	v.TransitWhy = l.transitWarning()
 	for i := range v.Products {
 		row := &v.Products[i]
 		// Cost storage and seller price lookups use the trimmed offer ID.

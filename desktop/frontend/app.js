@@ -8746,6 +8746,11 @@ function adsRenderReport(report) {
   if (!report) { adsResetScenario(); adsHistoryOptions([]); return; }
   const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
   summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${adsStamp(report.loadedAt)}`;
+  const loaded = new Date(report.loadedAt);
+  if (!Number.isNaN(loaded.getTime())) {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(loaded);
+    if (report.to >= day) summary.textContent += " · Включён незавершённый день по Москве. Для сверки обновите отчёт после окончания периода.";
+  }
   $("#ads-history-campaign").textContent = `Кампания «${campaign}»`;
   $("#ads-bid-note").textContent = [
     report.bidsAt ? `Снимок ставок Ozon на ${adsStamp(report.bidsAt)}.` : "Снимок ставок отсутствует.",
@@ -8756,12 +8761,30 @@ function adsRenderReport(report) {
     ...(report.rows?.some((row) => row.salesConflict) ?
       ["В отдельных строках нулевые продажи в продвижении расходятся с ДРР Ozon. Эти суммы исключены из расчётов. Сверьте рекламный отчёт по тому же SKU и периоду."] : []),
   ].join(" ");
+  const extras = report.rows?.filter(row => row.inCampaign === false) || [];
+  const anyCurrent = report.rows?.some(row => row.inCampaign === true);
+  $("#ads-other-label").hidden = !extras.length;
+  $("#ads-include-other").checked = !anyCurrent;
+  $("#ads-other-text").textContent = "Показать вне текущего состава: " + extras.length + ". Расход этих строк за период: " + adsSpendSum(extras);
   adsRenderRows(true);
+}
+
+function adsSpendSum(rows) {
+  let cents = 0n;
+  for (const row of rows) {
+    const m = /^(-?)([0-9]+)(?:[.,]([0-9]{1,2}))?$/.exec(row.spend ?? "");
+    if (!m) return "нет данных";
+    cents += BigInt(m[1] + m[2] + (m[3] || "").padEnd(2, "0"));
+  }
+  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, "0");
+  return (cents < 0n ? "−" : "") + digits.slice(0, -2) + "," + digits.slice(-2) + " ₽";
 }
 
 function adsRenderRows(resetBids = false) {
   const query = $("#ads-q").value.trim();
-  const filtered = (adsReport?.rows || []).filter((r) => !query || r.sku.includes(query));
+  const all = adsReport?.rows || [];
+  const includeOther = $("#ads-include-other").checked;
+  const filtered = all.filter(r => query ? r.sku.includes(query) : includeOther || r.inCampaign !== false);
   // ponytail: первые 200 строк и SKU сценария; длинный отчет можно сузить фильтром.
   const rows = filtered.slice(0, 200);
   $("#ads-rows").innerHTML = rows.map((r) => {
@@ -8770,10 +8793,15 @@ function adsRenderRows(resetBids = false) {
       adsCount(r.impressions), adsCount(r.clicks), adsPercent(r.ctr), adsCount(r.carts),
       adsCount(r.orders), adsCount(r.soldUnits), adsDecimal(r.spend), adsDecimal(r.sales),
       adsPercent(r.actualDrr), adsPercent(r.overallDrr)];
-    return `<tr><th scope="row">${shOzonSKU(r.sku)}</th>${cells.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`;
+    return `<tr><th scope="row">${shOzonSKU(r.sku)}${r.inCampaign === false ? "<small> · вне текущего состава</small>" : ""}</th>${cells.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`;
   }).join("");
   $("#ads-result").hidden = !rows.length;
   $("#ads-count").textContent = filtered.length ? `Показано ${rows.length} из ${filtered.length}` : "Товары с таким SKU не найдены.";
+  if (all.length) {
+    const status = all.some(r => r.inCampaign == null) ? " Состав подтверждён не для всех SKU." : "";
+    $("#ads-count").textContent += " · Расход по всему отчёту: " + adsSpendSum(all) + ". " +
+      "В показанных строках: " + adsSpendSum(rows) + "." + status;
+  }
   const select = $("#ads-scenario-sku"), previous = select.value;
   select.replaceChildren(...rows.map((r) => new Option(r.sku, r.sku)));
   if (rows.some((r) => r.sku === previous)) select.value = previous;
@@ -8849,7 +8877,7 @@ function adsResetScenario() {
   $("#ads-scenario-answer").replaceChildren();
   const row = adsReport?.rows?.find((r) => r.sku === $("#ads-scenario-sku").value);
   $("#ads-scenario-base").textContent = row
-    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)}`
+    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)} · фактический расход ${adsMoney(row.spend)} · средний клик ${row.averageCpc == null ? "—" : adsMoney(row.averageCpc.toFixed(2))}. ${row.currentBid ? "" : "Б — пример. "}${row.competitiveBid ? "" : "В — пример."}`
     : "";
   return row;
 }
@@ -8874,6 +8902,11 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
       ? `${labels[i]} (${adsMoney(bids[i])}) · потолок расхода ${adsMoney(result.value.expenseCap)} · сценарный ДРР ${adsPercent(result.value.drr)}`
       : `${labels[i]} · ${errText(result.reason)}`;
     answer.append(item);
+  }
+  if (results[0].status === "fulfilled" && row.clicks > 0) {
+    const explanation = document.createElement("small");
+    explanation.textContent = `Пример А: ${adsCount(row.clicks)} кликов × ${adsMoney(bids[0])} = ${adsMoney(results[0].value.expenseCap)}. Это верхняя граница при такой цене каждого клика. Реальный расход за период — ${adsMoney(row.spend)}.`;
+    answer.append(explanation);
   }
   if (!target) return;
   const result = results[bids.length];
@@ -9262,6 +9295,7 @@ for (const selector of ["#ads-campaign", "#ads-from", "#ads-to"]) {
     void adsReadPending();
   });
 }
+$("#ads-include-other").addEventListener("change", () => adsRenderRows());
 $("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -10076,6 +10110,9 @@ function shRender(syncPeriodDates = false) {
   shPeriodRender(syncPeriodDates);
   $("#sh-costs").hidden = !shOzon();
   shImportReportButton();
+  const transitNote = $("#sh-transit-note");
+  transitNote.hidden = !v?.transitWhy;
+  transitNote.textContent = v?.transitWhy || "";
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
   if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();

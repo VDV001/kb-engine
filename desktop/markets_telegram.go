@@ -371,7 +371,7 @@ func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 			return false
 		}
 	}
-	batch, ok := d.planNotification(cfg, now, prefix)
+	batch, ok := d.planNotification(cfg, now, prefix, manual)
 	if !ok {
 		return false
 	}
@@ -403,7 +403,7 @@ func (d *ozonTelegramDesk) deliveryAllowed(ctx context.Context, cfg desktopconfi
 	return true
 }
 
-func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now time.Time, prefix string) (markets.AttentionNotification, bool) {
+func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now time.Time, prefix string, manual bool) (markets.AttentionNotification, bool) {
 	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
 	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
 		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
@@ -418,7 +418,7 @@ func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now 
 		}
 	}
 	batch := markets.PlanAttentionNotification(report.AttentionResult, cfg.ShopID, cfg.AdsID, seen)
-	if len(batch.Keys) == 0 {
+	if len(batch.Keys) == 0 && !manual {
 		d.checkStatus = "Новых сигналов в проверенных отчётах нет."
 		return markets.AttentionNotification{}, false
 	}
@@ -431,7 +431,7 @@ func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconf
 	// A durable outbox would be needed to resume that wait after restarting DVK.
 	previous := cfg
 	link := ""
-	if cfg.LinkServerID != "" {
+	if cfg.LinkServerID != "" && len(batch.Keys) > 0 {
 		origin := ozonSummaryOrigin(d.settings.snapshot().cfg, cfg.LinkServerID)
 		if origin == nil || d.sendWithLink == nil {
 			d.checkStatus = "Сервер для ссылки на сводку недоступен. Проверьте настройки Telegram."
@@ -462,6 +462,9 @@ func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconf
 	}
 	message := fmt.Sprintf("%s\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня.",
 		title, batch.Ads, batch.Shop)
+	if len(batch.Keys) == 0 {
+		message = "DVK · Ozon — разовая проверка\nНовых сигналов в проверенных отчётах нет. Уже отправленные сигналы повторно не включены."
+	}
 	var sendErr error
 	if link == "" {
 		sendErr = d.send(ctx, token, cfg.ChatID, message)

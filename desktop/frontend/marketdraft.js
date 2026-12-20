@@ -138,6 +138,25 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     references.value = draftFormatSources(sources);
     showSavedAnalogs();
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
+  function fillFromAnalog(analog, next) {
+    const updates = [];
+    for (const [name, text] of [["title", analog.title], ["category", analog.niche]]) {
+      const field = editor.elements.namedItem(name);
+      if (!text || text === `Ozon SKU ${analog.sku}` || field.value.trim() || text.length > field.maxLength) continue;
+      updates.push({field, before: field.value, label: fields[name]});
+      field.value = text;
+    }
+    if (!applySources(next, { status: researchStatus, persist: true })) {
+      for (const {field, before} of updates) field.value = before;
+      return;
+    }
+    const origin = find("#mk-draft-origin");
+    origin.hidden = false;
+    origin.textContent = (updates.length ? "Из аналога перенесены: " + updates.map(u => u.label).join(", ") + ". " : "Сохранены данные источника. ") +
+      "Сверьте название и категорию. Артикул, описание, материалы, вес и размеры заполните для своего товара. Цена и продавец аналога — в источниках.";
+    researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
+  }
+
   function showSavedAnalogs() {
     const unique = new Map();
     for (const entry of sources) {
@@ -160,6 +179,16 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       const detail = analog.source === "ozon" ? "Сохранена ссылка." : facts ? "MPStats · " + facts : "Данные из MPStats.";
       item.append(link, ` · SKU: ${analog.sku} · ${detail}`);
       if (analog.note) item.append(` · ${analog.note}`);
+      if (analog.source !== "ozon" && (analog.niche || analog.title !== `Ozon SKU ${analog.sku}`)) {
+        const fill = doc.createElement("button");
+        fill.type = "button";
+        fill.className = "btn";
+        fill.textContent = "Заполнить пустые поля";
+        fill.dataset.tip = "Взять из аналога";
+        fill.dataset.tipB = "Переносим только название и категорию. Ваши правки останутся на месте.";
+        fill.addEventListener("click", () => fillFromAnalog(analog, sources));
+        item.append(fill);
+      }
       if (analog.source === "ozon") {
         const lookup = doc.createElement("button");
         lookup.type = "button";
@@ -395,9 +424,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       keep.className = "btn";
       keep.textContent = "Добавить данные аналога в черновик";
       keep.addEventListener("click", () => {
-        if (applySources(draftUpsertAnalog(sources, item, niche), { status: researchStatus, persist: true })) {
-          researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
-        }
+        fillFromAnalog(analog, draftUpsertAnalog(sources, item, niche));
       });
       li.append(link, facts, keep);
       analogs.append(li);
