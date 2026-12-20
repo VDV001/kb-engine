@@ -257,6 +257,19 @@ describe('Свой товар Ozon', () => {
     localStorage.clear()
   })
 
+  it('указывает запрошенный SKU, если последний ответ не подтвердил артикул', async () => {
+    localStorage.clear()
+    const lookup = vi.fn().mockResolvedValueOnce({ article: 'OLD', title: 'Первый' })
+      .mockResolvedValueOnce({ title: 'Обновлённый' })
+    const { editor, search, apply } = await ownDraft(lookup)
+    await search()
+    await search()
+    apply()
+    expect(editor.elements.references.value).toContain('SKU 100')
+    expect(editor.elements.references.value).not.toContain('OLD')
+    localStorage.clear()
+  })
+
   it('не обрезает описание и сохраняет ручную правку при поиске по артикулу и повторном открытии', async () => {
     localStorage.clear()
     const lookup = vi.fn().mockResolvedValue({ title: 'Старое', description: 'Я'.repeat(10001), color: 'Синий' })
