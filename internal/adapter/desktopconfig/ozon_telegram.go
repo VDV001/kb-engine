@@ -35,6 +35,7 @@ type OzonTelegram struct {
 	DailyTime             string                         `json:"dailyTime,omitempty"`
 	TimeZone              string                         `json:"timeZone,omitempty"`
 	Seen                  map[string]time.Time           `json:"seen,omitempty"`
+	UnconfirmedUntil      time.Time                      `json:"unconfirmedUntil,omitzero"`
 	LastSent              time.Time                      `json:"lastSent,omitzero"`
 	LastError             string                         `json:"lastError,omitempty"`
 	AwaitingDeliveryCheck bool                           `json:"awaitingDeliveryCheck,omitzero"`

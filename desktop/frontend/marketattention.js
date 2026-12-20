@@ -35,15 +35,19 @@ const initMarketAttention = (() => {
       }
     }
 
+    function updateSendNow() {
+      if (sendNow) sendNow.disabled = busy || dirty || !saved?.chatId || saved.awaitingDeliveryCheck || !(saved.shopId || saved.adsId);
+    }
+
     function show(view, note) {
       saved = view;
-      if(sendNow)sendNow.disabled=busy||dirty||!view.chatId||!view.linkServerId||!(view.shopId||view.adsId);
+      updateSendNow();
       status.textContent = [
         note,
         view.chatId ? "Общий чат Telegram настроен." : "Настройте общий чат Telegram.",
         view.enabled ? "Автоотправка включена." : "Автоотправка выключена.",
         view.lastSent ? "Последняя отправка " + date.format(new Date(view.lastSent)) + "." : "",
-        view.checkStatus,
+        view.checkStatus === view.lastError ? "" : view.checkStatus,
         view.lastError,
       ].filter(Boolean).join(" ");
     }
@@ -69,7 +73,7 @@ const initMarketAttention = (() => {
       } finally {
         busy = false;
         for (const control of form.elements) control.disabled = !saved && control !== refresh;
-        if(sendNow)sendNow.disabled=dirty||!saved?.chatId||!saved?.linkServerId||!(saved?.shopId||saved?.adsId);
+        updateSendNow();
       }
     }
 
@@ -95,7 +99,7 @@ const initMarketAttention = (() => {
     form.addEventListener("input", () => {
       updateDeliveryFields();
       dirty = true;
-      if(sendNow)sendNow.disabled=true;
+      updateSendNow();
       status.textContent = "Есть несохранённые изменения.";
     });
     form.addEventListener("submit", (event) => {
@@ -117,7 +121,13 @@ const initMarketAttention = (() => {
       if(dirty||sendNow.disabled)return;
       void perform(async app=>{
         if(!app?.MarketsOzonTelegramSendNow)throw new Error("Разовая сводка недоступна в этой версии DVK.");
-        await app.MarketsOzonTelegramSendNow(saved.destinationRevision||0);
+        try {
+          await app.MarketsOzonTelegramSendNow(saved.destinationRevision || 0);
+        } catch (error) {
+          // Read back the persisted pause after an explicit refusal. Keep the original delivery error.
+          try { await load(app); } catch { /* Настройки можно обновить отдельной кнопкой. */ }
+          throw error;
+        }
         show(await app.MarketsOzonTelegram(),"Разовая сводка отправлена.");
         notify("Разовая сводка отправлена.",false);
       });
