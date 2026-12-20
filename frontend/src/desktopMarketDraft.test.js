@@ -168,3 +168,47 @@ it('ищет SKU из сохранённой ссылки и дополняет 
     localStorage.clear()
   }
 })
+
+it('объясняет пропуски, сохраняет правки и игнорирует поздний ответ другого SKU', async () => {
+  localStorage.clear()
+  const page = new DOMParser().parseFromString(readFileSync('../desktop/frontend/index.html', 'utf8'), 'text/html')
+  const root = page.querySelector('#mk-draft')
+  document.body.replaceChildren(root, page.querySelector('#mk-draft-import-preview'))
+  const late = Promise.withResolvers()
+  const lookup = vi.fn().mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({ items: [{ sku: '22', title: 'Я'.repeat(501) }] })
+    .mockResolvedValueOnce({ niche: 'Обувь', items: [{ sku: '33', title: 'Туфли' }] })
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  init(root, () => ({ MarketsDraftResearch: lookup }), vi.fn(), vi.fn())
+  const search = root.querySelector('#mk-draft-research')
+  const editor = root.querySelector('#mk-draft-editor')
+  const origin = root.querySelector('#mk-draft-origin')
+  const request = sku => {
+    search.elements.reference.value = sku
+    search.elements.reference.dispatchEvent(new Event('input', { bubbles: true }))
+    search.requestSubmit()
+  }
+  const add = () => search.querySelector('#mk-draft-analogs button.btn').click()
+  try {
+    request('11')
+    request('22')
+    await Promise.resolve()
+    late.resolve({ niche: 'Старая', items: [{ sku: '11', title: 'Старый' }] })
+    await late.promise
+    add()
+    expect(editor.elements.title.value).toBe('')
+    expect(origin.textContent).toContain('SKU 22')
+    expect(origin.textContent).toContain('лимит 500')
+    expect(origin.textContent).toContain('Категория — нет данных')
+    request('33')
+    editor.elements.title.value = 'Моё название'
+    await Promise.resolve()
+    add()
+    expect(origin.textContent).toContain('Название — уже заполнено')
+    expect(JSON.parse(localStorage.getItem('ozon-card-draft-v1'))).toMatchObject({
+      title: 'Моё название', category: 'Обувь', article: '', weight: '',
+    })
+  } finally {
+    localStorage.clear()
+  }
+})

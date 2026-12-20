@@ -245,3 +245,18 @@ it('отделяет текущий состав от отчётных стро�
   expect(select('#ads-rows').rows.length).toBe(1)
   expect(select('#ads-count').textContent).toContain('278,20')
 })
+
+it('различает одноимённые кампании по ID в списке и в заголовке отчёта', async () => {
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'one', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '41', title: 'Весна' }, { id: '42', title: 'Весна' }, { id: '43' }],
+    MarketsOzonAdsLast: async () => ({
+      campaign: '42', from: '2026-11-02', to: '2026-11-03', rows: [], loadedAt: '2026-11-04T00:00:00Z',
+    }),
+  })
+  await openAds()
+  const list = select('#ads-campaign')
+  expect(list.value).toBe('42')
+  expect([...list.options].map(o => o.text)).toEqual(['Весна · ID 41', 'Весна · ID 42', 'ID 43'])
+  expect(select('#ads-summary').textContent).toContain('Весна · ID 42')
+})

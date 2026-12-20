@@ -297,3 +297,70 @@ it('берёт данные из выгрузки только для пусты
   expect(form.elements.sitePrice.value).toBe('900')
   localStorage.clear()
 })
+
+it('не применяет ответ файла после смены периода в открытой форме', async () => {
+  const { shop, product, readSheet, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  const form = render()
+  readSheet.mockResolvedValue({ cost: '10.50', sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  shop.v.to = '2026-11-08'
+  await Promise.resolve()
+  expect(readSheet).toHaveBeenCalledOnce()
+  expect(form.elements.cost.value).toBe('')
+  expect(form.elements.sitePrice.value).toBe('')
+  expect(select('[data-sh-unit-file]').disabled).toBe(false)
+})
+
+it('различает время импорта и дату цены, убирает пометку файла после ручной правки', async () => {
+  const { shop, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  render()
+  readSheet.mockResolvedValue({ sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  await Promise.resolve()
+  const note = () => select('#sh-unit-site-price-note').textContent
+  expect(note()).toMatch(/Импорт.*\d\d:\d\d/)
+  expect(note()).toContain('Дата цены и скидка по карте неизвестны')
+  render()
+  expect(note()).toContain('Импорт')
+  edit('sitePrice', '80')
+  expect(note()).toContain('Введено вручную')
+  expect(note()).not.toContain('Импорт')
+  localStorage.clear()
+})
+
+it.each(['cost', 'sitePrice'])('уважает ручную очистку %s во время импорта и заполняет соседнее поле', async name => {
+  const { shop, product, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  const form = render()
+  edit(name, '900')
+  readSheet.mockResolvedValue({ cost: '10.50', sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  edit(name, '')
+  await Promise.resolve()
+  expect(form.elements.cost.value).toBe(name === 'cost' ? '' : '10,50')
+  expect(form.elements.sitePrice.value).toBe(name === 'sitePrice' ? '' : '70,00')
+  localStorage.clear()
+})
+
+it('поясняет цену реализации Ozon и сохраняет цену продавца', async () => {
+  const { shop, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  const form = render()
+  edit('price', '800')
+  readSheet.mockResolvedValue({ sitePrice: '752.35', realizationPrice: true })
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(() => expect(form.elements.sitePrice.value).toBe('752,35'))
+  expect(form.elements.price.value).toBe('800')
+  const note = () => select('#sh-unit-site-price-note').textContent
+  expect(note()).toContain('Цена реализации')
+  expect(note()).toContain('без обработки заказа в ПВЗ')
+  render()
+  expect(note()).toContain('Цена реализации')
+  edit('sitePrice', '700')
+  expect(note()).not.toContain('Цена реализации')
+  localStorage.clear()
+})

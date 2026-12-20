@@ -31,3 +31,19 @@ func TestUnitSheet(t *testing.T) {
 		t.Fatal("zero is not absent")
 	}
 }
+
+func TestUnitSheetRealizationPrice(t *testing.T) {
+	rows := [][]string{
+		{"Артикул", "SKU", "Цена реализации, руб.", "Предельная цена, руб.", "Новая себестоимость"},
+		{"test", "101", "752.3500000000001", "800", "200"},
+	}
+	got, err := markets.ReadUnitSheet(rows, "test", "101")
+	if err != nil || got.Cost != "" || got.SitePrice != "752.35" {
+		t.Fatalf("price: %+v %v", got, err)
+	}
+	rows[0] = append(rows[0], "Цена для покупателя в России")
+	rows[1] = append(rows[1], "700")
+	if _, err := markets.ReadUnitSheet(rows, "test", "101"); err == nil {
+		t.Fatal("ambiguous buyer prices")
+	}
+}

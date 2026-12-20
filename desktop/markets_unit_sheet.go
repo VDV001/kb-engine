@@ -11,6 +11,10 @@ func (a *App) MarketsUnitSheet(article, sku string) (markets.UnitSheet, error) {
 	if err != nil || path == "" {
 		return markets.UnitSheet{}, err
 	}
+	return readUnitPriceFile(path, article, sku)
+}
+
+func readUnitPriceFile(path, article, sku string) (markets.UnitSheet, error) {
 	rows, err := tablefile.Read(path)
 	if err != nil {
 		return markets.UnitSheet{}, err
