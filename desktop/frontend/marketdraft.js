@@ -139,10 +139,17 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     showSavedAnalogs();
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
   function fillFromAnalog(analog, next) {
-    const updates = [];
+    const updates = [], skipped = [];
     for (const [name, text] of [["title", analog.title], ["category", analog.niche]]) {
       const field = editor.elements.namedItem(name);
-      if (!text || text === `Ozon SKU ${analog.sku}` || field.value.trim() || text.length > field.maxLength) continue;
+      let reason = "";
+      if (field.value.trim()) reason = name === "title" ? "уже заполнено" : "уже заполнена";
+      else if (!text || text === `Ozon SKU ${analog.sku}`) reason = "нет данных";
+      else if (field.maxLength >= 0 && text.length > field.maxLength) reason = `лимит ${field.maxLength} символов`;
+      if (reason) {
+        skipped.push(fields[name] + " — " + reason);
+        continue;
+      }
       updates.push({field, before: field.value, label: fields[name]});
       field.value = text;
     }
@@ -152,8 +159,12 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     }
     const origin = find("#mk-draft-origin");
     origin.hidden = false;
-    origin.textContent = (updates.length ? "Из аналога перенесены: " + updates.map(u => u.label).join(", ") + ". " : "Сохранены данные источника. ") +
-      "Сверьте название и категорию. Артикул, описание, материалы, вес и размеры заполните для своего товара. Цена и продавец аналога — в источниках.";
+    origin.textContent = [
+      `Аналог MPStats · SKU ${analog.sku}.`,
+      updates.length ? "Перенесены поля «" + updates.map(u => u.label).join("», «") + "»." : "",
+      ...skipped.map(message => message + "."),
+      "Сверьте название и категорию. Артикул, описание, материалы, вес и размеры заполните для своего товара.",
+    ].filter(Boolean).join(" ");
     researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
   }
 

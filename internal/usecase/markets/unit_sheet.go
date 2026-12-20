@@ -7,8 +7,9 @@ import (
 
 // UnitSheet contains only the selected offer's values, in rubles with two decimal places.
 type UnitSheet struct {
-	Cost      string `json:"cost"`
-	SitePrice string `json:"sitePrice"`
+	RealizationPrice bool   `json:"realizationPrice,omitzero"`
+	Cost             string `json:"cost"`
+	SitePrice        string `json:"sitePrice"`
 }
 
 func unitColumn(name string) string {
@@ -23,6 +24,8 @@ func unitColumn(name string) string {
 		return "sku"
 	case "себестоимость", "себестоимость товара":
 		return "cost"
+	case "цена реализации":
+		return "realization"
 	case "цена для покупателя в россии", "цена для покупателя":
 		return "buyer"
 	}
@@ -35,6 +38,9 @@ func unitColumns(header []string) (map[string]int, error) {
 		key := unitColumn(name)
 		if key == "" {
 			continue
+		}
+		if key == "realization" {
+			key = "buyer"
 		}
 		if _, ok := cols[key]; ok {
 			return nil, errors.New("неоднозначные колонки цены или товара. Оставьте по одной колонке каждого вида")
@@ -120,7 +126,8 @@ func ReadUnitSheet(rows [][]string, article, sku string) (UnitSheet, error) {
 		if out.Cost == "" && out.SitePrice == "" {
 			return UnitSheet{}, errors.New("для товара обе суммы пусты")
 		}
+		out.RealizationPrice = out.SitePrice != "" && unitColumn(header[cols["buyer"]]) == "realization"
 		return out, nil
 	}
-	return UnitSheet{}, errors.New("нужны колонки «Артикул продавца» и «Себестоимость» или «Цена для покупателя в России»")
+	return UnitSheet{}, errors.New("нужны колонки «Артикул продавца» и одно из полей «Себестоимость», «Цена для покупателя в России», «Цена реализации»")
 }

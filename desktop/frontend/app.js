@@ -9237,7 +9237,7 @@ async function adsSelectCabinet(target, pinnedReport) {
   if (!sourceWindow && !inFlight && active.status === "fulfilled" && active.value) adsRestorePending(active.value);
   const [list, saved, loading] = await requests;
   if (seq !== adsSeq) return;
-  if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
+  if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title ? `${c.title} · ID ${c.id}` : `ID ${c.id}`, c.id)));
   const preparing = loading.status === "fulfilled" && loading.value?.pending;
   const candidate = (loading.status === "fulfilled" && !preparing && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
   const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
@@ -11063,6 +11063,14 @@ function shUnitValues(p, state, cpc) {
   return { fields, sources, actualReturns };
 }
 
+function shUnitSiteNote(state, value) {
+  const origin = state.realizationPrice ? "Цена реализации Ozon без обработки заказа в ПВЗ." : "Выгрузка Ozon.";
+  const source = state.sheetPrice && state.sheetPrice === value
+    ? origin + " Импорт " + state.sheetImportedAt + ". Дата цены и скидка по карте неизвестны."
+    : value?.trim() ? "Введено вручную." : "Цена покупателя неизвестна.";
+  return source + " Для сравнения с витриной. В расчёт не входит.";
+}
+
 function shUnitEconomicsCard(p) {
   shRememberUnitOpen();
   const key = JSON.stringify([sh.v.path, p.sku, p.article]);
@@ -11080,14 +11088,14 @@ function shUnitEconomicsCard(p) {
     try { sitePrice = localStorage.getItem("ozon-site-price:" + key); } catch { /* хранилище недоступно */ }
   }
   if (sh.v.source === "ozon" && siteSKU) {
-    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">${state.sheetPrice && state.sheetPrice === sitePrice ? "Выгрузка Ozon. " : ""}Для сравнения с витриной. В расчёт не входит.</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
+    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">${esc(shUnitSiteNote(state, sitePrice))}</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
   }
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
       <div class="sh-unit-fields">${inputs.join("")}</div>
       ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button><button type="button" class="btn" data-sh-unit-file data-tip="Выгрузка цен Ozon" data-tip-b="XLSX или CSV. Найдём артикул продавца, сверим SKU при наличии и заполним пустые поля. Для фиксации себестоимости нажмите «Сохранить себестоимость в DVK».">Из файла «Цены на товары»</button><button type="button" class="btn" data-sh-unit-price-connection${state.sellerPriceFailed ? "" : " hidden"}>Открыть подключение Ozon</button></div>` : ""}
       ${sh.v.source === "ozon" && p.article ? `<p class="note" role="status" data-sh-sheet-status>${esc(state.sheetNote || "")}</p>` : ""}
-      <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Из выгрузки кабинета можно взять себестоимость и цену для покупателя в России. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
+      <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Из файла можно взять себестоимость и цену покупателя. В шаблоне обновления цен используем лист «Товары и цены» и текущую цену реализации без обработки заказа в ПВЗ. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
@@ -11189,32 +11197,40 @@ async function shUnitImportSheet(form, product, state, button) {
   if (!app?.MarketsUnitSheet) return note("Для загрузки цен обновите DVK.");
   if (state.sheetBusy) return;
   const key = form.dataset.shUnit;
+  const { from, to, period } = shUnitProduct(product);
+  const edited = new Set();
+  const trackEdit = event => edited.add(event.target.name);
+  form.addEventListener("input", trackEdit);
   const active = () => form.isConnected && sh.v?.products[sh.sel] === product &&
+    !shUnitPeriodBlocked() && (sh.v.from || "") === from && (sh.v.to || "") === to && (sh.v.period || "") === period &&
     JSON.stringify([sh.v.path, product.sku, product.article]) === key;
   state.sheetBusy = button.disabled = true;
   try {
     const row = await app.MarketsUnitSheet(product.article, product.sku);
     if (!active() || (!row?.cost && !row?.sitePrice)) return;
     const changes = [];
-    if (row.cost && !form.elements.cost.value.trim() && !shUnitSavedCost(product) && !state.costSaving) {
+    if (row.cost && !edited.has("cost") && !form.elements.cost.value.trim() && !shUnitSavedCost(product) && !state.costSaving) {
       state.sheetCost = state.overrides.cost = shUnitDecimal(row.cost);
       changes.push("себестоимость");
       shUnitRefreshFields(form, product, state);
     }
     const site = form.elements.sitePrice;
-    if (site && row.sitePrice && !site.value.trim()) {
+    if (site && row.sitePrice && !edited.has("sitePrice") && !site.value.trim()) {
+      state.realizationPrice = !!row.realizationPrice;
+      state.sheetImportedAt = new Date().toLocaleString("ru-RU");
       state.sitePrice = state.sheetPrice = site.value = shUnitDecimal(row.sitePrice);
-      form.querySelector("#sh-unit-site-price-note").textContent = "Выгрузка Ozon. Для сравнения с витриной. В расчёт не входит.";
+      form.querySelector("#sh-unit-site-price-note").textContent = shUnitSiteNote(state, site.value);
       changes.push("цену для покупателя");
     }
     const facts = [row.cost && "себестоимость " + shUnitDecimal(row.cost) + " ₽",
-      row.sitePrice && "цена покупателя " + shUnitDecimal(row.sitePrice) + " ₽"].filter(Boolean);
+      row.sitePrice && (row.realizationPrice ? "цена реализации " : "цена покупателя ") + shUnitDecimal(row.sitePrice) + " ₽"].filter(Boolean);
     note("В файле: " + facts.join(", ") + ". " + (changes.length ?
       "Подставили " + changes.join(" и ") + ". Сверьте данные перед сохранением." :
       "Заполненные поля оставлены без изменений."));
   } catch (error) {
     if (active()) note("Не удалось прочитать выгрузку: " + errText(error));
   } finally {
+    form.removeEventListener("input", trackEdit);
     state.sheetBusy = button.disabled = false;
   }
 }
@@ -11280,7 +11296,9 @@ $("#mk-shop").addEventListener("input", (e) => {
   const state = shUnitScenarios.get(form.dataset.shUnit);
   if (e.target.name === "sitePrice") {
     delete state.sheetPrice;
-    form.querySelector("#sh-unit-site-price-note").textContent = "Для сравнения с витриной. В расчёт не входит.";
+    delete state.realizationPrice;
+    delete state.sheetImportedAt;
+    form.querySelector("#sh-unit-site-price-note").textContent = shUnitSiteNote(state, e.target.value);
     state.sitePrice = e.target.value;
     try {
       const key = "ozon-site-price:" + form.dataset.shUnit;

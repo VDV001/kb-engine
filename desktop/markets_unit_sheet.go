@@ -15,7 +15,7 @@ func (a *App) MarketsUnitSheet(article, sku string) (markets.UnitSheet, error) {
 }
 
 func readUnitPriceFile(path, article, sku string) (markets.UnitSheet, error) {
-	rows, err := tablefile.Read(path)
+	rows, err := tablefile.ReadPreferSheet(path, "Товары и цены")
 	if err != nil {
 		return markets.UnitSheet{}, err
 	}
