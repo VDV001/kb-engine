@@ -192,17 +192,21 @@ it('восстанавливает незавершённый отчёт без 
   await vi.waitFor(() => expect(report).toHaveBeenCalledWith('one', job.campaign, job.from, job.to))
 })
 
-it('автоматически проверяет только выбранный видимый отчёт и ограничивает число проверок', async () => {
+it.each([false, true])('ограничивает автопроверки видимого отчёта, ошибка последней проверки %s', async (failLast) => {
   vi.useFakeTimers()
   try {
     const job = { campaign: '42', from: '2026-11-02', to: '2026-11-03', pending: true }
-    const check = vi.fn(async () => job)
-    const submit = vi.fn()
+    const check = vi.fn(async () => {
+      if (failLast && check.mock.calls.length === 12) throw new Error('Нет связи')
+      return job
+    })
+    const submit = vi.fn(async () => job)
+    const pending = vi.fn(async () => job)
     const { select, openAds } = setup({
       Connections: async () => [{ id: 'one', name: 'one', kind: 'ozon-ads', enabled: true }],
       MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Кампания' }],
       MarketsOzonAdsLast: async () => null,
-      MarketsOzonAdsPending: async () => job,
+      MarketsOzonAdsPending: pending,
       MarketsOzonAdsCheck: check,
       MarketsOzonAdsReport: submit,
     })
@@ -211,11 +215,22 @@ it('автоматически проверяет только выбранны�
     await openAds()
     await vi.advanceTimersByTimeAsync(210000)
     expect(check).toHaveBeenCalledTimes(12)
+    expect(select('#ads-note').textContent).toContain('Автопроверка завершена')
+    if (failLast) expect(select('#ads-note').textContent).toContain('Нет связи')
     expect(submit).not.toHaveBeenCalled()
     expect(select('#ads-load').disabled).toBe(false)
     select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
     await vi.advanceTimersByTimeAsync(0)
     expect(check).toHaveBeenCalledTimes(13)
+    check.mockRejectedValueOnce(new Error('Неверный период'))
+    pending.mockResolvedValueOnce(null)
+    select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(select('#ads-load').textContent).toBe('Загрузить статистику')
+    select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(submit).toHaveBeenCalledOnce()
+    expect(check).toHaveBeenCalledTimes(15)
   } finally {
     vi.restoreAllMocks()
     vi.useRealTimers()
@@ -325,4 +340,57 @@ it('оставляет выбранный уникальный SKU при обн
   await vi.waitFor(() => expect(select('#ads-load').disabled).toBe(false))
   expect(choice.value).toBe('202')
   expect(select('#ads-scenario-base').textContent).toContain('95 кликов')
+})
+
+it('явно помечает старые суммы до ответа, при ошибке и после восстановления задания', async () => {
+  const dates = { campaign: '42', from: '2026-11-02', to: '2026-11-03' }
+  const saved = { ...dates, loadedAt: '2026-11-03T12:00:00Z', rows: [{ sku: '101', spend: '9.00', clicks: 2 }] }
+  const job = { ...dates, pending: true }
+  const result = Promise.withResolvers()
+  const check = vi.fn().mockReturnValueOnce(result.promise)
+    .mockRejectedValueOnce(new Error('Нет связи'))
+    .mockResolvedValueOnce({ ...saved, loadedAt: '2026-11-04T08:00:00Z', rows: [{ sku: '101', spend: '12.00', clicks: 3 }] })
+  const submit = vi.fn()
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'Реклама', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тест' }],
+    MarketsOzonAdsLast: async () => saved,
+    MarketsOzonAdsPending: async () => job,
+    MarketsOzonAdsCheck: check,
+    MarketsOzonAdsReport: submit,
+  })
+  const note = () => select('#ads-note').textContent
+  const send = () => select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  const idle = () => vi.waitFor(() => expect(select('#ads-load').disabled).toBe(false))
+  await openAds()
+  expect(note()).toContain('предыдущий отчёт')
+  expect(note()).toContain(new Date(saved.loadedAt).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' }))
+  send()
+  expect(note()).toContain('предыдущий отчёт')
+  result.resolve(job)
+  await idle()
+  expect(select('#ads-rows').textContent).toContain('9,00')
+  send()
+  await idle()
+  expect(note()).toContain('Нет связи')
+  expect(note()).toContain('предыдущий отчёт')
+  send()
+  await idle()
+  expect(note()).not.toContain('предыдущий отчёт')
+  expect(select('#ads-rows').textContent).toContain('12,00')
+  expect(check).toHaveBeenCalledTimes(3)
+  expect(submit).not.toHaveBeenCalled()
+})
+
+it('отличает сохранённые цифры от обновления при ошибке восстановления задания', async () => {
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'Реклама', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тест' }],
+    MarketsOzonAdsLast: async () => ({ campaign: '42', from: '2026-11-02', to: '2026-11-03',
+      loadedAt: '2026-11-03T12:00:00Z', rows: [{ sku: '101', clicks: 1, spend: '5.00' }] }),
+    MarketsOzonAdsPending: async () => { throw new Error('Нет связи') },
+  })
+  await openAds()
+  expect(select('#ads-note').textContent).toContain('Нет связи')
+  expect(select('#ads-note').textContent).toContain('предыдущий отчёт')
 })

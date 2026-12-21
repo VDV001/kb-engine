@@ -270,6 +270,8 @@ func TestOzonAdsPendingPersistentScopeAndTerminalStates(t *testing.T) {
 			body = `{"UUID":"new-job"}`
 		case "/api/client/statistics/old-job", "/api/client/statistics/new-job":
 			body, code = `{"state":"`+state+`"}`, statusCode
+		case "/api/client/statistics/report":
+			body = ";Кампания по продвижению товаров № 43, период 01.11.2026-01.11.2026\nsku;Показы;Клики;Расход\n101;10;1;2,00\n"
 		default:
 			t.Fatalf("unexpected request: %s", req.URL.Path)
 		}
@@ -319,6 +321,14 @@ func TestOzonAdsPendingPersistentScopeAndTerminalStates(t *testing.T) {
 	}
 	if got, err := readAdsPending(path); err != nil || got != nil {
 		t.Fatalf("terminal failure kept pending: %v, %v", got, err)
+	}
+	seed("old-job")
+	state = "OK"
+	if err := load(id, "42", date); err == nil || !strings.Contains(err.Error(), "другой кампании") {
+		t.Fatalf("scope mismatch: %v", err)
+	}
+	if pending, err := readAdsPending(path); err != nil || pending != nil {
+		t.Fatal("mismatched final report blocked the next request")
 	}
 	seed("../corrupt")
 	if err := load(id, "42", date); err == nil || !strings.Contains(err.Error(), "повреждён") {

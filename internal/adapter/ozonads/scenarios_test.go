@@ -215,3 +215,36 @@ func TestMembershipDoesNotTreatMissingBidsAsAbsence(t *testing.T) {
 		t.Fatal("absent list cannot prove absence")
 	}
 }
+
+func TestResumeChecksCampaignAndPeriodInExport(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		valid        bool
+	}{
+		{"real format", "Кампания по продвижению товаров № 42, период 01.10.2026-03.10.2026", true},
+		{"other campaign", "Кампания по продвижению товаров № 43, период 01.10.2026-03.10.2026", false},
+		{"other start", "Кампания по продвижению товаров № 42, период 02.10.2026-03.10.2026", false},
+		{"other end", "Кампания №42, период 01.10.2026–04.10.2026", false},
+		{"legacy", "Кампания №42", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Client{ClientID: "client", Secret: "fixture", HTTP: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/client/token":
+					return response(200, `{"access_token":"fixture"}`), nil
+				case "/api/client/statistics/job-42":
+					return response(200, `{"state":"OK"}`), nil
+				case "/api/client/statistics/report":
+					return response(200, ";"+tc.header+"\nsku;Показы;Клики;Расход, ₽, с НДС\n101;10;1;2,01\nВсего;10;1;2,01\n"), nil
+				default:
+					t.Fatalf("unexpected path %s", r.URL.Path)
+					return nil, nil
+				}
+			})}}
+			rows, err := c.ResumeReport(t.Context(), "42", "2026-10-01", "2026-10-03", "job-42", nil)
+			if (err == nil) != tc.valid || tc.valid && len(rows) != 1 || !tc.valid && rows != nil {
+				t.Fatalf("rows=%d error=%v", len(rows), err)
+			}
+		})
+	}
+}
