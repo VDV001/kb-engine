@@ -154,3 +154,22 @@ func TestChatImageConcurrentSubmission(t *testing.T) {
 		t.Fatal("duplicate, unredacted or unrecorded request")
 	}
 }
+
+func TestChatImageCorruptPaidResult(t *testing.T) {
+	app := imageChatFixture(t)
+	offer, err := app.ChatImageOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := &memCalls{}
+	hc := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"usage":{"cost":"0.04"},"data":[{"b64_json":"iVBORw0KGgo="}]}`))}, nil
+	})}
+	result, err := app.createChatImage(chatImageRequest{Ticket: offer.Ticket, Prompt: "test"}, hc, calls)
+	if err == nil || result.Data != "" {
+		t.Error("corrupt PNG accepted")
+	}
+	if len(calls.calls) != 1 || !calls.calls[0].Failed() || !calls.calls[0].Billed() || calls.calls[0].Cost() != 40_000_000_000 {
+		t.Fatal("failure or charge not recorded")
+	}
+}
