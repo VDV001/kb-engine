@@ -313,3 +313,43 @@ it('поздняя запись А не разрешает восстанови�
   await new Promise(resolve => win.setTimeout(resolve, 0))
   expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).sampleState).toBe('missing')
 })
+
+it('показывает ориентир только для текущего подключения и не выдаёт его за списание', async () => {
+  const ChatImageOffer = vi.fn().mockResolvedValueOnce({ ...offer, estimateUSD: '0.04', estimateUntil: Date.now() + 60000 }).mockResolvedValue({ ...offer, model: 'other' })
+  const CreateChatImage = vi.fn().mockResolvedValue({ model: offer.model, provider: offer.provider, data: 'data:image/png;base64,aW1n' })
+  const { el, type } = await setup({ ChatImageOffer, CreateChatImage })
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Кадр')
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  expect(el('#ci-price').textContent).toBe('≈ $0,04')
+  el('#ci-send').click()
+  await vi.waitFor(() => expect(el('#ci-model').textContent).toBe('other'))
+  expect(el('#ci-price').textContent).toBe('Цена неизвестна')
+  expect(el('.ci-cost').textContent).toBe('Цена неизвестна')
+  expect(CreateChatImage).toHaveBeenCalledOnce()
+})
+
+it('склоняет число вызовов в переходе из журнала за день', async () => {
+  const calls = []
+  const { win, el } = await setup({ Stats: async () => ({ calls, total: { calls: calls.length }, purposes: [], models: [] }) })
+  el('[data-st="log"]').click()
+  for (const [count, word] of [[1, 'вызов'], [2, 'вызова'], [5, 'вызовов'], [11, 'вызовов'], [14, 'вызовов'], [21, 'вызов'], [22, 'вызова']]) {
+    while (calls.length < count) calls.push({ at: '2026-12-21T12:00:00Z', purpose: 'image', title: 'Кадр', model: 'm', firstMs: 0, tookMs: 20 })
+    await win.openStats()
+    if (!el('#st-card-day')) el('#st-body tr[data-i="0"]').click()
+    expect(el('#st-card-day').textContent).toBe(count + ' ' + word + ' за день')
+  }
+})
+
+it('не отправляет запрос по устаревшему ориентиру после сна окна', async () => {
+  const CreateChatImage = vi.fn()
+  const until = Date.now() + 60000
+  const { win, el, type } = await setup({ ChatImageOffer: async () => ({ ...offer, estimateUSD: '0.04', estimateUntil: until }), CreateChatImage })
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Кадр')
+  await vi.waitFor(() => expect(el('#ci-price').textContent).toBe('≈ $0,04'))
+  win.Date.now = () => until
+  el('#ci-send').click()
+  expect(CreateChatImage).not.toHaveBeenCalled()
+  expect(el('#ci-price').textContent).toBe('Цена неизвестна')
+})
