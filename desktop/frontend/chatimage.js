@@ -44,7 +44,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   const enabled = !!native()?.ChatImageOffer;
   el("chat-modes").hidden = el("chat-create-image").hidden = !enabled;
   let offer, busy = false, reading = false, reference = "", opened = false, version = 0;
-  let missing = false;
+  let missing = false, sampleState;
   let savedSize = "", ids = [], referenceVersion = 0;
   const active = () => !form.hidden;
   const notice = message => {
@@ -52,7 +52,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     error.hidden = false;
   };
   const remember = () => {
-    try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize })); }
+    try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize, sampleState })); }
     catch { notice("Описание не сохранилось на устройстве."); }
   };
   function controls() {
@@ -61,29 +61,36 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     for (const item of [prompt, size, el("ci-pick"), el("ci-remove"), model]) item.disabled = busy || reading;
     provider.disabled = active() && busy;
     list.querySelectorAll("[data-ci-edit]").forEach(b => { b.disabled = busy || reading; });
-    el("ci-note").textContent = busy ? "Запрос отправлен. Автоматических повторов нет." :
+    el("ci-note").textContent = missing ? "Образец недоступен. Выберите его заново или уберите." : busy ? "Запрос отправлен. Автоматических повторов нет." :
       "Платный запрос. Провайдер получит только описание" + (reference ? " и выбранный образец." : ".");
   }
-  function setSample(data, persist = true) {
-    missing = false;
+  function setSample(data, persist = true, unavailable = false) {
+    if (missing && !unavailable) error.hidden = true;
+    missing = unavailable;
     reference = data || "";
-    sample.hidden = !reference;
-    sample.querySelector("img").hidden = !reference;
+    sample.hidden = !reference && !missing;
     const img = sample.querySelector("img");
+    img.hidden = !reference;
     if (reference) img.src = reference;
     else img.removeAttribute("src");
     if (persist) {
-      referenceVersion++;
-      store.setReference(reference).catch(() => notice("Образец не сохранился. После перезапуска выберите его заново."));
+      const seq = ++referenceVersion;
+      // Never restore the previous raster while its replacement is still pending.
+      sampleState = missing || reference ? "missing" : "none";
+      remember();
+      store.setReference(reference).then(() => {
+        if (seq !== referenceVersion || !reference) return;
+        sampleState = "ready";
+        remember();
+      }).catch(() => {
+        if (seq === referenceVersion && reference) notice("Образец не сохранился. После перезапуска выберите его заново.");
+      });
     }
     controls();
   }
   function sampleError() {
-    setSample("");
-    missing = true;
-    sample.hidden = false;
+    setSample("", true, true);
     notice("Образец не загружен. Выберите PNG, JPEG или WebP до 16 МБ либо уберите образец.");
-    controls();
   }
   async function prepareSample(data) {
     if (!data || !/^data:image\/(png|jpeg|webp);base64,/.test(data)) throw new Error("format");
@@ -100,7 +107,10 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   }
   async function replaceSample(read) {
     reading = true;
-    setSample("");
+    referenceVersion++; // Invalidate outstanding writes before reading the next file.
+    controls();
+    sampleState = "missing";
+    remember();
     try {
       const data = await prepareSample(await read());
       if (data.length > 32 * 1024 * 1024) throw new Error("size");
@@ -177,20 +187,27 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
       const draft = JSON.parse(localStorage.getItem("dvk.image.draft.v1") || "{}");
       prompt.value = draft.prompt || "";
       savedSize = draft.size || "";
+      sampleState = draft.sampleState;
     } catch { notice("Не удалось вернуть описание."); }
+    const expected = sampleState === "ready" || sampleState === "missing";
+    if (expected) setSample("", false, true);
     if (typeof indexedDB === "undefined") return;
     reading = true;
     controls();
     const seq = referenceVersion;
     try {
-      const [data, keys] = await Promise.all([store.reference(), store.keys()]);
+      const readSample = sampleState !== "none" && sampleState !== "missing";
+      const [data, keys] = await Promise.all([readSample ? store.reference() : "", store.keys()]);
       if (seq === referenceVersion && data) {
         try { setSample(await prepareSample(data), false); }
         catch { sampleError(); }
       }
       ids = keys.reverse();
       await showOlder();
-    } catch { notice("Не удалось открыть локальную историю. Проверьте образец перед отправкой."); }
+    } catch {
+      if (seq === referenceVersion && sampleState !== "none" && !reference) setSample("", false, true);
+      notice("Не удалось открыть локальную историю. Проверьте образец перед отправкой.");
+    }
     finally { reading = false; controls(); if (active()) prompt.focus(); }
   }
   async function refresh() {
@@ -295,8 +312,9 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
         notice(warning);
         toast("Изображение готово", " · " + warning, null, "bad");
       }
-    } catch {
-      const warning = "Изображение не получено. Проверьте подключение, лимит и расходы перед повторной попыткой.";
+    } catch (err) {
+      const code = typeof err === "string" ? err : err?.message;
+      const warning = imageFailureMessage(code);
       notice(warning);
       if (!active() || el("chat-view").hidden) toast("Изображение", " · " + warning, null, "bad");
     } finally {
@@ -307,4 +325,15 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     }
   };
   return { refresh, active, text: () => mode(false) };
+}
+
+// Unknown errors may include credentials or provider payloads. Never render them.
+function imageFailureMessage(code) {
+  switch (code) {
+    case "image:key": return "Шлюз отклонил запрос. Проверьте ключ и лимит выбранного подключения.";
+    case "image:credit": return "Недостаточно средств. Проверьте баланс выбранного подключения.";
+    case "image:rate": return "Шлюз ограничил частоту запросов. Подождите перед повторной отправкой.";
+    case "image:invalid": return "Не удалось открыть ответ модели. Перед повтором проверьте расходы в статистике.";
+    default: return "Изображение не получено. Проверьте подключение и расходы перед повторной попыткой.";
+  }
 }

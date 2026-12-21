@@ -18,10 +18,11 @@ import (
 
 // Отказы клиента; тексты — для человека.
 var (
-	ErrNoCredit   = errors.New("на балансе шлюза нет средств для изображений: пополните его")
-	ErrKeyRefused = errors.New("шлюз не принял ключ или его лимит исчерпан: проверьте ключ и лимит")
-	ErrNoImage    = errors.New("модель не вернула картинку")
-	ErrTooBig     = errors.New("ответ шлюза больше предела")
+	ErrRateLimited = errors.New("шлюз ограничил частоту запросов")
+	ErrNoCredit    = errors.New("на балансе шлюза нет средств для изображений: пополните его")
+	ErrKeyRefused  = errors.New("шлюз не принял ключ или его лимит исчерпан: проверьте ключ и лимит")
+	ErrNoImage     = errors.New("модель не вернула картинку")
+	ErrTooBig      = errors.New("ответ шлюза больше предела")
 )
 
 // Client uses the gateway endpoint appropriate for the configured image model.
@@ -204,6 +205,8 @@ func statusError(code int) error {
 	switch code {
 	case http.StatusOK:
 		return nil
+	case http.StatusTooManyRequests:
+		return ErrRateLimited
 	case http.StatusPaymentRequired:
 		return ErrNoCredit
 	case http.StatusUnauthorized, http.StatusForbidden:

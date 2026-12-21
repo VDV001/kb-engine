@@ -183,11 +183,18 @@ func (a *App) dispatchChatImage(cl imagegen.Client, size, name, prompt string, r
 		Model: cl.Model, Provider: host, Cost: img.Cost, Created: time.Now().UTC().Format(time.RFC3339)}, nil
 }
 
+// Only stable codes cross the renderer boundary for failed provider calls.
 func safeChatImageError(err error) error {
-	for _, safe := range []error{imagegen.ErrNoCredit, imagegen.ErrKeyRefused, imagegen.ErrNoImage, imagegen.ErrTooBig} {
-		if errors.Is(err, safe) {
-			return safe
-		}
+	switch {
+	case errors.Is(err, imagegen.ErrKeyRefused):
+		return errors.New("image:key")
+	case errors.Is(err, imagegen.ErrNoCredit):
+		return errors.New("image:credit")
+	case errors.Is(err, imagegen.ErrRateLimited):
+		return errors.New("image:rate")
+	case errors.Is(err, imagegen.ErrNoImage), errors.Is(err, imagegen.ErrTooBig):
+		return errors.New("image:invalid")
+	default:
+		return errors.New("image:unconfirmed")
 	}
-	return errors.New("нет подтверждения от шлюза. Перед повтором проверьте расходы")
 }
