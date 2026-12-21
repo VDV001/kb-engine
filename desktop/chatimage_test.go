@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -171,5 +172,37 @@ func TestChatImageCorruptPaidResult(t *testing.T) {
 	}
 	if len(calls.calls) != 1 || !calls.calls[0].Failed() || !calls.calls[0].Billed() || calls.calls[0].Cost() != 40_000_000_000 {
 		t.Fatal("failure or charge not recorded")
+	}
+}
+
+func TestChatImageGatewayFailures(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+	}{
+		{401, "image:key"}, {403, "image:key"}, {402, "image:credit"},
+		{429, "image:rate"}, {0, "image:unconfirmed"}, {503, "image:unconfirmed"},
+	} {
+		app := imageChatFixture(t)
+		offer, err := app.ChatImageOffer()
+		if err != nil {
+			t.Fatal(err)
+		}
+		calls := &memCalls{}
+		requests := 0
+		hc := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			requests++
+			if tc.status == 0 {
+				return nil, context.DeadlineExceeded
+			}
+			return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader("private gateway detail"))}, nil
+		})}
+		input := chatImageRequest{Ticket: offer.Ticket, Prompt: "test"}
+		if _, err := app.createChatImage(input, hc, calls); err == nil || err.Error() != tc.code {
+			t.Errorf("status %d: expected %s", tc.status, tc.code)
+		}
+		if _, err := app.createChatImage(input, hc, calls); err == nil || requests != 1 || len(calls.calls) != 1 || !calls.calls[0].Failed() || calls.calls[0].Billed() {
+			t.Errorf("status %d: replay or incorrect accounting", tc.status)
+		}
 	}
 }

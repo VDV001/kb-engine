@@ -245,3 +245,71 @@ it('отличает цену шлюза от числа токенов, бес�
     expect(el('#st-card').textContent).not.toContain('До первого слова')
   }
 })
+
+it.each([
+  ['image:key', 'ключ'],
+  ['image:credit', 'средств'],
+  ['image:rate', 'частоту'],
+  ['private gateway detail', 'расходы'],
+])('объясняет отказ %s без автоповтора и сохраняет черновик', async (code, message) => {
+  const CreateChatImage = vi.fn().mockRejectedValue(code)
+  const { el, type } = await setup({ ChatImageOffer: async () => offer, CreateChatImage })
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Кадр')
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  el('#ci-send').click()
+  await vi.waitFor(() => expect(el('#ci-error').hidden).toBe(false))
+  expect(el('#ci-error').textContent).toContain(message)
+  expect(el('#ci-error').textContent).not.toContain(code)
+  expect(el('#ci-prompt').value).toBe('Кадр')
+  expect(CreateChatImage).toHaveBeenCalledOnce()
+})
+
+it.each(['missing', 'ready'])('после перезапуска не отправляет описание без ожидаемого образца (%s)', async sampleState => {
+  const CreateChatImage = vi.fn()
+  const { el, win } = await setup({ ChatImageOffer: async () => offer, CreateChatImage })
+  const draft = 'dvk.image.draft.v1'
+  win.localStorage.setItem(draft, JSON.stringify({ prompt: 'Сменить фон', sampleState }))
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#chat-provider').textContent).toBe('image.test'))
+  expect(el('#ci-send').disabled).toBe(true)
+  expect(el('#ci-reference').hidden).toBe(false)
+  el('#ci-dismiss').click()
+  el('#ci-send').click()
+  expect(CreateChatImage).not.toHaveBeenCalled()
+  el('#ci-remove').click()
+  expect(el('#ci-prompt').value).toBe('Сменить фон')
+  expect(el('#ci-send').disabled).toBe(false)
+  expect(JSON.parse(win.localStorage.getItem(draft)).sampleState).toBe('none')
+})
+
+it('поздняя запись А не разрешает восстановить его во время чтения Б', async () => {
+  const { el, win, type } = await setup({ ChatImageOffer: async () => offer })
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Сменить фон')
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  const tx = { objectStore: () => ({ put: () => ({}) }) }
+  const open = { result: { transaction: () => tx } }
+  win.indexedDB = { open: () => open }
+  win.HTMLImageElement.prototype.decode = async () => {}
+  const readers = []
+  win.FileReader = class {
+    readAsDataURL() { readers.push(this) }
+  }
+  const select = name => {
+    Object.defineProperty(el('#ci-file'), 'files', { configurable: true, value: [new win.File(['x'], name, { type: 'image/png' })] })
+    el('#ci-file').dispatchEvent(new win.Event('change'))
+  }
+  select('a.png')
+  readers[0].result = 'data:image/png;base64,YQ=='
+  readers[0].onload()
+  await vi.waitFor(() => expect(open.onsuccess).toBeTypeOf('function'))
+  open.onsuccess()
+  await vi.waitFor(() => expect(tx.oncomplete).toBeTypeOf('function'))
+  select('b.png')
+  expect(readers).toHaveLength(2)
+  expect(el('#ci-send').disabled).toBe(true)
+  tx.oncomplete()
+  await new Promise(resolve => win.setTimeout(resolve, 0))
+  expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).sampleState).toBe('missing')
+})
