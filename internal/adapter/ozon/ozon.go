@@ -57,6 +57,7 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 	var out []markets.OzonPosting
 	for _, s := range []struct{ scheme, path string }{{"FBO", "/v3/posting/fbo/list"}, {"FBS", "/v4/posting/fbs/list"}} {
 		cursor := ""
+		seen := make(map[string]bool)
 		for page := 0; ; page++ {
 			if page == maxPages {
 				return nil, ErrTooBig
@@ -76,9 +77,10 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 			if !res.HasNext {
 				break
 			}
-			if strings.TrimSpace(res.Cursor) == "" || res.Cursor == cursor {
+			if strings.TrimSpace(res.Cursor) == "" || seen[res.Cursor] {
 				return nil, fmt.Errorf("отправления %s: Ozon сообщил о продолжении, но не вернул новый курсор. Повторите загрузку", s.scheme)
 			}
+			seen[res.Cursor] = true
 			cursor = res.Cursor
 		}
 	}
@@ -88,8 +90,9 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 // Stocks returns stock to sell by SKU: на складах минус в резерве, FBO и FBS
 // вместе, с названием из карточки — у товара без заказов его больше негде взять.
 func (c Client) Stocks(ctx context.Context) ([]markets.OzonStock, error) {
-	acc := stockAcc{at: map[string]int{}}
+	acc := stockAcc{at: map[string]int{}, products: map[int64]bool{}}
 	cursor := ""
+	seen := make(map[string]bool)
 	for page := 0; ; page++ {
 		if page == maxPages {
 			return nil, ErrTooBig
@@ -99,10 +102,17 @@ func (c Client) Stocks(ctx context.Context) ([]markets.OzonStock, error) {
 		if err := c.call(ctx, "/v4/product/info/stocks", body, &res); err != nil {
 			return nil, fmt.Errorf("остатки: %w", err)
 		}
-		acc.add(res)
-		if res.Cursor == "" || res.Cursor == cursor || len(res.Items) == 0 {
+		done, err := acc.acceptPage(res)
+		if err != nil {
+			return nil, err
+		}
+		if done {
 			break
 		}
+		if seen[res.Cursor] {
+			return nil, errors.New("остатки: Ozon повторил курсор страницы. Повторите загрузку")
+		}
+		seen[res.Cursor] = true
 		cursor = res.Cursor
 	}
 	names, err := c.names(ctx, acc.ids)
@@ -154,9 +164,33 @@ func sumKnownCounts(a, b *int) *int {
 
 // stockAcc sums stock pages by SKU and keeps product ids for card names.
 type stockAcc struct {
-	out []markets.OzonStock
-	ids []int64
-	at  map[string]int
+	products map[int64]bool
+	total    int
+	out      []markets.OzonStock
+	ids      []int64
+	at       map[string]int
+}
+
+// Total counts products, not individual stock positions. Some pages omit it.
+func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
+	a.total = max(a.total, res.Total)
+	for _, it := range res.Items {
+		if a.products[it.ProductID] {
+			return false, errors.New("остатки: Ozon повторил товар на странице. Повторите загрузку")
+		}
+		a.products[it.ProductID] = true
+	}
+	a.add(res)
+	if a.total > 0 && len(a.ids) == a.total {
+		return true, nil
+	}
+	if res.Cursor == "" && a.total == 0 {
+		return true, nil
+	}
+	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" || (a.total > 0 && len(a.ids) > a.total) {
+		return false, errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+	}
+	return false, nil
 }
 
 func (a *stockAcc) add(res stockPage) {
@@ -421,6 +455,7 @@ func (p postingJSON) posting(scheme string) markets.OzonPosting {
 }
 
 type stockPage struct {
+	Total  int    `json:"total"`
 	Cursor string `json:"cursor"`
 	Items  []struct {
 		ProductID int64  `json:"product_id"`
@@ -740,6 +775,7 @@ const returnsLimit = 500
 func (c Client) Returns(ctx context.Context, from, to time.Time) ([]markets.OzonReturn, error) {
 	var out []markets.OzonReturn
 	var lastID int64
+	seen := make(map[int64]bool)
 	for page := 0; ; page++ {
 		if page == maxPages {
 			return nil, ErrTooBig
@@ -753,10 +789,17 @@ func (c Client) Returns(ctx context.Context, from, to time.Time) ([]markets.Ozon
 		for _, r := range res.Returns {
 			out = append(out, r.ret())
 		}
-		if !res.HasNext || len(res.Returns) == 0 || res.Returns[len(res.Returns)-1].ID == lastID {
+		if !res.HasNext {
 			break
 		}
+		if len(res.Returns) == 0 {
+			return nil, errors.New("возвраты: Ozon вернул пустую страницу с продолжением. Повторите загрузку")
+		}
 		lastID = res.Returns[len(res.Returns)-1].ID
+		if lastID <= 0 || seen[lastID] {
+			return nil, errors.New("возвраты: Ozon не вернул новый номер для продолжения. Повторите загрузку")
+		}
+		seen[lastID] = true
 	}
 	return out, nil
 }

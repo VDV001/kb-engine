@@ -94,6 +94,9 @@ func TestOzonShopTransitSnapshot(t *testing.T) {
 		if len(v.Products) != 2 {
 			t.Fatalf("products: %d, want 2", len(v.Products))
 		}
+		if !strings.Contains(v.TransitWhy, "1 из 2") {
+			t.Errorf("missing coverage: %s", v.TransitWhy)
+		}
 		if p := v.Products[0]; p.ToCustomer == nil || *p.ToCustomer != 3 || p.ToWarehouse == nil || *p.ToWarehouse != 0 {
 			t.Errorf("transit for SKU 11 = %+v, want 3 to customers and 0 in supplies", p)
 		}
@@ -540,15 +543,15 @@ func TestOzonLoadInfo(t *testing.T) {
 func TestOzonPartialTransit(t *testing.T) {
 	l := shopLoad{Stock: []markets.OzonStock{{SKU: "11", FBO: true}, {SKU: "22", FBO: true}, {SKU: "33"}},
 		Transit: map[string]markets.OzonStockTransit{"11": {ToCustomer: new(0), ToWarehouse: new(3)}}}
-	if l.transitWarning() == "" {
+	if l.transitWarning(l.recentPosts()) == "" {
 		t.Fatal("missing SKU not reported")
 	}
 	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(0)}
-	if l.transitWarning() == "" {
+	if l.transitWarning(l.recentPosts()) == "" {
 		t.Fatal("missing direction not reported")
 	}
 	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(0), ToWarehouse: new(0)}
-	if l.transitWarning() != "" {
+	if l.transitWarning(l.recentPosts()) != "" {
 		t.Fatal("confirmed zeros are complete")
 	}
 }
@@ -609,11 +612,11 @@ func TestOzonPartialTransitHistory(t *testing.T) {
 		Posts: []markets.OzonPosting{{Scheme: "FBO", At: end.AddDate(0, 0, -120), Items: []markets.OzonItem{{SKU: "old"}}},
 			{Scheme: "FBO", Items: []markets.OzonItem{{SKU: "22"}}}},
 		Transit: map[string]markets.OzonStockTransit{"11": {ToCustomer: new(0), ToWarehouse: new(0)}}}
-	if !strings.Contains(l.transitWarning(), "1 из 2") {
-		t.Fatalf("undated SKU lost: %q", l.transitWarning())
+	if !strings.Contains(l.transitWarning(l.recentPosts()), "1 из 2") {
+		t.Fatalf("undated SKU lost: %q", l.transitWarning(l.recentPosts()))
 	}
 	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(1), ToWarehouse: new(0)}
-	if l.transitWarning() != "" {
+	if l.transitWarning(l.recentPosts()) != "" {
 		t.Fatal("old orders treated as current")
 	}
 }

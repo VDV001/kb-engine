@@ -230,11 +230,36 @@ func transitWarning(requested, received int, err error) string {
 	}
 }
 
-func (l shopLoad) transitWarning() string {
-	if l.TransitWhy == "" && len(l.Transit) == 0 && len(markets.OzonFBOSKUs(l.Posts, l.Stock)) > 0 {
+// Keep undated postings from the latest load, excluding older merged history.
+func (l shopLoad) recentPosts() []markets.OzonPosting {
+	recent := markets.PostingsIn(l.Posts, lastDays(l), l.To)
+	for _, post := range l.Posts {
+		if post.At.IsZero() {
+			recent = append(recent, post)
+		}
+	}
+	return recent
+}
+
+func (l shopLoad) transitWarning(recent []markets.OzonPosting) string {
+	if l.TransitWhy != "" {
+		return l.TransitWhy
+	}
+	skus := markets.OzonFBOSKUs(recent, l.Stock)
+	if len(l.Transit) == 0 && len(skus) > 0 {
 		return "В сохраненном отчете нет данных о товарах в пути. Обновите магазин, чтобы получить их из Ozon."
 	}
-	return l.TransitWhy
+	complete := 0
+	for _, sku := range skus {
+		row := l.Transit[sku]
+		if row.ToCustomer != nil && row.ToWarehouse != nil {
+			complete++
+		}
+	}
+	if complete < len(skus) {
+		return fmt.Sprintf("Товары в пути: оба показателя есть для %d из %d SKU по FBO. Прочерк означает, что данных нет.", complete, len(skus))
+	}
+	return ""
 }
 
 // history is the load as a cabinet history for MergeShop.
@@ -320,7 +345,8 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 		return shopView{}, err
 	}
 	v := shopViewOf(rep)
-	v.TransitWhy = l.transitWarning()
+	recent := l.recentPosts()
+	v.TransitWhy = l.transitWarning(recent)
 	for i := range v.Products {
 		row := &v.Products[i]
 		// Cost storage and seller price lookups use the trimmed offer ID.
@@ -349,7 +375,6 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 		// Пропажи — всегда за последние 90 дней: они по возрасту (14 дней), и в
 		// коротком периоде их не было бы никогда (ревью #604); а старые дни
 		// истории дали бы ложные «не начислено» (ревью #618). Без даты — входят.
-		recent := append(markets.PostingsIn(l.Posts, lastDays(l), l.To), slices.DeleteFunc(slices.Clone(l.Posts), func(p markets.OzonPosting) bool { return !p.At.IsZero() })...)
 		v.Losses = lossesOf(markets.OzonLosses(recent, l.Acc, l.Rets, l.Now))
 	}
 	// Себестоимость видна и без начислений; испорченный costs.json — причина
