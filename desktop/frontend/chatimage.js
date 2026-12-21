@@ -113,8 +113,8 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     const img = figure.querySelector("img"), format = figure.querySelector("select"), slider = figure.querySelector("input");
     const save = figure.querySelector("[data-ci-save]"), edit = figure.querySelector("[data-ci-edit]");
     figure.querySelector("figcaption").textContent = result.prompt;
-    figure.querySelector(".ci-meta").textContent = [result.model, result.provider, new Date(result.created).toLocaleString("ru-RU"),
-      result.cost ? "$" + result.cost : "Цена неизвестна"].join(" · ");
+    figure.querySelector(".ci-meta").textContent = [result.model, result.connection, result.provider, new Date(result.created).toLocaleString("ru-RU"),
+      result.cost ? "$" + result.cost : "Цена неизвестна"].filter(Boolean).join(" · ");
     const update = () => preview(figure);
     img.addEventListener("load", update);
     img.addEventListener("error", () => {
@@ -179,6 +179,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     const seq = ++version;
     if (!active()) {
       provider.textContent = textHost() || "Настроить";
+      provider.dataset.tipB = provider.textContent;
       provider.disabled = false;
       return;
     }
@@ -190,7 +191,9 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     catch { if (seq === version) notice("Проверьте подключение модели изображений в настройках."); }
     if (seq !== version || !active()) return;
     offer = current;
-    provider.textContent = offer?.provider || "Настроить";
+    provider.textContent = [offer?.connection, offer?.provider].filter(Boolean).join(" · ") || "Настроить";
+    provider.dataset.tipB = provider.textContent;
+    model.dataset.tipB = offer?.model || "Выберите подключение и модель";
     model.textContent = offer?.model || "Настроить модель";
     size.replaceChildren(...(offer?.sizes || []).map(v => new Option(v === "2048x2048" ? "1:1" : "3:4", v)));
     size.hidden = !size.options.length;
@@ -221,8 +224,9 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   }
   textMode.onclick = () => mode(false);
   imageMode.onclick = el("chat-create-image").onclick = () => mode(true);
-  provider.onclick = () => openSettings(provider, active());
-  model.onclick = () => openSettings(model, true);
+  const choose = initChatImageProfiles({ native, refresh, openSettings, el });
+  provider.onclick = () => active() ? choose(provider) : openSettings(provider, false);
+  model.onclick = () => choose(model);
   more.onclick = showOlder;
   el("ci-dismiss").onclick = () => { error.hidden = true; prompt.focus(); };
   el("ci-pick").onclick = () => file.click();

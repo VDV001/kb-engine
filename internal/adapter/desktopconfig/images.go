@@ -42,3 +42,19 @@ func (i Images) Check() error {
 	}
 	return nil
 }
+
+// ChatImages stores the image workspace selection separately from Markets.
+type ChatImages struct {
+	Profiles []ImageProfile `json:"profiles,omitempty"`
+	Selected string         `json:"selected,omitempty"`
+	Model    string         `json:"model,omitempty"`
+}
+
+// ImageProfile has a stable ID and a different key handle after each rotation.
+type ImageProfile struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	Gateway  string `json:"gateway"`
+	KeyID    string `json:"keyId"`
+	Disabled bool   `json:"disabled,omitzero"`
+}

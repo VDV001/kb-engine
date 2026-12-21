@@ -60,6 +60,8 @@ type Config struct {
 	Chat Chat `json:"chat"`
 	// Images — модель изображений, подключенная человеком (#678).
 	Images Images `json:"images,omitzero"`
+	// ChatImages keeps only route metadata. Credentials stay in the OS keychain.
+	ChatImages ChatImages `json:"chatImages,omitzero"`
 	// Spend — лимит месяца и свои цены моделей для «Денег» статистики (#493).
 	Spend Spend `json:"spend"`
 	// Browser — какой браузер запускает кнопка «Включить» во вкладке «Браузер».

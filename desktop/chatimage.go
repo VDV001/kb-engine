@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 	"uuid"
 
-	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/imagegen"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/usage"
@@ -28,14 +27,15 @@ import (
 type chatImageGate struct {
 	mu     sync.Mutex
 	ticket string
-	route  desktopconfig.Images
+	route  chatImageRoute
 }
 
 type chatImageOffer struct {
-	Ticket   string   `json:"ticket"`
-	Provider string   `json:"provider"`
-	Model    string   `json:"model"`
-	Sizes    []string `json:"sizes"`
+	Connection string   `json:"connection"`
+	Ticket     string   `json:"ticket"`
+	Provider   string   `json:"provider"`
+	Model      string   `json:"model"`
+	Sizes      []string `json:"sizes"`
 }
 
 type chatImageRequest struct {
@@ -46,11 +46,12 @@ type chatImageRequest struct {
 }
 
 type chatImageResult struct {
-	Data     string `json:"data"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-	Cost     string `json:"cost"`
-	Created  string `json:"created"`
+	Connection string `json:"connection"`
+	Data       string `json:"data"`
+	Provider   string `json:"provider"`
+	Model      string `json:"model"`
+	Cost       string `json:"cost"`
+	Created    string `json:"created"`
 }
 
 var errImageBusy = errors.New("генерация уже выполняется")
@@ -64,16 +65,21 @@ func (a *App) ChatImageOffer() (chatImageOffer, error) {
 	}
 	defer g.mu.Unlock()
 	g.ticket = ""
-	g.route = a.settings.snapshot().cfg.Images
-	if !g.route.On() {
+	cfg := a.settings.snapshot().cfg
+	if cfg.ChatImages.Selected == "" && !cfg.Images.On() {
 		return chatImageOffer{}, nil
 	}
-	cl, err := a.settings.imageClientFor(&g.route)
+	route, err := selectedImageRoute(cfg)
+	if err != nil {
+		return chatImageOffer{}, errImageRoute
+	}
+	g.route = route
+	cl, err := a.settings.chatImageClient(route)
 	if err != nil {
 		return chatImageOffer{}, errImageRoute
 	}
 	g.ticket = uuid.NewV4().String()
-	return chatImageOffer{Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}, nil
+	return chatImageOffer{Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}, nil
 }
 
 // CreateChatImage accepts only a prompt and an explicitly selected raster.
@@ -140,22 +146,32 @@ func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.
 		return chatImageResult{}, errImageRoute
 	}
 	g.ticket = ""
-	cl, err := a.settings.imageClientFor(&g.route)
-	if err != nil {
-		return chatImageResult{}, errImageRoute
-	}
-	prompt, refs, err := in.inputs(cl)
+	route := g.route
+	prompt, refs, err := in.inputs(imagegen.Client{URL: route.image.URL, Model: route.image.Model})
 	if err != nil {
 		return chatImageResult{}, err
 	}
-	cl.Size = in.Size
+	var result chatImageResult
+	err = a.settings.withImageDispatch(func() error {
+		cl, err := a.settings.chatImageClient(route)
+		if err != nil {
+			return errImageRoute
+		}
+		result, err = a.dispatchChatImage(cl, in.Size, route.name, prompt, refs, hc, calls)
+		return err
+	})
+	return result, err
+}
+
+func (a *App) dispatchChatImage(cl imagegen.Client, size, name, prompt string, refs [][]byte, hc *http.Client, calls usage.Recorder) (chatImageResult, error) {
+	cl.Size = size
 	if hc != nil {
 		cl.HTTP = hc
 	}
 	ctx, cancel := context.WithTimeout(a.ctx, 4*time.Minute)
 	defer cancel()
 	host := hostOf(cl.URL)
-	draw := imageDesk{draw: chatImageDrawer{client: cl}, model: cl.Model + " · " + host, calls: calls}
+	draw := imageDesk{draw: chatImageDrawer{client: cl}, model: cl.Model + " · " + host + " · " + name, calls: calls}
 	img, err := draw.Generate(ctx, prompt, refs)
 	if err != nil {
 		return chatImageResult{}, safeChatImageError(err)
@@ -163,7 +179,7 @@ func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.
 	if _, err := domain.ParseDollars(img.Cost); err != nil {
 		img.Cost = ""
 	}
-	return chatImageResult{Data: "data:" + img.MIME + ";base64," + base64.StdEncoding.EncodeToString(img.Data),
+	return chatImageResult{Connection: name, Data: "data:" + img.MIME + ";base64," + base64.StdEncoding.EncodeToString(img.Data),
 		Model: cl.Model, Provider: host, Cost: img.Cost, Created: time.Now().UTC().Format(time.RFC3339)}, nil
 }
 

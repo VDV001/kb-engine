@@ -77,6 +77,9 @@ func TestImageGatewayKeyPersistsAcrossRestart(t *testing.T) {
 	const oldURL = "https://gw-a.example/v1"
 	const newURL = "https://gw-b.example/v1"
 	s.cfg.Images = desktopconfig.Images{URL: oldURL, Model: "old"}
+	if err := desktopconfig.Write(s.path, s.cfg); err != nil {
+		t.Fatal(err)
+	}
 	tok.m[imageKeyAccount] = "old-key"
 	if got, err := s.imageClient(); err != nil || got.Key != "old-key" {
 		t.Fatalf("legacy key is unavailable: %v", err)
@@ -96,7 +99,7 @@ func TestImageGatewayKeyPersistsAcrossRestart(t *testing.T) {
 	if _, ok := tok.m[imageKeyAccount]; ok {
 		t.Fatal("legacy key remains after switching")
 	}
-	// Point the writer at a directory so the atomic rename fails after Set.
+	// An unreadable config must leave the existing key and route untouched.
 	s.path = t.TempDir()
 	if err := s.setImageSettings(oldURL, "old", "replacement"); err == nil {
 		t.Fatal("the failed config write was accepted")

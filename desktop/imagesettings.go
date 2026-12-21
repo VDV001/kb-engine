@@ -69,6 +69,10 @@ func (f *folderSettings) imageSettings() imageSettingsView {
 // setImageSettings connects (или, при пустых адресе и имени, отключает и стирает
 // ключ) the image model; пустой key при подключении оставляет прежний.
 func (f *folderSettings) setImageSettings(url, model, key string) error {
+	return f.withImageDispatch(func() error { return f.storeImageSettings(url, model, key) })
+}
+
+func (f *folderSettings) storeImageSettings(url, model, key string) error {
 	im := desktopconfig.Images{URL: strings.TrimSpace(url), Model: strings.TrimSpace(model)}
 	if err := im.Check(); err != nil {
 		return err
@@ -86,51 +90,53 @@ func (f *folderSettings) setImageSettings(url, model, key string) error {
 			im.KeyID = uuid.NewV4().String()
 		}
 	}
-	return filelock.With(f.path, func() error {
-		// Записываем новый ключ отдельно. Только сохранённый конфиг делает его
-		// активным, поэтому любой отказ оставляет прежние адрес и ключ парой.
-		replacing := im.On() && key != ""
+	return filelock.With(f.path, func() error { return f.commitImageSettings(im, key) })
+}
+
+func (f *folderSettings) commitImageSettings(im desktopconfig.Images, key string) error {
+	next, err := desktopconfig.Read(f.path)
+	if err != nil || !sameImageSettings(next, f.cfg) {
+		return errors.New("проверьте настройки изображений и откройте DVK заново")
+	}
+	old := f.cfg.Images
+	// Записываем новый ключ отдельно. Только сохранённый конфиг делает его
+	// активным, поэтому любой отказ оставляет прежние адрес и ключ парой.
+	replacing := im.On() && key != ""
+	if replacing {
+		if err := f.tokens.Set(imageAccount(im), key); err != nil {
+			_ = f.tokens.Delete(imageAccount(im))
+			return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
+		}
+	}
+	next.Images = im
+	if err := desktopconfig.Write(f.path, next); err != nil {
 		if replacing {
-			if err := f.tokens.Set(imageAccount(im), key); err != nil {
-				_ = f.tokens.Delete(imageAccount(im))
-				return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
-			}
+			_ = f.tokens.Delete(imageAccount(im))
 		}
-		next := f.cfg
-		next.Images = im
-		if err := desktopconfig.Write(f.path, next); err != nil {
-			if replacing {
-				_ = f.tokens.Delete(imageAccount(im))
-			}
-			return err
-		}
-		f.cfg = next
-		f.publishLocked(false)
-		if replacing || !im.On() {
-			// ponytail: сбой очистки или остановка процесса может оставить
-			// неактивный ключ. Для очистки таких записей нужен список ключей.
-			_ = f.tokens.Delete(imageAccount(old))
-		}
-		return nil
-	})
+		return err
+	}
+	f.cfg.Images = im
+	f.publishLocked(false)
+	if replacing || !im.On() {
+		// ponytail: сбой очистки или остановка процесса может оставить
+		// неактивный ключ. Для очистки таких записей нужен список ключей.
+		_ = f.tokens.Delete(imageAccount(old))
+	}
+	return nil
 }
 
 // imageClient returns the client of the connected image model, with its key.
 func (f *folderSettings) imageClient() (imagegen.Client, error) {
-	return f.imageClientFor(nil)
-}
-
-func (f *folderSettings) imageClientFor(expected *desktopconfig.Images) (imagegen.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	im := f.cfg.Images
-	if expected != nil && *expected != im {
-		return imagegen.Client{}, errors.New("подключение изображений изменилось")
-	}
+	return f.imageClientLocked(f.cfg.Images, imageAccount(f.cfg.Images))
+}
+
+func (f *folderSettings) imageClientLocked(im desktopconfig.Images, account string) (imagegen.Client, error) {
 	if !im.On() {
 		return imagegen.Client{}, errors.New("модель изображений не подключена: адрес, имя и ключ — в «Чат и модель»")
 	}
-	key, err := f.tokens.Get(imageAccount(im))
+	key, err := f.tokens.Get(account)
 	if err != nil || key == "" {
 		return imagegen.Client{}, errors.New("нет ключа модели изображений — введите его в «Чат и модель»")
 	}
