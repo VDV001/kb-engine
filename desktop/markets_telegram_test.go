@@ -513,3 +513,44 @@ func TestOzonManualUnconfirmedSurvivesNewSignal(t *testing.T) {
 		t.Fatal("confirmed sends prolonged warning")
 	}
 }
+
+func TestOzonManualUnconfirmedDuringSubscriptionChange(t *testing.T) {
+	report := markets.AttentionResult{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "test"}}}
+	var calls int
+	app := manualSummaryApp(t, report, func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("timeout")
+		}
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(body.Text, "не подтверждена") || strings.Contains(body.Text, "Мало остатков: 1") {
+			t.Error("lost warning or repeated signal")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	desk := app.ozonTelegram
+	if err := app.MarketsOzonTelegramSendNow(0); err == nil {
+		t.Fatal("expected timeout")
+	}
+	before := desk.config().UnconfirmedUntil
+	if err := desk.saveSubscription(telegramSettingsInput{ShopID: "seller"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if before.IsZero() || !desk.config().UnconfirmedUntil.Equal(before) || desk.view().LastError == "" {
+		t.Error("warning lost on source change")
+	}
+	if err := app.MarketsOzonTelegramSendNow(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := desk.saveConnection(telegramConnectionInput{ChatID: "99"}); err != nil {
+		t.Fatal(err)
+	}
+	if !desk.config().UnconfirmedUntil.IsZero() || len(desk.config().Seen) != 0 {
+		t.Fatal("new chat inherited delivery history")
+	}
+}

@@ -394,3 +394,27 @@ it('отличает сохранённые цифры от обновления
   expect(select('#ads-note').textContent).toContain('Нет связи')
   expect(select('#ads-note').textContent).toContain('предыдущий отчёт')
 })
+
+it('предупреждает о повторе SKU до ввода затрат даже при скрытой строке и снимает предупреждение после обновления', async () => {
+  const unique = { sku: '101', clicks: 10, spend: '50.00', inCampaign: true }
+  const base = { campaign: '42', model: 'CPC', from: '2026-11-02', to: '2026-11-03', loadedAt: '2026-11-04T00:00:00Z' }
+  const calculate = vi.fn()
+  const { select, openAds } = setup({
+    Connections: async () => [{ id: 'one', name: 'Реклама', kind: 'ozon-ads', enabled: true }],
+    MarketsOzonAdsCampaigns: async () => [{ id: '42', title: 'Тест' }],
+    MarketsOzonAdsLast: async () => ({ ...base, rows: [unique, { ...unique, inCampaign: false }] }),
+    MarketsOzonAdsReport: async () => ({ ...base, rows: [unique] }),
+    MarketsOzonAdsProfitability: calculate,
+  })
+  await openAds()
+  expect(select('#ads-rows').rows.length).toBe(1)
+  expect(select('#ads-profit-form').hidden).toBe(true)
+  expect(select('#ads-profit-basis').textContent).toContain('SKU 101')
+  expect(select('#ads-profit-basis').textContent).toContain('несколько строк')
+  select('#ads-profit-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  expect(calculate).not.toHaveBeenCalled()
+  select('#ads-form').dispatchEvent(new Event('submit', { cancelable: true }))
+  await vi.waitFor(() => expect(select('#ads-profit-form').hidden).toBe(false))
+  expect(select('#ads-profit-sku').value).toBe('101')
+  expect(select('#ads-profit-basis').textContent).not.toContain('несколько строк')
+})

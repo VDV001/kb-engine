@@ -510,3 +510,20 @@ it('по сбросу возвращает последнюю сумму Ozon п
   expect(form.elements.cost.value).toBe('212,01')
   expect(select('[data-sh-unit-source="cost"]').textContent).toContain('Ozon Seller')
 })
+
+it('не подставляет ДРР по первой строке повторяющегося SKU и сохраняет ручной ввод', () => {
+  const report = { campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07',
+    rows: [{ sku: '1', spend: '50.00' }, { sku: '1', spend: '450.00', inCampaign: false }, { sku: '2', spend: '0.00' }] }
+  const { product, render, select, edit } = setup(undefined, report)
+  product.money.sales = 1000
+  render()
+  edit('advertising', '8')
+  expect(select('[data-sh-unit-ads]')).toBeNull()
+  expect(select('form').textContent).toContain('несколько строк')
+  expect(render().elements.advertising.value).toBe('8')
+  product.sku = '2'
+  render()
+  select('[data-sh-unit-ads]').click()
+  expect(select('[name="advertising"]').value).toBe('0')
+  expect(select('form').textContent).not.toContain('несколько строк')
+})
