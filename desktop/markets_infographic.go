@@ -122,6 +122,15 @@ func (a *App) MarketsImageGenerate(cab, sku, prompt string) (ownImage, error) {
 
 // MarketsImageSave asks where to save a picture of the own model (data URL); "" — отменил.
 func (a *App) MarketsImageSave(data, sku string) (string, error) {
+	return a.saveGeneratedImage(data, "Сохранить инфографику", "Инфографика "+sku)
+}
+
+// SaveChatImage exports a local result without invoking a provider.
+func (a *App) SaveChatImage(data string) (string, error) {
+	return a.saveGeneratedImage(data, "Сохранить изображение", "Изображение DVK")
+}
+
+func (a *App) saveGeneratedImage(data, title, name string) (string, error) {
 	head, b64, ok := strings.Cut(data, ",")
 	if !ok || !strings.HasPrefix(head, "data:image/") || !strings.HasSuffix(head, ";base64") || len(b64) > 48<<20 {
 		return "", errors.New("сохраняются только картинки, которые нарисовала модель")
@@ -131,10 +140,10 @@ func (a *App) MarketsImageSave(data, sku string) (string, error) {
 		return "", errors.New("картинка повреждена")
 	}
 	ext := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp"}[strings.TrimSuffix(strings.TrimPrefix(head, "data:"), ";base64")]
-	if ext == "" {
-		ext = ".png"
+	if ext == "" || http.DetectContentType(raw) != strings.TrimSuffix(strings.TrimPrefix(head, "data:"), ";base64") {
+		return "", errors.New("тип изображения не совпадает с содержимым")
 	}
-	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: "Сохранить инфографику", DefaultFilename: "Инфографика " + sku + " " + time.Now().Format("2006-01-02 15.04") + ext})
+	p, err := runtime.SaveFileDialog(a.ctx, runtime.SaveDialogOptions{Title: title, DefaultFilename: name + " " + time.Now().Format("2006-01-02 15.04") + ext})
 	if err != nil || p == "" {
 		return "", err
 	}

@@ -2900,3 +2900,98 @@ body:not(.no-model-crop) .sh-info-out .sh-crop-preview { box-shadow:0 0 0 1px va
   .chat-model .model-actions .btn { flex:1 1 auto; white-space:normal; }
   .chat-model .choices .btn { max-width:100%; white-space:normal; }
 }
+
+/* Image mode shares the original composer surface and keeps its own controls. */
+#chat-modes { display:flex; flex-wrap:wrap; align-items:center; gap:4px; padding:4px 12px 8px; }
+#chat-modes button { border:1px solid transparent; border-radius:7px; padding:6px 9px; font:12px var(--z-font); color:var(--z-muted); background:none; cursor:pointer; max-width:100%; }
+#chat-modes button:hover, #chat-modes button[aria-pressed=true] { background:var(--z-bg-3); color:var(--z-ink); border-color:var(--z-rule-2); }
+body:not(.no-chat-mode) #chat-modes [aria-pressed=true] { border-color:transparent; background:linear-gradient(var(--z-bg-3),var(--z-bg-3)) padding-box,linear-gradient(110deg,var(--z-sp1),var(--z-sp4),var(--z-sp6)) border-box; }
+#chat-provider { margin-left:auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+body:not(.no-chat-provider) #chat-provider { color:var(--z-accent); }
+#chat-modes button:focus-visible, #ci-form :is(button,select):focus-visible, #ci-gallery :is(button,select,input):focus-visible { outline:2px solid var(--z-accent); outline-offset:2px; }
+.image-mode #chat-note, .image-mode #chat-docs-pane, .image-mode #chat-grip-r { display:none; }
+#ci-form .chat-box-row, .ci-actions, #ci-reference { display:flex; align-items:center; flex-wrap:wrap; gap:8px; min-width:0; }
+#ci-form { max-height:55%; overflow:auto; }
+#ci-prompt { width:100%; min-height:3em; }
+#ci-form select, .ci-actions select { font:12px var(--z-font); color:var(--z-ink); background:var(--z-bg-2); border:1px solid var(--z-rule-2); border-radius:5px; padding:5px; max-width:100%; }
+#ci-model { max-width:min(260px,100%); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#ci-pick { font-size:20px; }
+#ci-reference img { width:72px; height:72px; object-fit:contain; border-radius:7px; }
+#ci-error { color:var(--z-bad); font:12px/1.45 var(--z-font); margin:6px 0; }
+#ci-price, #ci-note, .ci-result small { font:11px/1.5 var(--z-font); }
+#ci-note { margin:6px 0; }
+#ci-list { container-type:inline-size; display:grid; gap:18px; min-width:0; }
+.ci-result { display:grid; justify-items:start; gap:8px; min-width:0; margin:0; overflow-wrap:anywhere; }
+.ci-result figcaption { font:13px/1.5 var(--z-font); white-space:pre-wrap; }
+.ci-result img { display:block; max-width:100%; max-height:48vh; object-fit:contain; border-radius:8px; }
+body:not(.no-chat-result) .ci-result img { box-shadow:0 0 0 1px var(--z-bg-2), -1px -1px 0 1px var(--z-sp4), 1px 1px 0 1px var(--z-sp6); }
+.ci-result img:is(.sh-crop-preview,.sh-pad-preview) { width:min(100%,36vh); height:auto; aspect-ratio:3/4; }
+.ci-result img.sh-crop-preview { object-fit:cover; }
+.ci-result img.sh-pad-preview { background:white; }
+.ci-result label { font:12px var(--z-font); display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+.ci-info { min-width:0; max-width:100%; font:12px/1.5 var(--z-font); }
+.ci-info summary { display:flex; align-items:center; flex-wrap:wrap; gap:6px; cursor:pointer; color:var(--z-muted); list-style:none; padding:3px 0; }
+.ci-info summary::-webkit-details-marker { display:none; }
+.ci-info summary:hover, .ci-info[open] summary { color:var(--z-ink); }
+.ci-info summary:focus-visible { outline:2px solid var(--z-accent); outline-offset:2px; }
+.ci-info[open] .ci-icon { transform:rotate(180deg); }
+.ci-dimensions:not(:empty) + .ci-cost { border-left:1px solid var(--z-rule-2); padding-left:10px; margin-left:4px; }
+.ci-meta { display:grid; grid-template-columns:auto minmax(0,1fr); gap:4px 16px; margin:6px 0; color:var(--z-muted); }
+.ci-meta dd { margin:0; color:var(--z-ink-2); }
+.ci-output { display:flex; align-items:center; flex-wrap:wrap; gap:8px; max-width:100%; }
+@container (max-width:380px) {
+  .ci-output { width:min(240px,100%); }
+  .ci-output select { width:100%; }
+  .ci-output .btn { flex:1; }
+}
+.ci-output .btn, .ci-output select { display:inline-flex; align-items:center; justify-content:center; gap:7px; height:36px; border-radius:var(--z-radius); padding:0 12px; font:500 12px var(--z-font); }
+.ci-output select { max-width:100%; background:var(--z-bg-2); color:var(--z-ink); border:1px solid var(--z-rule-2); cursor:pointer; padding:0 6px; }
+body:not(.no-buttons) .ci-result .ci-output .btn.primary { color:#0b0b0c; }
+.ci-result + .ci-result { padding-top:18px; border-top:1px solid var(--z-rule); }
+
+/* The model picker uses the same flat borders and spectrum as the DVK window. */
+#ci-profiles { width:min(510px,calc(100vw - 24px)); max-height:90vh; overflow:auto; padding:20px 22px; }
+.ci-profile-head, .ci-profile-footer { display:flex; gap:10px; align-items:center; justify-content:space-between; }
+.ci-profile-row { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:10px; align-items:center; }
+.ci-profile-row label { grid-column:1/-1; }
+body:not(.no-buttons) #ci-profiles .btn.primary { color:#0b0b0c; }
+#ci-profiles h2 { margin:0; font:600 16px/1.4 var(--z-font); }
+#ci-profiles p, #ci-profiles small { font:12px/1.55 var(--z-font); margin:4px 0 0; }
+#ci-profiles p:empty { display:none; }
+#ci-profiles label { display:grid; gap:6px; margin:16px 0 6px; font:12px/1.4 var(--z-font); }
+#ci-profiles :is(select,input) { min-width:0; width:100%; height:38px; font:13px var(--z-font); }
+#ci-profiles select { text-overflow:ellipsis; cursor:pointer; }
+#ci-profiles .btn, .btn.ci-secondary {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px;
+  height:36px; padding:0 12px; white-space:nowrap; font:500 12px var(--z-font);
+}
+.ci-icon { flex:none; width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+.btn.ci-secondary { color:var(--z-ink-2); background:var(--z-bg-2); border-color:var(--z-rule); }
+.btn.ci-secondary:not(:disabled):hover, #ci-profiles .ci-icon-only:hover {
+  background:var(--z-bg-3); color:var(--z-ink); border-color:var(--z-rule-2);
+}
+#ci-profiles .ci-icon-only { width:32px; height:32px; background:none; padding:0; color:var(--z-muted); border-color:transparent; }
+#ci-profiles #ci-add { height:38px; border-color:var(--z-rule-2); }
+#ci-profiles #ci-add .ci-icon { color:var(--z-accent); }
+#ci-profiles .ci-actions { margin:12px 0 0; }
+#ci-profiles #ci-tools .btn { height:32px; font-size:12px; padding:0 10px; }
+#ci-profiles #ci-enable:not(:disabled):hover { color:var(--z-ink); }
+#ci-profile-note { color:var(--z-muted); padding-top:8px; }
+.ci-profile-footer { border-top:1px solid var(--z-rule); margin-top:20px; padding-top:16px; flex-wrap:wrap; }
+#ci-profiles #ci-market-settings { background:none; border-color:transparent; padding:0 6px; }
+#ci-profiles #ci-market-settings:hover { background:var(--z-bg-3); border-color:var(--z-rule); }
+#ci-profiles[aria-busy=true] { cursor:progress; }
+#ci-profiles[aria-busy=true] :is(button,input,select) { pointer-events:none; }
+#ci-more { align-self:center; }
+#ci-error .btn, #ci-remove { height:30px; padding:0 8px; }
+@media(max-width:450px) {
+  #ci-profiles { padding:16px; }
+  .ci-profile-footer .btn { width:100%; }
+  .ci-profile-row { margin-top:12px; row-gap:8px; }
+  #ci-profiles .ci-profile-row label { grid-column:1; margin:0; }
+  .ci-profile-row select { grid-column:1/-1; }
+  .ci-profile-row #ci-add { grid-area:1/2; }
+  #ci-profiles #ci-tools { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); }
+  #ci-profiles #ci-tools .btn { padding:0 5px; height:36px; }
+  #ci-profiles #ci-add { padding:0 8px; }
+}

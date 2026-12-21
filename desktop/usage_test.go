@@ -176,3 +176,25 @@ func TestChat_Stats_uncountedCallHasNoTokens(t *testing.T) {
 		t.Fatalf("вызов без счета = %+v", got)
 	}
 }
+
+func TestChat_Stats_imagePrice(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	now := d.now()
+	paid, _ := domain.NewBilledModelCall(now, domain.CallImage, "model · studio", 40_000_000_000, time.Second, true)
+	free, _ := domain.NewBilledModelCall(now.Add(-time.Minute), domain.CallImage, "model · free", 0, time.Second, false)
+	unknown, _ := domain.NewModelCall(now.Add(-2*time.Minute), domain.CallImage, "model · other", 0, 0, false, 0, time.Second, false)
+	d.calls = &callsRec{calls: []domain.ModelCall{paid, free, unknown}}
+	v, err := d.Stats(7)
+	if err != nil || len(v.Calls) != 3 {
+		t.Fatalf("calls=%v err=%v", v.Calls, err)
+	}
+	a, b, c := v.Calls[0], v.Calls[1], v.Calls[2]
+	if a.BilledUSD == nil || *a.BilledUSD != 0.04 || !a.Failed || a.Counted || b.BilledUSD == nil || *b.BilledUSD != 0 || c.BilledUSD != nil {
+		t.Fatalf("unexpected gateway prices: %+v", v.Calls)
+	}
+	d.prices = nil
+	money, err := d.StatsMoney()
+	if err != nil || money.Spent != *a.BilledUSD || money.Uncounted != 1 {
+		t.Fatalf("journal and spend disagree: %+v, %v", money, err)
+	}
+}

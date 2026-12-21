@@ -684,6 +684,57 @@
           <button class="pane-btn" id="chat-pane-r" data-pane="r" aria-pressed="true" aria-label="Показать или скрыть документы чата" data-tip="Документы чата"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 1.5h5l3 3v9a1 1 0 0 1-1 1h-7a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1z"/><path d="M9.5 1.5v3h3"/><path d="M6 8h4M6 10.5h4"/></svg></button>
         </div>
         <div class="chat-log" id="chat-log" aria-live="polite"></div>
+        <section id="ci-gallery" class="chat-log" aria-label="Изображения на этом устройстве" hidden>
+          <div id="ci-empty" class="chat-hello"><strong>Создайте изображение</strong><p>Опишите кадр или добавьте образец для правки. Здесь появятся изображения, созданные на этом устройстве.</p></div>
+          <div id="ci-list"></div>
+          <button type="button" class="btn ci-secondary" id="ci-more" hidden><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 8l5 5 5-5"/></svg>Показать ещё</button>
+        </section>
+        <div id="chat-modes" role="group" aria-label="Режим сообщения" hidden>
+          <button id="chat-text-mode" type="button" aria-pressed="true" data-tip="Текст" data-tip-b="Вернуться к вопросу и документам">Текст</button>
+          <button id="chat-image-mode" type="button" aria-pressed="false" data-tip="Изображение" data-tip-b="Передать модели только описание и выбранный образец">Изображение</button>
+          <button id="chat-provider" type="button" data-tip="Настроить провайдера" data-tip-b="Показан сервис для следующего запроса">Настроить</button>
+        </div>
+        <form class="chat-ask" id="ci-form" hidden>
+          <div class="chat-box">
+            <div id="ci-reference" hidden><img alt="Выбранный образец"><button type="button" class="btn ci-secondary" id="ci-remove"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15"/></svg>Убрать образец</button></div>
+            <textarea id="ci-prompt" rows="2" maxlength="8000" aria-label="Описание изображения" placeholder="Опишите изображение или нужные изменения…"></textarea>
+            <div class="chat-box-row">
+              <input type="file" id="ci-file" hidden accept="image/png,image/jpeg,image/webp">
+              <button class="chat-tool" type="button" id="ci-pick" aria-label="Выбрать образец" data-tip="Выбрать образец" data-tip-b="PNG, JPEG или WebP до 16 МБ. Файл уйдёт модели только по кнопке создания.">+</button>
+              <button class="chat-model-chip" type="button" id="ci-model" data-tip="Настройки модели изображений">Настроить модель</button>
+              <select id="ci-size" aria-label="Пропорции изображения" hidden></select>
+              <span class="chat-spacer"></span>
+              <span id="ci-price" class="muted">Цена неизвестна</span>
+              <button type="submit" class="btn primary" id="ci-send" disabled data-tip="Платная генерация" data-tip-b="Один запрос к указанному провайдеру. История чата и документы не отправляются.">Создать</button>
+            </div>
+          </div>
+          <div id="ci-error" role="alert" hidden><span></span> <button type="button" class="btn ci-secondary" id="ci-dismiss"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15"/></svg>Скрыть</button></div>
+          <p id="ci-note" class="muted" role="status"></p>
+        </form>
+        <template id="ci-card">
+          <figure class="ci-result">
+            <figcaption></figcaption>
+            <img data-sh-own-image alt="Результат генерации">
+            <small class="muted" hidden aria-live="polite"></small>
+            <details class="ci-info">
+              <summary title="Сведения об изображении">
+                <span class="ci-dimensions"></span><span class="ci-cost"></span>
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+              </summary>
+              <dl class="ci-meta"></dl>
+            </details>
+            <label hidden><span>Сдвиг кадра</span><input type="range" min="0" max="100" value="50" data-sh-crop></label>
+            <div class="ci-output">
+              <select hidden data-sh-own-export aria-label="Формат сохранения"><option value="original">Оригинал</option><option value="ozon">3:4 с полями</option><option value="crop">3:4 без полей</option></select>
+              <button type="button" class="btn primary" data-ci-save>
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Сохранить
+              </button>
+              <button type="button" class="btn ci-secondary" data-ci-edit aria-label="Изменить в чате">
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3 13 10-10a2.8 2.8 0 0 1 4 4L7 17l-5 1zM11 5l4 4"/></svg>Изменить
+              </button>
+            </div>
+          </figure>
+        </template>
         <form class="chat-ask" id="chat-ask">
           <div class="chat-srcs" id="chat-srcs" role="group" aria-label="Источники этого чата" hidden></div>
           <div class="chat-box">
@@ -708,6 +759,7 @@
               <button type="button" role="menuitem" data-attach="file">Файл с диска…<small>docx, pdf, картинки, текст: окно достает текст само</small></button>
               <button type="button" role="menuitem" data-attach="found">Из найденного…<small>запись или файл из ваших источников</small></button>
               <button type="button" role="menuitem" data-attach="link">По ссылке…<small>Google Docs, любая страница; можно просто вставить в вопрос</small></button>
+              <button type="button" role="menuitem" id="chat-create-image" hidden>Создать изображение<small>Отдельное описание и образец</small></button>
               <div class="chat-attach-pick" id="chat-attach-pick" hidden>
                 <input id="chat-attach-input" spellcheck="false" autocomplete="off">
                 <ul id="chat-attach-found"></ul>
@@ -1247,6 +1299,43 @@
     </div>
     </div>
   </aside>
+  <dialog class="more-card chat-note-dialog" id="ci-profiles" data-esc-own aria-labelledby="ci-profiles-title">
+    <div class="ci-profile-head">
+      <h2 id="ci-profiles-title">Изображения в чате</h2>
+      <button type="button" class="btn ci-icon-only" id="ci-close" aria-label="Закрыть"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+    </div>
+    <p class="muted">Этот выбор не меняет настройки «Маркетов» и текстового чата.</p>
+    <div id="ci-existing">
+      <div class="ci-profile-row">
+        <label for="ci-profile">Подключение</label>
+        <select id="ci-profile"></select>
+        <button type="button" class="btn ci-secondary" id="ci-add" aria-label="Добавить подключение"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12"/></svg>Добавить</button>
+      </div>
+      <label for="ci-choice">Модель</label>
+      <select id="ci-choice"></select>
+      <div id="ci-tools" class="ci-actions">
+        <button class="btn ci-secondary" type="button" id="ci-rotate"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M11 10a4.5 4.5 0 1 0-1-1L3 16v2h3v-2h2v-2h2zM14 6h.2"/></svg>Заменить ключ</button>
+        <button class="btn ci-secondary" type="button" id="ci-enable"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2v8M5.8 4.8a7 7 0 1 0 8.4 0"/></svg><span>Отключить</span></button>
+      </div>
+    </div>
+    <form id="ci-credentials" autocomplete="off" hidden>
+      <div id="ci-new-fields">
+        <label>Название<input id="ci-name" maxlength="48" placeholder="Например, Рабочее" autocomplete="off"></label>
+        <label>Шлюз<select id="ci-gateway" required><option value="" disabled selected>Выберите шлюз</option><option value="vercel">Vercel AI Gateway</option><option value="openrouter">OpenRouter</option></select></label>
+      </div>
+      <label><span id="ci-key-label">API-ключ</span><input type="password" autocomplete="new-password" id="ci-key" spellcheck="false" required></label>
+      <small>Ключ сохраняется в системном хранилище. Добавление и выбор подключения не запускают генерацию.</small>
+      <div class="ci-actions">
+        <button class="btn primary" id="ci-commit" type="submit">Добавить и выбрать</button>
+        <button class="btn" id="ci-cancel" type="button">Отмена</button>
+      </div>
+    </form>
+    <p id="ci-profile-note" role="status"></p>
+    <div class="ci-profile-footer">
+      <button class="btn ci-secondary" type="button" id="ci-market-settings" aria-label="Настройки модели «Маркетов»"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 6h4m4 0h6M3 14h7m4 0h3M9 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M12 12a2 2 0 1 0 0 4 2 2 0 1 0 0-4"/></svg>Модель «Маркетов»</button>
+      <button class="btn primary" type="button" id="ci-select"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3.5 10l4.3 4.4L16.5 5.7"/></svg>Выбрать для чата</button>
+    </div>
+  </dialog>
   <dialog class="more-card chat-note-dialog" id="chat-note-dialog" aria-labelledby="chat-note-heading">
     <h2 id="chat-note-heading">Заметка из ответа</h2>
     <form id="chat-note-form">
@@ -1426,6 +1515,8 @@
   <script src="finsource.js"></script>
   <script src="help.js"></script>
   <script src="chatnote.js"></script>
+  <script src="chatimageprofiles.js"></script>
+  <script src="chatimage.js"></script>
   <script src="ozon-analog-extension/handoff.js"></script>
   <script src="marketdraft.js"></script>
   <script src="marketattention.js"></script>

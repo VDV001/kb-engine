@@ -14,14 +14,16 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Отказы клиента; тексты — для человека.
 var (
-	ErrNoCredit   = errors.New("на балансе шлюза нет средств для изображений: пополните его")
-	ErrKeyRefused = errors.New("шлюз не принял ключ или его лимит исчерпан: проверьте ключ и лимит")
-	ErrNoImage    = errors.New("модель не вернула картинку")
-	ErrTooBig     = errors.New("ответ шлюза больше предела")
+	ErrRateLimited = errors.New("шлюз ограничил частоту запросов")
+	ErrNoCredit    = errors.New("на балансе шлюза нет средств для изображений: пополните его")
+	ErrKeyRefused  = errors.New("шлюз не принял ключ или его лимит исчерпан: проверьте ключ и лимит")
+	ErrNoImage     = errors.New("модель не вернула картинку")
+	ErrTooBig      = errors.New("ответ шлюза больше предела")
 )
 
 // Client uses the gateway endpoint appropriate for the configured image model.
@@ -29,6 +31,7 @@ type Client struct {
 	URL      string // адрес шлюза с /v1
 	Model    string
 	Key      string
+	Size     string // Optional explicit size for a supported image endpoint.
 	HTTP     *http.Client
 	MaxBytes int64 // предел ответа; 0 — 32 МБ
 }
@@ -73,10 +76,40 @@ type reply struct {
 	} `json:"choices"`
 }
 
+func (c Client) vercelSeedream() bool {
+	return strings.TrimRight(c.URL, "/") == "https://ai-gateway.vercel.sh/v1" && c.Model == "bytedance/seedream-4.5"
+}
+
+// SupportsSize is restricted to the native image endpoint used by the desktop.
+func (c Client) SupportsSize() bool { return c.vercelSeedream() }
+
+// EstimateUSD returns a reference price for one output, never a recorded charge.
+// ponytail: bound the public rate snapshot to 30 days until a live per-image
+// catalog is available. https://vercel.com/ai-gateway/models/bytedance/seedream-4.5
+func (c Client) EstimateUSD(now time.Time) (string, time.Time) {
+	verified := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	until := verified.AddDate(0, 0, 30)
+	if !c.vercelSeedream() || now.Before(verified) || !now.Before(until) {
+		return "", time.Time{}
+	}
+	return "0.04", until
+}
+
+// Sizes returns the explicit formats exposed by the desktop for this route.
+func (c Client) Sizes() []string {
+	if c.SupportsSize() {
+		return []string{"1728x2304", "2048x2048"}
+	}
+	return nil
+}
+
 // Generate sends one request. Never retry a paid edit through a different endpoint.
 func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Image, error) {
 	base := strings.TrimRight(c.URL, "/")
-	edit := base == "https://ai-gateway.vercel.sh/v1" && c.Model == "bytedance/seedream-4.5"
+	edit := c.SupportsSize()
+	if c.Size != "" && !slices.Contains(c.Sizes(), c.Size) {
+		return Image{}, errors.New("неподдерживаемый размер изображения")
+	}
 	endpoint, payload := c.payload(edit, prompt, refs)
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -96,6 +129,9 @@ func (c Client) payload(edit bool, prompt string, refs [][]byte) (string, map[st
 	}
 	if edit {
 		options := map[string]any{"model": c.Model, "prompt": prompt, "size": "1728x2304", "n": 1}
+		if c.Size != "" {
+			options["size"] = c.Size
+		}
 		if len(images) == 0 {
 			return "/images/generations", options
 		}
@@ -158,7 +194,7 @@ func (r reply) image(edit bool) (Image, error) {
 	if len(r.Choices) == 0 || len(r.Choices[0].Message.Images) == 0 {
 		return Image{Cost: r.cost()}, ErrNoImage // шлюз мог списать за вызов без картинки: цена — в журнал
 	}
-	img, err := parseDataURL(r.Choices[0].Message.Images[0].ImageURL.URL)
+	img, err := ParseDataURL(r.Choices[0].Message.Images[0].ImageURL.URL)
 	img.Cost = r.cost()
 	return img, err
 }
@@ -184,6 +220,8 @@ func statusError(code int) error {
 	switch code {
 	case http.StatusOK:
 		return nil
+	case http.StatusTooManyRequests:
+		return ErrRateLimited
 	case http.StatusPaymentRequired:
 		return ErrNoCredit
 	case http.StatusUnauthorized, http.StatusForbidden:
@@ -210,12 +248,12 @@ func readLimited(r io.Reader, limit int64) ([]byte, error) {
 // rasterTypes — типы, которые принимает окно; всё остальное (svg, gif) — не картинка модели.
 var rasterTypes = []string{"image/png", "image/jpeg", "image/webp"}
 
-// parseDataURL reads data:<mime>;base64,<...>: ссылка на чужой адрес не
+// ParseDataURL reads data:<mime>;base64,<...>: ссылка на чужой адрес не
 // скачивается — окно не ходит по адресам из ответа модели.
-func parseDataURL(u string) (Image, error) {
+func ParseDataURL(u string) (Image, error) {
 	head, b64, ok := strings.Cut(u, ",")
 	mime, enc, _ := strings.Cut(strings.TrimPrefix(head, "data:"), ";")
-	if !ok || !slices.Contains(rasterTypes, mime) || enc != "base64" {
+	if !ok || !strings.HasPrefix(head, "data:") || !slices.Contains(rasterTypes, mime) || enc != "base64" {
 		return Image{}, ErrNoImage
 	}
 	data, err := base64.StdEncoding.DecodeString(b64)
