@@ -118,3 +118,88 @@ it('не запускает второй запрос повторным кли�
   send.dispatchEvent(new win.MouseEvent('click', { detail: 2, bubbles: true, cancelable: true }))
   expect(CreateChatImage).toHaveBeenCalledOnce()
 })
+
+it('различает одинаковые шлюзы и обновляет только модель чата с сохранением описания', async () => {
+  let selected = 'a'
+  const profiles = [
+    { id: 'a', name: 'Первый', provider: 'ai-gateway.vercel.sh', models: ['m1', 'm2'] },
+    { id: 'b', name: 'Второй', provider: 'ai-gateway.vercel.sh', models: ['m3'] },
+  ]
+  const SelectChatImage = vi.fn(async id => { selected = id })
+  const SetImageSettings = vi.fn()
+  const { el, type, win } = await setup({
+    ChatImageOffer: async () => ({ ...offer, connection: profiles.find(p => p.id === selected).name, model: selected === 'a' ? 'm2' : 'm3' }),
+    ChatImageProfiles: async () => ({ selected, model: 'm2', items: profiles }),
+    SelectChatImage, SetImageSettings,
+  })
+  win.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  win.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new win.Event('close')) }
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Тест')
+  await vi.waitFor(() => expect(el('#chat-provider').textContent).toContain('Первый'))
+  el('#chat-provider').click()
+  await vi.waitFor(() => expect(el('#ci-profiles').open).toBe(true))
+  const profile = el('#ci-profile')
+  await vi.waitFor(() => expect(profile.options.length).toBe(2))
+  expect(profile.options[0].text).toBe('Первый · Vercel')
+  profile.value = 'b'
+  profile.dispatchEvent(new win.Event('change'))
+  expect([...el('#ci-choice').options].map(o => o.value)).toEqual(['m3'])
+  profile.value = 'a'
+  profile.dispatchEvent(new win.Event('change'))
+  expect.soft(el('#ci-choice').value).toBe('m2')
+  el('#ci-add').click()
+  el('#ci-gateway').value = 'openrouter'
+  el('#ci-cancel').click()
+  el('#ci-add').click()
+  expect.soft(el('#ci-gateway').value).toBe('')
+  el('#ci-key').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'n', metaKey: true, bubbles: true }))
+  expect.soft(el('#chat-image-mode').getAttribute('aria-pressed')).toBe('true')
+  el('#ci-cancel').click()
+  profile.value = 'b'
+  profile.dispatchEvent(new win.Event('change'))
+  el('#ci-select').click()
+  await vi.waitFor(() => expect(el('#chat-provider').textContent).toContain('Второй'))
+  expect(SelectChatImage).toHaveBeenCalledExactlyOnceWith('b', 'm3')
+  expect(SetImageSettings).not.toHaveBeenCalled()
+  expect(el('#ci-prompt').value).toBe('Тест')
+})
+
+it('очищает ключ после отказа хранилища и отмены, не показывает ответ шлюза', async () => {
+  const AddChatImageProfile = vi.fn().mockRejectedValue(new Error('private-error'))
+  const { el, type, win } = await setup({
+    ChatImageOffer: async () => ({}), ChatImageProfiles: async () => ({ items: [] }), AddChatImageProfile,
+  })
+  win.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  win.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new win.Event('close')) }
+  el('#chat-image-mode').click()
+  el('#chat-provider').click()
+  await vi.waitFor(() => expect(el('#ci-credentials').hidden).toBe(false))
+  type('#ci-name', 'Тест')
+  el('#ci-gateway').value = 'vercel'
+  type('#ci-key', 'fixture-only')
+  el('#ci-commit').click()
+  await vi.waitFor(() => expect(el('#ci-profile-note').textContent).toContain('Не удалось'))
+  expect(AddChatImageProfile).toHaveBeenCalledExactlyOnceWith('Тест', 'vercel', 'fixture-only')
+  expect(el('#ci-key').value).toBe('')
+  expect(el('#ci-profiles').textContent).not.toContain('private-error')
+  type('#ci-key', 'replacement')
+  el('#ci-cancel').click()
+  expect(el('#ci-profiles').open).toBe(false)
+  expect(el('#ci-key').value).toBe('')
+  expect(JSON.stringify(win.localStorage)).not.toContain('fixture-only')
+  expect(el('#ci-send').disabled).toBe(true)
+})
+
+it('оформляет действия изображений как кнопки DVK с отдельным основным выбором', async () => {
+  const { el } = await setup({ ChatImageOffer: async () => ({}) })
+  for (const id of ['ci-rotate', 'ci-enable', 'ci-add', 'ci-market-settings', 'ci-more', 'ci-remove', 'ci-dismiss']) {
+    const control = el('#' + id)
+    expect(control.tagName).toBe('BUTTON')
+    expect(control.classList.contains('lnk')).toBe(false)
+    expect(control.classList.contains('btn')).toBe(true)
+  }
+  expect(el('#ci-select').closest('.ci-profile-footer')).not.toBeNull()
+  expect(el('#ci-add').parentElement.contains(el('#ci-profile'))).toBe(true)
+  expect(el('#ci-close').getAttribute('aria-label')).toBe('Закрыть')
+})
