@@ -36,6 +36,8 @@ var (
 	ErrPreparing = errors.New("отчёт ещё формируется в Ozon")
 	// ErrReportFailed means Ozon reported a terminal job error.
 	ErrReportFailed = errors.New("сервер Ozon не смог сформировать рекламный отчёт")
+	// ErrReportMismatch indicates a completed export for a different campaign or period.
+	ErrReportMismatch = errors.New("неверный отчёт Ozon")
 	// ErrSubmitRejected marks an explicit rejection before Ozon accepts a report.
 	ErrSubmitRejected = errors.New("запрос на отчёт отклонён")
 	errRateLimited    = errors.New("лимит запросов Ozon Performance API исчерпан")
@@ -346,7 +348,7 @@ func (c Client) report(ctx context.Context, campaignID, from, to, id string, int
 		}
 		return nil, err
 	}
-	return parseCampaignCSV(data, campaignID)
+	return parseCampaignCSV(data, reportScope{campaign: campaignID, from: from, to: to})
 }
 
 // ValidateReportRequest validates report parameters before persisting an intent.

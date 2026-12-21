@@ -190,10 +190,10 @@ func TestRejectAmbiguousSpend(t *testing.T) {
 
 func TestCampaignHeaderAndSpendInKopecks(t *testing.T) {
 	data := []byte(";Кампания №42\nSKU;Показы;Клики;Расход, ₽\n101;100;1;10,01\n102;0;0;0,02\nИтого;100;1;10,03\n")
-	if _, err := parseCampaignCSV(data, "43"); err == nil {
+	if _, err := parseCampaignCSV(data, reportScope{campaign: "43"}); err == nil {
 		t.Fatal("wrong campaign accepted")
 	}
-	rows, err := parseCampaignCSV(data, "42")
+	rows, err := parseCampaignCSV(data, reportScope{campaign: "42"})
 	if err != nil || len(rows) != 2 || rows[0].Spend.Kopecks() != 1001 || rows[1].Spend.Kopecks() != 2 {
 		t.Fatalf("spend mismatch: %v", err)
 	}

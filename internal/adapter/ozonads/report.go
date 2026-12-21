@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
@@ -18,17 +19,19 @@ import (
 )
 
 func parseCSV(data []byte) ([]Row, error) {
-	return parseCampaignCSV(data, "")
+	return parseCampaignCSV(data, reportScope{})
 }
 
-func parseCampaignCSV(data []byte, campaign string) ([]Row, error) {
+type reportScope struct{ campaign, from, to string }
+
+func parseCampaignCSV(data []byte, scope reportScope) ([]Row, error) {
 	data = bytes.TrimPrefix(data, []byte("\uFEFF"))
 	var source io.Reader = bytes.NewReader(data)
 	if !utf8.Valid(data) {
 		source = charmap.Windows1251.NewDecoder().Reader(source)
 	}
 	r := csvReader(source)
-	columns, err := reportColumns(r, campaign)
+	columns, err := reportColumns(r, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -147,21 +150,31 @@ func columnIndex(cells []string) (map[string]int, bool) {
 	return cols, ambiguous
 }
 
-var campaignHeader = regexp.MustCompile(`(?i)^кампания\s*№\s*([0-9]+)(?:\s|$)`)
+var campaignHeader = regexp.MustCompile(`(?i)^кампания(?: по продвижению товаров)?\s*№\s*([0-9]+)(?:[\s,]|$)`)
+var campaignPeriod = regexp.MustCompile(`(?i)период\s+(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\d{2}\.\d{2}\.\d{4})`)
 
-func matchingHeader(cells []string, campaign string) bool {
-	if campaign == "" {
-		return true
+// Older exports can omit the campaign or dates. Check every explicit heading.
+func (s reportScope) checkHeader(cells []string) error {
+	if s.campaign == "" {
+		return nil
 	}
-	for _, c := range cells {
-		if m := campaignHeader.FindStringSubmatch(strings.TrimSpace(c)); len(m) > 1 && m[1] != campaign {
-			return false
+	for _, cell := range cells {
+		text := strings.Join(strings.Fields(cell), " ")
+		if m := campaignHeader.FindStringSubmatch(text); m != nil && m[1] != s.campaign {
+			return fmt.Errorf("%w: данные другой кампании", ErrReportMismatch)
+		}
+		if m := campaignPeriod.FindStringSubmatch(text); m != nil && s.from != "" {
+			start, err1 := time.Parse("02.01.2006", m[1])
+			end, err2 := time.Parse("02.01.2006", m[2])
+			if err1 != nil || err2 != nil || start.Format(time.DateOnly) != s.from || end.Format(time.DateOnly) != s.to {
+				return fmt.Errorf("%w: период не совпадает с выбранными датами", ErrReportMismatch)
+			}
 		}
 	}
-	return true
+	return nil
 }
 
-func reportColumns(r *csv.Reader, campaign string) (map[string]int, error) {
+func reportColumns(r *csv.Reader, scope reportScope) (map[string]int, error) {
 	for {
 		cells, err := readReportRecord(r)
 		if err != nil {
@@ -170,8 +183,8 @@ func reportColumns(r *csv.Reader, campaign string) (map[string]int, error) {
 		cols, ambiguous := columnIndex(cells)
 		mapSalesColumns(cols)
 		if _, ok := cols["sku"]; !ok {
-			if !matchingHeader(cells, campaign) {
-				return nil, errors.New("отчёт Ozon относится к другой кампании")
+			if err := scope.checkHeader(cells); err != nil {
+				return nil, err
 			}
 			continue
 		}

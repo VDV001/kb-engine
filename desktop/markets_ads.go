@@ -529,7 +529,7 @@ func finishAdsFetch(rows []ozonads.Row, err error, pendingPath string, job *adsP
 	if err == nil {
 		return rows, nil, nil
 	}
-	if errors.Is(err, ozonads.ErrReportFailed) || errors.Is(err, ozonads.ErrSubmitRejected) {
+	if errors.Is(err, ozonads.ErrReportFailed) || errors.Is(err, ozonads.ErrReportMismatch) || errors.Is(err, ozonads.ErrSubmitRejected) {
 		return nil, nil, errors.Join(errors.New(ozonAdsError(err)), clearAdsPending(pendingPath))
 	}
 	if errors.Is(err, ozonads.ErrPreparing) || job.UUID == "" {
