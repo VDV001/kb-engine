@@ -20,6 +20,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/imagegen"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/usage"
+	_ "golang.org/x/image/webp"
 )
 
 // A ticket identifies one displayed route, including its credential revision.
@@ -107,8 +108,7 @@ func (in chatImageRequest) inputs(cl imagegen.Client) (string, [][]byte, error) 
 	return prompt, [][]byte{ref.Data}, nil
 }
 
-// Reject truncated files before paying for an edit. WebP is converted locally
-// to PNG by the composer, so only the two registered raster decoders are used.
+// Validate both uploaded samples and returned images, with bounded decoding.
 func validChatRaster(data []byte) bool {
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 24_000_000/cfg.Height {
@@ -116,6 +116,18 @@ func validChatRaster(data []byte) bool {
 	}
 	_, _, err = image.Decode(bytes.NewReader(data))
 	return err == nil
+}
+
+// Validate before imageDesk records the outcome. A provider may charge for
+// a malformed response, so the original cost must reach the usage recorder.
+type chatImageDrawer struct{ client imagegen.Client }
+
+func (d chatImageDrawer) Generate(ctx context.Context, prompt string, refs [][]byte) (imagegen.Image, error) {
+	img, err := d.client.Generate(ctx, prompt, refs)
+	if err == nil && !validChatRaster(img.Data) {
+		return imagegen.Image{Cost: img.Cost}, imagegen.ErrNoImage
+	}
+	return img, err
 }
 
 func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.Recorder) (chatImageResult, error) {
@@ -143,7 +155,7 @@ func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.
 	ctx, cancel := context.WithTimeout(a.ctx, 4*time.Minute)
 	defer cancel()
 	host := hostOf(cl.URL)
-	draw := imageDesk{draw: cl, model: cl.Model + " · " + host, calls: calls}
+	draw := imageDesk{draw: chatImageDrawer{client: cl}, model: cl.Model + " · " + host, calls: calls}
 	img, err := draw.Generate(ctx, prompt, refs)
 	if err != nil {
 		return chatImageResult{}, safeChatImageError(err)
