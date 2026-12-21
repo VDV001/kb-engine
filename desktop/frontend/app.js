@@ -8949,9 +8949,20 @@ let adsProfitSeq = 0, adsProfitPrompt = "", adsProfitSnapshot = "";
 function adsProfitOptions(rows) {
   const section = $("#ads-profitability"), select = $("#ads-profit-sku"), previous = select.value;
   section.hidden = !rows.length || !native()?.MarketsOzonAdsProfitability;
-  select.replaceChildren(...rows.map((row) => new Option(row.sku, row.sku)));
-  if (rows.some((row) => row.sku === previous)) select.value = previous;
+  // Profitability uses every row, even when a filter hides a duplicate.
+  const seen = new Set();
+  const duplicate = rows.length && adsReport?.rows?.find(row => {
+    if (seen.has(row.sku)) return true;
+    seen.add(row.sku);
+    return false;
+  });
+  $("#ads-profit-form").hidden = !!duplicate;
+  select.replaceChildren(...(duplicate ? [] : rows).map(row => new Option(row.sku, row.sku)));
+  if (!duplicate && rows.some(row => row.sku === previous)) select.value = previous;
   adsProfitSelect();
+  if (duplicate) {
+    $("#ads-profit-basis").textContent = `В отчёте несколько строк для SKU ${duplicate.sku}. Для расчёта окупаемости нужна одна строка на товар. Сверьте выгрузку Ozon.`;
+  }
 }
 
 function adsProfitClear() {
@@ -10945,7 +10956,9 @@ const shUnitActual = (fields) => Object.fromEntries(Object.entries(fields || {})
 // advertising needs a seller-to-advertising link and reports covering all campaigns.
 function shUnitCPC(p, report) {
   if (report?.model !== "CPC" || report.from !== sh.v.from || report.to !== sh.v.to || !(p.money?.sales > 0)) return "";
-  const row = report.rows?.find((r) => r.sku === p.sku);
+  const matches = report.rows?.filter(r => r.sku === p.sku) || [];
+  if (matches.length > 1) return null;
+  const [row] = matches;
   if (!row?.spend?.trim()) return "";
   const ratio = Number(row.spend) / p.money.sales * 100;
   return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
@@ -11143,6 +11156,7 @@ function shUnitEconomicsCard(p) {
       <p class="note">${sh.v.source === "ozon" ? "Цена продавца и себестоимость за штуку загружаются из Ozon Seller. Сохранённая в DVK себестоимость имеет приоритет. Из файла можно взять себестоимость и цену покупателя. В шаблоне обновления цен используем лист «Товары и цены» и текущую цену реализации без обработки заказа в ПВЗ. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
+      ${cpc === null ? '<p class="note">Для этого SKU в кампании несколько строк. Сверьте расход и введите ДРР вручную.</p>' : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>

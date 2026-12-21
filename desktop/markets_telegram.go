@@ -181,13 +181,17 @@ func (d *ozonTelegramDesk) saveSubscription(in telegramSettingsInput, subscripti
 	}
 	next.Telegram = &destination
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
-		cfg.LastSent, cfg.LastError, cfg.UnconfirmedUntil = time.Time{}, "", time.Time{}
+		// Seen and the warning share a recipient and expiry, even when sources change.
+		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
 	if cfg.ChatID != chatID || cfg.LinkServerID != in.LinkServerID {
 		cfg.Summaries = nil
 	}
 	cfg.LinkServerID = in.LinkServerID
 	clearDeliveryPause(cfg)
+	if !cfg.UnconfirmedUntil.IsZero() && cfg.UnconfirmedUntil.After(d.now()) {
+		cfg.LastError = ozonTelegramUnconfirmed
+	}
 	cfg.Enabled, cfg.ChatID, cfg.ShopID, cfg.AdsID = in.Enabled, chatID, in.ShopID, in.AdsID
 	cfg.DailyTime, cfg.TimeZone = in.DailyTime, in.TimeZone
 	if err := f.saveConfigLocked(next); err != nil {
