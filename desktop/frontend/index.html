@@ -715,14 +715,24 @@
           <figure class="ci-result">
             <figcaption></figcaption>
             <img data-sh-own-image alt="Результат генерации">
-            <small class="muted"></small>
-            <div class="ci-actions">
-              <button type="button" class="btn" data-ci-edit>Изменить в чате</button>
-              <select data-sh-own-export aria-label="Формат сохранения"><option value="original">Оригинал</option><option value="ozon">3:4 с белыми полями</option><option value="crop">3:4 без полей</option></select>
-              <button type="button" class="btn" data-ci-save>Сохранить…</button>
-            </div>
+            <small class="muted" hidden aria-live="polite"></small>
+            <details class="ci-info">
+              <summary title="Сведения об изображении">
+                <span class="ci-dimensions"></span><span class="ci-cost"></span>
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 8 5 5 5-5"/></svg>
+              </summary>
+              <dl class="ci-meta"></dl>
+            </details>
             <label hidden><span>Сдвиг кадра</span><input type="range" min="0" max="100" value="50" data-sh-crop></label>
-            <small class="ci-meta"></small>
+            <div class="ci-output">
+              <select hidden data-sh-own-export aria-label="Формат сохранения"><option value="original">Оригинал</option><option value="ozon">3:4 с полями</option><option value="crop">3:4 без полей</option></select>
+              <button type="button" class="btn primary" data-ci-save>
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2v10m-4-4 4 4 4-4M3 12v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3"/></svg>Сохранить
+              </button>
+              <button type="button" class="btn ci-secondary" data-ci-edit aria-label="Изменить в чате">
+                <svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true"><path d="m3 13 10-10a2.8 2.8 0 0 1 4 4L7 17l-5 1zM11 5l4 4"/></svg>Изменить
+              </button>
+            </div>
           </figure>
         </template>
         <form class="chat-ask" id="chat-ask">

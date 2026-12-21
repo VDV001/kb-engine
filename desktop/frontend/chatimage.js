@@ -113,11 +113,30 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     const img = figure.querySelector("img"), format = figure.querySelector("select"), slider = figure.querySelector("input");
     const save = figure.querySelector("[data-ci-save]"), edit = figure.querySelector("[data-ci-edit]");
     figure.querySelector("figcaption").textContent = result.prompt;
-    figure.querySelector(".ci-meta").textContent = [result.model, result.connection, result.provider, new Date(result.created).toLocaleString("ru-RU"),
-      result.cost ? "$" + result.cost : "Цена неизвестна"].filter(Boolean).join(" · ");
-    const update = () => preview(figure);
+    const meta = figure.querySelector(".ci-meta"), dimensions = figure.querySelector(".ci-dimensions");
+    figure.querySelector(".ci-cost").textContent = result.cost != null && result.cost !== "" ? "$" + result.cost : "Цена неизвестна";
+    const created = new Date(result.created);
+    for (const [title, value] of [
+      ["Модель", result.model], ["Подключение", result.connection], ["Шлюз", result.provider],
+      ["Создано", Number.isNaN(created.getTime()) ? "" : created.toLocaleString("ru-RU")],
+    ]) {
+      if (!value) continue;
+      const term = document.createElement("dt"), detail = document.createElement("dd");
+      term.textContent = title;
+      detail.textContent = value;
+      meta.append(term, detail);
+    }
+    const update = () => {
+      preview(figure);
+      const { naturalWidth: w, naturalHeight: h } = img;
+      const exact = w * 4 === h * 3;
+      format.hidden = !w || !h || exact;
+      dimensions.textContent = w && h ? w + " × " + h + " px" + (exact ? " · 3:4" : "") : "";
+      img.nextElementSibling.hidden = !!w && !!h && format.value === "original";
+    };
     img.addEventListener("load", update);
     img.addEventListener("error", () => {
+      img.nextElementSibling.hidden = false;
       img.nextElementSibling.textContent = "Не удалось открыть сохранённое изображение.";
       edit.hidden = true;
     });
