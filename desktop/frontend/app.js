@@ -11058,11 +11058,17 @@ function shUnitReturnReserve(state, logistics) {
 }
 
 const shUnitSavedCost = (p) => p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "";
-const shUnitCostDraft = (state) => state.overrides.cost?.trim() || "";
+function shUnitOfferCost(state, p) {
+  if (sh.v.source !== "ozon" || shUnitSavedCost(p) || state.costCleared || Object.hasOwn(state.overrides, "cost")) return "";
+  return state.sellerCost || "";
+}
+const shUnitCostDraft = (state, p) => state.overrides.cost?.trim() || shUnitOfferCost(state, p);
 
 function shUnitUpdateCostSave(form, state) {
   const button = form.querySelector("[data-sh-unit-save-cost]");
-  if (button) button.disabled = !!state.costSaving || !shUnitCostDraft(state);
+  if (!button) return;
+  const draft = shUnitCostDraft(state, sh.v.products[sh.sel]);
+  button.disabled = !!state.costSaving || !draft || form.elements.cost.value.trim() !== draft;
 }
 
 function shUnitSellerPriceSource(state) {
@@ -11078,7 +11084,7 @@ function shUnitValues(p, state, cpc) {
     ...actual,
     ...(selectedAds ? { advertising: cpc } : {}),
     price: sh.v.source === "ozon" ? state.sellerPrice ?? "" : p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
-    cost: shUnitSavedCost(p),
+    cost: shUnitSavedCost(p) || shUnitOfferCost(state, p),
     ...state.overrides,
   };
   if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(state, fields.logistics ?? "");
@@ -11090,6 +11096,7 @@ function shUnitValues(p, state, cpc) {
       : state.reserve?.pending ? "Рассчитываю резерв…" : state.reserve?.failed ? "Введите резерв вручную" : "Укажите логистику";
     else if (name === "tax") sources[name] = "Вручную";
     else if (name === "price" && sh.v.source === "ozon") sources[name] = shUnitSellerPriceSource(state);
+    else if (name === "cost" && shUnitOfferCost(state, p)) sources[name] = "Ozon Seller · за штуку · не сохранено";
     else if (name === "cost" && !fields[name]) sources[name] = sh.v.source === "ozon" && p.article
       ? "Введите себестоимость и сохраните её в DVK" : "Введите себестоимость вручную";
     else if (!fields[name]) sources[name] = "Нет данных";
@@ -11133,7 +11140,7 @@ function shUnitEconomicsCard(p) {
       <div class="sh-unit-fields">${inputs.join("")}</div>
       ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button><button type="button" class="btn" data-sh-unit-file data-tip="Выгрузка цен Ozon" data-tip-b="XLSX или CSV. Найдём артикул продавца, сверим SKU при наличии и заполним пустые поля. Для фиксации себестоимости нажмите «Сохранить себестоимость в DVK».">Из файла «Цены на товары»</button><button type="button" class="btn" data-sh-unit-price-connection${state.sellerPriceFailed ? "" : " hidden"}>Открыть подключение Ozon</button></div>` : ""}
       ${sh.v.source === "ozon" && p.article ? `<p class="note" role="status" data-sh-sheet-status>${esc(state.sheetNote || "")}</p>` : ""}
-      <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Из файла можно взять себестоимость и цену покупателя. В шаблоне обновления цен используем лист «Товары и цены» и текущую цену реализации без обработки заказа в ПВЗ. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
+      <p class="note">${sh.v.source === "ozon" ? "Цена продавца и себестоимость за штуку загружаются из Ozon Seller. Сохранённая в DVK себестоимость имеет приоритет. Из файла можно взять себестоимость и цену покупателя. В шаблоне обновления цен используем лист «Товары и цены» и текущую цену реализации без обработки заказа в ПВЗ. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
@@ -11141,7 +11148,7 @@ function shUnitEconomicsCard(p) {
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
         <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending || shUnitReserveBlocked(state) ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
-        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost${state.costSaving || !shUnitCostDraft(state) ? " disabled" : ""}>Сохранить себестоимость в DVK</button>` : ""}
+        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost${state.costSaving || !shUnitCostDraft(state, p) ? " disabled" : ""}>Сохранить себестоимость в DVK</button>` : ""}
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
       </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(answer?.text || "")}</output>
@@ -11164,7 +11171,7 @@ function shUnitClearAnswer(form, state) {
 function shUnitRefreshFields(form, p, state, skip = "") {
   const { fields, sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
   const cost = form.elements.cost;
-  const editingBlankCost = form.ownerDocument.activeElement === cost && !cost.value.trim();
+  const editingBlankCost = form.ownerDocument.activeElement === cost && !cost.value.trim() && !shUnitOfferCost(state, p);
   for (const [name] of shUnitFields) {
     if (name !== skip && !(name === "cost" && editingBlankCost)) form.elements[name].value = fields[name] ?? "";
     form.querySelector(`[data-sh-unit-source="${name}"]`).textContent = sources[name];
@@ -11174,9 +11181,26 @@ function shUnitRefreshFields(form, p, state, skip = "") {
   form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending || shUnitReserveBlocked(state);
 }
 
+function shUnitApplySellerCost(state, product, raw, revision) {
+  const cost = /^\d+\.\d{2}$/.test(raw) && raw !== "0.00" ? shUnitDecimal(raw) : "";
+  const previous = shUnitOfferCost(state, product);
+  const keep = state.costSaving || state.costRevision !== revision ||
+    Object.hasOwn(state.overrides, "cost") || shUnitSavedCost(product);
+  state.sellerCost = cost;
+  if (!keep) state.costCleared = false;
+  state.sellerPriceNote += cost
+    ? ` Себестоимость Ozon: ${cost} ₽ за штуку.`
+    : " Ozon не передал положительную себестоимость. Можно ввести её вручную или взять из файла.";
+  state.sellerPriceNote += " Получено " + new Date().toLocaleString("ru-RU") + ".";
+  return previous !== shUnitOfferCost(state, product);
+}
+
 async function shUnitLoadSellerPrice(form, product, state) {
   const app = native();
-  if (!app?.MarketsOzonUnitPrice || state.sellerPricePending) return;
+  const load = app?.MarketsOzonUnitPrices || app?.MarketsOzonUnitPrice;
+  if (!load || state.sellerPricePending) return;
+  const revision = state.costRevision;
+  const { from, to, period } = shUnitProduct(product);
   const cabinet = sh.v.path;
   const key = form.dataset.shUnit;
   const paint = () => {
@@ -11191,32 +11215,43 @@ async function shUnitLoadSellerPrice(form, product, state) {
   state.sellerPriceTried = true;
   state.sellerPricePending = true;
   state.sellerPriceFailed = false;
-  state.sellerPriceNote = "Запрашиваю текущую цену продавца…";
+  state.sellerPriceNote = "Запрашиваю цену и себестоимость в Ozon Seller…";
   paint();
   let changed = false;
   let timeout;
   try {
     const raw = await Promise.race([
-      app.MarketsOzonUnitPrice(cabinet, product.article),
+      load.call(app, cabinet, product.article),
       new Promise((_, reject) => {
         timeout = setTimeout(() => reject(new Error("Не удалось дождаться цены. Ozon или приложение не ответили")), 20_000);
       }),
     ]);
-    const price = shUnitDecimal(raw);
+    const current = sh.v?.products[sh.sel];
+    if (!current || JSON.stringify([sh.v.path, current.sku, current.article]) !== key ||
+        shUnitPeriodBlocked() || (sh.v.from || "") !== from || (sh.v.to || "") !== to || (sh.v.period || "") !== period) {
+      state.sellerPriceTried = false;
+      state.sellerPriceNote = "Товар или период изменился. Обновите данные повторно.";
+      return;
+    }
+    const price = shUnitDecimal(raw?.price ?? raw);
     if (!/^\d+[,]\d{2}$/.test(price)) throw new Error("Ozon вернул цену в неизвестном формате");
-    changed = state.sellerPrice !== price;
+    changed = state.sellerPrice !== price && !Object.hasOwn(state.overrides, "price");
     state.sellerPrice = price;
     state.sellerPriceNote = Object.hasOwn(state.overrides, "price")
       ? `Цена продавца Ozon: ${price} ₽. В этом сценарии оставлено введённое значение.`
       : "Цена продавца обновлена из Ozon.";
+    if (typeof raw === "object") {
+      changed = shUnitApplySellerCost(state, current, raw.cost, revision) || changed;
+    }
   } catch (error) {
     state.sellerPriceFailed = true;
     state.sellerPriceNote = `${errText(error)}.${state.sellerPrice ? " Оставлена последняя полученная цена." : " Введите цену вручную или повторите загрузку."}`;
+    if (state.sellerCost) state.sellerPriceNote += " Себестоимость Ozon не обновлена.";
   } finally {
     clearTimeout(timeout);
     state.sellerPricePending = false;
     const current = paint();
-    if (current && changed && !Object.hasOwn(state.overrides, "price")) {
+    if (current && changed) {
       shUnitRefreshFields(current, sh.v.products[sh.sel], state);
     }
   }
@@ -11299,12 +11334,16 @@ $("#mk-shop").addEventListener("click", (e) => {
     return;
   }
   if (button.hasAttribute("data-sh-unit-save-cost")) {
-    const raw = shUnitCostDraft(state);
-    if (!raw || state.costSaving) return;
+    const raw = shUnitCostDraft(state, p);
+    if (!raw || state.costSaving || form.elements.cost.value.trim() !== raw) return;
     state.costSaving = true;
     shUnitUpdateCostSave(form, state);
     void shSaveCost(sh.v.path, p.article, raw, () => {
-      if (shUnitCostDraft(state) === raw) delete state.overrides.cost;
+      if (shUnitCostDraft(state, p) === raw) {
+        delete state.overrides.cost;
+        delete state.sellerCost;
+        delete state.sheetCost;
+      }
     }).finally(() => {
       state.costSaving = false;
       const current = $("#sh-card form[data-sh-unit]");
@@ -11318,6 +11357,8 @@ $("#mk-shop").addEventListener("click", (e) => {
   }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
+    state.costCleared = false;
+    delete state.sheetCost;
     state.adsSelection = null;
   } else {
     if (!shUnitCPC(p, adsReport)) return;
@@ -11346,7 +11387,11 @@ $("#mk-shop").addEventListener("input", (e) => {
     return;
   }
   const { name, value } = e.target;
-  if (name === "cost") delete state.sheetCost;
+  if (name === "cost") {
+    state.costRevision = (state.costRevision || 0) + 1;
+    state.costCleared = !value.trim();
+    delete state.sheetCost;
+  }
   if (name === "cost" && !value.trim()) delete state.overrides.cost;
   else state.overrides[name] = value;
   shUnitRefreshFields(form, p, state, name);

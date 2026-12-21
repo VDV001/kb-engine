@@ -240,33 +240,60 @@ type Card struct {
 // ProductPrice reads the seller's configured RUB price for one article.
 // Offer IDs, rather than SKUs from orders, identify the entries in this API.
 func (c Client) ProductPrice(ctx context.Context, article string) (domain.Money, error) {
+	offer, err := c.ProductPrices(ctx, article)
+	return offer.Price, err
+}
+
+// OfferPrices contains the configured price and optional cost per unit in RUB.
+type OfferPrices struct {
+	Price domain.Money
+	Cost  *domain.Money
+}
+
+// An absent or zero API value cannot establish a zero purchase cost.
+// Invalid optional data must not make a valid seller price unavailable.
+func offerCost(raw json.RawMessage) *domain.Money {
+	var value json.Number
+	if len(raw) == 0 || json.Unmarshal(raw, &value) != nil {
+		return nil
+	}
+	cost, err := domain.ParseMoney(value.String())
+	if err != nil || cost.Kopecks() <= 0 {
+		return nil
+	}
+	return &cost
+}
+
+// ProductPrices reads the seller price and net_price from the same offer.
+func (c Client) ProductPrices(ctx context.Context, article string) (OfferPrices, error) {
 	var out struct {
 		Items []struct {
 			OfferID string `json:"offer_id"`
 			Price   struct {
-				Amount   json.Number `json:"price"`
-				Currency string      `json:"currency_code"`
+				Net      json.RawMessage `json:"net_price"`
+				Amount   json.Number     `json:"price"`
+				Currency string          `json:"currency_code"`
 			} `json:"price"`
 		} `json:"items"`
 	}
 	body := map[string]any{"filter": map[string]any{"offer_id": []string{article}, "visibility": "ALL"}, "limit": 1}
 	if err := c.call(ctx, "/v5/product/info/prices", body, &out); err != nil {
-		return domain.Money{}, err
+		return OfferPrices{}, err
 	}
 	for _, item := range out.Items {
 		if item.OfferID != article {
 			continue
 		}
 		if item.Price.Currency != "RUB" {
-			return domain.Money{}, errors.New("цена Ozon не в рублях или валюта не указана")
+			return OfferPrices{}, errors.New("цена Ozon не в рублях или валюта не указана")
 		}
 		price, err := domain.ParseMoney(item.Price.Amount.String())
 		if err != nil || price.Kopecks() <= 0 {
-			return domain.Money{}, errors.New("в ответе Ozon нет положительной цены продавца")
+			return OfferPrices{}, errors.New("в ответе Ozon нет положительной цены продавца")
 		}
-		return price, nil
+		return OfferPrices{Price: price, Cost: offerCost(item.Price.Net)}, nil
 	}
-	return domain.Money{}, errors.New("артикул отсутствует в ценах выбранного магазина")
+	return OfferPrices{}, errors.New("артикул отсутствует в ценах выбранного магазина")
 }
 
 // Card reads the content of card sku (#610, #611): только чтение.

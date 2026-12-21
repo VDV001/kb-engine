@@ -41,24 +41,39 @@ var errOzonUnitPriceTimeout = errors.New("Ozon не вернул текущую 
 
 // MarketsOzonUnitPrice reads the current seller price without a period or report.
 func (a *App) MarketsOzonUnitPrice(cabinet, article string) (string, error) {
+	offer, err := a.MarketsOzonUnitPrices(cabinet, article)
+	return offer.Price, err
+}
+
+type unitOfferView struct {
+	Price string `json:"price"`
+	Cost  string `json:"cost"`
+}
+
+// MarketsOzonUnitPrices returns a current offer without writing to the local cost ledger.
+func (a *App) MarketsOzonUnitPrices(cabinet, article string) (unitOfferView, error) {
 	article = strings.TrimSpace(article)
 	if article == "" || len(article) > 256 {
-		return "", errors.New("у товара нет действительного артикула продавца")
+		return unitOfferView{}, errors.New("у товара нет действительного артикула продавца")
 	}
 	ctx, cancel := context.WithTimeoutCause(a.ctx, 15*time.Second, errOzonUnitPriceTimeout)
 	defer cancel()
 	client, _, err := a.settings.ozonCabinet(cabinet, ozon.DefaultURL, nil)
 	if err != nil {
-		return "", err
+		return unitOfferView{}, err
 	}
-	price, err := client.ProductPrice(ctx, article)
+	offer, err := client.ProductPrices(ctx, article)
 	if err != nil {
 		if errors.Is(context.Cause(ctx), errOzonUnitPriceTimeout) {
-			return "", errOzonUnitPriceTimeout
+			return unitOfferView{}, errOzonUnitPriceTimeout
 		}
-		return "", ozonErr("Цены товаров Ozon", err)
+		return unitOfferView{}, ozonErr("Цены товаров Ozon", err)
 	}
-	return price.String(), nil
+	result := unitOfferView{Price: offer.Price.String()}
+	if offer.Cost != nil {
+		result.Cost = offer.Cost.String()
+	}
+	return result, nil
 }
 
 // MarketsUnitReturnReserve previews the default reserve for entered logistics.
