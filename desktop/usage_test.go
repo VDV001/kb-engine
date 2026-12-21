@@ -192,4 +192,9 @@ func TestChat_Stats_imagePrice(t *testing.T) {
 	if a.BilledUSD == nil || *a.BilledUSD != 0.04 || !a.Failed || a.Counted || b.BilledUSD == nil || *b.BilledUSD != 0 || c.BilledUSD != nil {
 		t.Fatalf("unexpected gateway prices: %+v", v.Calls)
 	}
+	d.prices = nil
+	money, err := d.StatsMoney()
+	if err != nil || money.Spent != *a.BilledUSD || money.Uncounted != 1 {
+		t.Fatalf("journal and spend disagree: %+v, %v", money, err)
+	}
 }

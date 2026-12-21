@@ -6836,7 +6836,7 @@ function stDescribe() {
   if (f.model) p.push(`модель <b>${esc(f.model)}</b>`);
   if (f.chat) p.push(`чат <b>«${esc(stChatTitle(f.chat))}»</b>`);
   if (f.failed) p.push("<b>только с ошибкой</b>");
-  if (f.uncounted) p.push("<b>только без счета</b>");
+  if (f.uncounted) p.push("<b>без данных о токенах</b>");
   return p.join(", ");
 }
 function stRender() {
@@ -6869,14 +6869,14 @@ function stPulse(host) {
   const v = st.data, t = v.total, p = v.prev;
   const delta = (a, b) => { if (!b) return "<em>&nbsp;</em>"; const x = Math.round((a - b) / b * 100); return `<em class="${x >= 0 ? "st-up" : "st-down"}">${x >= 0 ? "+" : ""}${x}% к прошлым ${st.days} дн</em>`; };
   const k = (key, name, val, f, dl, to) => `<button data-k="${key}"><span>${name}</span><b data-n="${val}" data-f="${f}">${f === "tok" ? stTok(val) : stNum(val)}</b>${dl}<span class="to">${to} →</span></button>`;
-  host.innerHTML = `<div class="st-kpis">${k("in", "Токены на вход", t.in, "tok", delta(t.in, p.in), "Журнал")}${k("out", "Токены на выход", t.out, "tok", delta(t.out, p.out), "Журнал")}${k("calls", "Вызовов модели", t.calls, "n", delta(t.calls, p.calls), "Журнал")}${k("failed", "С ошибкой", t.failed, "n", "<em>&nbsp;</em>", "Журнал")}${t.uncounted ? k("uncounted", "Без счета", t.uncounted, "n", "<em>сервер не прислал токены</em>", "Журнал") : ""}</div>
+  host.innerHTML = `<div class="st-kpis">${k("in", "Токены на вход", t.in, "tok", delta(t.in, p.in), "Журнал")}${k("out", "Токены на выход", t.out, "tok", delta(t.out, p.out), "Журнал")}${k("calls", "Вызовов модели", t.calls, "n", delta(t.calls, p.calls), "Журнал")}${k("failed", "С ошибкой", t.failed, "n", "<em>&nbsp;</em>", "Журнал")}${t.uncounted ? k("uncounted", "Токены неизвестны", t.uncounted, "n", "<em>сервер не прислал токены</em>", "Журнал") : ""}</div>
     <div class="st-grid">
       <div class="st-panel"><div class="st-hd"><div><h3>Токены по дням</h3><div class="st-sub">нажмите на день — Журнал этого дня</div></div>${stSeg("st-m1", [["area", "площадь"], ["line", "линии"], ["bars", "столбцы"]], st.modes.tokens)}</div><div id="st-c1"></div>
         <div class="st-legend"><span>${stSw("--z-accent")}Вход</span><span>${stSw("--z-src-teal")}Выход</span></div></div>
       <div class="st-panel"><div class="st-hd"><div><h3>На что ушли токены</h3><div class="st-sub">нажмите — Журнал с этим назначением</div></div>${stSeg("st-m2", [["donut", "кольцо"], ["bars", "полоски"]], st.modes.share)}</div><div id="st-c2"></div></div>
     </div>
     <div class="st-panel"><h3>Модели</h3><div class="st-sub">нажмите на строку — Журнал по этой модели</div>
-      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">С ошибкой</th><th class="n">Без счета</th></tr></thead><tbody>${v.models.map((m) => `<tr class="row" tabindex="0" data-model="${esc(m.id)}"><td>${esc(m.title)}</td><td class="n">${stNum(m.calls)}</td><td class="n">${stTok(m.in)}</td><td class="n">${stTok(m.out)}</td><td class="n">${m.failed}</td><td class="n">${m.uncounted}</td></tr>`).join("")}</tbody></table></div></div>
+      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">С ошибкой</th><th class="n">Токены неизвестны</th></tr></thead><tbody>${v.models.map((m) => `<tr class="row" tabindex="0" data-model="${esc(m.id)}"><td>${esc(m.title)}</td><td class="n">${stNum(m.calls)}</td><td class="n">${stTok(m.in)}</td><td class="n">${stTok(m.out)}</td><td class="n">${m.failed}</td><td class="n">${m.uncounted}</td></tr>`).join("")}</tbody></table></div></div>
     ${v.bad ? `<div class="st-sub">Нечитаемых строк в журнале: ${v.bad} — они пропущены.</div>` : ""}`;
   host.querySelectorAll(".st-kpis button").forEach((b) => b.addEventListener("click", () => {
     const key = b.dataset.k, name = b.querySelector("span").textContent;
@@ -6892,7 +6892,7 @@ function stPulse(host) {
   if (parts.length) stShare(c2, parts, st.modes.share, (x) => stGo("log", { purpose: x.id }, `долю «${x.name}» на Пульте`));
   else c2.innerHTML = `<div class="st-sub">Токенов по счету за период нет.</div>`;
   if (unc.length) {
-    c2.insertAdjacentHTML("beforeend", `<div class="st-sub">Без счета, токены неизвестны: ${unc.map((x) => `<button class="st-chip" data-unc="${esc(x.id)}">${esc(x.title)} · ${stNum(x.uncounted)}</button>`).join(" ")}</div>`);
+    c2.insertAdjacentHTML("beforeend", `<div class="st-sub">Токены неизвестны: ${unc.map((x) => `<button class="st-chip" data-unc="${esc(x.id)}">${esc(x.title)} · ${stNum(x.uncounted)}</button>`).join(" ")}</div>`);
     c2.querySelectorAll("[data-unc]").forEach((b) => b.addEventListener("click", () => stGo("log", { purpose: b.dataset.unc, uncounted: true }, `«без счета» под долями на Пульте`)));
   }
 }
@@ -6927,7 +6927,7 @@ function stTimeChart(host, days, series, mode, onPick) {
   svg.addEventListener("pointermove", (e) => {
     const i = at(e), d = days[i];
     cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + series.map((s) => stRow(s.color, s.name, stTok(s.get(d)))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + (d.uncounted ? stRow("--z-lvl-warn", "Без счета", d.uncounted) : "") + `<div class="st-hint">Нажмите — Журнал этого дня</div>`);
+    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + series.map((s) => stRow(s.color, s.name, stTok(s.get(d)))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + (d.uncounted ? stRow("--z-lvl-warn", "Токены неизвестны", d.uncounted) : "") + `<div class="st-hint">Нажмите — Журнал этого дня</div>`);
   });
   svg.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); stTipHide(); });
   svg.addEventListener("click", (e) => onPick(days[at(e)]));
@@ -6960,15 +6960,25 @@ function stShare(host, parts, mode, onPick) {
   const top = parts.reduce((a, p) => (p.v > a.v ? p : a)); bigT.textContent = Math.round((top.v / total) * 100) + "%"; small.textContent = top.name;
 }
 
+function stCallPrice(c) {
+  if (Number.isFinite(c.billedUSD)) {
+    return "$" + c.billedUSD.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 12 });
+  }
+  return c.purpose === "image" ? "Цена неизвестна" : "";
+}
+
 function stLog(host) {
   const v = st.data, f = st.f;
   const rows = v.calls.filter((c) => (!f.day || c.at.slice(0, 10) === f.day) && stInRange(c.at, f) && (f.wd == null || (stWd(c.at) === f.wd && +c.at.slice(11, 13) === f.hour)) && (!f.purpose || c.purpose === f.purpose) && (!f.model || c.model === f.model) && (!f.chat || c.chat === f.chat) && (!f.failed || c.failed) && (!f.uncounted || !c.counted));
   const shown = rows.slice(0, 200);
+  const prices = shown.map(stCallPrice);
+  const counted = rows.filter(c => c.counted);
+  const tokens = counted.length ? ` · ${counted.length < rows.length ? "известные токены, " : ""}вход ${stTok(counted.reduce((a, c) => a + c.in, 0))}, выход ${stTok(counted.reduce((a, c) => a + c.out, 0))}` : "";
   const time = (iso) => stDay(iso.slice(0, 10)) + " " + iso.slice(11, 16);
   host.innerHTML = `<div class="st-hd"><div class="st-chips">${v.purposes.map((p) => `<button class="st-chip" data-p="${p.id}" aria-pressed="${f.purpose === p.id}">${esc(p.title)}</button>`).join("")}</div>
       <div class="st-chips">${v.models.map((m) => `<button class="st-chip" data-m="${esc(m.id)}" aria-pressed="${f.model === m.id}">${esc(m.title)}</button>`).join("")}</div></div>
-    <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> вызовов: вход ${stTok(rows.reduce((a, c) => a + c.in, 0))}, выход ${stTok(rows.reduce((a, c) => a + c.out, 0))}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
-    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
+    <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> ${plural(rows.length, "вызов", "вызова", "вызовов")}${tokens}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
+    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}${prices[i] ? `<div class="st-sub">${prices[i]}</div>` : ""}${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
   host.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, purpose: st.f.purpose === b.dataset.p ? undefined : b.dataset.p }; st.open = null; stRender(); }));
   host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
   host.querySelectorAll("tr.row").forEach((tr) => { const go = () => { st.open = st.open === +tr.dataset.i ? null : +tr.dataset.i; stRender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
@@ -6977,10 +6987,10 @@ function stLog(host) {
     const byH = Array.from({ length: 24 }, (_, h) => same.filter((x) => +x.at.slice(11, 13) === h).length), mx = Math.max(1, ...byH);
     $("#st-card").innerHTML = `<div class="st-card">
       <div><b>${esc(c.title)}</b> · ${esc(c.model)} · ${time(c.at)}</div>
-      <div class="st-sub">${c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход.` : "Сервер не прислал счет токенов."} До первого слова ${stSec(c.firstMs)}, всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
-      <div class="st-sub">${stDay(day)}: ${same.length} вызовов по часам; синий — час этого вызова</div>
+      <div class="st-sub">${prices[st.open] || (c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны")} · ${c.purpose === "image" ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
+      <div class="st-sub">${stDay(day)}: вызовы по часам · синим отмечен выбранный час</div>
       <div class="st-hrs">${byH.map((n, h) => `<i class="${h === h0 ? "me" : ""}" style="height:${Math.max(4, (n / mx) * 100)}%" title="${h}:00 — ${n}"></i>`).join("")}</div>
-      <div><button class="st-go" id="st-card-day">Все ${same.length} вызовов этого дня</button></div></div>`;
+      <div><button class="st-go" id="st-card-day">Вызовы за день · ${same.length}</button></div></div>`;
     $("#st-card-day").addEventListener("click", (e) => { e.stopPropagation(); stGo("log", { day }, `вызов ${time(c.at)} в Журнале`); });
   }
 }

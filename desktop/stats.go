@@ -52,17 +52,18 @@ type statsGroup struct {
 
 // statsCall is one call for the journal screen; текста вопроса нет и в журнале.
 type statsCall struct {
-	At      string `json:"at"` // RFC 3339 в поясе Мака
-	Purpose string `json:"purpose"`
-	Title   string `json:"title"`
-	Model   string `json:"model"`
-	In      int    `json:"in"`
-	Out     int    `json:"out"`
-	Counted bool   `json:"counted"`
-	FirstMS int64  `json:"firstMs"`
-	TookMS  int64  `json:"tookMs"`
-	Failed  bool   `json:"failed"`
-	Chat    string `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
+	BilledUSD *float64 `json:"billedUSD,omitempty"` // nil when the provider did not report a price
+	At        string   `json:"at"`                  // RFC 3339 в поясе Мака
+	Purpose   string   `json:"purpose"`
+	Title     string   `json:"title"`
+	Model     string   `json:"model"`
+	In        int      `json:"in"`
+	Out       int      `json:"out"`
+	Counted   bool     `json:"counted"`
+	FirstMS   int64    `json:"firstMs"`
+	TookMS    int64    `json:"tookMs"`
+	Failed    bool     `json:"failed"`
+	Chat      string   `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
 }
 
 // statsView is the statistics of the last days for the page.
@@ -106,8 +107,17 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 		v.Models = append(v.Models, statsGroup{x.Model, x.Model, totalsView(x.Totals)})
 	}
 	for _, c := range r.Calls {
-		v.Calls = append(v.Calls, statsCall{c.At().In(d.now().Location()).Format(time.RFC3339), string(c.Purpose()), purposeTitles[c.Purpose()],
-			c.Model(), c.In(), c.Out(), c.Counted(), c.FirstToken().Milliseconds(), c.Took().Milliseconds(), c.Failed(), c.Chat()})
+		row := statsCall{
+			At:      c.At().In(d.now().Location()).Format(time.RFC3339),
+			Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(),
+			In: c.In(), Out: c.Out(), Counted: c.Counted(),
+			FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
+			Failed: c.Failed(), Chat: c.Chat(),
+		}
+		if c.Billed() {
+			row.BilledUSD = new(dollars(c.Cost()))
+		}
+		v.Calls = append(v.Calls, row)
 		if id := c.Chat(); id != "" {
 			if _, ok := v.Chats[id]; !ok {
 				v.Chats[id] = d.chatTitle(id)
