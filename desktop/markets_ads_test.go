@@ -257,6 +257,8 @@ func TestOzonAdsPendingPersistentScopeAndTerminalStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	var submits int
+	csvCode := http.StatusOK
+	csvBody := ";Кампания по продвижению товаров № 43, период 01.11.2026-01.11.2026\nsku;Показы;Клики;Расход\n101;10;1;2,00\n"
 	state, statusCode := "ERROR", http.StatusOK
 	ep := checkEndpoints{HTTP: &http.Client{Transport: ozonAdsTestTransport(func(req *http.Request) (*http.Response, error) {
 		body, code := "", http.StatusOK
@@ -270,6 +272,8 @@ func TestOzonAdsPendingPersistentScopeAndTerminalStates(t *testing.T) {
 			body = `{"UUID":"new-job"}`
 		case "/api/client/statistics/old-job", "/api/client/statistics/new-job":
 			body, code = `{"state":"`+state+`"}`, statusCode
+		case "/api/client/statistics/report":
+			body, code = csvBody, csvCode
 		default:
 			t.Fatalf("unexpected request: %s", req.URL.Path)
 		}
@@ -319,6 +323,41 @@ func TestOzonAdsPendingPersistentScopeAndTerminalStates(t *testing.T) {
 	}
 	if got, err := readAdsPending(path); err != nil || got != nil {
 		t.Fatalf("terminal failure kept pending: %v, %v", got, err)
+	}
+	seed("old-job")
+	state = "OK"
+	if err := load(id, "42", date); err == nil || !strings.Contains(err.Error(), "другой кампании") {
+		t.Fatalf("scope mismatch: %v", err)
+	}
+	if pending, err := readAdsPending(path); err != nil || pending != nil {
+		t.Fatal("mismatched final report blocked the next request")
+	}
+	for _, code := range []int{http.StatusAccepted, http.StatusNoContent, http.StatusPartialContent, http.StatusOK} {
+		seed("old-job")
+		csvCode, csvBody = code, ""
+		if code == http.StatusPartialContent {
+			csvBody = "sku;Показы;Клики;Расход\n101;10;1;100\n"
+		}
+		if err := load(id, "42", date); err != nil {
+			t.Errorf("unfinished download %d: %v", code, err)
+		}
+		if pending, err := readAdsPending(path); err != nil || pending == nil || pending.UUID != "old-job" {
+			t.Errorf("unfinished download %d lost pending", code)
+		}
+	}
+	csvCode = http.StatusOK
+	for _, invalid := range []string{
+		"sku;Показы;Клики;Расход\n101;10;1;100\nВсего;10;1;101\n",
+		"sku;Показы;Клики;Расход;Расход\n101;10;1;100;200\n",
+	} {
+		seed("old-job")
+		csvBody = invalid
+		if err := load(id, "42", date); err == nil {
+			t.Fatal("invalid CSV accepted")
+		}
+		if pending, err := readAdsPending(path); err != nil || pending != nil {
+			t.Error("invalid final CSV blocked next report")
+		}
 	}
 	seed("../corrupt")
 	if err := load(id, "42", date); err == nil || !strings.Contains(err.Error(), "повреждён") {

@@ -57,6 +57,7 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 	var out []markets.OzonPosting
 	for _, s := range []struct{ scheme, path string }{{"FBO", "/v3/posting/fbo/list"}, {"FBS", "/v4/posting/fbs/list"}} {
 		cursor := ""
+		seen := make(map[string]bool)
 		for page := 0; ; page++ {
 			if page == maxPages {
 				return nil, ErrTooBig
@@ -73,9 +74,13 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 			for _, p := range res.Postings {
 				out = append(out, p.posting(s.scheme))
 			}
-			if !res.HasNext || res.Cursor == "" || res.Cursor == cursor {
+			if !res.HasNext {
 				break
 			}
+			if strings.TrimSpace(res.Cursor) == "" || seen[res.Cursor] {
+				return nil, fmt.Errorf("отправления %s: Ozon сообщил о продолжении, но не вернул новый курсор. Повторите загрузку", s.scheme)
+			}
+			seen[res.Cursor] = true
 			cursor = res.Cursor
 		}
 	}
@@ -85,8 +90,9 @@ func (c Client) Postings(ctx context.Context, from, to time.Time) ([]markets.Ozo
 // Stocks returns stock to sell by SKU: на складах минус в резерве, FBO и FBS
 // вместе, с названием из карточки — у товара без заказов его больше негде взять.
 func (c Client) Stocks(ctx context.Context) ([]markets.OzonStock, error) {
-	acc := stockAcc{at: map[string]int{}}
+	acc := stockAcc{at: map[string]int{}, products: map[int64]bool{}}
 	cursor := ""
+	seen := make(map[string]bool)
 	for page := 0; ; page++ {
 		if page == maxPages {
 			return nil, ErrTooBig
@@ -96,10 +102,17 @@ func (c Client) Stocks(ctx context.Context) ([]markets.OzonStock, error) {
 		if err := c.call(ctx, "/v4/product/info/stocks", body, &res); err != nil {
 			return nil, fmt.Errorf("остатки: %w", err)
 		}
-		acc.add(res)
-		if res.Cursor == "" || res.Cursor == cursor || len(res.Items) == 0 {
+		done, err := acc.acceptPage(res)
+		if err != nil {
+			return nil, err
+		}
+		if done {
 			break
 		}
+		if seen[res.Cursor] {
+			return nil, errors.New("остатки: Ozon повторил курсор страницы. Повторите загрузку")
+		}
+		seen[res.Cursor] = true
 		cursor = res.Cursor
 	}
 	names, err := c.names(ctx, acc.ids)
@@ -118,16 +131,16 @@ func (c Client) StockTransit(ctx context.Context, skus []string) (map[string]mar
 	for batch := range slices.Chunk(skus, 100) { // Seller API allows at most 100 SKUs per request.
 		var res struct {
 			Items []struct {
-				SKU         int64 `json:"sku"`
-				ToCustomer  *int  `json:"outbound_pending_delivery"`
-				ToWarehouse *int  `json:"transit_stock_count"`
+				SKU         json.Number `json:"sku"`
+				ToCustomer  *int        `json:"outbound_pending_delivery"`
+				ToWarehouse *int        `json:"transit_stock_count"`
 			} `json:"items"`
 		}
 		if err := c.call(ctx, "/v1/analytics/stocks", map[string][]string{"skus": batch}, &res); err != nil {
-			return nil, fmt.Errorf("товары в пути: %w", err)
+			return out, fmt.Errorf("товары в пути: %w", err)
 		}
 		for _, item := range res.Items {
-			sku := strconv.FormatInt(item.SKU, 10)
+			sku := item.SKU.String()
 			if !slices.Contains(batch, sku) {
 				continue
 			}
@@ -151,9 +164,33 @@ func sumKnownCounts(a, b *int) *int {
 
 // stockAcc sums stock pages by SKU and keeps product ids for card names.
 type stockAcc struct {
-	out []markets.OzonStock
-	ids []int64
-	at  map[string]int
+	products map[int64]bool
+	total    int
+	out      []markets.OzonStock
+	ids      []int64
+	at       map[string]int
+}
+
+// Total counts products, not individual stock positions. Some pages omit it.
+func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
+	a.total = max(a.total, res.Total)
+	for _, it := range res.Items {
+		if a.products[it.ProductID] {
+			return false, errors.New("остатки: Ozon повторил товар на странице. Повторите загрузку")
+		}
+		a.products[it.ProductID] = true
+	}
+	a.add(res)
+	if a.total > 0 && len(a.ids) == a.total {
+		return true, nil
+	}
+	if res.Cursor == "" && a.total == 0 {
+		return true, nil
+	}
+	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" || (a.total > 0 && len(a.ids) > a.total) {
+		return false, errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+	}
+	return false, nil
 }
 
 func (a *stockAcc) add(res stockPage) {
@@ -203,33 +240,60 @@ type Card struct {
 // ProductPrice reads the seller's configured RUB price for one article.
 // Offer IDs, rather than SKUs from orders, identify the entries in this API.
 func (c Client) ProductPrice(ctx context.Context, article string) (domain.Money, error) {
+	offer, err := c.ProductPrices(ctx, article)
+	return offer.Price, err
+}
+
+// OfferPrices contains the configured price and optional cost per unit in RUB.
+type OfferPrices struct {
+	Price domain.Money
+	Cost  *domain.Money
+}
+
+// An absent or zero API value cannot establish a zero purchase cost.
+// Invalid optional data must not make a valid seller price unavailable.
+func offerCost(raw json.RawMessage) *domain.Money {
+	var value json.Number
+	if len(raw) == 0 || json.Unmarshal(raw, &value) != nil {
+		return nil
+	}
+	cost, err := domain.ParseMoney(value.String())
+	if err != nil || cost.Kopecks() <= 0 {
+		return nil
+	}
+	return &cost
+}
+
+// ProductPrices reads the seller price and net_price from the same offer.
+func (c Client) ProductPrices(ctx context.Context, article string) (OfferPrices, error) {
 	var out struct {
 		Items []struct {
 			OfferID string `json:"offer_id"`
 			Price   struct {
-				Amount   json.Number `json:"price"`
-				Currency string      `json:"currency_code"`
+				Net      json.RawMessage `json:"net_price"`
+				Amount   json.Number     `json:"price"`
+				Currency string          `json:"currency_code"`
 			} `json:"price"`
 		} `json:"items"`
 	}
 	body := map[string]any{"filter": map[string]any{"offer_id": []string{article}, "visibility": "ALL"}, "limit": 1}
 	if err := c.call(ctx, "/v5/product/info/prices", body, &out); err != nil {
-		return domain.Money{}, err
+		return OfferPrices{}, err
 	}
 	for _, item := range out.Items {
 		if item.OfferID != article {
 			continue
 		}
 		if item.Price.Currency != "RUB" {
-			return domain.Money{}, errors.New("цена Ozon не в рублях или валюта не указана")
+			return OfferPrices{}, errors.New("цена Ozon не в рублях или валюта не указана")
 		}
 		price, err := domain.ParseMoney(item.Price.Amount.String())
 		if err != nil || price.Kopecks() <= 0 {
-			return domain.Money{}, errors.New("в ответе Ozon нет положительной цены продавца")
+			return OfferPrices{}, errors.New("в ответе Ozon нет положительной цены продавца")
 		}
-		return price, nil
+		return OfferPrices{Price: price, Cost: offerCost(item.Price.Net)}, nil
 	}
-	return domain.Money{}, errors.New("артикул отсутствует в ценах выбранного магазина")
+	return OfferPrices{}, errors.New("артикул отсутствует в ценах выбранного магазина")
 }
 
 // Card reads the content of card sku (#610, #611): только чтение.
@@ -239,7 +303,11 @@ func (c Client) Card(ctx context.Context, sku string) (Card, error) {
 
 // CardByArticle reads the catalog entry identified by the seller's article.
 func (c Client) CardByArticle(ctx context.Context, article string) (Card, error) {
-	return c.readCard(ctx, "offer_id", article)
+	card, err := c.readCard(ctx, "offer_id", article)
+	if err == nil && strings.TrimSpace(card.Article) != strings.TrimSpace(article) {
+		return Card{}, ErrNoCard
+	}
+	return card, err
 }
 
 func (c Client) readCard(ctx context.Context, field, value string) (Card, error) {
@@ -279,11 +347,7 @@ func (c Client) readCard(ctx context.Context, field, value string) (Card, error)
 	r := res.Result[0]
 	out := Card{Name: r.Name, Article: r.Article, Width: r.Width, Height: r.Height, Depth: r.Depth, Weight: r.Weight,
 		DimensionUnit: r.DimensionUnit, WeightUnit: r.WeightUnit}
-	for _, u := range append([]string{r.Primary}, r.Images...) {
-		if u != "" && !slices.Contains(out.Photos, u) {
-			out.Photos = append(out.Photos, u)
-		}
-	}
+	out.addImages(r.Primary, r.Images)
 	for _, a := range r.Complex {
 		if a.ID == attrVideo && len(a.Values) > 0 && a.Values[0].Value != "" {
 			out.Video = true
@@ -297,6 +361,14 @@ func (c Client) readCard(ctx context.Context, field, value string) (Card, error)
 		out.take(a.ID, vs)
 	}
 	return out, nil
+}
+
+func (out *Card) addImages(primary string, images []string) {
+	for _, u := range append([]string{primary}, images...) {
+		if u != "" && !slices.Contains(out.Photos, u) {
+			out.Photos = append(out.Photos, u)
+		}
+	}
 }
 
 // take puts the values of attribute id into the card: хештегов и цветов
@@ -410,6 +482,7 @@ func (p postingJSON) posting(scheme string) markets.OzonPosting {
 }
 
 type stockPage struct {
+	Total  int    `json:"total"`
 	Cursor string `json:"cursor"`
 	Items  []struct {
 		ProductID int64  `json:"product_id"`
@@ -729,6 +802,7 @@ const returnsLimit = 500
 func (c Client) Returns(ctx context.Context, from, to time.Time) ([]markets.OzonReturn, error) {
 	var out []markets.OzonReturn
 	var lastID int64
+	seen := make(map[int64]bool)
 	for page := 0; ; page++ {
 		if page == maxPages {
 			return nil, ErrTooBig
@@ -742,10 +816,17 @@ func (c Client) Returns(ctx context.Context, from, to time.Time) ([]markets.Ozon
 		for _, r := range res.Returns {
 			out = append(out, r.ret())
 		}
-		if !res.HasNext || len(res.Returns) == 0 || res.Returns[len(res.Returns)-1].ID == lastID {
+		if !res.HasNext {
 			break
 		}
+		if len(res.Returns) == 0 {
+			return nil, errors.New("возвраты: Ozon вернул пустую страницу с продолжением. Повторите загрузку")
+		}
 		lastID = res.Returns[len(res.Returns)-1].ID
+		if lastID <= 0 || seen[lastID] {
+			return nil, errors.New("возвраты: Ozon не вернул новый номер для продолжения. Повторите загрузку")
+		}
+		seen[lastID] = true
 	}
 	return out, nil
 }

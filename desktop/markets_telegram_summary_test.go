@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -143,6 +144,12 @@ func TestOzonTelegramSendNowDoesNotEnableAutomaticDelivery(t *testing.T) {
 	calls := 0
 	d := &ozonTelegramDesk{settings: f, now: func() time.Time { return now }, evaluate: func(time.Time, string, string) attentionView {
 		return attentionView{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "fixture", Window: markets.AttentionWindow{LoadedAt: now}}}}
+	}, send: func(_ context.Context, _ string, _ int64, msg string) error {
+		if !strings.Contains(msg, "Новых сигналов") {
+			t.Fatal("expected empty digest")
+		}
+		calls++
+		return nil
 	}, sendWithLink: func(_ context.Context, _ string, _ int64, _, _ string, link string) error {
 		calls++
 		u, err := url.Parse(link)
@@ -162,7 +169,29 @@ func TestOzonTelegramSendNowDoesNotEnableAutomaticDelivery(t *testing.T) {
 	if d.config().Enabled {
 		t.Fatal("manual send enabled automatic delivery")
 	}
-	if err := a.MarketsOzonTelegramSendNow(0); err == nil || calls != 1 {
+	if err := a.MarketsOzonTelegramSendNow(0); err != nil || calls != 2 {
 		t.Fatalf("duplicate send: %v, %d", err, calls)
+	}
+}
+
+func TestOzonManualEmptyStatusDoesNotChangeSubscription(t *testing.T) {
+	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
+	f := &folderSettings{path: filepath.Join(t.TempDir(), "config.json"), tokens: &fakeTokens{m: map[string]string{ozonTelegramAccount: "123:fixture"}}, cfg: desktopconfig.Config{OzonTelegram: desktopconfig.OzonTelegram{ChatID: 42, ShopID: "seller", LinkServerID: "server"}}}
+	f.publish()
+	calls := 0
+	d := &ozonTelegramDesk{settings: f, now: func() time.Time { return now }, evaluate: func(time.Time, string, string) attentionView { return attentionView{Shop: markets.AttentionReady} }, send: func(_ context.Context, _ string, _ int64, message string) error {
+		calls++
+		if !strings.Contains(message, "Новых сигналов") {
+			t.Errorf("message = %q", message)
+		}
+		return nil
+	}}
+	a := &App{ctx: t.Context(), ozonTelegram: d}
+	if err := a.MarketsOzonTelegramSendNow(0); err != nil || calls != 1 || d.config().Enabled {
+		t.Fatalf("manual empty: %v, calls %d", err, calls)
+	}
+	d.check(t.Context())
+	if calls != 1 {
+		t.Fatal("automatic duplicate")
 	}
 }

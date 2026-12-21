@@ -17,7 +17,19 @@ import (
 // The two reads can fail independently, and completed pages/batches are retained.
 type BidSnapshot struct {
 	Current, Competitive       map[string]string
+	Members                    map[string]bool
 	CurrentErr, CompetitiveErr error
+}
+
+// Membership distinguishes an unknown product list from absence in a complete snapshot.
+func (b BidSnapshot) Membership(sku string) *bool {
+	if b.Members[sku] {
+		return new(true)
+	}
+	if b.CurrentErr != nil || len(b.Members) == 0 {
+		return nil
+	}
+	return new(false)
 }
 
 type bidRecord struct {
@@ -42,7 +54,8 @@ func (c Client) Bids(ctx context.Context, campaignID string, skus []string) BidS
 	path := "/api/client/campaign/" + campaignID
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		snapshot.Current, snapshot.CurrentErr = s.currentBids(ctx, path)
+		snapshot.Members = make(map[string]bool)
+		snapshot.Current, snapshot.CurrentErr = s.currentBids(ctx, path, snapshot.Members)
 	})
 	wg.Go(func() {
 		snapshot.Competitive, snapshot.CompetitiveErr = s.competitiveBids(ctx, path, campaignID, skus)
@@ -51,7 +64,7 @@ func (c Client) Bids(ctx context.Context, campaignID string, skus []string) BidS
 	return snapshot
 }
 
-func (s session) currentBids(ctx context.Context, path string) (map[string]string, error) {
+func (s session) currentBids(ctx context.Context, path string, members map[string]bool) (map[string]string, error) {
 	out := make(map[string]string)
 	const pageSize = 100
 	// ponytail: read at most 5,000 campaign products. If Ozon lifts its campaign
@@ -67,6 +80,14 @@ func (s session) currentBids(ctx context.Context, path string) (map[string]strin
 		}
 		if page > maxPages && len(data.Products) != 0 {
 			return out, errors.New("сервер Ozon вернул слишком много страниц товаров")
+		}
+		if data.Products == nil {
+			return out, errors.New("нет данных о составе кампании Ozon")
+		}
+		for _, item := range data.Products {
+			if validID(item.SKU.String()) {
+				members[item.SKU.String()] = true
+			}
 		}
 		if err := collectBids(out, data.Products); err != nil {
 			return out, err

@@ -259,3 +259,27 @@ func TestClient_cardPhotos(t *testing.T) {
 		t.Fatalf("card %+v, %v: primary first, no repeats, a cover is not a video", c, err)
 	}
 }
+
+func TestSellerOfferCost(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"211.57", "211.57"}, {`"221.05"`, "221.05"}, {"0", ""}, {"null", ""}, {"-10", ""}, {`"invalid"`, ""}, {"1.234", ""},
+	} {
+		t.Run(tc.raw, func(t *testing.T) {
+			client := ozon.Client{BaseURL: "https://ozon.test", HTTP: &http.Client{Transport: transitTransport(func(*http.Request) (*http.Response, error) {
+				payload := `{"items":[{"offer_id":"a","price":{"price":900,"currency_code":"RUB","marketing_seller_price":850,"net_price":` + tc.raw + `}}]}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(payload))}, nil
+			})}}
+			offer, err := client.ProductPrices(t.Context(), "a")
+			if err != nil || offer.Price.String() != "900.00" {
+				t.Fatalf("seller price: %v %v", offer, err)
+			}
+			cost := ""
+			if offer.Cost != nil {
+				cost = offer.Cost.String()
+			}
+			if cost != tc.want {
+				t.Errorf("cost %q, want %q", cost, tc.want)
+			}
+		})
+	}
+}

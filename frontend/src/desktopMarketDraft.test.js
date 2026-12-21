@@ -81,6 +81,10 @@ it('загружает ниши и копирует сохранённый ан�
     keep.click()
     keep.click()
     const stored = JSON.parse(localStorage.getItem('ozon-card-draft-v1'))
+    expect(stored.title).toBe('Мой черновик')
+    expect(stored.category).toBe('Одежда')
+    expect(stored.article).toBe('')
+    expect(stored.weight).toBe('')
     expect(stored.references).toContain('Ручной источник')
     expect(stored.references).toContain('SKU: 42')
     expect(stored.sources.filter(entry => entry.analog)).toHaveLength(1)
@@ -163,4 +167,157 @@ it('ищет SKU из сохранённой ссылки и дополняет 
   } finally {
     localStorage.clear()
   }
+})
+
+it('объясняет пропуски, сохраняет правки и игнорирует поздний ответ другого SKU', async () => {
+  localStorage.clear()
+  const page = new DOMParser().parseFromString(readFileSync('../desktop/frontend/index.html', 'utf8'), 'text/html')
+  const root = page.querySelector('#mk-draft')
+  document.body.replaceChildren(root, page.querySelector('#mk-draft-import-preview'))
+  const late = Promise.withResolvers()
+  const lookup = vi.fn().mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce({ items: [{ sku: '22', title: 'Я'.repeat(501) }] })
+    .mockResolvedValueOnce({ niche: 'Обувь', items: [{ sku: '33', title: 'Туфли' }] })
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  init(root, () => ({ MarketsDraftResearch: lookup }), vi.fn(), vi.fn())
+  const search = root.querySelector('#mk-draft-research')
+  const editor = root.querySelector('#mk-draft-editor')
+  const origin = root.querySelector('#mk-draft-origin')
+  const request = sku => {
+    search.elements.reference.value = sku
+    search.elements.reference.dispatchEvent(new Event('input', { bubbles: true }))
+    search.requestSubmit()
+  }
+  const add = () => search.querySelector('#mk-draft-analogs button.btn').click()
+  try {
+    request('11')
+    request('22')
+    await Promise.resolve()
+    late.resolve({ niche: 'Старая', items: [{ sku: '11', title: 'Старый' }] })
+    await late.promise
+    add()
+    expect(editor.elements.title.value).toBe('')
+    expect(origin.textContent).toContain('SKU 22')
+    expect(origin.textContent).toContain('лимит 500')
+    expect(origin.textContent).toContain('Категория — нет данных')
+    request('33')
+    editor.elements.title.value = 'Моё название'
+    await Promise.resolve()
+    add()
+    expect(origin.textContent).toContain('Название — уже заполнено')
+    expect(JSON.parse(localStorage.getItem('ozon-card-draft-v1'))).toMatchObject({
+      title: 'Моё название', category: 'Обувь', article: '', weight: '',
+    })
+  } finally {
+    localStorage.clear()
+  }
+})
+
+async function ownDraft(lookup) {
+  const page = new DOMParser().parseFromString(readFileSync('../desktop/frontend/index.html', 'utf8'), 'text/html')
+  const root = page.querySelector('#mk-draft')
+  document.body.replaceChildren(root, page.querySelector('#mk-draft-import-preview'))
+  const init = new Function(code + '\nreturn initMarketDraft')()
+  const controller = init(root, () => ({ Connections: vi.fn(), MarketsDraftOwn: lookup }),
+    async () => [{ id: 'store', name: 'Магазин' }], vi.fn())
+  await controller.open({ deferNiches: true })
+  const own = root.querySelector('#mk-draft-own')
+  const editor = root.querySelector('#mk-draft-editor')
+  const search = async (kind = 'sku', id = '100') => {
+    own.elements.kind.value = kind
+    own.elements.identifier.value = id
+    own.elements.identifier.dispatchEvent(new Event('input', { bubbles: true }))
+    own.requestSubmit()
+    await Promise.resolve()
+  }
+  return { root, editor, search, apply: () => root.querySelector('#mk-draft-apply').click() }
+}
+
+describe('Свой товар Ozon', () => {
+  it('сохраняет прежние поля только до смены артикула в ответе по SKU', async () => {
+    localStorage.clear()
+    const lookup = vi.fn()
+      .mockResolvedValueOnce({ article: 'OLD', title: 'Первый', weight: '200 г' })
+      .mockResolvedValueOnce({ title: 'Первый обновлён' })
+      .mockRejectedValueOnce(new Error('Нет связи'))
+      .mockResolvedValueOnce({ article: 'NEW', title: 'Второй' })
+    const { root, editor, search, apply } = await ownDraft(lookup)
+    const fields = root.querySelector('#mk-draft-own-fields')
+    await search()
+    await search()
+    expect(fields.textContent).toContain('200 г')
+    await search()
+    expect(root.querySelector('#mk-draft-own-status').textContent).toContain('Нет связи')
+    await search()
+    apply()
+    expect(editor.elements.title.value).toBe('Второй')
+    expect(editor.elements.weight.value).toBe('')
+    expect(editor.elements.references.value).toContain('NEW')
+    expect(editor.elements.article.value).toBe('')
+    localStorage.clear()
+  })
+
+  it('указывает запрошенный SKU, если последний ответ не подтвердил артикул', async () => {
+    localStorage.clear()
+    const lookup = vi.fn().mockResolvedValueOnce({ article: 'OLD', title: 'Первый' })
+      .mockResolvedValueOnce({ title: 'Обновлённый' })
+    const { editor, search, apply } = await ownDraft(lookup)
+    await search()
+    await search()
+    apply()
+    expect(editor.elements.references.value).toContain('SKU 100')
+    expect(editor.elements.references.value).not.toContain('OLD')
+    localStorage.clear()
+  })
+
+  it('не обрезает описание и сохраняет ручную правку при поиске по артикулу и повторном открытии', async () => {
+    localStorage.clear()
+    const lookup = vi.fn().mockResolvedValue({ title: 'Старое', description: 'Я'.repeat(10001), color: 'Синий' })
+    const { root, editor, search, apply } = await ownDraft(lookup)
+    await search('article', '001')
+    expect(lookup).toHaveBeenCalledWith('store', 'article', '001')
+    editor.elements.title.value = 'Моё'
+    apply()
+    expect(editor.elements.description.value).toBe('')
+    expect(root.querySelector('#mk-draft-origin').textContent).toContain('Описание — лимит 10000')
+    const reopened = (await ownDraft(lookup)).editor
+    expect(reopened.elements.title.value).toBe('Моё')
+    expect(reopened.elements.color.value).toBe('Синий')
+    expect(reopened.elements.references.value).toContain('001')
+    localStorage.clear()
+  })
+
+  it('не даёт перенести прошлый ответ во время обновления и игнорирует опоздавшую карточку', async () => {
+    localStorage.clear()
+    const late = Promise.withResolvers()
+    const lookup = vi.fn().mockResolvedValueOnce({ title: 'Первый' })
+      .mockReturnValueOnce(late.promise).mockResolvedValueOnce({ title: 'Второй' })
+    const { root, search, editor, apply } = await ownDraft(lookup)
+    await search()
+    await search()
+    expect(root.querySelector('#mk-draft-apply').disabled).toBe(true)
+    await search('article', '002')
+    late.resolve({ title: 'Опоздал' })
+    await late.promise
+    apply()
+    expect(editor.elements.title.value).toBe('Второй')
+    localStorage.clear()
+  })
+
+  it('откатывает поля и источник при отказе хранилища и даёт повторить перенос', async () => {
+    localStorage.clear()
+    const { editor, search, apply } = await ownDraft(async () => ({ title: 'Рюкзак' }))
+    await search()
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('quota') })
+    try {
+      apply()
+      expect(editor.elements.title.value).toBe('')
+      expect(editor.elements.references.value).toBe('')
+      apply()
+      expect(editor.elements.title.value).toBe('Рюкзак')
+    } finally {
+      spy.mockRestore()
+      localStorage.clear()
+    }
+  })
 })

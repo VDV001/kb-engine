@@ -12,6 +12,7 @@ import (
 	"iter"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -30,17 +31,22 @@ var (
 
 // Read returns the rows of the first sheet (xlsx) or of the file (csv).
 func Read(path string) ([][]string, error) {
-	rows, _, err := read(path, false)
+	return ReadPreferSheet(path, "")
+}
+
+// ReadPreferSheet uses the named worksheet when present, otherwise Read's default.
+func ReadPreferSheet(path, preferred string) ([][]string, error) {
+	rows, _, err := read(path, false, preferred)
 	return rows, err
 }
 
 // ReadWithLines supplies physical starting lines for CSV records. For xlsx,
 // lines is nil: its rows already track the original worksheet positions.
 func ReadWithLines(path string) (rows [][]string, lines []int, err error) {
-	return read(path, true)
+	return read(path, true, "")
 }
 
-func read(path string, withLines bool) ([][]string, []int, error) {
+func read(path string, withLines bool, preferred string) ([][]string, []int, error) {
 	ext := strings.ToLower(filepath.Ext(path))
 	if ext != ".xlsx" && ext != ".csv" {
 		return nil, nil, fmt.Errorf("%w: %s", ErrUnsupported, filepath.Base(path))
@@ -55,13 +61,13 @@ func read(path string, withLines bool) ([][]string, []int, error) {
 	if ext == ".csv" {
 		return readCSV(path, withLines)
 	}
-	rows, err := readXLSX(path)
+	rows, err := readXLSX(path, preferred)
 	return rows, nil, err
 }
 
-// readXLSX reads the first sheet; числа — как записаны в ячейке, без формата
+// readXLSX reads the selected sheet; числа — как записаны в ячейке, без формата
 // отображения: «0.12», а не «12%».
-func readXLSX(path string) ([][]string, error) {
+func readXLSX(path, preferred string) ([][]string, error) {
 	f, err := excelize.OpenFile(path)
 	if err != nil {
 		return nil, err
@@ -71,7 +77,10 @@ func readXLSX(path string) ([][]string, error) {
 	if len(sheets) == 0 {
 		return nil, nil
 	}
-	return f.GetRows(sheets[0], excelize.Options{RawCellValue: true})
+	if !slices.Contains(sheets, preferred) {
+		preferred = sheets[0]
+	}
+	return f.GetRows(preferred, excelize.Options{RawCellValue: true})
 }
 
 // readCSV reads a csv in UTF-8 (BOM is dropped) or Windows-1251, as Russian

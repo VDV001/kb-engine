@@ -36,6 +36,10 @@ var (
 	ErrPreparing = errors.New("отчёт ещё формируется в Ozon")
 	// ErrReportFailed means Ozon reported a terminal job error.
 	ErrReportFailed = errors.New("сервер Ozon не смог сформировать рекламный отчёт")
+	// ErrInvalidReport marks a complete download that failed CSV validation.
+	ErrInvalidReport = errors.New("выгрузка Ozon не прошла проверку")
+	// ErrReportMismatch indicates a completed export for a different campaign or period.
+	ErrReportMismatch = errors.New("неверный отчёт Ozon")
 	// ErrSubmitRejected marks an explicit rejection before Ozon accepts a report.
 	ErrSubmitRejected = errors.New("запрос на отчёт отклонён")
 	errRateLimited    = errors.New("лимит запросов Ozon Performance API исчерпан")
@@ -338,6 +342,10 @@ func (c Client) report(ctx context.Context, campaignID, from, to, id string, int
 	if err := s.waitForReport(ctx, id, maxPolls); err != nil {
 		return nil, err
 	}
+	return s.downloadReport(ctx, id, reportScope{campaign: campaignID, from: from, to: to})
+}
+
+func (s session) downloadReport(ctx context.Context, id string, scope reportScope) ([]Row, error) {
 	query := url.Values{"UUID": {id}}
 	data, err := s.read(ctx, http.MethodGet, "/api/client/statistics/report?"+query.Encode(), "text/csv", nil, reportLimit)
 	if err != nil {
@@ -346,7 +354,14 @@ func (c Client) report(ctx context.Context, campaignID, from, to, id string, int
 		}
 		return nil, err
 	}
-	return parseCSV(data)
+	if len(bytes.TrimSpace(data)) == 0 {
+		return nil, ErrPreparing
+	}
+	rows, err := parseCampaignCSV(data, scope)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidReport, err)
+	}
+	return rows, nil
 }
 
 // ValidateReportRequest validates report parameters before persisting an intent.
@@ -477,6 +492,10 @@ func (s session) read(ctx context.Context, method, path, accept string, payload 
 	defer func() { _ = resp.Body.Close() }()
 	if err := statusError(resp.StatusCode); err != nil {
 		return nil, err
+	}
+	// The status endpoint may be ready before the full CSV is available.
+	if accept == "text/csv" && resp.StatusCode != http.StatusOK {
+		return nil, ErrPreparing
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {

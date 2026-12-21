@@ -170,9 +170,81 @@ func TestBidsReadPagedProductsAndBatchedCompetitive(t *testing.T) {
 		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})}}
 	got := client.Bids(t.Context(), "42", append(skus, skus[0]))
-	if pages != 2 || batches != 2 || got.CurrentErr != nil || got.CompetitiveErr == nil ||
+	if !got.Members["1199"] || got.Members["1101"] || pages != 2 || batches != 2 || got.CurrentErr != nil || got.CompetitiveErr == nil ||
 		got.Current["1000"] != "5" || got.Current["1200"] != "10.9995" || got.Current["1199"] != "" ||
 		got.Competitive["1000"] != "11" || got.Competitive["1001"] != "" {
 		t.Fatalf("pages=%d batches=%d result=%+v", pages, batches, got)
+	}
+}
+
+func TestRejectAmbiguousSpend(t *testing.T) {
+	for _, csv := range []string{
+		"SKU;Показы;Клики;Расход, ₽;Расход, ₽\n101;100;1;10;20\n",
+		"SKU;Показы;Клики;Расход, ₽\n101;100;1;10\nИтого;100;1;20\n",
+	} {
+		if _, err := parseCSV([]byte(csv)); err == nil {
+			t.Fatal("ambiguous spend accepted")
+		}
+	}
+}
+
+func TestCampaignHeaderAndSpendInKopecks(t *testing.T) {
+	data := []byte(";Кампания №42\nSKU;Показы;Клики;Расход, ₽\n101;100;1;10,01\n102;0;0;0,02\nИтого;100;1;10,03\n")
+	if _, err := parseCampaignCSV(data, reportScope{campaign: "43"}); err == nil {
+		t.Fatal("wrong campaign accepted")
+	}
+	rows, err := parseCampaignCSV(data, reportScope{campaign: "42"})
+	if err != nil || len(rows) != 2 || rows[0].Spend.Kopecks() != 1001 || rows[1].Spend.Kopecks() != 2 {
+		t.Fatalf("spend mismatch: %v", err)
+	}
+}
+
+func TestMembershipDoesNotTreatMissingBidsAsAbsence(t *testing.T) {
+	snapshot := BidSnapshot{Members: map[string]bool{"42": true}}
+	if p := snapshot.Membership("42"); p == nil || !*p {
+		t.Fatal("member missing")
+	}
+	if p := snapshot.Membership("43"); p == nil || *p {
+		t.Fatal("non-member included")
+	}
+	snapshot.CurrentErr = io.ErrUnexpectedEOF
+	if snapshot.Membership("43") != nil {
+		t.Fatal("partial list cannot prove absence")
+	}
+	if (BidSnapshot{}).Membership("43") != nil {
+		t.Fatal("absent list cannot prove absence")
+	}
+}
+
+func TestResumeChecksCampaignAndPeriodInExport(t *testing.T) {
+	for _, tc := range []struct {
+		name, header string
+		valid        bool
+	}{
+		{"real format", "Кампания по продвижению товаров № 42, период 01.10.2026-03.10.2026", true},
+		{"other campaign", "Кампания по продвижению товаров № 43, период 01.10.2026-03.10.2026", false},
+		{"other start", "Кампания по продвижению товаров № 42, период 02.10.2026-03.10.2026", false},
+		{"other end", "Кампания №42, период 01.10.2026–04.10.2026", false},
+		{"legacy", "Кампания №42", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := Client{ClientID: "client", Secret: "fixture", HTTP: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+				switch r.URL.Path {
+				case "/api/client/token":
+					return response(200, `{"access_token":"fixture"}`), nil
+				case "/api/client/statistics/job-42":
+					return response(200, `{"state":"OK"}`), nil
+				case "/api/client/statistics/report":
+					return response(200, ";"+tc.header+"\nsku;Показы;Клики;Расход, ₽, с НДС\n101;10;1;2,01\nВсего;10;1;2,01\n"), nil
+				default:
+					t.Fatalf("unexpected path %s", r.URL.Path)
+					return nil, nil
+				}
+			})}}
+			rows, err := c.ResumeReport(t.Context(), "42", "2026-10-01", "2026-10-03", "job-42", nil)
+			if (err == nil) != tc.valid || tc.valid && len(rows) != 1 || !tc.valid && rows != nil {
+				t.Fatalf("rows=%d error=%v", len(rows), err)
+			}
+		})
 	}
 }

@@ -94,6 +94,9 @@ func TestOzonShopTransitSnapshot(t *testing.T) {
 		if len(v.Products) != 2 {
 			t.Fatalf("products: %d, want 2", len(v.Products))
 		}
+		if !strings.Contains(v.TransitWhy, "1 из 2") {
+			t.Errorf("missing coverage: %s", v.TransitWhy)
+		}
 		if p := v.Products[0]; p.ToCustomer == nil || *p.ToCustomer != 3 || p.ToWarehouse == nil || *p.ToWarehouse != 0 {
 			t.Errorf("transit for SKU 11 = %+v, want 3 to customers and 0 in supplies", p)
 		}
@@ -534,5 +537,86 @@ func TestOzonLoadInfo(t *testing.T) {
 	i := s.ozonLoadInfo(row.ID)
 	if i.LoadedAt == "" || i.Products != 2 || i.WindowFrom == "" {
 		t.Errorf("disabled cabinet info = %+v, want the saved load: 2 products", i)
+	}
+}
+
+func TestOzonPartialTransit(t *testing.T) {
+	l := shopLoad{Stock: []markets.OzonStock{{SKU: "11", FBO: true}, {SKU: "22", FBO: true}, {SKU: "33"}},
+		Transit: map[string]markets.OzonStockTransit{"11": {ToCustomer: new(0), ToWarehouse: new(3)}}}
+	if l.transitWarning(l.recentPosts()) == "" {
+		t.Fatal("missing SKU not reported")
+	}
+	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(0)}
+	if l.transitWarning(l.recentPosts()) == "" {
+		t.Fatal("missing direction not reported")
+	}
+	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(0), ToWarehouse: new(0)}
+	if l.transitWarning(l.recentPosts()) != "" {
+		t.Fatal("confirmed zeros are complete")
+	}
+}
+
+func TestOzonInterruptedShop(t *testing.T) {
+	s, _, _ := newServerSettings(t)
+	row, err := s.AddOzon("Тестовый магазин", "42", "k-1", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 13, 15, 0, 0, 0, time.Local)
+	base := fakeOzonHandler()
+	load := func(handler http.Handler, at time.Time) (shopView, error) {
+		return s.ozonShop(t.Context(), "https://example.invalid", &http.Client{Transport: ozonShopTestTransport{handler}}, row.ID, at, nil)
+	}
+	original, err := load(base, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/v4/product/info/stocks", "/v1/returns/list"} {
+		t.Run(path, func(t *testing.T) {
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path != path {
+					base.ServeHTTP(w, r)
+					return
+				}
+				if path == "/v1/returns/list" {
+					_, _ = w.Write([]byte(`{"has_next":true,"returns":[]}`))
+					return
+				}
+				var body struct{ Cursor string }
+				_ = json.NewDecoder(r.Body).Decode(&body)
+				if body.Cursor == "" {
+					_, _ = w.Write([]byte(`{"cursor":"a","items":[{"product_id":901,"offer_id":"100_46","stocks":[{"type":"fbo","sku":11}]}]}`))
+					return
+				}
+				_, _ = w.Write([]byte(`{"cursor":"a","items":[]}`))
+			})
+			v, loadErr := load(handler, now.Add(time.Hour))
+			if loadErr == nil && !strings.Contains(v.CostsErr, "история не обновлена") {
+				t.Error("partial response silently accepted")
+			}
+			s.shopLoads.drop(row.ID)
+			saved, err := s.ozonShopLast(row.ID)
+			if err != nil || !saved.SnapshotAt.Equal(original.SnapshotAt) || len(saved.Products) != len(original.Products) {
+				t.Fatal("old snapshot lost")
+			}
+		})
+	}
+	if v, err := load(base, now.Add(2*time.Hour)); err != nil || !v.SnapshotAt.After(original.SnapshotAt) {
+		t.Fatal("recovery failed")
+	}
+}
+
+func TestOzonPartialTransitHistory(t *testing.T) {
+	end := time.Date(2026, 11, 12, 0, 0, 0, 0, time.UTC)
+	l := shopLoad{From: end.AddDate(0, 0, -180), To: end, Stock: []markets.OzonStock{{SKU: "11", FBO: true}},
+		Posts: []markets.OzonPosting{{Scheme: "FBO", At: end.AddDate(0, 0, -120), Items: []markets.OzonItem{{SKU: "old"}}},
+			{Scheme: "FBO", Items: []markets.OzonItem{{SKU: "22"}}}},
+		Transit: map[string]markets.OzonStockTransit{"11": {ToCustomer: new(0), ToWarehouse: new(0)}}}
+	if !strings.Contains(l.transitWarning(l.recentPosts()), "1 из 2") {
+		t.Fatalf("undated SKU lost: %q", l.transitWarning(l.recentPosts()))
+	}
+	l.Transit["22"] = markets.OzonStockTransit{ToCustomer: new(1), ToWarehouse: new(0)}
+	if l.transitWarning(l.recentPosts()) != "" {
+		t.Fatal("old orders treated as current")
 	}
 }

@@ -8724,6 +8724,7 @@ const adsDecimal = (value) => value == null || value === "" ? "—" : String(val
 const adsCount = (value) => value == null ? "—" : fmt(value);
 const adsPercent = (value) => value == null ? "—" : value.toLocaleString("ru-RU", { maximumFractionDigits: 2 }) + " %";
 const adsMoney = (value) => value == null || value === "" ? "—" : adsDecimal(value) + " ₽";
+let adsScenarioRows = [];
 const adsBidFields = ["#ads-bid-a", "#ads-bid-b", "#ads-bid-c"];
 const adsHistory = $("#ads-history"), adsHistorySKU = $("#ads-history-sku");
 let adsHistorySeq = 0;
@@ -8743,9 +8744,14 @@ function adsRenderReport(report) {
   const summary = $("#ads-summary");
   summary.hidden = !report;
   $("#ads-details").hidden = $("#ads-result").hidden = !report?.rows?.length;
-  if (!report) { adsResetScenario(); adsHistoryOptions([]); return; }
+  if (!report) { adsScenarioRows = []; adsResetScenario(); adsHistoryOptions([]); return; }
   const campaign = [...$("#ads-campaign").options].find((o) => o.value === report.campaign)?.textContent || report.campaign;
   summary.textContent = `${campaign} · ${report.from} — ${report.to} · оплата за клик · загружено ${adsStamp(report.loadedAt)}`;
+  const loaded = new Date(report.loadedAt);
+  if (!Number.isNaN(loaded.getTime())) {
+    const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit" }).format(loaded);
+    if (report.to >= day) summary.textContent += " · Включён незавершённый день по Москве. Для сверки обновите отчёт после окончания периода.";
+  }
   $("#ads-history-campaign").textContent = `Кампания «${campaign}»`;
   $("#ads-bid-note").textContent = [
     report.bidsAt ? `Снимок ставок Ozon на ${adsStamp(report.bidsAt)}.` : "Снимок ставок отсутствует.",
@@ -8756,12 +8762,30 @@ function adsRenderReport(report) {
     ...(report.rows?.some((row) => row.salesConflict) ?
       ["В отдельных строках нулевые продажи в продвижении расходятся с ДРР Ozon. Эти суммы исключены из расчётов. Сверьте рекламный отчёт по тому же SKU и периоду."] : []),
   ].join(" ");
+  const extras = report.rows?.filter(row => row.inCampaign === false) || [];
+  const anyCurrent = report.rows?.some(row => row.inCampaign === true);
+  $("#ads-other-label").hidden = !extras.length;
+  $("#ads-include-other").checked = !anyCurrent;
+  $("#ads-other-text").textContent = "Показать вне текущего состава: " + extras.length + ". Расход этих строк за период: " + adsSpendSum(extras);
   adsRenderRows(true);
+}
+
+function adsSpendSum(rows) {
+  let cents = 0n;
+  for (const row of rows) {
+    const m = /^(-?)([0-9]+)(?:[.,]([0-9]{1,2}))?$/.exec(row.spend ?? "");
+    if (!m) return "нет данных";
+    cents += BigInt(m[1] + m[2] + (m[3] || "").padEnd(2, "0"));
+  }
+  const digits = (cents < 0n ? -cents : cents).toString().padStart(3, "0");
+  return (cents < 0n ? "−" : "") + digits.slice(0, -2) + "," + digits.slice(-2) + " ₽";
 }
 
 function adsRenderRows(resetBids = false) {
   const query = $("#ads-q").value.trim();
-  const filtered = (adsReport?.rows || []).filter((r) => !query || r.sku.includes(query));
+  const all = adsReport?.rows || [];
+  const includeOther = $("#ads-include-other").checked;
+  const filtered = all.filter(r => query ? r.sku.includes(query) : includeOther || r.inCampaign !== false);
   // ponytail: первые 200 строк и SKU сценария; длинный отчет можно сузить фильтром.
   const rows = filtered.slice(0, 200);
   $("#ads-rows").innerHTML = rows.map((r) => {
@@ -8770,17 +8794,30 @@ function adsRenderRows(resetBids = false) {
       adsCount(r.impressions), adsCount(r.clicks), adsPercent(r.ctr), adsCount(r.carts),
       adsCount(r.orders), adsCount(r.soldUnits), adsDecimal(r.spend), adsDecimal(r.sales),
       adsPercent(r.actualDrr), adsPercent(r.overallDrr)];
-    return `<tr><th scope="row">${shOzonSKU(r.sku)}</th>${cells.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`;
+    return `<tr><th scope="row">${shOzonSKU(r.sku)}${r.inCampaign === false ? "<small> · вне текущего состава</small>" : ""}</th>${cells.map((value) => `<td>${esc(value)}</td>`).join("")}</tr>`;
   }).join("");
   $("#ads-result").hidden = !rows.length;
   $("#ads-count").textContent = filtered.length ? `Показано ${rows.length} из ${filtered.length}` : "Товары с таким SKU не найдены.";
-  const select = $("#ads-scenario-sku"), previous = select.value;
-  select.replaceChildren(...rows.map((r) => new Option(r.sku, r.sku)));
-  if (rows.some((r) => r.sku === previous)) select.value = previous;
+  if (all.length) {
+    const status = all.some(r => r.inCampaign == null) ? " Состав подтверждён не для всех SKU." : "";
+    $("#ads-count").textContent += " · Расход по всему отчёту: " + adsSpendSum(all) + ". " +
+      "В показанных строках: " + adsSpendSum(rows) + "." + status;
+  }
+  const select = $("#ads-scenario-sku");
+  const previous = adsScenarioRows[select.selectedIndex];
+  const counts = new Map();
+  for (const row of rows) counts.set(row.sku, (counts.get(row.sku) || 0) + 1);
+  adsScenarioRows = rows;
+  select.replaceChildren(...rows.map((row, index) => counts.get(row.sku) > 1
+    ? new Option(`${row.sku} · строка ${index + 1} · клики ${adsCount(row.clicks)}`, `${row.sku}:${index}`)
+    : new Option(row.sku, row.sku)));
+  const retained = rows.indexOf(previous);
+  if (retained >= 0) select.selectedIndex = retained;
+  else if (previous && counts.get(previous.sku) === 1) select.value = previous.sku;
   $("#ads-scenario").hidden = !rows.length;
   adsHistoryOptions(rows, resetBids);
   adsProfitOptions(rows);
-  if (resetBids || select.value !== previous) adsPrefillScenario();
+  if (resetBids || retained < 0) adsPrefillScenario();
   else adsResetScenario();
 }
 
@@ -8837,19 +8874,30 @@ adsHistory.addEventListener("toggle", adsReadHistory);
 adsHistorySKU.addEventListener("change", adsReadHistory);
 $("#ads-history-refresh").addEventListener("click", adsReadHistory);
 
+// Performance uses millionths of a ruble. The scenario accepts whole kopecks.
+function adsScenarioBid(raw, label, example) {
+  if (!raw) return { value: example, note: label + " — пример." };
+  const [rubles, fraction = ""] = String(raw).split(".");
+  const value = rubles + "," + (fraction + "00").slice(0, 2);
+  if (!/[1-9]/.test(fraction.slice(2))) return { value, note: "" };
+  const source = label + " в Ozon — " + adsMoney(raw);
+  if (value === "0,00") return { value: "", note: source + ", меньше копейки. Введите ставку для сравнения." };
+  return { value, note: source + ". Для примера округлили вниз до " + value + " ₽." };
+}
+
 function adsPrefillScenario() {
   const row = adsResetScenario();
   $("#ads-bid-a").value = "5";
-  $("#ads-bid-b").value = row?.currentBid ? Number(row.currentBid).toFixed(2).replace(".", ",") : "10";
-  $("#ads-bid-c").value = row?.competitiveBid ? Number(row.competitiveBid).toFixed(2).replace(".", ",") : "11";
+  $("#ads-bid-b").value = adsScenarioBid(row?.currentBid, "Б", "10").value;
+  $("#ads-bid-c").value = adsScenarioBid(row?.competitiveBid, "В", "11").value;
 }
 
 function adsResetScenario() {
   ++adsScenarioSeq;
   $("#ads-scenario-answer").replaceChildren();
-  const row = adsReport?.rows?.find((r) => r.sku === $("#ads-scenario-sku").value);
+  const row = adsScenarioRows[$("#ads-scenario-sku").selectedIndex];
   $("#ads-scenario-base").textContent = row
-    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)}`
+    ? `Основа расчета · ${adsCount(row.clicks)} кликов · продажи в продвижении ${adsMoney(row.sales)} · фактический расход ${adsMoney(row.spend)} · средний клик ${row.averageCpc == null ? "—" : adsMoney(row.averageCpc.toFixed(2))}. ${adsScenarioBid(row.currentBid, "Б", "10").note} ${adsScenarioBid(row.competitiveBid, "В", "11").note}`
     : "";
   return row;
 }
@@ -8875,6 +8923,11 @@ $("#ads-scenario-form").addEventListener("submit", async (e) => {
       : `${labels[i]} · ${errText(result.reason)}`;
     answer.append(item);
   }
+  if (results[0].status === "fulfilled" && row.clicks > 0) {
+    const explanation = document.createElement("small");
+    explanation.textContent = `Пример А: ${adsCount(row.clicks)} кликов × ${adsMoney(bids[0])} = ${adsMoney(results[0].value.expenseCap)}. Это верхняя граница при такой цене каждого клика. Реальный расход за период — ${adsMoney(row.spend)}.`;
+    answer.append(explanation);
+  }
   if (!target) return;
   const result = results[bids.length];
   const item = document.createElement("p");
@@ -8896,9 +8949,20 @@ let adsProfitSeq = 0, adsProfitPrompt = "", adsProfitSnapshot = "";
 function adsProfitOptions(rows) {
   const section = $("#ads-profitability"), select = $("#ads-profit-sku"), previous = select.value;
   section.hidden = !rows.length || !native()?.MarketsOzonAdsProfitability;
-  select.replaceChildren(...rows.map((row) => new Option(row.sku, row.sku)));
-  if (rows.some((row) => row.sku === previous)) select.value = previous;
+  // Profitability uses every row, even when a filter hides a duplicate.
+  const seen = new Set();
+  const duplicate = rows.length && adsReport?.rows?.find(row => {
+    if (seen.has(row.sku)) return true;
+    seen.add(row.sku);
+    return false;
+  });
+  $("#ads-profit-form").hidden = !!duplicate;
+  select.replaceChildren(...(duplicate ? [] : rows).map(row => new Option(row.sku, row.sku)));
+  if (!duplicate && rows.some(row => row.sku === previous)) select.value = previous;
   adsProfitSelect();
+  if (duplicate) {
+    $("#ads-profit-basis").textContent = `В отчёте несколько строк для SKU ${duplicate.sku}. Для расчёта окупаемости нужна одна строка на товар. Сверьте выгрузку Ozon.`;
+  }
 }
 
 function adsProfitClear() {
@@ -9091,7 +9155,15 @@ $("#ads-profit-copy").addEventListener("click", async () => {
   }
 });
 
+const adsCheckLimit = 12;
 let adsCheckTimer, adsCheckKey = "", adsChecks = 0;
+
+function adsRefreshNote(message) {
+  if (!adsReport) return message;
+  const stamp = adsReport.loadedAt ? " от " + adsStamp(adsReport.loadedAt) : "";
+  return message + " Ниже показан предыдущий отчёт" + stamp + ".";
+}
+
 function adsPreparing(pending, showHint = true, message = "") {
   clearTimeout(adsCheckTimer);
   const button = $("#ads-load");
@@ -9100,7 +9172,7 @@ function adsPreparing(pending, showHint = true, message = "") {
     const id = $("#ads-cab").value, selected = adsWindow(), seq = adsSeq;
     const key = JSON.stringify([id, selected]);
     if (adsCheckKey !== key) { adsCheckKey = key; adsChecks = 0; }
-    if (adsChecks < 12) adsCheckTimer = setTimeout(() => {
+    if (adsChecks < adsCheckLimit) adsCheckTimer = setTimeout(() => {
       if (seq !== adsSeq || id !== $("#ads-cab").value || !adsSameWindow(selected, adsWindow()) ||
           !$("#mk-ads").getClientRects().length || document.hidden || button.disabled || adsPending.has(id)) return;
       adsChecks++;
@@ -9108,7 +9180,13 @@ function adsPreparing(pending, showHint = true, message = "") {
     }, 15000);
   }
   $("#ads-load").textContent = pending ? "Проверить готовность" : "Загрузить статистику";
-  if (pending && showHint) $("#ads-note").textContent = message || adsPendingHint;
+  if (pending && adsChecks >= adsCheckLimit && native()?.MarketsOzonAdsCheck) {
+    const note = $("#ads-note");
+    const reason = showHint ? adsRefreshNote(message || "Ozon ещё формирует отчёт.") : note.textContent;
+    note.textContent = reason + " Автопроверка завершена. Нажмите «Проверить готовность».";
+  } else if (pending && showHint) {
+    $("#ads-note").textContent = adsRefreshNote(message || adsPendingHint);
+  }
 }
 
 function adsRestorePending(job) {
@@ -9137,11 +9215,15 @@ async function adsReadPending(showHint = true) {
   const current = () => readSeq === adsPendingReadSeq && seq === adsSeq && id === $("#ads-cab").value && adsSameWindow(selected, adsWindow()) && !adsPending.has(id);
   try {
     const pending = await app.MarketsOzonAdsPending(id);
-    if (!current() || !pending) return;
+    if (!current()) return;
+    if (!pending) {
+      adsCheckKey = "";
+      return;
+    }
     if (adsSameWindow(pending, selected)) adsPreparing(true, showHint, pending.pendingMessage);
     else if (showHint) adsRestorePending(pending);
   } catch (err) {
-    if (current() && showHint) $("#ads-note").textContent = errText(err);
+    if (current() && showHint) $("#ads-note").textContent = adsRefreshNote(errText(err));
   }
 }
 
@@ -9204,7 +9286,7 @@ async function adsSelectCabinet(target, pinnedReport) {
   if (!sourceWindow && !inFlight && active.status === "fulfilled" && active.value) adsRestorePending(active.value);
   const [list, saved, loading] = await requests;
   if (seq !== adsSeq) return;
-  if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title || c.id, c.id)));
+  if (list.status === "fulfilled") campaigns.replaceChildren(...list.value.map((c) => new Option(c.title ? `${c.title} · ID ${c.id}` : `ID ${c.id}`, c.id)));
   const preparing = loading.status === "fulfilled" && loading.value?.pending;
   const candidate = (loading.status === "fulfilled" && !preparing && loading.value) || (saved.status === "fulfilled" ? saved.value : null);
   const sourceMatches = sourceWindow && candidate?.campaign === target.campaign &&
@@ -9235,17 +9317,17 @@ async function adsSelectCabinet(target, pinnedReport) {
     $("#ads-from").value = selection?.from || new Date(yesterday.getTime() - 6 * 86400000).toISOString().slice(0, 10);
   }
   if (list.status === "rejected") {
-    note.textContent = errText(list.reason);
+    note.textContent = adsRefreshNote(errText(list.reason));
     adsRetryState(() => adsSelectCabinet(target, sourceMatches ? report : undefined));
   } else if (!list.value.length) note.textContent = "У кабинета нет кампаний с оплатой за клик.";
-  else if (loading.status === "rejected") note.textContent = errText(loading.reason);
+  else if (loading.status === "rejected") note.textContent = adsRefreshNote(errText(loading.reason));
   else if (!report && saved.status === "rejected") note.textContent = errText(saved.reason);
   else if (sourceWindow && !sourceMatches) note.textContent = "Исходный отчёт CPC уже заменён или недоступен. Проверьте отклонения ещё раз.";
   else note.textContent = report && !report.rows?.length ? "За этот период нет статистики по товарам." : "";
   $("#ads-load").disabled = !campaigns.value || campaigns.selectedOptions[0]?.disabled || adsPending.has(id);
   if (!sourceWindow && preparing) adsRestorePending(loading.value);
   else if (!sourceWindow && active.status === "fulfilled" && active.value && !loading.value?.loadedAt) adsRestorePending(active.value);
-  else if (!sourceWindow && active.status === "rejected") note.textContent = errText(active.reason);
+  else if (!sourceWindow && active.status === "rejected") note.textContent = adsRefreshNote(errText(active.reason));
 }
 
 $("#ads-cab").addEventListener("change", () => void adsSelectCabinet());
@@ -9262,6 +9344,7 @@ for (const selector of ["#ads-campaign", "#ads-from", "#ads-to"]) {
     void adsReadPending();
   });
 }
+$("#ads-include-other").addEventListener("change", () => adsRenderRows());
 $("#ads-q").addEventListener("input", () => adsRenderRows());
 $("#ads-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -9271,7 +9354,7 @@ $("#ads-form").addEventListener("submit", async (e) => {
   adsSelections.set(id, selected);
   if (adsReport && !adsSameWindow(adsReport, selected)) adsRenderReport(null);
   button.disabled = true;
-  note.textContent = "Ozon готовит отчет…";
+  note.textContent = adsRefreshNote("Ozon готовит отчет…");
   let failed = false;
   try {
     const method = button.dataset.pending && app.MarketsOzonAdsCheck ? "MarketsOzonAdsCheck" : "MarketsOzonAdsReport";
@@ -9299,7 +9382,7 @@ $("#ads-form").addEventListener("submit", async (e) => {
   } catch (err) {
     failed = true;
     if (seq === adsSeq && adsSameWindow(selected, adsWindow())) {
-      note.textContent = errText(err);
+      note.textContent = adsRefreshNote(errText(err));
       toast("Ozon Реклама: отчёт недоступен", " · " + note.textContent, null, "bad");
     } else if (seq === adsSeq) note.textContent = adsLoadHint;
   } finally {
@@ -10076,6 +10159,9 @@ function shRender(syncPeriodDates = false) {
   shPeriodRender(syncPeriodDates);
   $("#sh-costs").hidden = !shOzon();
   shImportReportButton();
+  const transitNote = $("#sh-transit-note");
+  transitNote.hidden = !v?.transitWhy;
+  transitNote.textContent = v?.transitWhy || "";
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
   if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();
@@ -10870,7 +10956,9 @@ const shUnitActual = (fields) => Object.fromEntries(Object.entries(fields || {})
 // advertising needs a seller-to-advertising link and reports covering all campaigns.
 function shUnitCPC(p, report) {
   if (report?.model !== "CPC" || report.from !== sh.v.from || report.to !== sh.v.to || !(p.money?.sales > 0)) return "";
-  const row = report.rows?.find((r) => r.sku === p.sku);
+  const matches = report.rows?.filter(r => r.sku === p.sku) || [];
+  if (matches.length > 1) return null;
+  const [row] = matches;
   if (!row?.spend?.trim()) return "";
   const ratio = Number(row.spend) / p.money.sales * 100;
   return ratio >= 0 && ratio <= 100 ? shUnitDefault(ratio) : "";
@@ -10983,11 +11071,17 @@ function shUnitReturnReserve(state, logistics) {
 }
 
 const shUnitSavedCost = (p) => p.money?.hasCost ? shUnitDefault(p.money.unitCost) : "";
-const shUnitCostDraft = (state) => state.overrides.cost?.trim() || "";
+function shUnitOfferCost(state, p) {
+  if (sh.v.source !== "ozon" || shUnitSavedCost(p) || state.costCleared || Object.hasOwn(state.overrides, "cost")) return "";
+  return state.sellerCost || "";
+}
+const shUnitCostDraft = (state, p) => state.overrides.cost?.trim() || shUnitOfferCost(state, p);
 
 function shUnitUpdateCostSave(form, state) {
   const button = form.querySelector("[data-sh-unit-save-cost]");
-  if (button) button.disabled = !!state.costSaving || !shUnitCostDraft(state);
+  if (!button) return;
+  const draft = shUnitCostDraft(state, sh.v.products[sh.sel]);
+  button.disabled = !!state.costSaving || !draft || form.elements.cost.value.trim() !== draft;
 }
 
 function shUnitSellerPriceSource(state) {
@@ -11003,17 +11097,19 @@ function shUnitValues(p, state, cpc) {
     ...actual,
     ...(selectedAds ? { advertising: cpc } : {}),
     price: sh.v.source === "ozon" ? state.sellerPrice ?? "" : p.avgPrice > 0 ? shUnitDefault(p.avgPrice) : "",
-    cost: shUnitSavedCost(p),
+    cost: shUnitSavedCost(p) || shUnitOfferCost(state, p),
     ...state.overrides,
   };
   if (!Object.hasOwn(state.overrides, "returns")) fields.returns = shUnitReturnReserve(state, fields.logistics ?? "");
   const sources = {};
   for (const [name] of shUnitFields) {
-    if (Object.hasOwn(state.overrides, name)) sources[name] = "Вручную";
+    if (name === "cost" && state.sheetCost && state.sheetCost === state.overrides.cost) sources[name] = "Выгрузка Ozon · не сохранено";
+    else if (Object.hasOwn(state.overrides, name)) sources[name] = "Вручную";
     else if (name === "returns") sources[name] = fields.returns ? "50% от логистики"
       : state.reserve?.pending ? "Рассчитываю резерв…" : state.reserve?.failed ? "Введите резерв вручную" : "Укажите логистику";
     else if (name === "tax") sources[name] = "Вручную";
     else if (name === "price" && sh.v.source === "ozon") sources[name] = shUnitSellerPriceSource(state);
+    else if (name === "cost" && shUnitOfferCost(state, p)) sources[name] = "Ozon Seller · за штуку · не сохранено";
     else if (name === "cost" && !fields[name]) sources[name] = sh.v.source === "ozon" && p.article
       ? "Введите себестоимость и сохраните её в DVK" : "Введите себестоимость вручную";
     else if (!fields[name]) sources[name] = "Нет данных";
@@ -11023,6 +11119,14 @@ function shUnitValues(p, state, cpc) {
     else sources[name] = "Начисления Ozon за период";
   }
   return { fields, sources, actualReturns };
+}
+
+function shUnitSiteNote(state, value) {
+  const origin = state.realizationPrice ? "Цена реализации Ozon без обработки заказа в ПВЗ." : "Выгрузка Ozon.";
+  const source = state.sheetPrice && state.sheetPrice === value
+    ? origin + " Импорт " + state.sheetImportedAt + ". Дата цены и скидка по карте неизвестны."
+    : value?.trim() ? "Введено вручную." : "Цена покупателя неизвестна.";
+  return source + " Для сравнения с витриной. В расчёт не входит.";
 }
 
 function shUnitEconomicsCard(p) {
@@ -11042,21 +11146,23 @@ function shUnitEconomicsCard(p) {
     try { sitePrice = localStorage.getItem("ozon-site-price:" + key); } catch { /* хранилище недоступно */ }
   }
   if (sh.v.source === "ozon" && siteSKU) {
-    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">Запишите цену с витрины для сравнения. В расчёт она не входит.</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
+    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">${esc(shUnitSiteNote(state, sitePrice))}</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
   }
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
       <div class="sh-unit-fields">${inputs.join("")}</div>
-      ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button><button type="button" class="btn" data-sh-unit-price-connection${state.sellerPriceFailed ? "" : " hidden"}>Открыть подключение Ozon</button></div>` : ""}
-      <p class="note">${sh.v.source === "ozon" ? "Цена продавца берётся из «Цены на товары». Себестоимость хранится в DVK." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
+      ${sh.v.source === "ozon" && p.article ? `<p class="note" data-sh-unit-price-status role="status">${esc(state.sellerPriceNote || "")}</p><div class="sh-unit-actions"><button type="button" class="btn" data-sh-unit-seller-price${state.sellerPricePending ? " disabled" : ""}>Обновить цену из Ozon</button><button type="button" class="btn" data-sh-unit-file data-tip="Выгрузка цен Ozon" data-tip-b="XLSX или CSV. Найдём артикул продавца, сверим SKU при наличии и заполним пустые поля. Для фиксации себестоимости нажмите «Сохранить себестоимость в DVK».">Из файла «Цены на товары»</button><button type="button" class="btn" data-sh-unit-price-connection${state.sellerPriceFailed ? "" : " hidden"}>Открыть подключение Ozon</button></div>` : ""}
+      ${sh.v.source === "ozon" && p.article ? `<p class="note" role="status" data-sh-sheet-status>${esc(state.sheetNote || "")}</p>` : ""}
+      <p class="note">${sh.v.source === "ozon" ? "Цена продавца и себестоимость за штуку загружаются из Ozon Seller. Сохранённая в DVK себестоимость имеет приоритет. Из файла можно взять себестоимость и цену покупателя. В шаблоне обновления цен используем лист «Товары и цены» и текущую цену реализации без обработки заказа в ПВЗ. Цена продавца и скидка по карте могут отличаться от витрины." : "Для загруженного файла используется средняя цена по заказам за период, включая отмененные."} Пустые расходы считаются нулем. Налог укажите как долю от цены.</p>
       <p class="note">Последнюю милю укажите отдельно, если ее еще нет в сумме логистики. При смене прямой логистики резерв пересчитывается до ручной правки.</p>
       ${actualReturns ? `<p class="note" data-sh-unit-returns-fact>Начисления за возвраты за период: ${esc(actualReturns)} ₽ на штуку. В расчет включен только резерв из формы.</p>` : ""}
+      ${cpc === null ? '<p class="note">Для этого SKU в кампании несколько строк. Сверьте расход и введите ДРР вручную.</p>' : ""}
       ${cpc ? `<button type="button" class="btn" data-sh-unit-ads>Взять ДРР кампании ${esc(adsReport.campaign)}${account ? " · " + esc(account) : ""}</button><p class="note">Сверьте, что рекламный кабинет относится к этому магазину. В расчет пойдет расход выбранной кампании.</p>` : ""}
       <div class="sh-unit-actions">
         <button type="button" class="btn task-help" data-task-help="unit-economics">Как проверить расчёт</button>
         <button class="btn mk-main" type="submit"${shUnitPeriodBlocked() || state.pending || shUnitReserveBlocked(state) ? " disabled" : ""}>Рассчитать</button>
         <button type="button" class="btn" data-sh-unit-reset>Сбросить ручные правки</button>
-        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost${state.costSaving || !shUnitCostDraft(state) ? " disabled" : ""}>Сохранить себестоимость в DVK</button>` : ""}
+        ${sh.v.source === "ozon" && p.article ? `<button type="button" class="btn" data-sh-unit-save-cost${state.costSaving || !shUnitCostDraft(state, p) ? " disabled" : ""}>Сохранить себестоимость в DVK</button>` : ""}
         <button type="button" class="btn" data-sh-unit-excel${shUnitCanExport(state, answer) ? "" : " disabled"}>Сохранить Excel</button>
       </div>
       <output class="note" data-sh-unit-output aria-live="polite">${esc(answer?.text || "")}</output>
@@ -11079,7 +11185,7 @@ function shUnitClearAnswer(form, state) {
 function shUnitRefreshFields(form, p, state, skip = "") {
   const { fields, sources } = shUnitValues(p, state, shUnitCPC(p, adsReport));
   const cost = form.elements.cost;
-  const editingBlankCost = form.ownerDocument.activeElement === cost && !cost.value.trim();
+  const editingBlankCost = form.ownerDocument.activeElement === cost && !cost.value.trim() && !shUnitOfferCost(state, p);
   for (const [name] of shUnitFields) {
     if (name !== skip && !(name === "cost" && editingBlankCost)) form.elements[name].value = fields[name] ?? "";
     form.querySelector(`[data-sh-unit-source="${name}"]`).textContent = sources[name];
@@ -11089,9 +11195,26 @@ function shUnitRefreshFields(form, p, state, skip = "") {
   form.querySelector('button[type="submit"]').disabled = shUnitPeriodBlocked() || !!state.pending || shUnitReserveBlocked(state);
 }
 
+function shUnitApplySellerCost(state, product, raw, revision) {
+  const cost = /^\d+\.\d{2}$/.test(raw) && raw !== "0.00" ? shUnitDecimal(raw) : "";
+  const previous = shUnitOfferCost(state, product);
+  const keep = state.costSaving || state.costRevision !== revision ||
+    Object.hasOwn(state.overrides, "cost") || shUnitSavedCost(product);
+  state.sellerCost = cost;
+  if (!keep) state.costCleared = false;
+  state.sellerPriceNote += cost
+    ? ` Себестоимость Ozon: ${cost} ₽ за штуку.`
+    : " Ozon не передал положительную себестоимость. Можно ввести её вручную или взять из файла.";
+  state.sellerPriceNote += " Получено " + new Date().toLocaleString("ru-RU") + ".";
+  return previous !== shUnitOfferCost(state, product);
+}
+
 async function shUnitLoadSellerPrice(form, product, state) {
   const app = native();
-  if (!app?.MarketsOzonUnitPrice || state.sellerPricePending) return;
+  const load = app?.MarketsOzonUnitPrices || app?.MarketsOzonUnitPrice;
+  if (!load || state.sellerPricePending) return;
+  const revision = state.costRevision;
+  const { from, to, period } = shUnitProduct(product);
   const cabinet = sh.v.path;
   const key = form.dataset.shUnit;
   const paint = () => {
@@ -11106,32 +11229,43 @@ async function shUnitLoadSellerPrice(form, product, state) {
   state.sellerPriceTried = true;
   state.sellerPricePending = true;
   state.sellerPriceFailed = false;
-  state.sellerPriceNote = "Запрашиваю текущую цену продавца…";
+  state.sellerPriceNote = "Запрашиваю цену и себестоимость в Ozon Seller…";
   paint();
   let changed = false;
   let timeout;
   try {
     const raw = await Promise.race([
-      app.MarketsOzonUnitPrice(cabinet, product.article),
+      load.call(app, cabinet, product.article),
       new Promise((_, reject) => {
         timeout = setTimeout(() => reject(new Error("Не удалось дождаться цены. Ozon или приложение не ответили")), 20_000);
       }),
     ]);
-    const price = shUnitDecimal(raw);
+    const current = sh.v?.products[sh.sel];
+    if (!current || JSON.stringify([sh.v.path, current.sku, current.article]) !== key ||
+        shUnitPeriodBlocked() || (sh.v.from || "") !== from || (sh.v.to || "") !== to || (sh.v.period || "") !== period) {
+      state.sellerPriceTried = false;
+      state.sellerPriceNote = "Товар или период изменился. Обновите данные повторно.";
+      return;
+    }
+    const price = shUnitDecimal(raw?.price ?? raw);
     if (!/^\d+[,]\d{2}$/.test(price)) throw new Error("Ozon вернул цену в неизвестном формате");
-    changed = state.sellerPrice !== price;
+    changed = state.sellerPrice !== price && !Object.hasOwn(state.overrides, "price");
     state.sellerPrice = price;
     state.sellerPriceNote = Object.hasOwn(state.overrides, "price")
       ? `Цена продавца Ozon: ${price} ₽. В этом сценарии оставлено введённое значение.`
       : "Цена продавца обновлена из Ozon.";
+    if (typeof raw === "object") {
+      changed = shUnitApplySellerCost(state, current, raw.cost, revision) || changed;
+    }
   } catch (error) {
     state.sellerPriceFailed = true;
     state.sellerPriceNote = `${errText(error)}.${state.sellerPrice ? " Оставлена последняя полученная цена." : " Введите цену вручную или повторите загрузку."}`;
+    if (state.sellerCost) state.sellerPriceNote += " Себестоимость Ozon не обновлена.";
   } finally {
     clearTimeout(timeout);
     state.sellerPricePending = false;
     const current = paint();
-    if (current && changed && !Object.hasOwn(state.overrides, "price")) {
+    if (current && changed) {
       shUnitRefreshFields(current, sh.v.products[sh.sel], state);
     }
   }
@@ -11144,11 +11278,59 @@ $("#mk-shop").addEventListener("toggle", (e) => {
   if (product?.article && state && !state.sellerPriceTried) void shUnitLoadSellerPrice(form, product, state);
 }, true);
 
+async function shUnitImportSheet(form, product, state, button) {
+  const app = native(), status = form.querySelector("[data-sh-sheet-status]");
+  const note = text => { state.sheetNote = text; status.textContent = text; };
+  if (!app?.MarketsUnitSheet) return note("Для загрузки цен обновите DVK.");
+  if (state.sheetBusy) return;
+  const key = form.dataset.shUnit;
+  const { from, to, period } = shUnitProduct(product);
+  const edited = new Set();
+  const trackEdit = event => edited.add(event.target.name);
+  form.addEventListener("input", trackEdit);
+  const active = () => form.isConnected && sh.v?.products[sh.sel] === product &&
+    !shUnitPeriodBlocked() && (sh.v.from || "") === from && (sh.v.to || "") === to && (sh.v.period || "") === period &&
+    JSON.stringify([sh.v.path, product.sku, product.article]) === key;
+  state.sheetBusy = button.disabled = true;
+  try {
+    const row = await app.MarketsUnitSheet(product.article, product.sku);
+    if (!active() || (!row?.cost && !row?.sitePrice)) return;
+    const changes = [];
+    if (row.cost && !edited.has("cost") && !form.elements.cost.value.trim() && !shUnitSavedCost(product) && !state.costSaving) {
+      state.sheetCost = state.overrides.cost = shUnitDecimal(row.cost);
+      changes.push("себестоимость");
+      shUnitRefreshFields(form, product, state);
+    }
+    const site = form.elements.sitePrice;
+    if (site && row.sitePrice && !edited.has("sitePrice") && !site.value.trim()) {
+      state.realizationPrice = !!row.realizationPrice;
+      state.sheetImportedAt = new Date().toLocaleString("ru-RU");
+      state.sitePrice = state.sheetPrice = site.value = shUnitDecimal(row.sitePrice);
+      form.querySelector("#sh-unit-site-price-note").textContent = shUnitSiteNote(state, site.value);
+      changes.push("цену для покупателя");
+    }
+    const facts = [row.cost && "себестоимость " + shUnitDecimal(row.cost) + " ₽",
+      row.sitePrice && (row.realizationPrice ? "цена реализации " : "цена покупателя ") + shUnitDecimal(row.sitePrice) + " ₽"].filter(Boolean);
+    note("В файле: " + facts.join(", ") + ". " + (changes.length ?
+      "Подставили " + changes.join(" и ") + ". Сверьте данные перед сохранением." :
+      "Заполненные поля оставлены без изменений."));
+  } catch (error) {
+    if (active()) note("Не удалось прочитать выгрузку: " + errText(error));
+  } finally {
+    form.removeEventListener("input", trackEdit);
+    state.sheetBusy = button.disabled = false;
+  }
+}
+
 $("#mk-shop").addEventListener("click", (e) => {
-  const button = e.target.closest("[data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel], [data-sh-unit-save-cost], [data-sh-unit-seller-price], [data-sh-unit-price-connection]");
+  const button = e.target.closest("[data-sh-unit-file], [data-sh-unit-ads], [data-sh-unit-reset], [data-sh-unit-excel], [data-sh-unit-save-cost], [data-sh-unit-seller-price], [data-sh-unit-price-connection]");
   const form = button?.form, p = sh.v?.products[sh.sel];
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
+  if (button.hasAttribute("data-sh-unit-file")) {
+    void shUnitImportSheet(form, p, state, button);
+    return;
+  }
   if (button.hasAttribute("data-sh-unit-price-connection")) {
     const key = form.dataset.shUnit;
     const returnToPrice = () => {
@@ -11166,12 +11348,16 @@ $("#mk-shop").addEventListener("click", (e) => {
     return;
   }
   if (button.hasAttribute("data-sh-unit-save-cost")) {
-    const raw = shUnitCostDraft(state);
-    if (!raw || state.costSaving) return;
+    const raw = shUnitCostDraft(state, p);
+    if (!raw || state.costSaving || form.elements.cost.value.trim() !== raw) return;
     state.costSaving = true;
     shUnitUpdateCostSave(form, state);
     void shSaveCost(sh.v.path, p.article, raw, () => {
-      if (shUnitCostDraft(state) === raw) delete state.overrides.cost;
+      if (shUnitCostDraft(state, p) === raw) {
+        delete state.overrides.cost;
+        delete state.sellerCost;
+        delete state.sheetCost;
+      }
     }).finally(() => {
       state.costSaving = false;
       const current = $("#sh-card form[data-sh-unit]");
@@ -11185,6 +11371,8 @@ $("#mk-shop").addEventListener("click", (e) => {
   }
   if (button.hasAttribute("data-sh-unit-reset")) {
     state.overrides = {};
+    state.costCleared = false;
+    delete state.sheetCost;
     state.adsSelection = null;
   } else {
     if (!shUnitCPC(p, adsReport)) return;
@@ -11200,6 +11388,10 @@ $("#mk-shop").addEventListener("input", (e) => {
   if (!form || !p) return;
   const state = shUnitScenarios.get(form.dataset.shUnit);
   if (e.target.name === "sitePrice") {
+    delete state.sheetPrice;
+    delete state.realizationPrice;
+    delete state.sheetImportedAt;
+    form.querySelector("#sh-unit-site-price-note").textContent = shUnitSiteNote(state, e.target.value);
     state.sitePrice = e.target.value;
     try {
       const key = "ozon-site-price:" + form.dataset.shUnit;
@@ -11209,6 +11401,11 @@ $("#mk-shop").addEventListener("input", (e) => {
     return;
   }
   const { name, value } = e.target;
+  if (name === "cost") {
+    state.costRevision = (state.costRevision || 0) + 1;
+    state.costCleared = !value.trim();
+    delete state.sheetCost;
+  }
   if (name === "cost" && !value.trim()) delete state.overrides.cost;
   else state.overrides[name] = value;
   shUnitRefreshFields(form, p, state, name);

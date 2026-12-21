@@ -43,18 +43,19 @@ type telegramSettingsInput struct {
 }
 
 type telegramSettingsView struct {
-	Enabled             bool                 `json:"enabled"`
-	ShopID              string               `json:"shopId"`
-	AdsID               string               `json:"adsId"`
-	ChatID              string               `json:"chatId"`
-	DailyTime           string               `json:"dailyTime"`
-	TimeZone            string               `json:"timeZone"`
-	LastSent            string               `json:"lastSent"`
-	LastError           string               `json:"lastError"`
-	CheckStatus         string               `json:"checkStatus"`
-	LinkServerID        string               `json:"linkServerId"`
-	LinkServers         []telegramLinkServer `json:"linkServers"`
-	DestinationRevision uint64               `json:"destinationRevision"`
+	AwaitingDeliveryCheck bool                 `json:"awaitingDeliveryCheck"`
+	Enabled               bool                 `json:"enabled"`
+	ShopID                string               `json:"shopId"`
+	AdsID                 string               `json:"adsId"`
+	ChatID                string               `json:"chatId"`
+	DailyTime             string               `json:"dailyTime"`
+	TimeZone              string               `json:"timeZone"`
+	LastSent              string               `json:"lastSent"`
+	LastError             string               `json:"lastError"`
+	CheckStatus           string               `json:"checkStatus"`
+	LinkServerID          string               `json:"linkServerId"`
+	LinkServers           []telegramLinkServer `json:"linkServers"`
+	DestinationRevision   uint64               `json:"destinationRevision"`
 }
 
 type ozonTelegramDesk struct {
@@ -94,7 +95,7 @@ func (d *ozonTelegramDesk) view() telegramSettingsView {
 	defer d.mu.Unlock()
 	current := d.settings.snapshot().cfg
 	cfg := current.OzonTelegram
-	out := telegramSettingsView{Enabled: cfg.Enabled, ShopID: cfg.ShopID, AdsID: cfg.AdsID,
+	out := telegramSettingsView{AwaitingDeliveryCheck: cfg.AwaitingDeliveryCheck, Enabled: cfg.Enabled, ShopID: cfg.ShopID, AdsID: cfg.AdsID,
 		DailyTime: cfg.DailyTime, TimeZone: cfg.TimeZone, LinkServerID: cfg.LinkServerID,
 		LinkServers: linkServers(current), LastError: cfg.LastError, CheckStatus: d.checkStatus}
 	out.DestinationRevision = current.TelegramDestination().Revision
@@ -180,6 +181,7 @@ func (d *ozonTelegramDesk) saveSubscription(in telegramSettingsInput, subscripti
 	}
 	next.Telegram = &destination
 	if cfg.ChatID != chatID || cfg.ShopID != in.ShopID || cfg.AdsID != in.AdsID {
+		// Seen and the warning share a recipient and expiry, even when sources change.
 		cfg.LastSent, cfg.LastError = time.Time{}, ""
 	}
 	if cfg.ChatID != chatID || cfg.LinkServerID != in.LinkServerID {
@@ -187,6 +189,9 @@ func (d *ozonTelegramDesk) saveSubscription(in telegramSettingsInput, subscripti
 	}
 	cfg.LinkServerID = in.LinkServerID
 	clearDeliveryPause(cfg)
+	if !cfg.UnconfirmedUntil.IsZero() && cfg.UnconfirmedUntil.After(d.now()) {
+		cfg.LastError = ozonTelegramUnconfirmed
+	}
 	cfg.Enabled, cfg.ChatID, cfg.ShopID, cfg.AdsID = in.Enabled, chatID, in.ShopID, in.AdsID
 	cfg.DailyTime, cfg.TimeZone = in.DailyTime, in.TimeZone
 	if err := f.saveConfigLocked(next); err != nil {
@@ -371,7 +376,7 @@ func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 			return false
 		}
 	}
-	batch, ok := d.planNotification(cfg, now, prefix)
+	batch, ok := d.planNotification(cfg, now, prefix, manual)
 	if !ok {
 		return false
 	}
@@ -388,6 +393,10 @@ func (d *ozonTelegramDesk) checkLocked(ctx context.Context, manual bool) bool {
 }
 
 func (d *ozonTelegramDesk) deliveryAllowed(ctx context.Context, cfg desktopconfig.OzonTelegram, manual bool) bool {
+	if cfg.AwaitingDeliveryCheck && cfg.LastError != "" {
+		d.checkStatus = cfg.LastError
+		return false
+	}
 	if ctx.Err() != nil || (!cfg.Enabled && !manual) || cfg.ChatID == 0 || cfg.AwaitingDeliveryCheck {
 		if manual {
 			d.checkStatus = "Проверьте подключение и статус доставки Telegram."
@@ -395,20 +404,48 @@ func (d *ozonTelegramDesk) deliveryAllowed(ctx context.Context, cfg desktopconfi
 		return false
 	}
 
-	if manual && cfg.LinkServerID == "" {
-		d.checkStatus = "Выберите сервер для ссылки на сводку и сохраните настройки."
-		return false
-	}
-
 	return true
 }
 
-func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now time.Time, prefix string) (markets.AttentionNotification, bool) {
+type ozonDigest struct {
+	markets.AttentionNotification
+	details string
+}
+
+func digestLine(label string, status markets.AttentionSourceStatus, count, skipped int) string {
+	switch status {
+	case markets.AttentionReady:
+		line := fmt.Sprintf("%s: %d", label, count)
+		if skipped > 0 {
+			line += fmt.Sprintf(" · пропущено строк: %d", skipped)
+		}
+		return line
+	case markets.AttentionStale:
+		return label + " — отчёт устарел"
+	case markets.AttentionIncomplete:
+		return label + " — отчёт неполный"
+	default:
+		return label + " — нет отчёта"
+	}
+}
+
+func digestDetails(cfg desktopconfig.OzonTelegram, report markets.AttentionResult, batch markets.AttentionNotification) string {
+	var lines []string
+	if cfg.AdsID != "" {
+		lines = append(lines, digestLine("Расход CPC без заказов", report.Ads, batch.Ads, report.AdsIncomplete))
+	}
+	if cfg.ShopID != "" {
+		lines = append(lines, digestLine("Мало остатков", report.Shop, batch.Shop, report.ShopIncomplete))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now time.Time, prefix string, manual bool) (ozonDigest, bool) {
 	report := d.evaluate(now, cfg.ShopID, cfg.AdsID)
 	if (cfg.ShopID == "" || report.Shop != markets.AttentionReady) &&
 		(cfg.AdsID == "" || report.Ads != markets.AttentionReady) {
 		d.checkStatus = "Для проверки нужны свежие завершённые отчёты выбранных кабинетов."
-		return markets.AttentionNotification{}, false
+		return ozonDigest{}, false
 	}
 
 	seen := make(map[string]bool)
@@ -418,27 +455,27 @@ func (d *ozonTelegramDesk) planNotification(cfg desktopconfig.OzonTelegram, now 
 		}
 	}
 	batch := markets.PlanAttentionNotification(report.AttentionResult, cfg.ShopID, cfg.AdsID, seen)
-	if len(batch.Keys) == 0 {
+	if len(batch.Keys) == 0 && !manual {
 		d.checkStatus = "Новых сигналов в проверенных отчётах нет."
-		return markets.AttentionNotification{}, false
+		return ozonDigest{}, false
 	}
-	return batch, true
+	return ozonDigest{AttentionNotification: batch, details: digestDetails(cfg, report.AttentionResult, batch)}, true
 }
 
-func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconfig.OzonTelegram, batch markets.AttentionNotification, token, prefix, dailyKey string, now time.Time) bool {
+func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconfig.OzonTelegram, batch ozonDigest, token, prefix, dailyKey string, now time.Time) bool {
 	// ponytail: the journal preserves dedupe across restarts, including interrupted
 	// requests. The transport only retries an explicit 429 within its wait budget.
 	// A durable outbox would be needed to resume that wait after restarting DVK.
 	previous := cfg
 	link := ""
-	if cfg.LinkServerID != "" {
+	if cfg.LinkServerID != "" && len(batch.Keys) > 0 {
 		origin := ozonSummaryOrigin(d.settings.snapshot().cfg, cfg.LinkServerID)
 		if origin == nil || d.sendWithLink == nil {
 			d.checkStatus = "Сервер для ссылки на сводку недоступен. Проверьте настройки Telegram."
 			return false
 		}
 		origin.Path = "/m/ozon-summary.html"
-		origin.Fragment = stageOzonTelegramSummary(&cfg, batch, now)
+		origin.Fragment = stageOzonTelegramSummary(&cfg, batch.AttentionNotification, now)
 		link = origin.String()
 	}
 	pending := make(map[string]time.Time, len(previous.Seen)+len(batch.Keys))
@@ -450,18 +487,19 @@ func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconf
 	if dailyKey != "" {
 		pending[dailyKey] = now.Add(ozonTelegramKeep)
 	}
+	// Persist the reservation before dispatch. Only a failed or interrupted
+	// attempt with new signals should extend their warning window.
+	if len(batch.Keys) > 0 {
+		cfg.UnconfirmedUntil = now.Add(ozonTelegramKeep)
+	}
 	cfg.Seen, cfg.LastError = pending, ozonTelegramUnconfirmed
 	if err := d.writeDelivery(cfg); err != nil {
 		d.checkStatus = "Не удалось записать журнал уведомлений. Проверьте доступ к настройкам DVK."
 		return false
 	}
 	d.checkStatus = ""
-	title := "DVK · Ozon — новые сигналы"
-	if dailyKey != "" {
-		title = "DVK · Ozon — Дневная сводка"
-	}
-	message := fmt.Sprintf("%s\nРасход CPC без заказов: %d\nМало остатков: %d\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня.",
-		title, batch.Ads, batch.Shop)
+	keepWarning := previous.UnconfirmedUntil.After(now)
+	message := batch.message(dailyKey != "", keepWarning)
 	var sendErr error
 	if link == "" {
 		sendErr = d.send(ctx, token, cfg.ChatID, message)
@@ -472,21 +510,40 @@ func (d *ozonTelegramDesk) sendNotification(ctx context.Context, cfg desktopconf
 	return sendErr == nil
 }
 
+func (batch ozonDigest) message(daily, keepWarning bool) string {
+	if len(batch.Keys) == 0 {
+		note := "Уже отправленные сигналы повторно не включены."
+		if keepWarning {
+			note = "Доставка предыдущих сигналов не подтверждена. Повторно они не включены."
+		}
+		return "DVK · Ozon — разовая проверка\nНовых сигналов в проверенных отчётах нет. " + note + "\n" + batch.details
+	}
+	title := "DVK · Ozon — новые сигналы"
+	if daily {
+		title = "DVK · Ozon — Дневная сводка"
+	}
+	if keepWarning {
+		title += "\nДоставка предыдущих сигналов не подтверждена. Они не включены повторно."
+	}
+	return title + "\n" + batch.details + "\nПодробности в DVK → Маркеты → Ozon → Что проверить сегодня."
+}
+
 // finishDelivery commits the outcome while check still holds the delivery lock.
 func (d *ozonTelegramDesk) finishDelivery(cfg, previous desktopconfig.OzonTelegram, err error) {
 	if err != nil {
 		// The client only exposes context cancellation when the request was not dispatched.
 		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			cfg.Seen, cfg.Summaries, cfg.LastError = previous.Seen, previous.Summaries, ""
+			cfg = previous
 			if err := d.writeDelivery(cfg); err != nil {
 				d.checkStatus = "Не удалось снять отметку об отменённой отправке."
 			}
 			return
 		}
 		if rejection, rejected := errors.AsType[telegram.Rejection](err); rejected {
-			cfg.Seen, cfg.Summaries = previous.Seen, previous.Summaries
+			cfg = previous
 			cfg.AwaitingDeliveryCheck = true
 			cfg.LastError = rejection.Error() + ". Автоотправка приостановлена. После исправления отправьте тест или сохраните настройки снова."
+			d.checkStatus = cfg.LastError
 			if err := d.writeDelivery(cfg); err != nil {
 				d.checkStatus = "Telegram отклонил сообщение. Статус отказа не удалось сохранить в DVK."
 			}
@@ -496,6 +553,12 @@ func (d *ozonTelegramDesk) finishDelivery(cfg, previous desktopconfig.OzonTelegr
 		return
 	}
 	cfg.LastSent, cfg.LastError = d.now(), ""
+	cfg.UnconfirmedUntil = previous.UnconfirmedUntil
+	if cfg.UnconfirmedUntil.After(cfg.LastSent) {
+		cfg.LastError = ozonTelegramUnconfirmed
+	} else {
+		cfg.UnconfirmedUntil = time.Time{}
+	}
 	if err := d.writeDelivery(cfg); err != nil {
 		d.checkStatus = "Telegram принял сообщение. Статус доставки не удалось сохранить в DVK."
 	}

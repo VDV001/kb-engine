@@ -153,9 +153,11 @@ func (f *folderSettings) ozonShop(ctx context.Context, base string, hc *http.Cli
 	stage("stock")
 	// ponytail: use the FBO snapshot only. FBS requires a separate source with equivalent quantities.
 	// If Ozon refuses analytics, keep the rest of the shop and show unknown quantities.
-	transit, _ := cl.StockTransit(ctx, markets.OzonFBOSKUs(posts, stock))
+	skus := markets.OzonFBOSKUs(posts, stock)
+	transit, transitErr := cl.StockTransit(ctx, skus)
 	fn := fin()
 	l := shopLoad{Name: c.Name, From: from, To: to, Now: now, At: now, Posts: posts, Stock: stock, Transit: transit, Acc: fn.acc, Rets: fn.rets}
+	l.TransitWhy = transitWarning(len(skus), len(transit), transitErr)
 	if fn.accErr != nil { // причины — словами сразу: сохраненная загрузка их уже не разберет
 		l.AccWhy = economyErr(c.Name, fn.accErr)
 	}
@@ -204,12 +206,60 @@ type shopLoad struct {
 	At             time.Time // когда загружено
 	Posts          []markets.OzonPosting
 	Stock          []markets.OzonStock
+	TransitWhy     string                              `json:",omitempty"`
 	Transit        map[string]markets.OzonStockTransit `json:",omitempty"`
 	Acc            []markets.OzonAccrual               `json:"-"` // на диск — SavedAcc: у domain.Money поля закрыты
 	SavedAcc       []savedAccrual                      `json:"Acc"`
 	Rets           []markets.OzonReturn
 	AccWhy, RetWhy string             // отказ в начислениях и возвратах словами; "" — прочитаны
 	Gaps           []markets.DayRange // дни без данных: окно не загружалось дольше 90 дней
+}
+
+func transitWarning(requested, received int, err error) string {
+	switch {
+	case errors.Is(err, ozon.ErrUnauthorized):
+		return "Ozon ограничил доступ к данным в пути. Проверьте права аналитики Seller API."
+	case errors.Is(err, ozon.ErrTooMany):
+		return "Данные в пути получены частично. Повторите загрузку через минуту."
+	case err != nil:
+		return "Ozon не вернул все данные о товарах в пути. Проверьте подключение и повторите загрузку."
+	case requested > 0 && received == 0:
+		return "Ozon не вернул данные о товарах в пути для выбранных SKU. Прочерк не означает ноль."
+	default:
+		return ""
+	}
+}
+
+// Keep undated postings from the latest load, excluding older merged history.
+func (l shopLoad) recentPosts() []markets.OzonPosting {
+	recent := markets.PostingsIn(l.Posts, lastDays(l), l.To)
+	for _, post := range l.Posts {
+		if post.At.IsZero() {
+			recent = append(recent, post)
+		}
+	}
+	return recent
+}
+
+func (l shopLoad) transitWarning(recent []markets.OzonPosting) string {
+	if l.TransitWhy != "" {
+		return l.TransitWhy
+	}
+	skus := markets.OzonFBOSKUs(recent, l.Stock)
+	if len(l.Transit) == 0 && len(skus) > 0 {
+		return "В сохраненном отчете нет данных о товарах в пути. Обновите магазин, чтобы получить их из Ozon."
+	}
+	complete := 0
+	for _, sku := range skus {
+		row := l.Transit[sku]
+		if row.ToCustomer != nil && row.ToWarehouse != nil {
+			complete++
+		}
+	}
+	if complete < len(skus) {
+		return fmt.Sprintf("Товары в пути: оба показателя есть для %d из %d SKU по FBO. Прочерк означает, что данных нет.", complete, len(skus))
+	}
+	return ""
 }
 
 // history is the load as a cabinet history for MergeShop.
@@ -295,6 +345,8 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 		return shopView{}, err
 	}
 	v := shopViewOf(rep)
+	recent := l.recentPosts()
+	v.TransitWhy = l.transitWarning(recent)
 	for i := range v.Products {
 		row := &v.Products[i]
 		// Cost storage and seller price lookups use the trimmed offer ID.
@@ -323,7 +375,6 @@ func (f *folderSettings) shopFor(id string, l shopLoad, from, to time.Time) (sho
 		// Пропажи — всегда за последние 90 дней: они по возрасту (14 дней), и в
 		// коротком периоде их не было бы никогда (ревью #604); а старые дни
 		// истории дали бы ложные «не начислено» (ревью #618). Без даты — входят.
-		recent := append(markets.PostingsIn(l.Posts, lastDays(l), l.To), slices.DeleteFunc(slices.Clone(l.Posts), func(p markets.OzonPosting) bool { return !p.At.IsZero() })...)
 		v.Losses = lossesOf(markets.OzonLosses(recent, l.Acc, l.Rets, l.Now))
 	}
 	// Себестоимость видна и без начислений; испорченный costs.json — причина

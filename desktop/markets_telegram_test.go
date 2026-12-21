@@ -336,3 +336,221 @@ func TestOzonTelegramRejectsInvalidDailySettings(t *testing.T) {
 		}
 	}
 }
+
+func manualSummaryApp(t *testing.T, report markets.AttentionResult, transport roundTripFunc) *App {
+	t.Helper()
+	cfg := desktopconfig.Config{OzonTelegram: desktopconfig.OzonTelegram{ChatID: 42, ShopID: "seller", AdsID: "ads"}}
+	f := &folderSettings{path: filepath.Join(t.TempDir(), "config.json"), tokens: &fakeTokens{m: map[string]string{ozonTelegramAccount: "123:fixture"}}, cfg: cfg}
+	f.publish()
+	client := telegram.Client{HTTP: &http.Client{Transport: transport}}
+	return &App{ctx: t.Context(), ozonTelegram: &ozonTelegramDesk{settings: f, now: time.Now, send: client.SendMessage,
+		evaluate: func(time.Time, string, string) attentionView { return attentionView{AttentionResult: report} }}}
+}
+
+func TestOzonManualPartialAndNoLink(t *testing.T) {
+	var messages []string
+	report := markets.AttentionResult{Shop: markets.AttentionReady, Ads: markets.AttentionStale, ShopIncomplete: 2,
+		Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "hidden-sku"}}}
+	app := manualSummaryApp(t, report, func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		messages = append(messages, body.Text)
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	for range 2 {
+		if err := app.MarketsOzonTelegramSendNow(0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(messages) != 2 || !strings.Contains(messages[0], "Мало остатков: 1") || !strings.Contains(messages[1], "Новых сигналов") {
+		t.Fatalf("messages: %q", messages)
+	}
+	for _, msg := range messages {
+		if strings.Contains(msg, "hidden-sku") || strings.Contains(msg, "CPC без заказов: 0") || !strings.Contains(msg, "отчёт устарел") || !strings.Contains(msg, "пропущено строк: 2") {
+			t.Errorf("incomplete coverage: %s", msg)
+		}
+	}
+	if cfg := app.ozonTelegram.config(); cfg.Enabled || len(cfg.Summaries) != 0 || len(cfg.Seen) != 1 {
+		t.Fatal("changed schedule, links or deduplication")
+	}
+}
+
+func TestOzonManualDeliveryErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, want string
+		status     int
+	}{
+		{"rate limit", "HTTP 429", 429}, {"network", "не подтверждена", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			app := manualSummaryApp(t, markets.AttentionResult{Shop: markets.AttentionReady}, func(*http.Request) (*http.Response, error) {
+				calls++
+				if tc.status == 0 {
+					return nil, errors.New("private-transport-detail")
+				}
+				return &http.Response{StatusCode: tc.status, Body: io.NopCloser(strings.NewReader(`{"ok":false,"parameters":{"retry_after":60}}`))}, nil
+			})
+			app.ozonTelegram.settings.cfg.OzonTelegram.LinkServerID = "server"
+			app.ozonTelegram.settings.publish()
+			err := app.MarketsOzonTelegramSendNow(0)
+			if err == nil || !strings.Contains(err.Error(), tc.want) || strings.Contains(err.Error(), "private-transport-detail") || calls != 1 || !app.ozonTelegram.config().LastSent.IsZero() {
+				t.Fatalf("calls=%d err=%v", calls, err)
+			}
+		})
+	}
+}
+
+func TestOzonManualNoReadyReport(t *testing.T) {
+	app := manualSummaryApp(t, markets.AttentionResult{Shop: markets.AttentionMissing, Ads: markets.AttentionIncomplete}, func(*http.Request) (*http.Response, error) {
+		t.Fatal("unexpected send")
+		return nil, nil
+	})
+	if err := app.MarketsOzonTelegramSendNow(0); err == nil || !strings.Contains(err.Error(), "свежие") {
+		t.Fatalf("wrong reason: %v", err)
+	}
+}
+
+func TestOzonManualAmbiguousDeliveryKeepsWarning(t *testing.T) {
+	calls := 0
+	report := markets.AttentionResult{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "test"}}}
+	app := manualSummaryApp(t, report, func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("timeout")
+		}
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(body.Text, "не подтверждена") || strings.Contains(body.Text, "Мало остатков: 1") {
+			t.Errorf("wrong retry: %s", body.Text)
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	if err := app.MarketsOzonTelegramSendNow(0); err == nil {
+		t.Fatal("network error lost")
+	}
+	if err := app.MarketsOzonTelegramSendNow(0); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 2 || app.ozonTelegram.view().LastError == "" {
+		t.Fatal("previous warning lost")
+	}
+}
+
+func TestOzonManualRateLimitRecovery(t *testing.T) {
+	calls := 0
+	app := manualSummaryApp(t, markets.AttentionResult{Shop: markets.AttentionReady}, func(*http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return &http.Response{StatusCode: 429, Body: io.NopCloser(strings.NewReader(`{"ok":false,"parameters":{"retry_after":60}}`))}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	for range 2 {
+		if err := app.MarketsOzonTelegramSendNow(0); err == nil || !strings.Contains(err.Error(), "429") {
+			t.Fatalf("missing reason: %v", err)
+		}
+	}
+	if calls != 1 {
+		t.Fatal("dispatched while paused")
+	}
+	if err := app.ozonTelegram.test(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.MarketsOzonTelegramSendNow(0); err != nil || calls != 3 {
+		t.Fatalf("recovery: %v %d", err, calls)
+	}
+}
+
+func TestOzonManualUnconfirmedSurvivesNewSignal(t *testing.T) {
+	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
+	report := markets.AttentionResult{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "a"}}}
+	var messages []string
+	app := manualSummaryApp(t, report, func(req *http.Request) (*http.Response, error) {
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		messages = append(messages, body.Text)
+		if len(messages) == 1 {
+			return nil, errors.New("timeout")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	desk := app.ozonTelegram
+	desk.now = func() time.Time { return now }
+	desk.evaluate = func(time.Time, string, string) attentionView { return attentionView{AttentionResult: report} }
+	send := func() {
+		t.Helper()
+		if err := app.MarketsOzonTelegramSendNow(0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := app.MarketsOzonTelegramSendNow(0); err == nil {
+		t.Fatal("expected timeout")
+	}
+	now = now.Add(time.Hour)
+	report.Items = append(report.Items, markets.AttentionItem{Kind: markets.AttentionLowStock, SKU: "b"})
+	send()
+	send()
+	if !strings.Contains(messages[1], "Мало остатков: 1") || !strings.Contains(messages[2], "не подтверждена") || desk.view().LastError == "" {
+		t.Fatalf("lost prior warning: %v", messages)
+	}
+	now = now.Add(ozonTelegramKeep - time.Hour)
+	report.Items = nil
+	send()
+	if strings.Contains(messages[3], "не подтверждена") || desk.view().LastError != "" {
+		t.Fatal("confirmed sends prolonged warning")
+	}
+}
+
+func TestOzonManualUnconfirmedDuringSubscriptionChange(t *testing.T) {
+	report := markets.AttentionResult{Shop: markets.AttentionReady, Items: []markets.AttentionItem{{Kind: markets.AttentionLowStock, SKU: "test"}}}
+	var calls int
+	app := manualSummaryApp(t, report, func(req *http.Request) (*http.Response, error) {
+		calls++
+		if calls == 1 {
+			return nil, errors.New("timeout")
+		}
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := json.UnmarshalRead(req.Body, &body); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(body.Text, "не подтверждена") || strings.Contains(body.Text, "Мало остатков: 1") {
+			t.Error("lost warning or repeated signal")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
+	desk := app.ozonTelegram
+	if err := app.MarketsOzonTelegramSendNow(0); err == nil {
+		t.Fatal("expected timeout")
+	}
+	before := desk.config().UnconfirmedUntil
+	if err := desk.saveSubscription(telegramSettingsInput{ShopID: "seller"}, true); err != nil {
+		t.Fatal(err)
+	}
+	if before.IsZero() || !desk.config().UnconfirmedUntil.Equal(before) || desk.view().LastError == "" {
+		t.Error("warning lost on source change")
+	}
+	if err := app.MarketsOzonTelegramSendNow(0); err != nil {
+		t.Fatal(err)
+	}
+	if err := desk.saveConnection(telegramConnectionInput{ChatID: "99"}); err != nil {
+		t.Fatal(err)
+	}
+	if !desk.config().UnconfirmedUntil.IsZero() || len(desk.config().Seen) != 0 {
+		t.Fatal("new chat inherited delivery history")
+	}
+}

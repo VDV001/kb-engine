@@ -352,6 +352,7 @@
           <div class="mk-lead-src"><span class="src-tag" id="sh-src-tag" hidden></span><span class="sh-src" id="sh-file" data-tip="Откуда данные" data-tip-b="окно только читает файл и помнит путь; данные никуда не уходят"></span></div></div>
           <div class="mk-lead-acts"><button class="btn mk-main" type="button" id="sh-open" data-tip="Открыть отчет Ozon" data-tip-b="кабинет Ozon → Аналитика → По товарам → скачать xlsx; окно узнает отчет само">Открыть отчет Ozon…</button>
           <select class="mk-sel" id="sh-cab" aria-label="Кабинет Ozon" hidden data-tip="Кабинет Ozon" data-tip-b="какой кабинет загрузить; добавляются в Настройках → Подключения"></select><button class="btn" type="button" id="sh-costs" hidden data-tip="Себестоимость из файла" data-tip-b="xlsx или csv с колонками «Артикул» и «Себестоимость»; хранится на этом Mac, у кабинета своя; в карточке товара ее можно поправить">Себестоимость…</button><button class="btn" type="button" id="sh-import-report-open" aria-haspopup="dialog" aria-controls="sh-import-report" hidden>Последний отчет импорта</button><button class="btn mk-main" type="button" id="sh-ozon" data-tip="Загрузить из Ozon" data-tip-b="кабинет по ключу Seller API, только чтение: отправления за 90 дней (больше Ozon не отдает) дописываются к истории на этом Маке, остатки — сейчас; ключ лежит в Связке ключей и уходит только в Ozon">Загрузить из Ozon</button></div></div>
+        <p id="sh-transit-note" class="mk-fc-note" role="status" hidden></p>
         <dialog class="more-card sh-import-report" id="sh-import-report" aria-labelledby="sh-import-title">
           <form method="dialog" class="more-head">
             <b id="sh-import-title">Отчет об импорте себестоимости</b>
@@ -422,6 +423,7 @@
             <h4 id="mk-draft-saved-analogs-title">Аналоги в черновике</h4>
             <ul></ul>
           </section>
+          <p id="mk-draft-origin" class="mk-fc-note" role="note" hidden></p>
           <div class="mk-draft-sources">
             <label>Название <input name="title" maxlength="500"></label>
             <label>Артикул нового товара <input name="article" maxlength="256"></label>
@@ -472,7 +474,7 @@
           <summary>Уведомления в Telegram</summary>
           <button class="btn task-help" type="button" data-task-help="ozon-telegram">Как настроить сводки</button>
           <p class="mk-intro">В режиме «По мере появления» DVK проверяет отчёты при запуске и каждые 15 минут. Дневная сводка приходит один раз за день, если после выбранного времени есть новые сигналы. DVK должен быть запущен.</p>
-          <p class="mk-intro">В чат уйдёт число новых сигналов по каждому виду. Получатель задаётся в общих настройках Telegram.</p>
+          <p class="mk-intro">При ручной отправке бот также подтвердит отсутствие новых сигналов в свежих отчётах. В чат уйдёт число новых сигналов по каждому виду. Получатель задаётся в общих настройках Telegram.</p>
           <form class="mk-plan-in" id="attention-telegram-form">
             <label>Магазин для уведомлений <select class="mk-sel" name="shopId"></select></label>
             <label>Реклама для уведомлений <select class="mk-sel" name="adsId"></select></label>
@@ -486,7 +488,7 @@
             <datalist id="attention-telegram-zones"></datalist>
             <label class="attention-telegram-opt-in"><input type="checkbox" name="enabled"> Включить автоотправку</label>
             <button class="btn mk-main" type="submit">Сохранить</button>
-            <button class="btn" type="button" id="attention-telegram-send-now" disabled>Отправить сводку сейчас</button>
+            <button class="btn" type="button" id="attention-telegram-send-now" data-tip="Разовая отправка" data-tip-b="При наличии свежего отчёта бот ответит и без новых сигналов. Повторные автоматические уведомления не включатся." disabled>Отправить сводку сейчас</button>
             <button class="btn" type="button" data-mk-conn>Настройки Telegram</button>
             <button class="btn" type="button" id="attention-telegram-refresh">Обновить статус</button>
           </form>
@@ -513,13 +515,14 @@
           <p class="mk-fc-note" id="ads-bid-note"></p>
           <p class="mk-fc-note">ДРР в продвижении считают от продаж, связанных с рекламой. Общий ДРР считают от всех заказов товара. «—» означает, что показатель недоступен.</p>
           <label class="sh-cost">Фильтр по SKU <input id="ads-q" inputmode="numeric"></label>
+          <label class="sh-cost" id="ads-other-label" hidden data-tip="Другие строки отчёта" data-tip-b="Товар мог участвовать в продвижении раньше. Для сверки расхода учитываем весь период."><input type="checkbox" id="ads-include-other"> <span id="ads-other-text"></span></label>
           <div class="mk-plan-wrap" id="ads-result" hidden tabindex="0" role="region" aria-label="Статистика по SKU">
             <table class="mk-plan-table">
               <thead><tr>
                 <th scope="col">SKU</th><th scope="col">Ставка, ₽</th><th scope="col">Конкур. ставка, ₽</th>
                 <th scope="col">Средняя цена клика, ₽</th><th scope="col">Показы</th><th scope="col">Клики</th>
                 <th scope="col">CTR</th><th scope="col">В корзину</th><th scope="col">Заказы</th><th scope="col">Продано, шт.</th>
-                <th scope="col">Расход, ₽</th><th scope="col">Продажи в продвижении, ₽</th>
+                <th scope="col" tabindex="0" data-tip="Расход по отчёту Ozon" data-tip-b="Берём сумму из выгрузки кампании за выбранные даты. Текущая ставка не меняет уже оплаченные клики.">Расход, ₽</th><th scope="col">Продажи в продвижении, ₽</th>
                 <th scope="col">ДРР в продвижении</th><th scope="col">Общий ДРР</th>
               </tr></thead>
               <tbody id="ads-rows"></tbody>
@@ -528,12 +531,13 @@
           <p class="mk-fc-note" id="ads-count"></p>
           <section class="mk-ads-scenario" aria-labelledby="ads-scenario-title" id="ads-scenario" hidden>
             <h3 id="ads-scenario-title">Сравнение ставок при том же объеме</h3>
+            <p class="mk-fc-note">Это пример расчёта. Ставки в Ozon не меняются. А — Ваша пробная ставка, Б — текущая, В — конкурентная. Если Ozon не передал ставку, поле содержит пример.</p>
             <form class="mk-plan-in" id="ads-scenario-form">
               <label>SKU <select class="mk-sel" id="ads-scenario-sku"></select></label>
               <label>Ставка А, ₽/клик <input id="ads-bid-a" inputmode="decimal" required></label>
               <label>Ставка Б, ₽/клик <input id="ads-bid-b" inputmode="decimal" required></label>
               <label>Ставка В, ₽/клик <input id="ads-bid-c" inputmode="decimal" required></label>
-              <label>Целевой ДРР, % <input id="ads-target-drr" inputmode="decimal"></label>
+              <label>Целевой ДРР, % <input id="ads-target-drr" data-tip="Целевая доля рекламных расходов" data-tip-b="Например, 3% от 10 000 ₽ продаж дают бюджет 300 ₽. При 100 кликах это не более 3 ₽ за клик." inputmode="decimal"></label>
               <button class="btn mk-main" type="submit">Рассчитать</button>
             </form>
             <p class="mk-fc-note" id="ads-scenario-base"></p>

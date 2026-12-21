@@ -7,8 +7,10 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"golang.org/x/text/encoding/charmap"
@@ -17,40 +19,88 @@ import (
 )
 
 func parseCSV(data []byte) ([]Row, error) {
+	return parseCampaignCSV(data, reportScope{})
+}
+
+type reportScope struct{ campaign, from, to string }
+
+func parseCampaignCSV(data []byte, scope reportScope) ([]Row, error) {
 	data = bytes.TrimPrefix(data, []byte("\uFEFF"))
 	var source io.Reader = bytes.NewReader(data)
 	if !utf8.Valid(data) {
 		source = charmap.Windows1251.NewDecoder().Reader(source)
 	}
 	r := csvReader(source)
-	columns, err := reportColumns(r)
+	columns, err := reportColumns(r, scope)
 	if err != nil {
 		return nil, err
 	}
 
 	rows := []Row{}
+	var totals spendCheck
 	for line := 1; ; line++ {
 		cells, err := readReportRecord(r)
 		if errors.Is(err, io.EOF) {
+			if err := totals.validate(); err != nil {
+				return nil, err
+			}
 			return rows, nil
 		}
 		if err != nil {
 			return nil, fmt.Errorf("не удалось прочитать строку отчёта Ozon %d: %w", line, err)
 		}
-		if len(cells) == 0 || columns["sku"] >= len(cells) {
-			continue
-		}
-		sku := strings.TrimSpace(cells[columns["sku"]])
+		sku := reportCell(cells, columns, "sku")
 		switch strings.ToLower(sku) {
-		case "", "всего", "итого", "bcero": // ASCII «Bcero» в опубликованном примере Ozon.
+		case "":
+			continue
+		case "всего", "итого", "bcero": // ASCII «Bcero» в опубликованном примере Ozon.
+			if err := totals.check(cells, columns); err != nil {
+				return nil, err
+			}
 			continue
 		}
 		row, err := parseRow(sku, cells, columns)
 		if err != nil {
 			return nil, fmt.Errorf("строка рекламного отчёта Ozon %d: %w", line, err)
 		}
+		if err := totals.add(row.Spend); err != nil {
+			return nil, err
+		}
 		rows = append(rows, row)
 	}
+}
+
+type spendCheck struct {
+	sum      int64
+	reported *domain.Money
+}
+
+func (s spendCheck) validate() error {
+	if s.reported != nil && s.reported.Kopecks() != s.sum {
+		return errors.New("расход по строкам не совпадает с итогом отчёта Ozon. Проверьте период и выгрузку кампании")
+	}
+	return nil
+}
+
+func (s *spendCheck) add(amount domain.Money) error {
+	v := amount.Kopecks()
+	if v > 0 && s.sum > math.MaxInt64-v || v < 0 && s.sum < math.MinInt64-v {
+		return errors.New("сумма расхода вне диапазона")
+	}
+	s.sum += v
+	return nil
+}
+
+func (s *spendCheck) check(cells []string, columns map[string]int) error {
+	amount, err := reportOptionalMoney(cells, columns, "расход")
+	if err != nil || amount == nil {
+		return err
+	}
+	if s.reported != nil && s.reported.Kopecks() != amount.Kopecks() {
+		return errors.New("в отчёте Ozon несколько разных итогов расхода")
+	}
+	s.reported = amount
+	return nil
 }
 
 func csvReader(source io.Reader) *csv.Reader {
@@ -68,34 +118,78 @@ func readReportRecord(r *csv.Reader) ([]string, error) {
 	return row, err
 }
 
-func reportColumns(r *csv.Reader) (map[string]int, error) {
+func mapSalesColumns(cols map[string]int) {
+	promotedSales, cabinetLabels := cols["продажи в продвижении"]
+	if cabinetLabels {
+		cols["выручка"] = promotedSales
+	}
+	if i, ok := cols["дрр"]; ok {
+		if _, explicit := cols["дрр в продвижении"]; explicit || cabinetLabels {
+			// In the interface export "ДРР" beside "ДРР в продвижении" is overall.
+			if _, hasOverall := cols["общий дрр"]; !hasOverall {
+				cols["общий дрр"] = i
+			}
+		} else {
+			// The historical CPC API report calls the attributed share "ДРР".
+			cols["дрр в продвижении"] = i
+		}
+	}
+}
+
+func columnIndex(cells []string) (map[string]int, bool) {
+	cols := make(map[string]int, len(cells))
+	ambiguous := false
+	for i, cell := range cells {
+		key := reportColumn(cell)
+		if _, exists := cols[key]; exists && key == "расход" {
+			ambiguous = true
+		}
+		cols[key] = i
+	}
+
+	return cols, ambiguous
+}
+
+var campaignHeader = regexp.MustCompile(`(?i)^кампания(?: по продвижению товаров)?\s*№\s*([0-9]+)(?:[\s,]|$)`)
+var campaignPeriod = regexp.MustCompile(`(?i)период\s+(\d{2}\.\d{2}\.\d{4})\s*[-–—]\s*(\d{2}\.\d{2}\.\d{4})`)
+
+// Older exports can omit the campaign or dates. Check every explicit heading.
+func (s reportScope) checkHeader(cells []string) error {
+	if s.campaign == "" {
+		return nil
+	}
+	for _, cell := range cells {
+		text := strings.Join(strings.Fields(cell), " ")
+		if m := campaignHeader.FindStringSubmatch(text); m != nil && m[1] != s.campaign {
+			return fmt.Errorf("%w: данные другой кампании", ErrReportMismatch)
+		}
+		if m := campaignPeriod.FindStringSubmatch(text); m != nil && s.from != "" {
+			start, err1 := time.Parse("02.01.2006", m[1])
+			end, err2 := time.Parse("02.01.2006", m[2])
+			if err1 != nil || err2 != nil || start.Format(time.DateOnly) != s.from || end.Format(time.DateOnly) != s.to {
+				return fmt.Errorf("%w: период не совпадает с выбранными датами", ErrReportMismatch)
+			}
+		}
+	}
+	return nil
+}
+
+func reportColumns(r *csv.Reader, scope reportScope) (map[string]int, error) {
 	for {
 		cells, err := readReportRecord(r)
 		if err != nil {
 			return nil, errors.New("в рекламном отчёте Ozon нет таблицы SKU")
 		}
-		cols := make(map[string]int, len(cells))
-		for i, cell := range cells {
-			key := reportColumn(cell)
-			cols[key] = i
-		}
-		promotedSales, cabinetLabels := cols["продажи в продвижении"]
-		if cabinetLabels {
-			cols["выручка"] = promotedSales
-		}
-		if i, ok := cols["дрр"]; ok {
-			if _, explicit := cols["дрр в продвижении"]; explicit || cabinetLabels {
-				// In the interface export "ДРР" beside "ДРР в продвижении" is overall.
-				if _, hasOverall := cols["общий дрр"]; !hasOverall {
-					cols["общий дрр"] = i
-				}
-			} else {
-				// The historical CPC API report calls the attributed share "ДРР".
-				cols["дрр в продвижении"] = i
-			}
-		}
+		cols, ambiguous := columnIndex(cells)
+		mapSalesColumns(cols)
 		if _, ok := cols["sku"]; !ok {
+			if err := scope.checkHeader(cells); err != nil {
+				return nil, err
+			}
 			continue
+		}
+		if ambiguous {
+			return nil, errors.New("в отчёте Ozon несколько колонок расхода. Сверьте названия и НДС")
 		}
 		for _, key := range []string{"показы", "клики", "расход"} {
 			if _, ok := cols[key]; !ok {

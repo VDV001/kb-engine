@@ -139,5 +139,6 @@ func (d *ozonTelegramDesk) saveConnection(in telegramConnectionInput) error {
 func resetTelegramDelivery(cfg *desktopconfig.OzonTelegram) {
 	cfg.Seen, cfg.Summaries = nil, nil
 	cfg.LastSent, cfg.LastError = time.Time{}, ""
+	cfg.UnconfirmedUntil = time.Time{}
 	cfg.AwaitingDeliveryCheck = false
 }

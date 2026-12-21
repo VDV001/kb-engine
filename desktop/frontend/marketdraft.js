@@ -110,6 +110,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   const ownStatus = find("#mk-draft-own-status");
   const researchStatus = find("#mk-draft-research-status");
   const editorStatus = find("#mk-draft-editor-status");
+  const ownApply = find("#mk-draft-apply");
   const ownResult = find("#mk-draft-own-result");
   const ownList = find("#mk-draft-own-fields");
   const analogs = find("#mk-draft-analogs");
@@ -138,6 +139,45 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     references.value = draftFormatSources(sources);
     showSavedAnalogs();
   } catch { editorStatus.textContent = "Сохранённый черновик не удалось прочитать."; }
+  function fillDraft(entries, next, { status, source, keepSource = false, hint = "" }) {
+    const updates = {}, skipped = [];
+    for (const [name, text] of entries) {
+      const field = editor.elements.namedItem(name);
+      let reason = "";
+      if (field.value.trim()) reason = "уже заполнено";
+      else if (!text) reason = "нет данных";
+      else if (field.maxLength >= 0 && text.length > field.maxLength) reason = `лимит ${field.maxLength} символов`;
+      if (reason) skipped.push(fields[name] + " — " + reason + ".");
+      else updates[name] = text;
+    }
+    const names = Object.keys(updates);
+    if (!names.length && !keepSource) {
+      status.textContent = skipped.join(" ") || "Выберите поля, которые ещё пусты в черновике.";
+      return false;
+    }
+    if (!applySources(next, status, updates)) return false;
+    for (const name of names) editor.elements.namedItem(name).value = updates[name];
+    const origin = find("#mk-draft-origin");
+    origin.hidden = false;
+    const labels = names.map(name => fields[name]).join("», «");
+    origin.textContent = [
+      source + ".",
+      names.length ? (names.length === 1 ? "Перенесено поле" : "Перенесены поля") + " «" + labels + "»." : "",
+      ...skipped, hint,
+    ].filter(Boolean).join(" ");
+    return true;
+  }
+
+  function fillFromAnalog(analog, next) {
+    const title = analog.title === `Ozon SKU ${analog.sku}` ? "" : analog.title;
+    if (fillDraft([["title", title], ["category", analog.niche]], next, {
+      status: researchStatus, source: `Аналог MPStats · SKU ${analog.sku}`, keepSource: true,
+      hint: "Сверьте название и категорию. Артикул, описание, материалы, вес и размеры заполните для своего товара.",
+    })) {
+      researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
+    }
+  }
+
   function showSavedAnalogs() {
     const unique = new Map();
     for (const entry of sources) {
@@ -160,6 +200,16 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       const detail = analog.source === "ozon" ? "Сохранена ссылка." : facts ? "MPStats · " + facts : "Данные из MPStats.";
       item.append(link, ` · SKU: ${analog.sku} · ${detail}`);
       if (analog.note) item.append(` · ${analog.note}`);
+      if (analog.source !== "ozon" && (analog.niche || analog.title !== `Ozon SKU ${analog.sku}`)) {
+        const fill = doc.createElement("button");
+        fill.type = "button";
+        fill.className = "btn";
+        fill.textContent = "Заполнить пустые поля";
+        fill.dataset.tip = "Взять из аналога";
+        fill.dataset.tipB = "Переносим только название и категорию. Ваши правки останутся на месте.";
+        fill.addEventListener("click", () => fillFromAnalog(analog, sources));
+        item.append(fill);
+      }
       if (analog.source === "ozon") {
         const lookup = doc.createElement("button");
         lookup.type = "button";
@@ -174,11 +224,11 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     savedAnalogsList.replaceChildren(...rows);
     savedAnalogs.hidden = !rows.length;
   }
-  function save(next = sources) {
+  function save(next = sources, updates = {}) {
     try {
       const values = Object.fromEntries(savedFields.map(name => [name, editor.elements.namedItem(name).value]));
       // Keep the text projection readable by builds released before structured sources.
-      localStorage.setItem(key, JSON.stringify({ ...values, references: draftFormatSources(next), sources: next }));
+      localStorage.setItem(key, JSON.stringify({ ...values, ...updates, references: draftFormatSources(next), sources: next }));
       editorStatus.textContent = "Черновик сохранён на этом устройстве.";
       return true;
     } catch {
@@ -187,13 +237,13 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     }
   }
 
-  function applySources(next, { status = editorStatus, persist = false } = {}) {
+  function applySources(next, status, updates) {
     const text = draftFormatSources(next);
     if (text.length > references.maxLength) {
       status.textContent = "В примечаниях нет места. Сократите список источников и повторите.";
       return false;
     }
-    if (persist && !save(next)) {
+    if (!save(next, updates)) {
       status.textContent = editorStatus.textContent;
       return false;
     }
@@ -201,11 +251,6 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     references.value = text;
     showSavedAnalogs();
     return true;
-  }
-
-  function appendReference(text) {
-    if (sources.some(entry => entry.text === text)) return true;
-    return applySources([...sources, { text }]);
   }
 
   function referenceSKU(input) {
@@ -266,7 +311,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     const sku = pendingSKU;
     const next = draftUpsertAnalog(sources, { sku, source: "ozon" });
     const added = next !== sources;
-    if (added && !applySources(next, { status: previewStatus, persist: true })) return;
+    if (added && !applySources(next, previewStatus)) return;
     closeImportPreview();
     const seq = importSeq;
     const isCurrent = () => seq === importSeq;
@@ -315,7 +360,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
 
   function resetOwn() {
     ownSeq++;
-    ownBusy = false;
+    ownBusy = ownApply.disabled = false;
     ownValues = {};
     ownResult.hidden = true;
     ownStatus.textContent = "";
@@ -338,7 +383,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       return;
     }
     const button = own.querySelector('[type="submit"]');
-    ownBusy = button.disabled = true;
+    ownBusy = ownApply.disabled = button.disabled = true;
     ownStatus.textContent = "Читаю карточку из выбранного кабинета Ozon…";
     try {
       const result = await app.MarketsDraftOwn(cabinet, kind, identifier);
@@ -348,11 +393,15 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       const fresh = Object.fromEntries(["title", "description", "color", "gender", "hashtags", "dimensions", "weight"].flatMap(name =>
         typeof result?.[name] === "string" && result[name].trim() ? [[name, result[name].trim()]] : [],
       ));
-      const values = { ...previous?.values, ...fresh };
+      const returnedArticle = result.article?.trim();
+      const article = returnedArticle || previous?.article || "";
+      const changed = previous?.article && article !== previous.article;
+      const values = changed ? fresh : { ...previous?.values, ...fresh };
       const carried = Object.keys(values).some(name => !Object.hasOwn(fresh, name));
+      const sourceID = returnedArticle || (kind === "sku" ? `SKU ${identifier}` : identifier);
       ownAccepted = {
-        request, values,
-        source: `Ozon Seller, ${own.elements.cabinet.selectedOptions[0].textContent}, ${result.article || identifier}`,
+        request, article, values,
+        source: `Ozon Seller, ${own.elements.cabinet.selectedOptions[0].textContent}, ${sourceID}`,
       };
       showOwn(ownAccepted);
       ownStatus.textContent = Object.keys(values).length
@@ -362,17 +411,16 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       if (seq !== ownSeq) return;
       const reason = error instanceof Error ? error.message : String(error);
       ownStatus.textContent = `${reason}${previous ? " Показаны ранее загруженные поля." : ""}`;
-    } finally { if (seq === ownSeq) ownBusy = button.disabled = false; }
+    } finally { if (seq === ownSeq) ownBusy = ownApply.disabled = button.disabled = false; }
   });
-  find("#mk-draft-apply").addEventListener("click", () => {
-    const checks = [...ownList.querySelectorAll("input:checked")].filter(check => !value(editor, check.name));
-    if (!checks.length) { editorStatus.textContent = "Выберите поля, которые ещё пусты в черновике."; return; }
-    if (!appendReference(ownAccepted.source)) return;
-    for (const check of checks) {
-      const input = editor.elements.namedItem(check.name);
-      input.value = ownValues[check.name].slice(0, input.maxLength);
+  ownApply.addEventListener("click", () => {
+    if (!ownAccepted || ownResult.hidden) return;
+    const entries = [...ownList.querySelectorAll("input:checked")].map(check => [check.name, ownValues[check.name]]);
+    const text = ownAccepted.source;
+    const next = sources.some(entry => entry.text === text) ? sources : [...sources, { text }];
+    if (fillDraft(entries, next, { status: ownStatus, source: text })) {
+      ownStatus.textContent = find("#mk-draft-origin").textContent;
     }
-    save();
   });
 
   function showResearch(rows) {
@@ -395,9 +443,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       keep.className = "btn";
       keep.textContent = "Добавить данные аналога в черновик";
       keep.addEventListener("click", () => {
-        if (applySources(draftUpsertAnalog(sources, item, niche), { status: researchStatus, persist: true })) {
-          researchStatus.textContent = editorStatus.textContent = "Данные аналога сохранены в черновике.";
-        }
+        fillFromAnalog(analog, draftUpsertAnalog(sources, item, niche));
       });
       li.append(link, facts, keep);
       analogs.append(li);

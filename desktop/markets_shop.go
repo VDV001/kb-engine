@@ -89,8 +89,9 @@ type shopView struct {
 	Counts     map[string]int    `json:"counts"` // товаров с каждой проблемой
 	Source     string            `json:"source"` // "" — файл отчета, "ozon" — кабинет по API
 	Advice     []shopAdvice      `json:"advice"`
-	Economy    *economyView      `json:"economy"`  // nil — у отчета-файла начислений нет
-	Losses     *lossesView       `json:"losses"`   // nil — у отчета-файла номеров отправлений нет
+	Economy    *economyView      `json:"economy"` // nil — у отчета-файла начислений нет
+	Losses     *lossesView       `json:"losses"`  // nil — у отчета-файла номеров отправлений нет
+	TransitWhy string            `json:"transitWhy,omitempty"`
 	CostsErr   string            `json:"costsErr"` // себестоимость не прочитана: товары есть, прибыли нет
 	// From, To — показанные дни, WindowFrom, WindowTo — сохраненная история
 	// кабинета (ГГГГ-ММ-ДД): в ней окно выбирает период; у файла пусто.

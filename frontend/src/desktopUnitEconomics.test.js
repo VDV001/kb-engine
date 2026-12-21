@@ -16,7 +16,9 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
   const escape = (value) => String(value).replaceAll('"', '&quot;')
   const shop = { v: { path: 'ozon:test', from: '2026-11-01', to: '2026-11-07' }, sel: 0 }
   const renderCalculator = new Function('$', 'esc', 'sh', 'native', 'errText', 'adsReport', 'adsReportRevision', 'shSaveCost', handoff + '\n' + calculator + '\nreturn shUnitEconomicsCard')
-  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1, saveCost)
+  const readSheet = vi.fn()
+  const prices = vi.fn()
+  const renderCard = renderCalculator(select, escape, shop, () => ({ MarketsOzonUnitPrices: prices, MarketsUnitSheet: readSheet, MarketsUnitEconomics: calculate, MarketsUnitReturnReserve: reserve }), String, adsReport, 1, saveCost)
   const product = { sku: '1', article: 'a', scheme: 'FBO', avgPrice: 1000, money: { hasCost: true, unitCost: 350 } }
   shop.v.products = [product]
   const render = () => {
@@ -29,7 +31,7 @@ function setup(calculate = vi.fn(async () => ({ profit: '600.00', margin: '60.00
     input.dispatchEvent(new Event('input', { bubbles: true }))
   }
   const submit = () => select('form').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-  return { calculate, edit, product, render, saveCost, select, shop, submit }
+  return { prices, readSheet, calculate, edit, product, render, saveCost, select, shop, submit }
 }
 
 describe('Юнит-экономика в карточке DVK', () => {
@@ -271,4 +273,257 @@ describe('Юнит-экономика в карточке DVK', () => {
     render()
     expect(select('details').open).toBe(false)
   })
+})
+
+
+it('берёт данные из выгрузки только для пустых полей, сохраняя цену продавца', async () => {
+  localStorage.clear()
+  const {shop,product,readSheet,render,edit,select}=setup()
+  shop.v.source='ozon'
+  product.money=null
+  readSheet.mockResolvedValue({cost:'225.04',sitePrice:'899.10'})
+  const form=render()
+  edit('price','990')
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(()=>expect(form.elements.cost.value).toBe('225,04'))
+  expect(readSheet).toHaveBeenCalledWith('a','1')
+  expect(form.elements.sitePrice.value).toBe('899,10')
+  expect(form.elements.price.value).toBe('990')
+  expect(select('[data-sh-unit-source="cost"]').textContent).toContain('Выгрузка')
+  edit('cost','270')
+  edit('sitePrice','900')
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(()=>expect(select('[data-sh-sheet-status]').textContent).toContain('без изменений'))
+  expect(form.elements.cost.value).toBe('270')
+  expect(form.elements.sitePrice.value).toBe('900')
+  localStorage.clear()
+})
+
+it('не применяет ответ файла после смены периода в открытой форме', async () => {
+  const { shop, product, readSheet, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  const form = render()
+  readSheet.mockResolvedValue({ cost: '10.50', sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  shop.v.to = '2026-11-08'
+  await Promise.resolve()
+  expect(readSheet).toHaveBeenCalledOnce()
+  expect(form.elements.cost.value).toBe('')
+  expect(form.elements.sitePrice.value).toBe('')
+  expect(select('[data-sh-unit-file]').disabled).toBe(false)
+})
+
+it('различает время импорта и дату цены, убирает пометку файла после ручной правки', async () => {
+  const { shop, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  render()
+  readSheet.mockResolvedValue({ sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  await Promise.resolve()
+  const note = () => select('#sh-unit-site-price-note').textContent
+  expect(note()).toMatch(/Импорт.*\d\d:\d\d/)
+  expect(note()).toContain('Дата цены и скидка по карте неизвестны')
+  render()
+  expect(note()).toContain('Импорт')
+  edit('sitePrice', '80')
+  expect(note()).toContain('Введено вручную')
+  expect(note()).not.toContain('Импорт')
+  localStorage.clear()
+})
+
+it.each(['cost', 'sitePrice'])('уважает ручную очистку %s во время импорта и заполняет соседнее поле', async name => {
+  const { shop, product, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  const form = render()
+  edit(name, '900')
+  readSheet.mockResolvedValue({ cost: '10.50', sitePrice: '70.00' })
+  select('[data-sh-unit-file]').click()
+  edit(name, '')
+  await Promise.resolve()
+  expect(form.elements.cost.value).toBe(name === 'cost' ? '' : '10,50')
+  expect(form.elements.sitePrice.value).toBe(name === 'sitePrice' ? '' : '70,00')
+  localStorage.clear()
+})
+
+it('поясняет цену реализации Ozon и сохраняет цену продавца', async () => {
+  const { shop, readSheet, edit, render, select } = setup()
+  shop.v.source = 'ozon'
+  const form = render()
+  edit('price', '800')
+  readSheet.mockResolvedValue({ sitePrice: '752.35', realizationPrice: true })
+  select('[data-sh-unit-file]').click()
+  await vi.waitFor(() => expect(form.elements.sitePrice.value).toBe('752,35'))
+  expect(form.elements.price.value).toBe('800')
+  const note = () => select('#sh-unit-site-price-note').textContent
+  expect(note()).toContain('Цена реализации')
+  expect(note()).toContain('без обработки заказа в ПВЗ')
+  render()
+  expect(note()).toContain('Цена реализации')
+  edit('sitePrice', '700')
+  expect(note()).not.toContain('Цена реализации')
+  localStorage.clear()
+})
+
+describe('Себестоимость из Ozon Seller', () => {
+  function fixture() {
+    const f = setup()
+    f.shop.v.source = 'ozon'
+    f.product.money = null
+    f.prices.mockResolvedValue({ price: '900.00', cost: '211.57' })
+    const refresh = async () => {
+      f.select('[data-sh-unit-seller-price]').click()
+      await vi.waitFor(() => expect(f.select('[data-sh-unit-seller-price]').disabled).toBe(false))
+    }
+    return { ...f, refresh }
+  }
+
+  it('использует себестоимость за штуку в расчёте, без автосохранения и подмены витрины', async () => {
+    localStorage.clear()
+    const { render, prices, refresh, select, calculate, submit, saveCost } = fixture()
+    const form = render()
+    await refresh()
+    expect(prices).toHaveBeenCalledExactlyOnceWith('ozon:test', 'a')
+    expect(form.elements.price.value).toBe('900,00')
+    expect(form.elements.cost.value).toBe('211,57')
+    expect(form.elements.sitePrice.value).toBe('')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toContain('Ozon Seller')
+    expect(select('[data-sh-unit-price-status]').textContent).toMatch(/\d\d:\d\d/)
+    submit()
+    await Promise.resolve()
+    expect(calculate).toHaveBeenCalledWith(expect.objectContaining({ cost: '211,57' }))
+    expect(saveCost).not.toHaveBeenCalled()
+    select('[data-sh-unit-save-cost]').click()
+    expect(saveCost).toHaveBeenCalledWith('ozon:test', 'a', '211,57', expect.any(Function))
+  })
+
+  it('сохраняет локальный ноль, ручной ввод и цену продавца при обновлении', async () => {
+    const { product, render, refresh, edit, select } = fixture()
+    product.money = { hasCost: true, unitCost: 0 }
+    const form = render()
+    await refresh()
+    expect(form.elements.cost.value).toBe('0')
+    expect(select('[data-sh-unit-price-status]').textContent).toContain('211,57')
+    expect(select('[data-sh-unit-save-cost]').disabled).toBe(true)
+    edit('cost', '270')
+    edit('price', '930')
+    await refresh()
+    expect(form.elements.cost.value).toBe('270')
+    expect(form.elements.price.value).toBe('930')
+    expect(select('[data-sh-unit-source="cost"]').textContent).toBe('Вручную')
+  })
+
+  it('не переносит цену и себестоимость между кабинетами и вариантами', async () => {
+    const { render, shop, product, refresh } = fixture()
+    render()
+    await refresh()
+    expect(render().elements.cost.value).toBe('211,57')
+    product.sku = '2'
+    expect(render().elements.cost.value).toBe('')
+    product.sku = '1'
+    shop.v.path = 'ozon:other'
+    expect(render().elements.cost.value).toBe('')
+  })
+
+  it('не восстанавливает очищенную себестоимость по запоздалому ответу', async () => {
+    const { render, refresh, edit } = fixture()
+    const form = render()
+    const done = refresh()
+    edit('cost', '123')
+    edit('cost', '')
+    await done
+    expect(form.elements.cost.value).toBe('')
+    expect(form.elements.price.value).toBe('900,00')
+  })
+
+  it('объясняет отсутствие себестоимости без подстановки цены продажи', async () => {
+    const { render, refresh, select, prices } = fixture()
+    prices.mockResolvedValue({ price: '900.00', cost: '' })
+    const form = render()
+    await refresh()
+    expect(form.elements.price.value).toBe('900,00')
+    expect(form.elements.cost.value).toBe('')
+    expect(select('[data-sh-unit-price-status]').textContent).toContain('вручную')
+  })
+})
+
+it('не возвращает старое значение Ozon после удаления локальной себестоимости', async () => {
+  const { product, prices, shop, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  prices.mockResolvedValueOnce({ price: '900.00', cost: '211.57' }).mockResolvedValueOnce({ price: '900.00', cost: '' })
+  render()
+  select('[data-sh-unit-seller-price]').click()
+  await vi.waitFor(() => expect(select('[name=cost]').value).toBe('211,57'))
+  product.money = { hasCost: true, unitCost: 300 }
+  render()
+  select('[data-sh-unit-seller-price]').click()
+  await vi.waitFor(() => expect(select('[data-sh-unit-seller-price]').disabled).toBe(false))
+  product.money = null
+  expect(render().elements.cost.value).toBe('')
+  expect(select('[data-sh-unit-save-cost]').disabled).toBe(true)
+})
+
+it('не предлагает сохранить скрытую сумму при фокусе в пустом поле', async () => {
+  const { product, prices, shop, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  prices.mockResolvedValue({ price: '900.00', cost: '211.57' })
+  const form = render()
+  select('[data-sh-unit-seller-price]').click()
+  form.elements.cost.focus()
+  await vi.waitFor(() => expect(select('[data-sh-unit-seller-price]').disabled).toBe(false))
+  expect(form.elements.cost.value).toBe('211,57')
+  expect(select('[data-sh-unit-save-cost]').disabled).toBe(false)
+})
+
+it('не применяет ответ Ozon при смене периода и позволяет обновить заново', async () => {
+  const { product, prices, shop, render, select } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  prices.mockResolvedValue({ price: '900.00', cost: '211.57' })
+  render()
+  select('[data-sh-unit-seller-price]').click()
+  shop.v.to = '2026-11-08'
+  await vi.waitFor(() => expect(select('[data-sh-unit-seller-price]').disabled).toBe(false))
+  const form = render()
+  expect(form.elements.price.value).toBe('')
+  expect(form.elements.cost.value).toBe('')
+  select('[data-sh-unit-seller-price]').click()
+  await vi.waitFor(() => expect(form.elements.cost.value).toBe('211,57'))
+})
+
+it('по сбросу возвращает последнюю сумму Ozon после ручной правки и обновления', async () => {
+  const { product, prices, shop, render, select, edit } = setup()
+  shop.v.source = 'ozon'
+  product.money = null
+  prices.mockResolvedValueOnce({ price: '900.00', cost: '211.57' }).mockResolvedValueOnce({ price: '900.00', cost: '212.01' })
+  const form = render()
+  select('[data-sh-unit-seller-price]').click()
+  await vi.waitFor(() => expect(form.elements.cost.value).toBe('211,57'))
+  edit('cost', '300')
+  select('[data-sh-unit-seller-price]').click()
+  await vi.waitFor(() => expect(select('[data-sh-unit-seller-price]').disabled).toBe(false))
+  expect(form.elements.cost.value).toBe('300')
+  select('[data-sh-unit-reset]').click()
+  expect(form.elements.cost.value).toBe('212,01')
+  expect(select('[data-sh-unit-source="cost"]').textContent).toContain('Ozon Seller')
+})
+
+it('не подставляет ДРР по первой строке повторяющегося SKU и сохраняет ручной ввод', () => {
+  const report = { campaign: '42', model: 'CPC', from: '2026-11-01', to: '2026-11-07',
+    rows: [{ sku: '1', spend: '50.00' }, { sku: '1', spend: '450.00', inCampaign: false }, { sku: '2', spend: '0.00' }] }
+  const { product, render, select, edit } = setup(undefined, report)
+  product.money.sales = 1000
+  render()
+  edit('advertising', '8')
+  expect(select('[data-sh-unit-ads]')).toBeNull()
+  expect(select('form').textContent).toContain('несколько строк')
+  expect(render().elements.advertising.value).toBe('8')
+  product.sku = '2'
+  render()
+  select('[data-sh-unit-ads]').click()
+  expect(select('[name="advertising"]').value).toBe('0')
+  expect(select('form').textContent).not.toContain('несколько строк')
 })
