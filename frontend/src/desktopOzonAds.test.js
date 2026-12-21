@@ -418,3 +418,28 @@ it('предупреждает о повторе SKU до ввода затра�
   expect(select('#ads-profit-sku').value).toBe('101')
   expect(select('#ads-profit-basis').textContent).not.toContain('несколько строк')
 })
+
+it('показывает подсказки ДРР и расхода с клавиатуры и после касания', () => {
+  const app = readFileSync('../desktop/frontend/app.js', 'utf8')
+  const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const script = app.slice(app.indexOf('const tip = Object.assign'), app.indexOf('const reEsc ='))
+  const init = new Function('document', 'esc', 'addEventListener', script + '\nreturn tip')
+  const tip = init(doc, String, vi.fn())
+  const target = doc.querySelector('#ads-target-drr')
+  const spend = doc.querySelector('#ads-result th[data-tip]')
+  for (const field of [target, spend]) {
+    field.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))
+    expect(tip.hidden).toBe(false)
+    expect(tip.textContent).toContain(field.dataset.tipB)
+    expect(field.getAttribute('aria-describedby')).toBe('tip')
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(tip.hidden).toBe(true)
+    expect(field.hasAttribute('aria-describedby')).toBe(false)
+    field.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }))
+    field.click()
+    expect(tip.hidden).toBe(false)
+    field.dispatchEvent(new FocusEvent('focusout', { bubbles: true }))
+    expect(tip.hidden).toBe(true)
+  }
+})
