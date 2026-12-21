@@ -228,3 +228,20 @@ it('оформляет действия изображений как кнопк
   expect(el('#ci-add').parentElement.contains(el('#ci-profile'))).toBe(true)
   expect(el('#ci-close').getAttribute('aria-label')).toBe('Закрыть')
 })
+
+it('отличает цену шлюза от числа токенов, бесплатного и неизвестного вызова', async () => {
+  const calls = [0.04, 0, undefined, 0.000001].map(billedUSD => ({
+    at: '2026-12-21T12:30:00Z', purpose: 'image', title: 'Изображения', model: 'model · studio',
+    counted: false, in: 0, out: 0, tookMs: 200, firstMs: 200, billedUSD,
+  }))
+  const { win, el } = await setup({ Stats: async () => ({ calls, total: { calls: calls.length }, purposes: [], models: [] }) })
+  el('[data-st="log"]').click()
+  await win.openStats()
+  for (const [i, expected] of ['$0,04', '$0,00', 'Цена неизвестна', '$0,000001'].entries()) {
+    const row = el('#st-body tr[data-i="' + i + '"]')
+    expect(row.textContent).toContain(expected)
+    row.click()
+    expect(el('#st-card').textContent).toContain(expected)
+    expect(el('#st-card').textContent).not.toContain('До первого слова')
+  }
+})
