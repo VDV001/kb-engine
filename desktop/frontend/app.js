@@ -129,6 +129,16 @@ document.addEventListener("mouseover", (e) => {
   tipTimer = setTimeout(() => el.isConnected && showTip(el), 400);
 });
 document.documentElement.addEventListener("mouseleave", hideTip);
+// Touch browsers can synthesize mousedown after focus, hiding the first hint.
+function showAdsTip(event) {
+  const el = event.target.closest("#ads-scenario [data-tip], #ads-result th[data-tip]");
+  if (!el || (tipFor === el && !tip.hidden)) return;
+  hideTip();
+  tipFor = el;
+  showTip(el);
+}
+document.addEventListener("focusin", showAdsTip);
+document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
   if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, [data-sh-crop]:focus-visible')) return;
   hideTip();
