@@ -60,6 +60,31 @@ it('без подключения открывает режим с настро�
   expect(el('#ci-price').textContent).toContain('Цена неизвестна')
 })
 
+it('оставляет цену на виду и предлагает обрезку только для других пропорций', async () => {
+  const CreateChatImage = vi.fn(async () => ({
+    prompt: 'Кадр', model: 'bytedance/seedream-4.5', provider: 'image.test', cost: '0.04',
+    connection: 'Студия', created: '2026-12-21T09:02:01Z', data: 'data:image/png;base64,aW1n',
+  }))
+  const { el, type, win } = await setup({ ChatImageOffer: async () => offer, CreateChatImage })
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Кадр')
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  el('#ci-send').click()
+  await vi.waitFor(() => expect(el('.ci-result img')).toBeTruthy())
+  const img = el('.ci-result img')
+  for (const width of [180, 240]) {
+    Object.defineProperties(img, { naturalWidth: { value: width, configurable: true }, naturalHeight: { value: 240, configurable: true } })
+    img.dispatchEvent(new win.Event('load'))
+    expect(el('.ci-result select').hidden).toBe(width === 180)
+    expect(el('.ci-result summary').textContent).toContain('$0.04')
+    expect(el('.ci-result summary').textContent).not.toContain('image.test')
+    expect(el('.ci-result details').open).toBe(false)
+    expect(el('.ci-result details').textContent).toContain('Студия')
+    expect(el('.ci-result details').textContent).toContain('bytedance/seedream-4.5')
+  }
+  expect(CreateChatImage).toHaveBeenCalledOnce()
+})
+
 it('не отправляет прошлый образец после неудачной замены', async () => {
   const CreateChatImage = vi.fn(async () => ({
     prompt: 'Кадр', model: 'model-1', provider: 'image.test', data: 'data:image/png;base64,aW1n',
