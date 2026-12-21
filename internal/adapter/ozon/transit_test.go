@@ -76,3 +76,66 @@ func TestIncompletePostingPageFails(t *testing.T) {
 		t.Fatal("partial page was accepted as a complete report")
 	}
 }
+
+func TestBrokenContinuation(t *testing.T) {
+	for _, kind := range []string{"postings", "returns"} {
+		t.Run(kind, func(t *testing.T) {
+			calls := 0
+			client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(*http.Request) (*http.Response, error) {
+				calls++
+				if calls > 3 {
+					t.Fatal("repeated cursor requested again")
+				}
+				id := []string{"1", "2", "1"}[calls-1]
+				body := `{"has_next":true,"cursor":"` + id + `","postings":[{}],"returns":[{"id":` + id + `}]}`
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			now := time.Now()
+			if kind == "postings" {
+				if got, err := client.Postings(t.Context(), now, now); err == nil || got != nil {
+					t.Fatal("partial postings accepted")
+				}
+			} else if got, err := client.Returns(t.Context(), now, now); err == nil || got != nil {
+				t.Fatal("partial returns accepted")
+			}
+			if calls != 3 {
+				t.Fatal("failed before the repeated cursor")
+			}
+		})
+	}
+}
+
+func TestStockPageCompletion(t *testing.T) {
+	const item = `{"product_id":1,"offer_id":"a","stocks":[{"sku":11,"type":"fbo","present":1}]}`
+	for _, tc := range []struct {
+		name  string
+		pages []string
+		ok    bool
+	}{
+		{"normal", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","total":2,"items":[{"product_id":2,"stocks":[]}]}`}, true},
+		{"complete with cursor", []string{`{"cursor":"A","total":1,"items":[` + item + `]}`}, true},
+		{"short final page", []string{`{"cursor":"","total":2,"items":[` + item + `]}`}, false},
+		{"short without repeated total", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","items":[]}`}, false},
+		{"duplicate product", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"B","total":2,"items":[` + item + `]}`}, false},
+		{"cycle", []string{`{"cursor":"A","items":[` + item + `]}`, `{"cursor":"B","items":[{"product_id":2}]}`, `{"cursor":"A","items":[{"product_id":3}]}`}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(req *http.Request) (*http.Response, error) {
+				body := `{"items":[]}`
+				if req.URL.Path == "/v4/product/info/stocks" {
+					if calls >= len(tc.pages) {
+						t.Fatal("unexpected next page")
+					}
+					body = tc.pages[calls]
+					calls++
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
+			})}}
+			got, err := client.Stocks(t.Context())
+			if (err == nil) != tc.ok || calls != len(tc.pages) || (!tc.ok && got != nil) || (tc.ok && (len(got) != 1 || got[0].Qty != 1)) {
+				t.Fatalf("calls=%d stock=%v error=%v", calls, got, err)
+			}
+		})
+	}
+}
