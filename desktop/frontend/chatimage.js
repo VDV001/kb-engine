@@ -1,0 +1,287 @@
+// The image workspace has its own inputs. Text chat history is never serialized here.
+function chatImageStore() {
+  let opening;
+  function database() {
+    if (!opening) opening = new Promise((resolve, reject) => {
+      const request = indexedDB.open("dvk-chat-images", 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("results", { autoIncrement: true });
+        request.result.createObjectStore("draft");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("blocked"));
+    });
+    return opening;
+  }
+  async function run(name, mode, action) {
+    const db = await database();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(name, mode);
+      const request = action(tx.objectStore(name));
+      tx.oncomplete = () => resolve(request.result);
+      tx.onabort = () => reject(tx.error);
+    });
+  }
+  return {
+    add: result => run("results", "readwrite", store => store.add(result)),
+    keys: () => run("results", "readonly", store => store.getAllKeys()),
+    get: id => run("results", "readonly", store => store.get(id)),
+    reference: () => run("draft", "readonly", store => store.get("sample")),
+    setReference: data => run("draft", "readwrite", store => store.put(data, "sample")),
+  };
+}
+
+function initChatImages({ native, toast, textHost, openSettings, settingsOpen, closePopups, canSwitch, restoreText, preview, exportFrame }) {
+  const el = id => document.getElementById(id);
+  const textMode = el("chat-text-mode"), imageMode = el("chat-image-mode"), provider = el("chat-provider");
+  const form = el("ci-form"), prompt = el("ci-prompt"), model = el("ci-model"), size = el("ci-size");
+  const send = el("ci-send"), gallery = el("ci-gallery"), list = el("ci-list"), error = el("ci-error");
+  const sample = el("ci-reference"), file = el("ci-file"), more = el("ci-more");
+  // ponytail: a single local gallery for this desktop profile. Per-conversation
+  // galleries require linking the anonymous draft to its first saved chat ID.
+  const store = chatImageStore();
+  const enabled = !!native()?.ChatImageOffer;
+  el("chat-modes").hidden = el("chat-create-image").hidden = !enabled;
+  let offer, busy = false, reading = false, reference = "", opened = false, version = 0;
+  let missing = false;
+  let savedSize = "", ids = [], referenceVersion = 0;
+  const active = () => !form.hidden;
+  const notice = message => {
+    error.querySelector("span").textContent = message;
+    error.hidden = false;
+  };
+  const remember = () => {
+    try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize })); }
+    catch { notice("Описание не сохранилось на устройстве."); }
+  };
+  function controls() {
+    send.disabled = busy || reading || missing || !offer?.ticket || !prompt.value.trim();
+    send.textContent = busy ? "Создаю…" : "Создать";
+    for (const item of [prompt, size, el("ci-pick"), el("ci-remove"), model]) item.disabled = busy || reading;
+    provider.disabled = active() && busy;
+    list.querySelectorAll("[data-ci-edit]").forEach(b => { b.disabled = busy || reading; });
+    el("ci-note").textContent = busy ? "Запрос отправлен. Автоматических повторов нет." :
+      "Платный запрос. Провайдер получит только описание" + (reference ? " и выбранный образец." : ".");
+  }
+  function setSample(data, persist = true) {
+    missing = false;
+    reference = data || "";
+    sample.hidden = !reference;
+    sample.querySelector("img").hidden = !reference;
+    const img = sample.querySelector("img");
+    if (reference) img.src = reference;
+    else img.removeAttribute("src");
+    if (persist) {
+      referenceVersion++;
+      store.setReference(reference).catch(() => notice("Образец не сохранился. После перезапуска выберите его заново."));
+    }
+    controls();
+  }
+  function sampleError() {
+    setSample("");
+    missing = true;
+    sample.hidden = false;
+    notice("Образец не загружен. Выберите PNG, JPEG или WebP до 16 МБ либо уберите образец.");
+    controls();
+  }
+  async function prepareSample(data) {
+    if (!data || !/^data:image\/(png|jpeg|webp);base64,/.test(data)) throw new Error("format");
+    const img = new Image();
+    img.src = data;
+    await img.decode();
+    if (img.naturalWidth * img.naturalHeight > 24000000) throw new Error("size");
+    if (!data.startsWith("data:image/webp;")) return data;
+    const canvas = document.createElement("canvas");
+    canvas.width = img.naturalWidth;
+    canvas.height = img.naturalHeight;
+    canvas.getContext("2d").drawImage(img, 0, 0);
+    return canvas.toDataURL("image/png");
+  }
+  async function replaceSample(read) {
+    reading = true;
+    setSample("");
+    try {
+      const data = await prepareSample(await read());
+      if (data.length > 32 * 1024 * 1024) throw new Error("size");
+      setSample(data);
+    } catch { sampleError(); }
+    finally { reading = false; controls(); if (active()) prompt.focus(); }
+  }
+  function card(result, first = false) {
+    const figure = el("ci-card").content.firstElementChild.cloneNode(true);
+    const img = figure.querySelector("img"), format = figure.querySelector("select"), slider = figure.querySelector("input");
+    const save = figure.querySelector("[data-ci-save]"), edit = figure.querySelector("[data-ci-edit]");
+    figure.querySelector("figcaption").textContent = result.prompt;
+    figure.querySelector(".ci-meta").textContent = [result.model, result.provider, new Date(result.created).toLocaleString("ru-RU"),
+      result.cost ? "$" + result.cost : "Цена неизвестна"].join(" · ");
+    const update = () => preview(figure);
+    img.addEventListener("load", update);
+    img.addEventListener("error", () => {
+      img.nextElementSibling.textContent = "Не удалось открыть сохранённое изображение.";
+      edit.hidden = true;
+    });
+    format.addEventListener("change", update);
+    slider.addEventListener("input", update);
+    edit.addEventListener("click", () => {
+      if (busy || reading) return;
+      void replaceSample(() => result.data);
+    });
+    save.addEventListener("click", async () => {
+      if (save.disabled) return;
+      save.disabled = true;
+      try {
+        const data = format.value === "original" ? result.data :
+          await exportFrame(img, result.data, format.value === "crop", slider.valueAsNumber);
+        if (await native().SaveChatImage(data)) toast("Изображение сохранено", "");
+      } catch { notice("Не удалось сохранить изображение. Проверьте место на диске."); }
+      finally { save.disabled = false; }
+    });
+    img.src = result.data;
+    edit.disabled = busy || reading;
+    el("ci-empty").hidden = true;
+    if (first) { list.prepend(figure); gallery.scrollTop = 0; }
+    else list.append(figure);
+  }
+  async function showOlder() {
+    more.disabled = true;
+    try {
+      for (const id of ids.splice(0, 4)) {
+        const result = await store.get(id);
+        if (result?.data) card(result);
+      }
+    } catch { notice("Не удалось открыть часть истории изображений."); }
+    finally { more.disabled = false; more.hidden = !ids.length; }
+  }
+  async function restore() {
+    try {
+      const draft = JSON.parse(localStorage.getItem("dvk.image.draft.v1") || "{}");
+      prompt.value = draft.prompt || "";
+      savedSize = draft.size || "";
+    } catch { notice("Не удалось вернуть описание."); }
+    if (typeof indexedDB === "undefined") return;
+    reading = true;
+    controls();
+    const seq = referenceVersion;
+    try {
+      const [data, keys] = await Promise.all([store.reference(), store.keys()]);
+      if (seq === referenceVersion && data) {
+        try { setSample(await prepareSample(data), false); }
+        catch { sampleError(); }
+      }
+      ids = keys.reverse();
+      await showOlder();
+    } catch { notice("Не удалось открыть локальную историю. Проверьте образец перед отправкой."); }
+    finally { reading = false; controls(); if (active()) prompt.focus(); }
+  }
+  async function refresh() {
+    if (!enabled) return;
+    const seq = ++version;
+    if (!active()) {
+      provider.textContent = textHost() || "Настроить";
+      provider.disabled = false;
+      return;
+    }
+    if (busy) return;
+    offer = null;
+    controls();
+    let current;
+    try { current = await native().ChatImageOffer(); }
+    catch { if (seq === version) notice("Проверьте подключение модели изображений в настройках."); }
+    if (seq !== version || !active()) return;
+    offer = current;
+    provider.textContent = offer?.provider || "Настроить";
+    model.textContent = offer?.model || "Настроить модель";
+    size.replaceChildren(...(offer?.sizes || []).map(v => new Option(v === "2048x2048" ? "1:1" : "3:4", v)));
+    size.hidden = !size.options.length;
+    if (offer?.sizes?.includes(savedSize)) size.value = savedSize;
+    el("ci-price").textContent = "Цена неизвестна";
+    controls();
+  }
+  function mode(images) {
+    if (!enabled || images === active()) return;
+    if (images && !canSwitch()) {
+      toast("Сначала завершите диктовку или разговор", "", null, "off");
+      return;
+    }
+    closePopups();
+    textMode.setAttribute("aria-pressed", String(!images));
+    imageMode.setAttribute("aria-pressed", String(images));
+    el("chat-ask").hidden = el("chat-log").hidden = images;
+    el("chat-view").classList.toggle("image-mode", images);
+    form.hidden = gallery.hidden = !images;
+    if (images) {
+      if (!opened) { opened = true; void restore(); }
+      prompt.focus();
+    } else {
+      restoreText();
+      el("chat-q").focus();
+    }
+    void refresh();
+  }
+  textMode.onclick = () => mode(false);
+  imageMode.onclick = el("chat-create-image").onclick = () => mode(true);
+  provider.onclick = () => openSettings(provider, active());
+  model.onclick = () => openSettings(model, true);
+  more.onclick = showOlder;
+  el("ci-dismiss").onclick = () => { error.hidden = true; prompt.focus(); };
+  el("ci-pick").onclick = () => file.click();
+  el("ci-remove").onclick = () => { setSample(""); prompt.focus(); };
+  prompt.oninput = () => { remember(); controls(); };
+  size.onchange = () => { savedSize = size.value; remember(); };
+  file.onchange = () => {
+    const f = file.files[0];
+    file.value = "";
+    if (!f || busy || reading) return;
+    if (!["image/png","image/jpeg","image/webp"].includes(f.type) || f.size > 16 * 1024 * 1024) {
+      sampleError();
+      return;
+    }
+    void replaceSample(() => new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reader.onabort = reject;
+      reader.readAsDataURL(f);
+    }));
+  };
+  document.addEventListener("keydown", e => {
+    if (e.key !== "Escape" || !active() || e.defaultPrevented || settingsOpen() || el("chat-view").hidden || document.querySelector("dialog[open]")) return;
+    e.preventDefault();
+    if (!error.hidden) el("ci-dismiss").click();
+    else mode(false);
+  });
+  // A fast response can re-enable the button before the second click arrives.
+  send.addEventListener("click", event => { if (event.detail > 1) event.preventDefault(); });
+  send.addEventListener("keydown", event => { if (event.repeat && event.key === "Enter") event.preventDefault(); });
+  form.onsubmit = async e => {
+    e.preventDefault();
+    if (!active() || send.disabled || busy || !offer?.ticket) return;
+    const request = { ticket: offer.ticket, prompt: prompt.value.trim(), size: size.value, reference };
+    busy = true;
+    error.hidden = true;
+    controls();
+    try {
+      const result = await native().CreateChatImage(request);
+      const record = { ...result, prompt: request.prompt };
+      card(record, true);
+      try {
+        await store.add(record);
+        toast("Изображение готово", "");
+      } catch {
+        const warning = "Сохраните кадр в файл до закрытия окна. Локальная история недоступна.";
+        notice(warning);
+        toast("Изображение готово", " · " + warning, null, "bad");
+      }
+    } catch {
+      const warning = "Изображение не получено. Проверьте подключение, лимит и расходы перед повторной попыткой.";
+      notice(warning);
+      if (!active() || el("chat-view").hidden) toast("Изображение", " · " + warning, null, "bad");
+    } finally {
+      busy = false;
+      offer = null;
+      controls();
+      void refresh();
+    }
+  };
+  return { refresh, active, text: () => mode(false) };
+}

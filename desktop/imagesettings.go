@@ -117,9 +117,16 @@ func (f *folderSettings) setImageSettings(url, model, key string) error {
 
 // imageClient returns the client of the connected image model, with its key.
 func (f *folderSettings) imageClient() (imagegen.Client, error) {
+	return f.imageClientFor(nil)
+}
+
+func (f *folderSettings) imageClientFor(expected *desktopconfig.Images) (imagegen.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	im := f.cfg.Images
+	if expected != nil && *expected != im {
+		return imagegen.Client{}, errors.New("подключение изображений изменилось")
+	}
 	if !im.On() {
 		return imagegen.Client{}, errors.New("модель изображений не подключена: адрес, имя и ключ — в «Чат и модель»")
 	}

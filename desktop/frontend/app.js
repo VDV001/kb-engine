@@ -130,7 +130,7 @@ document.addEventListener("mouseover", (e) => {
 });
 document.documentElement.addEventListener("mouseleave", hideTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, [data-sh-crop]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, [data-sh-crop]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -2716,6 +2716,7 @@ function closeSettings() {
   if (target?.isConnected && !target.closest("[hidden]")) target.focus();
   else $("#q").focus();
   chatNoteDialog.resume();
+  if (panel.dataset.view === "chat") chatImages.refresh();
   if (state.tab === "module:markets" && mkPlatform() === "wb") openWildberries();
 }
 const settingsOpen = () => panel.classList.contains("open");
@@ -3693,6 +3694,9 @@ const ACCENTS = [
   ["model-voice", "Чат и модель · озвучка", "Карточка активного голоса и модели"],
   ["model-crop", "Маркеты · кадрирование", "Рамка предпросмотра 3:4 без полей"],
   ["chat-send", "Кнопка «Спросить»", "главная кнопка чата"],
+  ["chat-mode", "Чат · режим", "выбор текста или изображения"],
+  ["chat-provider", "Чат · провайдер", "активное подключение для следующего запроса"],
+  ["chat-result", "Чат · изображение", "рамка готового кадра"],
   ["chat-field", "Поле вопроса в фокусе", "рамка поля чата"],
   ["chat-active", "Открытый чат", "перелив в колонке чатов"],
   ["chat-grip", "Край колонки чата", "линия, за которую тянут ширину"],
@@ -4526,6 +4530,21 @@ $("#problems-view").addEventListener("click", (e) => {
 const chatState = { id: "", chat: null, busy: false, partial: "", settings: null, opened: false, list: [], attached: [], only: null, moreOpen: false, voices: [], portraitMode: {}, over: null, memNew: null, verOffers: [], offerCost: false, openCost: "", conns: [], steps: [], phone: {}, role: "", hint: null, hintTimer: 0 }; // role: ответ второй моделью (#678); phone: чат окна → ход по вопросу с телефона (#646)
 // memState — портрет «Что DVK помнит обо мне» (#479), как его отдало окно.
 const memState = { p: null, qedit: "", where: "", err: "" };
+const chatImages = initChatImages({
+  native, toast, preview: shOwnPreview, exportFrame: shOwnOzonFile,
+  textHost: () => imageGatewayHost(chatState.settings?.url),
+  canSwitch: () => !dict.on && !micLoop.on && !voice.on,
+  openSettings: async (button, images) => {
+    await openSettings("chat", button);
+    if (images && settingsOpen() && panel.dataset.view === "chat") {
+      $("#img-model").open = true;
+      $("#img-preset").focus();
+    }
+  },
+  settingsOpen: () => settingsOpen(),
+  closePopups: () => { closeAttachMenu(); closeModelPick(); closeChatCtx(); setVoiceGuide(false); },
+  restoreText: () => { fitChatQ(); renderChatSources(); },
+});
 async function openChatView() {
   if (!native() || !native().Ask) {
     $("#chat-log").innerHTML = `<p class="muted">Чат работает в окне приложения, не в браузере.</p>`;
@@ -4705,6 +4724,7 @@ async function loadChatSettings() {
   updateModelActions();
   renderChatNote();
   $("#chat-model-chip").textContent = (s.model || "").replace(/^[^/]+\//, "");
+  chatImages.refresh();
   renderMemSettings();
   renderAccValues();
 }
@@ -5323,6 +5343,7 @@ async function compressChat(pending) {
   if (pending) askChat();
 }
 async function askChat() {
+  if (chatImages.active()) return;
   const q = $("#chat-q").value.trim();
   if (!q || chatState.busy || chatState.compressing) return;
   // Вопрос не помещается: предложить сжать до отправки; текст остается в поле.
@@ -5377,6 +5398,7 @@ async function askChat() {
   if (micLoop.on && !voice.on) startMic(VOICE_PAUSE, true);
 }
 async function newChat() {
+  chatImages.text();
   if (chatState.busy || chatState.compressing) return;
   await flushChatDraft(); // набранное остается за прежним чатом
   if (chatState.busy || chatState.compressing) return;
@@ -5902,6 +5924,7 @@ $("#chat-list").addEventListener("click", async (e) => {
 });
 // selectChat opens chat id in the chat view: из колонки чатов и из «Денег» (#541).
 async function selectChat(id) {
+  chatImages.text();
   await flushChatDraft(); // набранное остается за прежним чатом
   try {
     chatState.chat = await native().Chat(id);
