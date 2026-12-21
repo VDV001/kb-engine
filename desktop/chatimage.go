@@ -31,11 +31,13 @@ type chatImageGate struct {
 }
 
 type chatImageOffer struct {
-	Connection string   `json:"connection"`
-	Ticket     string   `json:"ticket"`
-	Provider   string   `json:"provider"`
-	Model      string   `json:"model"`
-	Sizes      []string `json:"sizes"`
+	EstimateUntil int64    `json:"estimateUntil,omitzero"`
+	EstimateUSD   string   `json:"estimateUSD,omitempty"`
+	Connection    string   `json:"connection"`
+	Ticket        string   `json:"ticket"`
+	Provider      string   `json:"provider"`
+	Model         string   `json:"model"`
+	Sizes         []string `json:"sizes"`
 }
 
 type chatImageRequest struct {
@@ -79,7 +81,12 @@ func (a *App) ChatImageOffer() (chatImageOffer, error) {
 		return chatImageOffer{}, errImageRoute
 	}
 	g.ticket = uuid.NewV4().String()
-	return chatImageOffer{Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}, nil
+	offer := chatImageOffer{Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}
+	if price, until := cl.EstimateUSD(time.Now()); price != "" {
+		offer.EstimateUSD = price
+		offer.EstimateUntil = until.UnixMilli()
+	}
+	return offer, nil
 }
 
 // CreateChatImage accepts only a prompt and an explicitly selected raster.

@@ -210,6 +210,18 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     }
     finally { reading = false; controls(); if (active()) prompt.focus(); }
   }
+  let priceTimer, priceUntil = 0;
+  function showEstimate(value, until = 0) {
+    clearTimeout(priceTimer);
+    const remaining = until - Date.now();
+    const known = remaining > 0 && typeof value === "string" && /^\d+(\.\d+)?$/.test(value);
+    priceUntil = known ? until : 0;
+    // Timers longer than 2^31-1 ms wrap in WebViews.
+    if (known) priceTimer = setTimeout(() => showEstimate(value, until), Math.min(remaining, 2 ** 31 - 1));
+    el("ci-price").textContent = known ? "≈ $" + value.replace(".", ",") : "Цена неизвестна";
+    send.dataset.tipB = (known ? "Ориентир по тарифу Vercel на 21.12.2026 за один кадр. " : "") +
+      "Один запрос к указанному провайдеру. История чата и документы не отправляются.";
+  }
   async function refresh() {
     if (!enabled) return;
     const seq = ++version;
@@ -221,6 +233,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     }
     if (busy) return;
     offer = null;
+    showEstimate();
     controls();
     let current;
     try { current = await native().ChatImageOffer(); }
@@ -234,7 +247,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     size.replaceChildren(...(offer?.sizes || []).map(v => new Option(v === "2048x2048" ? "1:1" : "3:4", v)));
     size.hidden = !size.options.length;
     if (offer?.sizes?.includes(savedSize)) size.value = savedSize;
-    el("ci-price").textContent = "Цена неизвестна";
+    showEstimate(offer?.estimateUSD, offer?.estimateUntil);
     controls();
   }
   function mode(images) {
@@ -296,6 +309,11 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   form.onsubmit = async e => {
     e.preventDefault();
     if (!active() || send.disabled || busy || !offer?.ticket) return;
+    if (priceUntil && Date.now() >= priceUntil) {
+      showEstimate();
+      notice("Ориентир цены устарел. Если готовы продолжить без оценки, нажмите «Создать» ещё раз.");
+      return;
+    }
     const request = { ticket: offer.ticket, prompt: prompt.value.trim(), size: size.value, reference };
     busy = true;
     error.hidden = true;

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Отказы клиента; тексты — для человека.
@@ -75,9 +76,23 @@ type reply struct {
 	} `json:"choices"`
 }
 
-// SupportsSize is restricted to the native image endpoint used by the desktop.
-func (c Client) SupportsSize() bool {
+func (c Client) vercelSeedream() bool {
 	return strings.TrimRight(c.URL, "/") == "https://ai-gateway.vercel.sh/v1" && c.Model == "bytedance/seedream-4.5"
+}
+
+// SupportsSize is restricted to the native image endpoint used by the desktop.
+func (c Client) SupportsSize() bool { return c.vercelSeedream() }
+
+// EstimateUSD returns a reference price for one output, never a recorded charge.
+// ponytail: bound the public rate snapshot to 30 days until a live per-image
+// catalog is available. https://vercel.com/ai-gateway/models/bytedance/seedream-4.5
+func (c Client) EstimateUSD(now time.Time) (string, time.Time) {
+	verified := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	until := verified.AddDate(0, 0, 30)
+	if !c.vercelSeedream() || now.Before(verified) || !now.Before(until) {
+		return "", time.Time{}
+	}
+	return "0.04", until
 }
 
 // Sizes returns the explicit formats exposed by the desktop for this route.

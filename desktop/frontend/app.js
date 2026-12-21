@@ -6960,6 +6960,10 @@ function stShare(host, parts, mode, onPick) {
   const top = parts.reduce((a, p) => (p.v > a.v ? p : a)); bigT.textContent = Math.round((top.v / total) * 100) + "%"; small.textContent = top.name;
 }
 
+function stDayCalls(count) {
+  return stNum(count) + " " + plural(count, "вызов", "вызова", "вызовов") + " за день";
+}
+
 function stCallPrice(c) {
   if (Number.isFinite(c.billedUSD)) {
     return "$" + c.billedUSD.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 12 });
@@ -6990,7 +6994,7 @@ function stLog(host) {
       <div class="st-sub">${prices[st.open] || (c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны")} · ${c.purpose === "image" ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
       <div class="st-sub">${stDay(day)}: вызовы по часам · синим отмечен выбранный час</div>
       <div class="st-hrs">${byH.map((n, h) => `<i class="${h === h0 ? "me" : ""}" style="height:${Math.max(4, (n / mx) * 100)}%" title="${h}:00 — ${n}"></i>`).join("")}</div>
-      <div><button class="st-go" id="st-card-day">Вызовы за день · ${same.length}</button></div></div>`;
+      <div><button class="st-go" id="st-card-day">${stDayCalls(same.length)}</button></div></div>`;
     $("#st-card-day").addEventListener("click", (e) => { e.stopPropagation(); stGo("log", { day }, `вызов ${time(c.at)} в Журнале`); });
   }
 }
@@ -7126,7 +7130,7 @@ function stCalDay() {
   host.innerHTML = `<div class="st-card"><div><b>${stDay(d.date)}, ${ST_WD_FULL[stWd(d.date)]}</b></div>
     <div class="st-sub">${d.calls ? `${stNum(d.calls)} ${plural(d.calls, "вызов", "вызова", "вызовов")}: вход ${stTok(d.in)}, выход ${stTok(d.out)}${d.failed ? `, с ошибкой ${d.failed}` : ""}${d.uncounted ? `, без счета ${d.uncounted}` : ""}.` : "В этот день модель не звали."}</div>
     ${by.length ? `<div class="st-sub">${by.map(([t, k]) => `${esc(t)} — ${k}`).join(" · ")}</div>` : ""}
-    ${d.calls ? `<div><button class="st-go" id="st-calday-log">Все ${d.calls} ${plural(d.calls, "вызов", "вызова", "вызовов")} этого дня в Журнале</button></div>` : ""}</div>`;
+    ${d.calls ? `<div><button class="st-go" id="st-calday-log">${stDayCalls(d.calls)} в журнале</button></div>` : ""}</div>`;
   if ($("#st-calday-log")) $("#st-calday-log").addEventListener("click", async () => { await stEnsure(d.date); stGo("log", { day: d.date }, `день ${stDay(d.date)} в календаре Карты`); });
 }
 

@@ -259,21 +259,21 @@ func TestSeedreamNoReference(t *testing.T) {
 func TestSeedreamEstimate(t *testing.T) {
 	verified := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	client := imagegen.Client{URL: "https://ai-gateway.vercel.sh/v1/", Model: "bytedance/seedream-4.5"}
-	if got := client.EstimateUSD(verified); got != "0.04" {
+	if got, until := client.EstimateUSD(verified); got != "0.04" || !until.Equal(verified.AddDate(0, 0, 30)) {
 		t.Fatalf("expected one image at published rate, got %q", got)
 	}
 	for _, date := range []time.Time{verified.Add(-time.Second), verified.AddDate(0, 0, 30)} {
-		if client.EstimateUSD(date) != "" {
+		if price, until := client.EstimateUSD(date); price != "" || !until.IsZero() {
 			t.Fatal("published rate outside verification window")
 		}
 	}
 	other := client
 	other.URL = "https://example.test/v1"
-	if other.EstimateUSD(verified) != "" {
+	if price, _ := other.EstimateUSD(verified); price != "" {
 		t.Fatal("estimate leaked to a different gateway")
 	}
 	client.Model = "google/gemini-3-pro-image"
-	if client.EstimateUSD(verified) != "" {
+	if price, _ := client.EstimateUSD(verified); price != "" {
 		t.Fatal("estimate leaked to a different model")
 	}
 }
