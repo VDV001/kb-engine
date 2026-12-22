@@ -46,13 +46,23 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   el("chat-modes").hidden = el("chat-create-image").hidden = !enabled;
   let offer, busy = false, reading = false, reference = "", opened = false, version = 0;
   let missing = false, sampleState;
+  let formatWrites = Promise.resolve();
   let formats = {}, savedSize = "", ids = [], referenceVersion = 0;
   const active = () => !form.hidden;
   const notice = message => {
     error.querySelector("span").textContent = message;
     error.hidden = false;
   };
+  function mergeFormats() {
+    try {
+      const other = JSON.parse(localStorage.getItem("dvk.image.draft.v1") || "{}")?.formats;
+      for (const [key, value] of Object.entries(other || {})) {
+        if (key.startsWith("[") && Number.isSafeInteger(value?.updated) && value.updated > (formats[key]?.updated || 0)) formats[key] = value;
+      }
+    } catch { /* One damaged local entry must not block new input. */ }
+  }
   const remember = () => {
+    mergeFormats();
     try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize, formats, sampleState })); }
     catch { notice("Описание не сохранилось на устройстве."); }
   };
@@ -238,6 +248,8 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     showEstimate();
     controls();
     let current;
+    await formatWrites;
+    if (seq !== version || !active()) return;
     try { current = await native().ChatImageOffer(); }
     catch { if (seq === version) notice("Проверьте подключение модели изображений в настройках."); }
     if (seq !== version || !active()) return;
@@ -246,6 +258,10 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     provider.dataset.tipB = provider.textContent;
     model.dataset.tipB = offer?.model || "Выберите подключение и модель";
     model.textContent = offer?.model || "Настроить модель";
+    mergeFormats();
+    if (offer?.format && (offer.format.updated || 0) >= (formats[formatKey()]?.updated || 0)) {
+      formats[formatKey()] = offer.format;
+    }
     const stored = formats[formatKey()];
     const sizes = offer?.sizes || [], tiers = offer?.resolutions || [];
     size.replaceChildren(...sizes.map(v => new Option(v === "2048x2048" ? "1:1" : v === "1728x2304" ? "3:4" : v, v)));
@@ -292,10 +308,22 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   function formatKey() {
     return JSON.stringify([offer?.profile || offer?.connection || "", offer?.provider, offer?.model]);
   }
-  size.onchange = resolution.onchange = () => {
+  size.oninput = resolution.oninput = size.onchange = resolution.onchange = () => {
     if (!offer?.ticket) return;
-    formats[formatKey()] = { size: size.value, resolution: resolution.value };
+    mergeFormats();
+    const choice = { size: size.value, resolution: resolution.value };
+    const key = formatKey(), previous = formats[key], ticket = offer.ticket;
+    if (previous?.size === choice.size && previous.resolution === choice.resolution) return;
+    choice.updated = Math.max(Date.now(), (previous?.updated || 0) + 1);
+    formats[key] = choice;
     remember();
+    if (!native().SaveChatImageFormat) return;
+    formatWrites = formatWrites.then(() => native().SaveChatImageFormat(ticket, choice.size, choice.resolution, choice.updated)).catch(() => {
+      if (formats[key] === choice) {
+        delete formats[key];
+        notice("Не удалось сохранить формат изображения. Проверьте выбор после перезапуска.");
+      }
+    });
   };
   file.onchange = () => {
     const f = file.files[0];
@@ -335,6 +363,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     error.hidden = true;
     controls();
     try {
+      if (native().SaveChatImageFormat) await formatWrites;
       const result = await native().CreateChatImage(request);
       const record = { ...result, prompt: request.prompt };
       card(record, true);

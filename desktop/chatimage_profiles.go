@@ -82,18 +82,20 @@ func selectedImageRoute(cfg desktopconfig.Config) (chatImageRoute, error) {
 	return chatImageRoute{p.ID, p.Name, chatImageAccount(p), desktopconfig.Images{URL: url, Model: choice.Model, KeyID: p.KeyID}}, nil
 }
 
-func (f *folderSettings) chatImageClient(expected chatImageRoute) (imagegen.Client, error) {
+func (f *folderSettings) chatImageClient(expected chatImageRoute) (imagegen.Client, desktopconfig.ImageFormat, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	persisted, err := desktopconfig.Read(f.path)
 	if err != nil {
-		return imagegen.Client{}, errImageRoute
+		return imagegen.Client{}, desktopconfig.ImageFormat{}, errImageRoute
 	}
 	current, err := selectedImageRoute(persisted)
 	if err != nil || current != expected {
-		return imagegen.Client{}, errImageRoute
+		return imagegen.Client{}, desktopconfig.ImageFormat{}, errImageRoute
 	}
-	return f.imageClientLocked(current.image, current.account)
+	client, err := f.imageClientLocked(current.image, current.account)
+	formats, _ := desktopconfig.ReadImageFormats(f.path)
+	return client, formats[current.formatKey()], err
 }
 
 // ChatImageProfiles never reads or returns a secret.
@@ -267,4 +269,36 @@ func (a *App) writeChatImageKey(key string, update func(*desktopconfig.ChatImage
 		_ = a.settings.tokens.Delete(old)
 	}
 	return err
+}
+
+func (r chatImageRoute) formatKey() string {
+	return r.id + "|" + hostOf(r.image.URL) + "|" + r.image.Model
+}
+
+// SaveChatImageFormat uses the already displayed route. It neither sends the
+// prompt nor consumes the single-use authorization for a generation.
+func (a *App) SaveChatImageFormat(ticket, size, resolution string, updated int64) error {
+	g := &a.chatImages
+	if !g.mu.TryLock() {
+		return errImageBusy
+	}
+	defer g.mu.Unlock()
+	if ticket == "" || ticket != g.ticket {
+		return errImageRoute
+	}
+	return filelock.With(a.settings.path, func() error {
+		cfg, err := desktopconfig.Read(a.settings.path)
+		if err != nil {
+			return errImageRoute
+		}
+		route, err := selectedImageRoute(cfg)
+		if err != nil || route != g.route {
+			return errImageRoute
+		}
+		cl := imagegen.Client{URL: route.image.URL, Model: route.image.Model}
+		if updated <= 0 || size == "" || resolution == "" || !cl.SupportsFormat(size, resolution) {
+			return errImageRoute
+		}
+		return desktopconfig.SaveImageFormat(a.settings.path, route.formatKey(), desktopconfig.ImageFormat{Size: size, Resolution: resolution, Updated: updated})
+	})
 }

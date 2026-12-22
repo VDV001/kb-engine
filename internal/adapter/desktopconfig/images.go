@@ -1,7 +1,10 @@
 package desktopconfig
 
 import (
+	"encoding/json/v2"
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -57,4 +60,45 @@ type ImageProfile struct {
 	Gateway  string `json:"gateway"`
 	KeyID    string `json:"keyId"`
 	Disabled bool   `json:"disabled,omitzero"`
+}
+
+// ImageFormat stores the two choices together without any credentials.
+type ImageFormat struct {
+	Updated    int64  `json:"updated"`
+	Size       string `json:"size"`
+	Resolution string `json:"resolution"`
+}
+
+// ReadImageFormats reads preferences separately so an unrelated write from
+// another window cannot roll them back with an old config snapshot.
+func ReadImageFormats(configPath string) (map[string]ImageFormat, error) {
+	values := map[string]ImageFormat{}
+	raw, err := os.ReadFile(configPath + ".image-formats")
+	if errors.Is(err, os.ErrNotExist) {
+		return values, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err = json.Unmarshal(raw, &values); err != nil || values == nil {
+		return nil, errors.New("не удалось прочитать форматы")
+	}
+	return values, nil
+}
+
+// SaveImageFormat runs under the same file lock as route changes.
+func SaveImageFormat(configPath, key string, value ImageFormat) error {
+	values, err := ReadImageFormats(configPath)
+	if err != nil {
+		return err
+	}
+	if values[key].Updated > value.Updated {
+		return nil
+	}
+	values[key] = value
+	raw, err := json.Marshal(values)
+	if err != nil {
+		return err
+	}
+	return writeAtomic(configPath+".image-formats", raw)
 }

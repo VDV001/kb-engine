@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 	"uuid"
 
+	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/imagegen"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/usage"
@@ -30,15 +31,16 @@ type chatImageGate struct {
 }
 
 type chatImageOffer struct {
-	Profile       string   `json:"profile"`
-	Resolutions   []string `json:"resolutions"`
-	EstimateUntil int64    `json:"estimateUntil,omitzero"`
-	EstimateUSD   string   `json:"estimateUSD,omitempty"`
-	Connection    string   `json:"connection"`
-	Ticket        string   `json:"ticket"`
-	Provider      string   `json:"provider"`
-	Model         string   `json:"model"`
-	Sizes         []string `json:"sizes"`
+	Format        *desktopconfig.ImageFormat `json:"format,omitempty"`
+	Profile       string                     `json:"profile"`
+	Resolutions   []string                   `json:"resolutions"`
+	EstimateUntil int64                      `json:"estimateUntil,omitzero"`
+	EstimateUSD   string                     `json:"estimateUSD,omitempty"`
+	Connection    string                     `json:"connection"`
+	Ticket        string                     `json:"ticket"`
+	Provider      string                     `json:"provider"`
+	Model         string                     `json:"model"`
+	Sizes         []string                   `json:"sizes"`
 }
 
 type chatImageRequest struct {
@@ -78,12 +80,15 @@ func (a *App) ChatImageOffer() (chatImageOffer, error) {
 		return chatImageOffer{}, errImageRoute
 	}
 	g.route = route
-	cl, err := a.settings.chatImageClient(route)
+	cl, format, err := a.settings.chatImageClient(route)
 	if err != nil {
 		return chatImageOffer{}, errImageRoute
 	}
 	g.ticket = uuid.NewV4().String()
 	offer := chatImageOffer{Profile: route.id, Resolutions: cl.Resolutions(), Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}
+	if format.Updated > 0 && cl.SupportsFormat(format.Size, format.Resolution) {
+		offer.Format = &format
+	}
 	if price, until := cl.EstimateUSD(time.Now()); price != "" {
 		offer.EstimateUSD = price
 		offer.EstimateUntil = until.UnixMilli()
@@ -162,7 +167,7 @@ func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.
 	}
 	var result chatImageResult
 	err = a.settings.withImageDispatch(func() error {
-		cl, err := a.settings.chatImageClient(route)
+		cl, _, err := a.settings.chatImageClient(route)
 		if err != nil {
 			return errImageRoute
 		}

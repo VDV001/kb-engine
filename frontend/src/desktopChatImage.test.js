@@ -618,3 +618,57 @@ it('восстанавливает разрешение кадра отдель�
   el('#ci-send').click()
   expect(CreateChatImage).toHaveBeenCalledExactlyOnceWith({ticket:'demo',prompt:'Фон',size:'2048x2048',resolution:'4K',reference:''})
 })
+
+it('системный профиль восстанавливает последнюю пару при устаревшей копии в WebView', async () => {
+  const SaveChatImageFormat = vi.fn()
+  const { win, el } = await setup({
+    SaveChatImageFormat, ChatImageOffer: async () => ({ ...offer, profile: 'a', resolutions: ['2K', '4K'], format: { size: '2048x2048', resolution: '4K' } }),
+  })
+  win.localStorage.setItem('dvk.image.draft.v1', JSON.stringify({ size: '1728x2304', prompt: 'Кадр' }))
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  expect(el('#ci-size').value).toBe('2048x2048')
+  expect(el('#ci-resolution').value).toBe('4K')
+  el('#ci-size').value = '1728x2304'
+  for (const name of ['input','change']) el('#ci-size').dispatchEvent(new win.Event(name))
+  await vi.waitFor(() => expect(SaveChatImageFormat).toHaveBeenCalledExactlyOnceWith('demo','1728x2304','4K',expect.any(Number)))
+})
+
+it('более свежая запись WebView не теряется при задержке диска', async () => {
+  const { win, el } = await setup({ChatImageOffer: async () => ({...offer, profile:'a', resolutions:['2K','4K'],format:{size:'1728x2304',resolution:'2K',updated:1}})})
+  const key = JSON.stringify(['a', offer.provider, offer.model])
+  win.localStorage.setItem('dvk.image.draft.v1', JSON.stringify({prompt:'Тест', formats:{ [key]:{size:'2048x2048',resolution:'4K',updated:2} }}))
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  expect(el('#ci-size').value).toBe('2048x2048')
+  expect(el('#ci-resolution').value).toBe('4K')
+})
+
+it('правка текста во втором окне не заменяет более свежий формат', async () => {
+  const { win, el, type } = await setup({ChatImageOffer: async () => ({...offer, profile:'a', resolutions:['2K','4K']})})
+  const key = JSON.stringify(['a', offer.provider, offer.model])
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-resolution').value).toBe('2K'))
+  const formats = { [key]: {size:'2048x2048',resolution:'4K',updated:22} }
+  win.localStorage.setItem('dvk.image.draft.v1',JSON.stringify({formats}))
+  type('#ci-prompt','Еще один кадр')
+  expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).formats).toEqual(formats)
+})
+
+it('явный выбор формата побеждает более старое значение после правок в соседнем окне', async () => {
+  const SaveChatImageFormat = vi.fn()
+  const { win, el, type } = await setup({SaveChatImageFormat,ChatImageOffer: async () => ({...offer,profile:'a',resolutions:['2K','4K']})})
+  el('#chat-image-mode').click()
+  const picker=el('#ci-resolution')
+  await vi.waitFor(()=>expect(picker.value).toBe('2K'))
+  const key=JSON.stringify(['a',offer.provider,offer.model])
+  const change=(resolution,updated)=>win.localStorage.setItem('dvk.image.draft.v1',JSON.stringify({formats:{[key]:{size:'1728x2304',resolution,updated}}}))
+  change('4K',10)
+  type('#ci-prompt','Образец')
+  change('2K',11)
+  picker.value='4K'
+  picker.dispatchEvent(new win.Event('change'))
+  await Promise.resolve()
+  expect(SaveChatImageFormat).toHaveBeenCalledOnce()
+  expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).formats[key].resolution).toBe('4K')
+})
