@@ -415,3 +415,173 @@ it('после отключения активного профиля предл
   expect(el('#ci-select').disabled).toBe(false)
   expect(SelectChatImage).not.toHaveBeenCalled()
 })
+
+it('хранит вложения по беседам и не отправляет вопрос с пропавшим файлом', async () => {
+  const Ask = vi.fn(), SaveChatComposer = vi.fn()
+  const ChatComposer = vi.fn(async id => id ? { text: 'Другой вопрос', attached: [] } : {
+    text: 'Черновик', attached: [{ ref: 'file:/test/a.txt', title: 'a.txt', via: 'с диска', missing: true }],
+  })
+  const { win, el } = await setup({ Ask, ChatComposer, SaveChatComposer, Chat: async id => ({ id, messages: [], docs: [] }) })
+  await vi.waitFor(() => expect(el('#chat-attached').textContent).toContain('Недоступно'))
+  expect(el('#chat-send').disabled).toBe(true)
+  await win.askChat()
+  expect(Ask).not.toHaveBeenCalled()
+  await win.selectChat('0123456789abcdef')
+  expect(el('#chat-attached').textContent).toBe('')
+  expect(el('#chat-q').value).toBe('Другой вопрос')
+  await win.newChat()
+  expect(el('#chat-attached').textContent).toContain('a.txt')
+  el('[data-unattach]').click()
+  await win.flushChatDraft()
+  expect(el('#chat-send').disabled).toBe(false)
+  expect(SaveChatComposer).toHaveBeenCalledWith('', { text: 'Черновик', attached: [] })
+})
+
+it('не теряет файл при смене режима и сохраняет его даже без текста', async () => {
+  const SaveChatComposer = vi.fn()
+  const { win, el } = await setup({ SaveChatComposer, ChatComposer: async () => ({}), ChatImageOffer: async () => offer })
+  win.addAttached({ ref: 'file:/test/a.txt', title: 'a.txt', via: 'с диска', hint: 'не сохранять' })
+  el('#chat-image-mode').click()
+  await win.flushChatDraft()
+  expect(SaveChatComposer).toHaveBeenCalledWith('', { text: '', attached: [{ ref: 'file:/test/a.txt', title: 'a.txt', via: 'с диска' }] })
+  el('#chat-text-mode').click()
+  expect(el('#chat-attached').textContent).toContain('a.txt')
+})
+
+it('допечатывание при медленном сохранении остаётся в исходной беседе', async () => {
+  const started = Promise.withResolvers(), first = Promise.withResolvers(), opening = Promise.withResolvers()
+  const saved = new Map()
+  const { win, el, type } = await setup({
+    ChatComposer: async id => saved.get(id) || {},
+    Chat: () => opening.promise,
+    SaveChatComposer: async (id, draft) => { started.resolve(); await first.promise; saved.set(id, draft) },
+  })
+  const next = win.selectChat('0123456789abcdef')
+  await new Promise(resolve => win.setTimeout(resolve, 0))
+  type('#chat-q', 'Начало')
+  opening.resolve({ messages: [], docs: [] })
+  await started.promise
+  type('#chat-q', 'Начало и продолжение')
+  first.resolve()
+  await next
+  await win.newChat()
+  expect(el('#chat-q').value).toBe('Начало и продолжение')
+})
+
+it('очистка чатов дожидается очереди и не восстанавливает удалённые документы', async () => {
+  const saving = Promise.withResolvers(), started = Promise.withResolvers()
+  const order = []
+  const { win, el } = await setup({
+    Storage: async () => [], StorageClear: async () => order.push('clear'),
+    ChatComposer: async () => ({}),
+    SaveChatComposer: async () => { started.resolve(); await saving.promise; order.push('write') },
+  })
+  win.addAttached({ ref: 'file:/sample/a', title: 'a', via: 'диск' })
+  win.addAttached({ ref: 'file:/sample/b', title: 'b', via: 'диск' })
+  await started.promise
+  el('#storage-list').innerHTML = '<li><span class="n">Чаты</span><button data-st-yes="chats"></button></li>'
+  el('[data-st-yes]').click()
+  saving.resolve()
+  await vi.waitFor(() => expect(order).toContain('clear'))
+  await win.flushChatDraft()
+  expect(order.at(-1)).toBe('clear')
+  expect(el('#chat-attached').hidden).toBe(true)
+})
+
+it('после удаления чата с телефона не блокирует восстановленный вопрос', async () => {
+  const { win, el, type } = await setup({
+    Chat: async () => ({ messages: [], docs: [] }),
+    ChatComposer: async () => ({}), SaveChatComposer: vi.fn(),
+    Ask: async () => { throw new Error('удалён') },
+  })
+  await win.selectChat('0123456789abcdef')
+  type('#chat-q', 'Сохранить вопрос')
+  await win.askChat()
+  expect(el('#chat-q').value).toBe('Сохранить вопрос')
+  expect(el('#chat-send').disabled).toBe(false)
+})
+
+it('при отказе записи не открывает другую беседу поверх несохранённого текста', async () => {
+  const Chat = vi.fn(async () => ({ messages: [], docs: [] }))
+  const { win, el, type } = await setup({
+    Chat, ChatComposer: async () => ({}), SaveChatComposer: async () => { throw new Error('write failed') },
+  })
+  type('#chat-q', 'Оставить вопрос')
+  await win.selectChat('0123456789abcdef')
+  expect(el('#chat-q').value).toBe('Оставить вопрос')
+  expect(Chat).not.toHaveBeenCalled()
+})
+
+it('при неудачной очистке истории сохраняет правку до смены чата', async () => {
+  const db = new Map()
+  const { win, type, el } = await setup({
+    Chat: async () => ({ messages: [], docs: [] }), Storage: async () => [],
+    StorageClear: async () => { await new Promise(resolve => win.setTimeout(resolve, 550)); throw new Error('write failed') },
+    ChatComposer: async id => db.get(id) || {}, SaveChatComposer: async (id,d) => db.set(id,d),
+  })
+  type('#chat-q', 'До очистки')
+  el('#storage-list').innerHTML = '<li><span class="n">Чаты</span><button data-st-yes="chats"></button></li>'
+  el('[data-st-yes]').click()
+  await new Promise(resolve => win.setTimeout(resolve, 650))
+  await win.selectChat('0123456789abcdef')
+  await win.newChat()
+  expect(el('#chat-q').value).toBe('До очистки')
+})
+
+it('вопрос удалённой беседы не перезаписывает другой черновик нового чата', async () => {
+  const db = new Map([['', { text: 'Отдельный вопрос' }]])
+  const { win, type, el } = await setup({
+    Chat: async () => ({ messages: [], docs: [] }), Ask: async () => { throw new Error('удалён') },
+    ChatComposer: async id => db.get(id) || {}, SaveChatComposer: async (id,d) => db.set(id,d),
+  })
+  await win.selectChat('0123456789abcdef')
+  type('#chat-q', 'Неотправленный вопрос')
+  await win.askChat()
+  await win.flushChatDraft()
+  expect(db.get('').text).toBe('Отдельный вопрос')
+  expect(el('#chat-q').value).toBe('Неотправленный вопрос')
+  expect(el('#chat-send').disabled).toBe(false)
+  type('#chat-q', '')
+  await win.newChat()
+  expect(el('#chat-q').value).toBe('Отдельный вопрос')
+})
+
+it('позднее обновление с телефона не подменяет диалог с выбранным вложением', async () => {
+  const id = '0123456789abcdef', newer = 'fedcba9876543210'
+  const started = Promise.withResolvers(), reply = Promise.withResolvers()
+  const Chat = vi.fn(async key => ({ id: key, title: key, messages: [], docs: [] }))
+  const { win, el } = await setup({ Chat, ChatComposer: async () => ({}) })
+  await win.selectChat(id)
+  Chat.mockImplementationOnce(() => { started.resolve(); return reply.promise })
+  const update = win.refreshChangedChat(id)
+  await started.promise
+  await win.selectChat(newer)
+  win.addAttached({ title: 'b.txt', ref: 'file:/test/b.txt', via: 'диск' })
+  reply.resolve({ id, title: id, messages: [], docs: [] })
+  await update
+  expect(el('#chat-title').textContent).toBe(newer)
+  expect(el('#chat-attached').textContent).toContain('b.txt')
+})
+
+it('удаление беседы с телефона до автосохранения оставляет набранный вопрос', async () => {
+  const id = '0123456789abcdef'
+  const Chat = vi.fn(async () => ({ id, title: id, messages: [], docs: [] }))
+  const { win, el, type } = await setup({ Chat, ChatComposer: async () => ({}), SaveChatComposer: vi.fn() })
+  await win.selectChat(id)
+  type('#chat-q', 'Последние буквы')
+  Chat.mockRejectedValueOnce(new Error('deleted'))
+  await win.refreshChangedChat(id)
+  expect(el('#chat-q').value).toBe('Последние буквы')
+  expect(el('#chat-send').disabled).toBe(false)
+})
+
+it('повторное открытие модуля во время отказа записи не затирает правку', async () => {
+  const saving = Promise.withResolvers()
+  const { win, el, type } = await setup({ ChatComposer: async () => ({ text: 'Вчера' }), SaveChatComposer: () => saving.promise })
+  type('#chat-q', 'Сегодня')
+  const flush = win.flushChatDraft()
+  const load = win.loadChatDraft()
+  saving.reject(new Error('disk'))
+  await Promise.all([flush, load])
+  expect(el('#chat-q').value).toBe('Сегодня')
+})
