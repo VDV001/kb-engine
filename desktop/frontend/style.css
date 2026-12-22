@@ -2172,6 +2172,13 @@ body:not(.no-mk-buttons) .sh-import-report::before { background: linear-gradient
 .sh-unit-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 132px), 1fr)); gap: 0 12px; }
 .sh-unit-field { min-width: 0; }
 .sh-unit-site-price { grid-column: 1 / -1; }
+.sh-price-check { margin: 14px 0 4px; padding-top: 10px; border-top: 1px solid var(--z-rule); }
+.sh-price-check summary { font: 500 13px/1.5 var(--z-font); color: var(--z-ink); }
+.sh-price-check .sh-unit-fields { margin: 10px 0; }
+.sh-price-check .btn, .sh-unit-site-price .btn { max-width: 100%; white-space: normal; height: auto; min-height: 32px; }
+.sh-price-check [data-sh-check-status] { display: block; margin: 6px 0; }
+.sh-price-check output { overflow-wrap: anywhere; }
+
 .sh-unit-fields label { flex-direction: column; align-items: stretch; justify-content: space-between; }
 .sh-unit-fields input { box-sizing: border-box; width: 100%; min-width: 0; }
 .sh-unit-source { display: block; margin: -1px 0 9px; overflow-wrap: anywhere; color: var(--z-muted); font-size: 11px; line-height: 1.35; }
