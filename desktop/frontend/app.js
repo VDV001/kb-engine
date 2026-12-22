@@ -11196,7 +11196,14 @@ function shUnitResult(result) {
 
 function shRememberUnitOpen() {
   const form = $("#sh-card form[data-sh-unit]");
-  if (form) shUnitScenarios.get(form.dataset.shUnit).open = form.parentElement.open;
+  if (!form) return;
+  const state = shUnitScenarios.get(form.dataset.shUnit);
+  state.open = form.parentElement.open;
+  const check = form.parentElement.querySelector("form[data-sh-check]");
+  if (check) {
+    state.checkOpen = check.parentElement.open;
+    state.checkDraft = Object.fromEntries(new FormData(check));
+  }
 }
 
 function shUnitProduct(p) {
@@ -11340,6 +11347,70 @@ function shUnitSiteNote(state, value) {
   return source + " Для сравнения с витриной. В расчёт не входит.";
 }
 
+// Observations are local to the cabinet, SKU and article. The calculator
+// has its own form, so these prices never enter FormData for unit economics.
+function shStorefrontAmount(raw) {
+  const text = raw.trim().replace(/\s*₽$/, "");
+  if (!/^(?:\d+|\d{1,3}(?:[ \u00a0\u202f]\d{3})+)(?:[.,]\d{1,2})?$/.test(text)) return null;
+  const [whole, fraction = ""] = text.replace(/\s/g, "").split(/[.,]/);
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) && cents > 0 && cents < 1e14 ? cents : null;
+}
+
+function shStorefrontSummary(item) {
+  if (!item || typeof item.region !== "string" || !item.region.trim() || !Number.isSafeInteger(item.time) ||
+      ![item.withCard, item.withoutCard].every(n => Number.isSafeInteger(n) && n > 0 && n < 1e14)) return "";
+  const money = cents => (cents / 100).toLocaleString("ru-RU", {minimumFractionDigits: 2, maximumFractionDigits: 2}) + " ₽";
+  const delta = item.withoutCard - item.withCard;
+  const difference = delta === 0 ? "Цены совпадают" : "С картой " + (delta > 0 ? "дешевле на " : "дороже на ") + money(Math.abs(delta));
+  const date = new Date(item.time).toLocaleString("ru-RU");
+  return item.region + " · " + date + " · вручную\nС картой " + money(item.withCard) +
+    " · без карты " + money(item.withoutCard) + "\n" + difference + ". Цены могли измениться.";
+}
+
+function shStorefrontForm(key, sku, state) {
+  const draft = state.checkDraft || {};
+  let observation;
+  try { observation = JSON.parse(localStorage.getItem("dvk.ozon.observation.v1:" + key)); } catch { /* invalid or unavailable storage */ }
+  const summary = shStorefrontSummary(observation);
+  return `<details class="sh-price-check"${state.checkOpen ? " open" : ""}>
+    <summary>Сверить цены покупателя на Ozon</summary>
+    <form data-sh-check="${esc(key)}">
+      <p class="note">Откройте SKU ${sku}. Сверьте вариант товара и регион доставки. Введите обе цены с одной страницы. Прибыль от них не зависит.</p>
+      <button type="button" class="btn" data-open-url="${ozonCardURL(sku)}">Открыть товар на Ozon ↗</button>
+      <div class="sh-unit-fields">
+        <label class="sh-cost"><span>Регион доставки</span><input name="region" value="${esc(draft.region || "")}" maxlength="80" autocomplete="off" placeholder="Город или область"></label>
+        <label class="sh-cost"><span>С картой Ozon, ₽</span><input name="withCard" value="${esc(draft.withCard || "")}" maxlength="24" autocomplete="off" inputmode="decimal"></label>
+        <label class="sh-cost"><span>Без карты, ₽</span><input name="withoutCard" value="${esc(draft.withoutCard || "")}" maxlength="24" autocomplete="off" inputmode="decimal"></label>
+      </div>
+      <button type="submit" class="btn">Сохранить сверку</button>
+      <span role="status" class="note" data-sh-check-status></span>
+      <output data-sh-snapshot>${esc(summary)}</output>
+    </form>
+  </details>`;
+}
+
+$("#mk-shop").addEventListener("submit", e => {
+  const form = e.target.closest("form[data-sh-check]");
+  if (!form) return;
+  e.preventDefault();
+  const status = form.querySelector("[data-sh-check-status]");
+  const {region, withCard, withoutCard} = form.elements;
+  const item = {region:region.value.trim(), withCard:shStorefrontAmount(withCard.value), withoutCard:shStorefrontAmount(withoutCard.value), time:Date.now()};
+  for (const [field, valid, message] of [
+    [region, item.region, "Укажите регион доставки."],
+    [withCard, item.withCard, "Проверьте цену с картой Ozon."],
+    [withoutCard, item.withoutCard, "Проверьте цену без карты."]
+  ]) {
+    if (!valid) { status.textContent = message; field.focus(); return; }
+  }
+  try { localStorage.setItem("dvk.ozon.observation.v1:" + form.dataset.shCheck, JSON.stringify(item)); }
+  catch { status.textContent = "Не удалось сохранить сверку на устройстве."; return; }
+  form.querySelector("[data-sh-snapshot]").textContent = shStorefrontSummary(item);
+  status.textContent = "Сверка сохранена на этом устройстве.";
+  for (const field of [region, withCard, withoutCard]) field.value = "";
+});
+
 function shUnitEconomicsCard(p) {
   shRememberUnitOpen();
   const key = JSON.stringify([sh.v.path, p.sku, p.article]);
@@ -11357,7 +11428,7 @@ function shUnitEconomicsCard(p) {
     try { sitePrice = localStorage.getItem("ozon-site-price:" + key); } catch { /* хранилище недоступно */ }
   }
   if (sh.v.source === "ozon" && siteSKU) {
-    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Цена на сайте, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">${esc(shUnitSiteNote(state, sitePrice))}</small><button type="button" class="lnk" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
+    inputs.splice(2, 0, `<div class="sh-unit-field sh-unit-site-price"><label class="sh-cost"><span>Справочная цена, ₽</span><input name="sitePrice" inputmode="decimal" maxlength="32" placeholder="—" aria-describedby="sh-unit-site-price-note" value="${esc(sitePrice ?? "")}"></label><small id="sh-unit-site-price-note" class="sh-unit-source">${esc(shUnitSiteNote(state, sitePrice))}</small><button type="button" class="btn" data-open-url="${ozonCardURL(siteSKU)}">Открыть карточку на Ozon</button></div>`);
   }
   return `<details class="sh-unit"${state.open ? " open" : ""}><summary class="sh-money-h">Юнит-экономика</summary>
     <form data-sh-unit="${esc(key)}" aria-busy="${sh.loading || sh.periodState === "waiting" || !!state.pending}">
@@ -11383,7 +11454,8 @@ function shUnitEconomicsCard(p) {
         <p class="note">Цена безубыточности — порог, начиная с которого при тех же расходах прибыль нулевая или положительная. Если цена задана в копейках, удержание = округление(цена × ставка в базисных пунктах ÷ 10 000) до ближайшей копейки, половины вверх. Сумма ставок от 100% не оставляет положительной доли от роста цены, поэтому такой порог не рассчитывается.</p>
         <p class="note">Калькулятор использует резерв на возвраты из формы. Он не прогнозирует будущий выкуп или спрос после изменения цены.</p>
       </details>
-    </form></details>`;
+    </form>
+    ${siteSKU ? shStorefrontForm(key, siteSKU, state) : ""}</details>`;
 }
 
 function shUnitClearAnswer(form, state) {

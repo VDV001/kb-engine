@@ -527,3 +527,93 @@ it('не подставляет ДРР по первой строке повто
   expect(select('[name="advertising"]').value).toBe('0')
   expect(select('form').textContent).not.toContain('несколько строк')
 })
+
+describe('Сверка цен покупателя Ozon', () => {
+  const prepare = () => {
+    const ctx = setup()
+    ctx.shop.v.source = 'ozon'
+    ctx.render()
+    return ctx
+  }
+  it('отделяет цены по карте от расчета и восстанавливает сверку только для своего товара', async () => {
+    localStorage.clear()
+    const { edit, select, submit, calculate } = prepare()
+    edit('price','1400')
+    edit('sitePrice','1350')
+    const form = select('[data-sh-check]')
+    expect(form).not.toBeNull()
+    expect(form.querySelector('[data-open-url]').dataset.openUrl).toBe('https://www.ozon.ru/product/1/')
+    edit('region','Екатеринбург')
+    edit('withCard','1 090,25 ₽')
+    edit('withoutCard','1200.50')
+    form.requestSubmit()
+    expect(form.textContent).toContain('110,25')
+    expect(form.textContent).toContain('Екатеринбург')
+    expect(calculate).not.toHaveBeenCalled()
+    submit()
+    await vi.waitFor(()=>expect(calculate).toHaveBeenCalledOnce())
+    const sent = calculate.mock.calls[0][0]
+    expect(sent.price).toBe('1400')
+    expect(sent).not.toHaveProperty('withCard')
+    expect(sent).not.toHaveProperty('withoutCard')
+    expect(sent).not.toHaveProperty('region')
+    const again = prepare()
+    expect(again.select('[data-sh-check]').textContent).toContain('110,25')
+    expect(again.select('[name=sitePrice]').value).toBe('1350')
+    again.product.sku='2'
+    again.render()
+    expect(again.select('[data-sh-check]').textContent).not.toContain('Екатеринбург')
+    again.product.sku='1'
+    again.shop.v.path='ozon:other'
+    again.render()
+    expect(again.select('[data-sh-check]').textContent).not.toContain('110,25')
+    localStorage.clear()
+  })
+  it('не перезаписывает прежнюю сверку при ошибке или отсутствии второй цены', () => {
+    localStorage.clear()
+    const { edit, select } = prepare()
+    const form = select('[data-sh-check]')
+    expect(form).not.toBeNull()
+    edit('region','Омск')
+    edit('withCard','50')
+    edit('withoutCard','60')
+    form.requestSubmit()
+    const saved = select('[data-sh-snapshot]').textContent
+    expect(saved).toContain('Омск')
+    for(const bad of ['', '0', '10,007', '1e6','-8','1 2 3']) {
+      edit('region','Тула')
+      edit('withCard','40')
+      edit('withoutCard',bad)
+      form.requestSubmit()
+      expect(select('[data-sh-snapshot]').textContent).toBe(saved)
+      expect(select('[data-sh-check-status]').textContent).toContain('без карты')
+    }
+    localStorage.clear()
+  })
+})
+
+it('сохраняет незавершенную сверку только у выбранного товара при перерисовке', () => {
+  localStorage.clear()
+  const { shop, render, product, edit, select } = setup()
+  shop.v.source = 'ozon'
+  render()
+  select('.sh-price-check').open = true
+  edit('region','Казань')
+  edit('withCard','270')
+  render()
+  expect(select('[name=region]').value).toBe('Казань')
+  expect(select('[name=withCard]').value).toBe('270')
+  expect(select('.sh-price-check').open).toBe(true)
+  product.sku = '2'
+  render()
+  expect(select('[name=region]').value).toBe('')
+  product.sku = '1'
+  render()
+  expect(select('[name=withCard]').value).toBe('270')
+  edit('withoutCard','300')
+  select('[data-sh-check]').requestSubmit()
+  render()
+  expect(select('[name=withCard]').value).toBe('')
+  expect(select('[data-sh-snapshot]').textContent).toContain('Казань')
+  localStorage.clear()
+})
