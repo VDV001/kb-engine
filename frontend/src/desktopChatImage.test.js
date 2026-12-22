@@ -618,3 +618,28 @@ it('восстанавливает разрешение кадра отдель�
   el('#ci-send').click()
   expect(CreateChatImage).toHaveBeenCalledExactlyOnceWith({ticket:'demo',prompt:'Фон',size:'2048x2048',resolution:'4K',reference:''})
 })
+
+it('системный профиль восстанавливает последнюю пару при устаревшей копии в WebView', async () => {
+  const SaveChatImageFormat = vi.fn()
+  const { win, el } = await setup({
+    SaveChatImageFormat, ChatImageOffer: async () => ({ ...offer, profile: 'a', resolutions: ['2K', '4K'], format: { size: '2048x2048', resolution: '4K' } }),
+  })
+  win.localStorage.setItem('dvk.image.draft.v1', JSON.stringify({ size: '1728x2304', prompt: 'Кадр' }))
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  expect(el('#ci-size').value).toBe('2048x2048')
+  expect(el('#ci-resolution').value).toBe('4K')
+  el('#ci-size').value = '1728x2304'
+  for (const name of ['input','change']) el('#ci-size').dispatchEvent(new win.Event(name))
+  await vi.waitFor(() => expect(SaveChatImageFormat).toHaveBeenCalledExactlyOnceWith('demo','1728x2304','4K'))
+})
+
+it('более свежая запись WebView не теряется при задержке диска', async () => {
+  const { win, el } = await setup({ChatImageOffer: async () => ({...offer, profile:'a', resolutions:['2K','4K'],format:{size:'1728x2304',resolution:'2K',updated:1}})})
+  const key = JSON.stringify(['a', offer.provider, offer.model])
+  win.localStorage.setItem('dvk.image.draft.v1', JSON.stringify({prompt:'Тест', formats:{ [key]:{size:'2048x2048',resolution:'4K',updated:2} }}))
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  expect(el('#ci-size').value).toBe('2048x2048')
+  expect(el('#ci-resolution').value).toBe('4K')
+})
