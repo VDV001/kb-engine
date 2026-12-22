@@ -102,6 +102,7 @@ func (a *App) MarketsDraftResearch(sku, niche, query string) (marketDraftResearc
 
 // draftResearchSource keeps the desktop reader behind the use case's source contract.
 func (f *folderSettings) draftResearchSource(mcp mpstats.MCP, connID string) markets.DraftResearchSource {
+	mcp.SingleAttempt = true
 	return markets.DraftResearchSource{
 		Card: func(ctx context.Context, id int64) (markets.DraftReference, error) {
 			card, cached := f.cachedMPStatsCard(connID, id)
@@ -109,14 +110,38 @@ func (f *folderSettings) draftResearchSource(mcp mpstats.MCP, connID string) mar
 				var err error
 				card, err = mcp.Card(ctx, id)
 				if err != nil {
-					return markets.DraftReference{}, errors.New(mpstatsMessage(err))
+					return markets.DraftReference{}, draftLookupError("Карточка товара", err)
 				}
 			}
 			return markets.DraftReference{Title: card.Name, Niche: card.Niche, Brand: card.Brand,
 				Seller: card.Seller, Photos: card.Photos}, nil
 		},
 		NicheProducts: func(ctx context.Context, path string) ([]markets.NicheProduct, error) {
-			return f.readNicheProducts(ctx, mcp, connID, path, false)
+			products, err := f.loadNicheProducts(ctx, mcp, connID, path, false)
+			if err != nil {
+				return nil, draftLookupError("Товары ниши", err)
+			}
+			return products, nil
 		},
 	}
+}
+
+// Only controlled messages reach the draft, including partial results.
+func draftLookupError(stage string, err error) error {
+	var reason string
+	switch {
+	case errors.Is(err, mpstats.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		reason = "истекло время ожидания ответа MPStats. Проверьте расход квоты перед повтором."
+	case errors.Is(err, mpstats.ErrDropped):
+		reason = "соединение с MPStats прервалось. Проверьте расход квоты перед повтором."
+	case errors.Is(err, mpstats.ErrNotFound):
+		reason = "MPStats не нашел данные."
+	case errors.Is(err, mpstats.ErrUnauthorized), errors.Is(err, mpstats.ErrQuota):
+		reason = mpstatsMessage(err)
+	case errors.Is(err, context.Canceled):
+		reason = "поиск отменен."
+	default:
+		reason = "не удалось получить корректный ответ MPStats. Проверьте подключение и квоту."
+	}
+	return errors.New(stage + " · " + reason)
 }

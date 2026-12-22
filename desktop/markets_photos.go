@@ -121,13 +121,21 @@ func (f *folderSettings) cachedMPStatsCard(connID string, id int64) (mpstats.Car
 
 // readNicheProducts — товары ниши из памяти или одним запросом.
 func (f *folderSettings) readNicheProducts(ctx context.Context, m mpstats.MCP, connID, niche string, fresh bool) ([]markets.NicheProduct, error) {
+	ps, err := f.loadNicheProducts(ctx, m, connID, niche, fresh)
+	if err != nil {
+		return nil, errors.New("товары ниши «" + niche + "» не прочитаны — " + mpstatsMessage(err))
+	}
+	return ps, nil
+}
+
+func (f *folderSettings) loadNicheProducts(ctx context.Context, m mpstats.MCP, connID, niche string, fresh bool) ([]markets.NicheProduct, error) {
 	key := connID + "|" + niche
 	if ps, ok := f.nicheProducts.get(key, time.Now()); ok && !fresh {
 		return ps, nil
 	}
 	ps, err := m.NicheProducts(ctx, niche, photoProducts)
 	if err != nil {
-		return nil, errors.New("товары ниши «" + niche + "» не прочитаны — " + mpstatsMessage(err))
+		return nil, err
 	}
 	f.nicheProducts.put(key, ps, time.Now())
 	return ps, nil
