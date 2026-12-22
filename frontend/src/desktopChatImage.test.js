@@ -353,3 +353,65 @@ it('не отправляет запрос по устаревшему орие�
   expect(CreateChatImage).not.toHaveBeenCalled()
   expect(el('#ci-price').textContent).toBe('Цена неизвестна')
 })
+
+it('выбирает связку от модели, различает шлюзы и не отправляет запрос до подтверждения', async () => {
+  let selected = 'a', model = 'same'
+  const items = [
+    { id: 'a', name: 'Студия', provider: 'ai-gateway.vercel.sh', models: ['one', 'same'] },
+    { id: 'b', name: 'Второй', provider: 'openrouter.ai', models: ['same', 'two'] },
+    { id: 'c', name: 'Отключён', provider: 'openrouter.ai', disabled: true, models: ['three'] },
+  ]
+  const SelectChatImage = vi.fn(async (id, m) => { selected = id; model = m })
+  const CreateChatImage = vi.fn()
+  const { win, el, type } = await setup({
+    ChatImageProfiles: async () => ({ selected, model, items }),
+    ChatImageOffer: async () => ({ ...offer, model, provider: items.find(p => p.id === selected).provider }),
+    SelectChatImage, CreateChatImage,
+  })
+  win.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  win.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new win.Event('close')) }
+  el('#chat-image-mode').click()
+  type('#ci-prompt', 'Фон')
+  await vi.waitFor(() => expect(el('#ci-model').textContent).toBe('same'))
+  el('#ci-model').click()
+  const choice = el('#ci-choice')
+  await vi.waitFor(() => expect(choice.options.length).toBeGreaterThan(0))
+  expect([...choice.querySelectorAll('optgroup')].map(g => g.label)).toEqual(['Студия · Vercel', 'Второй · OpenRouter'])
+  expect(choice.selectedIndex).toBe(1)
+  choice.selectedIndex = 2
+  choice.dispatchEvent(new win.Event('change'))
+  expect(el('#ci-profile').value).toBe('b')
+  expect(SelectChatImage).not.toHaveBeenCalled()
+  el('#ci-select').click()
+  await vi.waitFor(() => expect(el('#chat-provider').textContent).toBe('openrouter.ai'))
+  expect(SelectChatImage).toHaveBeenCalledExactlyOnceWith('b', 'same')
+  expect(el('#ci-prompt').value).toBe('Фон')
+  expect(CreateChatImage).not.toHaveBeenCalled()
+})
+
+it('после отключения активного профиля предлагает модель без автоматической смены ключа', async () => {
+  const items = [
+    { id: 'a', name: 'Первый', provider: 'image.test', models: ['m'], disabled: true },
+    { id: 'b', name: 'Другой', provider: 'other.test', models: ['m'] },
+  ]
+  const SelectChatImage = vi.fn()
+  const { win, el } = await setup({
+    ChatImageProfiles: async () => ({ selected: 'a', model: 'm', items }),
+    ChatImageOffer: async () => ({}), SelectChatImage,
+  })
+  win.HTMLDialogElement.prototype.showModal = function () { this.open = true }
+  el('#chat-image-mode').click()
+  el('#ci-model').click()
+  const choice = el('#ci-choice')
+  await vi.waitFor(() => expect(choice.options.length).toBeGreaterThan(0))
+  expect(choice.disabled).toBe(false)
+  expect(choice.value).toBe('')
+  expect(el('#ci-profile').value).toBe('a')
+  expect(el('#ci-select').disabled).toBe(true)
+  expect(SelectChatImage).not.toHaveBeenCalled()
+  choice.value = 'm'
+  choice.dispatchEvent(new win.Event('change'))
+  expect(el('#ci-profile').value).toBe('b')
+  expect(el('#ci-select').disabled).toBe(false)
+  expect(SelectChatImage).not.toHaveBeenCalled()
+})
