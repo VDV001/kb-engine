@@ -99,10 +99,11 @@ type contextNote struct {
 // askReq is one question from the page: чат ("" — новый), вопрос, приложенное
 // (file:…, url:…, найденное) и источники этого чата (пусто — все).
 type askReq struct {
-	ID       string   `json:"id"`
-	Question string   `json:"question"`
-	Refs     []string `json:"refs"`
-	Sources  []string `json:"sources"`
+	Recovered bool     `json:"recovered,omitzero"` // retry after remote deletion, separate from the new chat draft
+	ID        string   `json:"id"`
+	Question  string   `json:"question"`
+	Refs      []string `json:"refs"`
+	Sources   []string `json:"sources"`
 	// Portrait — как портрет идет в чат, когда не помещается: "", full, relevant.
 	Portrait string `json:"portrait"`
 	// Role — какой моделью ответить: "second" — второстепенной (#678), иначе главной.
@@ -313,15 +314,15 @@ func (d *chatDesk) Ask(r askReq) (chatRecord, error) {
 	return d.ask(context.Background(), r, askOut{show: d.show, step: d.step})
 }
 
-// personTurnDone: вопрос ушел — черновик и этого чата, и «нового» (из него чат
-// родился) не нужен, если спросил человек; вопрос с телефона черновики окна не
-// трогает. Ход человека уходит телефонам (#669); ход с телефона обратно — нет.
-func (d *chatDesk) personTurnDone(out askOut, rec chatRecord) {
+// personTurnDone clears only the draft the question came from. Phone
+// requests never consume a local draft.
+func (d *chatDesk) personTurnDone(out askOut, rec chatRecord, request askReq) {
 	if out.worker {
 		return
 	}
-	_ = d.DropDraft("")
-	_ = d.DropDraft(rec.ID)
+	if request.ID != "" || !request.Recovered {
+		_ = d.DropDraft(request.ID)
+	}
 	if d.turned != nil {
 		d.turned(rec)
 	}
@@ -440,7 +441,7 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	if err := d.saveLive(rec, id != ""); err != nil {
 		return chatRecord{}, err
 	}
-	d.personTurnDone(out, rec)
+	d.personTurnDone(out, rec, r)
 	rec.Notes = notes // только в ответ странице: в файл чата не пишутся
 	rec.Portrait = pnote
 	rec.CanCompress = canCompress(rec)

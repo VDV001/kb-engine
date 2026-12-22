@@ -1771,10 +1771,27 @@ $("#storage-list").addEventListener("click", async (e) => {
     else if (yes) {
       const name = yes.closest("li").querySelector(".n").textContent;
       if (yes.dataset.stYes === "chats" && chatState.busy) throw new Error("Модель отвечает: дождитесь конца ответа, иначе чат запишется заново.");
-      await native().StorageClear(yes.dataset.stYes);
+      if (yes.dataset.stYes === "chats") {
+        if (chatDraft.clearing) return;
+        clearTimeout(chatDraft.timer);
+        chatDraft.timer = 0;
+        chatDraft.clearing = true;
+        chatDraft.navigation++;
+        closeAttachMenu();
+        try {
+          await flushChatDraft();
+          await native().StorageClear("chats");
+        } catch (err) {
+          chatDraft.clearing = false;
+          scheduleChatDraft(true);
+          throw err;
+        }
+        chatDraft.clearing = false;
+      } else await native().StorageClear(yes.dataset.stYes);
       storageConfirm = null;
       if (yes.dataset.stYes === "chats") { // открытый чат и список остались бы в окне призраками
         chatState.id = ""; chatState.chat = null;
+        resetChatDraft();
         await renderChatList();
         renderChat();
       }
@@ -5263,18 +5280,65 @@ native()?.UpdateState().then(paintUpdate).catch(() => {});
 // После перезапуска на новой сборке — сказать, что обновилось (метка читается один раз).
 native()?.UpdateDone?.().then((d) => { if (d && d.to) toast("Окно обновлено", ` · было ${d.from || "?"}, стало ${d.to}`, null, "info"); }).catch(() => {});
 
-if (window.runtime) window.runtime.EventsOn("chats:changed", async (id) => {
+if (window.runtime) window.runtime.EventsOn("chats:changed", refreshChangedChat);
+async function refreshChangedChat(id) {
+  const seq = chatDraft.sequence;
+  const current = () => id && id === chatState.id && seq === chatDraft.sequence && !chatState.busy && !chatDraft.clearing;
   if (!chatState.renaming) await renderChatList();
-  if (id && id === chatState.id && !chatState.busy) {
-    try { chatState.chat = await native().Chat(id); renderChat(); } catch {
-      // Открытый чат удалили с телефона (ревью #662): вид — на новый чат, а не
-      // вопрос в чат, которого уже нет.
-      chatState.id = ""; chatState.chat = null;
-      renderChat();
-      await loadChatDraft();
+  if (!current()) return;
+  try {
+    const chat = await native().Chat(id);
+    if (!current()) return;
+    chatState.chat = chat;
+    renderChat();
+  } catch {
+    if (!current()) return;
+    if (chatState.list.some(c => c.id === id)) {
+      showChatNote("Не удалось обновить беседу. Черновик оставлен в окне.");
+      return;
+    }
+    await recoverDeletedChat();
+    renderChat();
+    fitChatQ();
+  }
+}
+async function recoverDeletedChat() {
+  const hasInput = !!($("#chat-q").value || chatState.attached.length);
+  clearTimeout(chatDraft.timer);
+  chatDraft.timer = 0;
+  chatDraft.navigation++;
+  const seq = ++chatDraft.sequence;
+  chatState.id = chatDraft.id = "";
+  chatState.chat = null;
+  chatDraft.saved = "";
+  chatDraft.failed = false;
+  chatDraft.loading = true;
+  $("#chat-q").readOnly = $("#chat-attach").disabled = true;
+  closeAttachMenu();
+  try {
+    await chatDraft.writes;
+    const other = await readComposer("");
+    if (seq !== chatDraft.sequence) return;
+    if (!hasInput) {
+      restoreComposer(other);
+      chatDraft.saved = JSON.stringify(composerSnapshot());
+    } else {
+      chatDraft.conflict = !!(other?.text || other?.attached?.length);
+      showChatNote(chatDraft.conflict ? conflictNote : "Беседу удалили. Вопрос перенесён в новый чат.");
+    }
+  } catch {
+    if (seq === chatDraft.sequence) {
+      chatDraft.conflict = true;
+      showChatNote(conflictNote);
+    }
+  } finally {
+    if (seq === chatDraft.sequence) {
+      chatDraft.loading = false;
+      $("#chat-q").readOnly = $("#chat-attach").disabled = false;
+      renderAttached();
     }
   }
-});
+}
 // restoreChat returns a chat from the trash: «Вернуть» в подсказке и в корзине.
 async function restoreChat(id) {
   try { await native().RestoreChat(id); } catch (err) { showChatNote("Чат не вернулся: " + errText(err)); }
@@ -5353,11 +5417,12 @@ async function compressChat(pending) {
   if (pending) askChat();
 }
 async function askChat() {
-  if (chatImages.active()) return;
+  if (chatImages.active() || chatDraftBlocked()) return;
   const q = $("#chat-q").value.trim();
   if (!q || chatState.busy || chatState.compressing) return;
   // Вопрос не помещается: предложить сжать до отправки; текст остается в поле.
   if (canCompress() && !chatState.declined && askNeedsRoom(q)) { chatState.offerAsk = true; renderChat(); return; }
+  const pendingDraft = flushChatDraft();
   chatState.busy = true;
   chatState.partial = "";
   chatState.steps = [];
@@ -5372,7 +5437,8 @@ async function askChat() {
     const mode = chatState.portraitMode[chatState.id] || "";
     const role = chatState.role;
     resetHint(); // вопрос ушел: старая плашка не висит, пока модель думает; роль — только этому вопросу
-    const c = await native().Ask({ id: chatState.id, question: q, refs: sent, sources: chatState.only || [], portrait: mode, role });
+    await pendingDraft;
+    const c = await native().Ask({ id: chatState.id, question: q, refs: sent, ...(chatDraft.conflict ? { recovered: true } : {}), sources: chatState.only || [], portrait: mode, role });
     if (mode) chatState.portraitMode[c.id] = mode; // новый чат получил id
     if (!chatState.id) delete chatState.portraitMode[""]; // выбор до вопроса — только для этого чата
     const pn = c.portrait;
@@ -5384,6 +5450,9 @@ async function askChat() {
     if (voice.on && last) speakAnswer(last.text);
     if (c.notes && c.notes.length) setTimeout(() => showChatNote("Не прочитано: " + c.notes.join(" · ")), 0);
     chatState.id = c.id;
+    chatDraft.id = c.id;
+    chatDraft.conflict = chatDraft.failed = false;
+    chatDraft.saved = JSON.stringify({ text: "", attached: [] });
     chatState.chat = c;
     chatState.offerAsk = chatState.offerCost = chatState.declined = false;
     await renderChatList();
@@ -5398,7 +5467,9 @@ async function askChat() {
     showChatNote("Нет ответа: " + errText(e));
     // Чат удалили, пока шел ход (с телефона): вид — на новый чат (ревью #665).
     await renderChatList();
-    if (chatState.id && !chatState.list.some((c) => c.id === chatState.id)) { chatState.id = ""; chatState.chat = null; }
+    if (chatState.id && !chatState.list.some((c) => c.id === chatState.id)) {
+      await recoverDeletedChat();
+    }
   } finally {
     chatState.busy = false;
     fitChatQ();
@@ -5408,10 +5479,12 @@ async function askChat() {
   if (micLoop.on && !voice.on) startMic(VOICE_PAUSE, true);
 }
 async function newChat() {
+  if (chatDraft.clearing || chatDraft.loading) return;
+  const turn = ++chatDraft.navigation;
   chatImages.text();
   if (chatState.busy || chatState.compressing) return;
-  await flushChatDraft(); // набранное остается за прежним чатом
-  if (chatState.busy || chatState.compressing) return;
+  if (!await flushChatDraft()) return false;
+  if (turn !== chatDraft.navigation || chatState.busy || chatState.compressing) return;
   chatState.offerAsk = chatState.offerCost = chatState.declined = false;
   chatState.id = "";
   chatState.chat = null;
@@ -5433,44 +5506,117 @@ $("#chat-ask").addEventListener("submit", (e) => { e.preventDefault(); askChat()
 // переживает смену чата и перезапуск. Сохраняется с задержкой, пока человек
 // печатает; смена чата сохраняет сразу. saved — что окно уже знает: повторно
 // то же не пишем.
-const chatDraft = { timer: 0, id: "", saved: "" };
-function scheduleChatDraft() {
-  if (!native() || !native().SaveChatDraft) return;
-  clearTimeout(chatDraft.timer);
-  const id = chatState.id, text = $("#chat-q").value;
-  if (id === chatDraft.id && text === chatDraft.saved) return;
-  chatDraft.timer = setTimeout(() => writeChatDraft(id, text), 500);
+const conflictNote = "Беседу удалили. У нового чата уже есть черновик. Этот вопрос остался только в окне. Отправьте его или скопируйте и очистите поле и вложения.";
+const chatDraft = { failed: false, conflict: false, timer: 0, id: "", saved: "", loading: false, clearing: false, navigation: 0, sequence: 0, writes: Promise.resolve() };
+function composerSnapshot() {
+  return {
+    text: $("#chat-q").value,
+    attached: chatState.attached.map(({ ref, title, via }) => ({ ref, title, via })),
+  };
 }
-async function writeChatDraft(id, text) {
-  try {
-    await native().SaveChatDraft(id, text);
-    chatDraft.id = id; chatDraft.saved = text;
-  } catch (e) { showChatNote("Черновик не сохранен: " + errText(e)); }
-}
-// flushChatDraft saves the pending draft now, before the field changes owner.
-async function flushChatDraft() {
-  if (!chatDraft.timer) return;
+function scheduleChatDraft(immediate = false) {
+  if (!native()?.SaveChatComposer && !native()?.SaveChatDraft) return;
+  if (chatDraft.conflict || chatState.busy || chatDraft.loading || chatDraft.clearing || chatDraft.id !== chatState.id) return;
   clearTimeout(chatDraft.timer);
   chatDraft.timer = 0;
-  await writeChatDraft(chatState.id, $("#chat-q").value);
-}
-// loadChatDraft puts the saved draft of the open chat into the field.
-async function loadChatDraft() {
-  if (!native() || !native().ChatDraft) return;
+  const draft = composerSnapshot();
+  if (JSON.stringify(draft) === chatDraft.saved) return;
   const id = chatState.id;
-  let text = "";
-  try { text = await native().ChatDraft(id); } catch { /* нет черновика — пустое поле */ }
-  if (chatState.id !== id || chatState.busy) return; // чат успели сменить
-  $("#chat-q").value = text;
-  chatDraft.id = id; chatDraft.saved = text;
+  if (immediate) writeChatDraft(id, draft);
+  else chatDraft.timer = setTimeout(() => {
+    chatDraft.timer = 0;
+    if (id === chatState.id && !chatDraft.clearing) writeChatDraft(id, draft);
+  }, 500);
+}
+function writeChatDraft(id, draft) {
+  const saved = JSON.stringify(draft);
+  chatDraft.failed = false;
+  chatDraft.saved = saved;
+  chatDraft.writes = chatDraft.writes.then(async () => {
+    if (native().SaveChatComposer) await native().SaveChatComposer(id, draft);
+    else await native().SaveChatDraft(id, draft.text);
+  }).catch(() => {
+    if (chatDraft.id === id && chatDraft.saved === saved) { chatDraft.failed = true; chatDraft.saved = ""; }
+    showChatNote("Не удалось сохранить черновик. Проверьте место на диске и размер вложений.");
+  });
+}
+async function flushChatDraft() {
+  if (chatDraft.conflict && !chatDraft.clearing) {
+    if ($("#chat-q").value || chatState.attached.length) { showChatNote(conflictNote); return false; }
+    return true;
+  }
+  if (chatDraft.failed) scheduleChatDraft(true);
+  // Drain edits made while a previous write was pending, before switching owners.
+  for (;;) {
+    if (chatDraft.timer && !chatDraft.clearing) scheduleChatDraft(true);
+    const pending = chatDraft.writes;
+    await pending;
+    if (chatDraft.clearing || chatState.busy || chatDraft.loading || chatDraft.id !== chatState.id) return !chatDraft.failed;
+    if (pending === chatDraft.writes && !chatDraft.timer) return !chatDraft.failed;
+  }
+}
+function resetChatDraft() {
+  clearTimeout(chatDraft.timer);
+  chatDraft.timer = 0;
+  chatDraft.sequence++;
+  chatDraft.conflict = chatDraft.failed = false;
+  chatDraft.id = chatState.id;
+  chatDraft.saved = "";
+  chatDraft.loading = false;
+  $("#chat-q").readOnly = $("#chat-attach").disabled = false;
+  $("#chat-q").value = "";
+  $("#chat-send").disabled = true;
+  chatState.attached = [];
+  renderAttached();
+}
+async function readComposer(id) {
+  return native()?.ChatComposer ? native().ChatComposer(id) : { text: await native()?.ChatDraft?.(id) };
+}
+function restoreComposer(draft) {
+  $("#chat-q").value = draft?.text || "";
+  chatState.attached = (draft?.attached || []).map(a => ({ ...a, hint: a.ref.startsWith("file:") ? tilde(a.ref.slice(5)) : a.ref }));
+}
+async function loadChatDraft() {
+  if (chatState.busy || chatDraft.clearing) return;
+  const id = chatState.id;
+  if (chatDraft.id === id) {
+    if (chatDraft.timer || chatDraft.loading || chatDraft.failed) return;
+    const previous = chatDraft.sequence;
+    await chatDraft.writes;
+    if (previous !== chatDraft.sequence || chatState.id !== id || chatDraft.failed || chatDraft.timer || chatState.busy || chatDraft.clearing) return;
+  }
+  if (chatDraft.conflict && ($("#chat-q").value || chatState.attached.length)) return;
+  resetChatDraft();
+  const seq = chatDraft.sequence;
+  chatDraft.loading = true;
+  $("#chat-q").readOnly = $("#chat-attach").disabled = true;
   fitChatQ();
+  try {
+    await chatDraft.writes;
+    const draft = await readComposer(id);
+    if (chatState.id !== id || seq !== chatDraft.sequence) return;
+    restoreComposer(draft);
+  } catch {
+    if (seq === chatDraft.sequence) showChatNote("Не удалось открыть черновик этой беседы.");
+  } finally {
+    if (seq === chatDraft.sequence) {
+      chatDraft.loading = false;
+      $("#chat-q").readOnly = $("#chat-attach").disabled = false;
+      chatDraft.saved = JSON.stringify(composerSnapshot());
+      renderAttached();
+      fitChatQ();
+    }
+  }
+}
+function chatDraftBlocked() {
+  return chatDraft.clearing || chatDraft.loading || chatDraft.id !== chatState.id || chatState.attached.some(a => a.missing);
 }
 // Поле растет по тексту до 40% высоты; кнопка «Спросить» — только с вопросом.
 function fitChatQ() {
   const q = $("#chat-q");
   q.style.height = "auto";
   q.style.height = q.scrollHeight + "px";
-  $("#chat-send").disabled = chatState.busy || !q.value.trim();
+  $("#chat-send").disabled = chatState.busy || chatDraftBlocked() || !q.value.trim();
   q.closest(".chat-box").classList.toggle("has-text", !!q.value.trim() || chatState.busy);
   scheduleChatDraft();
 }
@@ -5651,13 +5797,19 @@ function linkTitle(l) {
 function renderAttached() {
   const box = $("#chat-attached");
   const auto = questionLinks().map((l) => `<span class="chat-att auto" data-tip="Окно прочтет ссылку из вопроса" data-tip-b="${esc(l)}"><span class="t">${esc(linkTitle(l))}</span><span class="w">ссылка из вопроса</span></span>`);
-  const mine = chatState.attached.map((a, i) => `<span class="chat-att" data-tip="${esc(a.title)}" data-tip-b="${esc(a.hint || "")}"><span class="t">${esc(a.title)}</span><span class="w">${esc(a.via)}</span><button type="button" data-unattach="${i}" aria-label="Убрать: ${esc(a.title)}">×</button></span>`);
+  const mine = chatState.attached.map((a, i) => `<span class="chat-att${a.missing ? " missing" : ""}" data-tip="${esc(a.title)}" data-tip-b="${esc(a.hint || "")}"><span class="t">${esc(a.title)}</span><span class="w">${a.missing ? "Недоступно" : esc(a.via)}</span><button type="button" data-unattach="${i}" aria-label="Убрать: ${esc(a.title)}">×</button></span>`);
   box.innerHTML = [...mine, ...auto].join("");
   box.hidden = !box.innerHTML;
   refreshHint(); // файлы меняют совет (приложены файлы — основная модель)
 }
 function addAttached(a) {
-  if (!chatState.attached.some((x) => x.ref === a.ref)) chatState.attached.push(a);
+  if (chatDraft.loading || chatDraft.clearing) return;
+  const index = chatState.attached.findIndex(x => x.ref === a.ref);
+  if (index >= 0) chatState.attached[index] = a;
+  else if (chatState.attached.length >= 5) { showChatNote("К вопросу можно приложить до пяти документов."); return; }
+  else chatState.attached.push(a);
+  fitChatQ();
+  scheduleChatDraft(true);
   renderAttached();
   closeAttachMenu();
   $("#chat-q").focus();
@@ -5684,8 +5836,9 @@ $("#chat-attach-menu").addEventListener("click", async (e) => {
     if (attachMode === "file") {
       closeAttachMenu();
       try {
+        const seq = chatDraft.sequence;
         const p = await native().PickChatFile();
-        if (p) addAttached({ ref: "file:" + p, title: p.split("/").pop(), via: "с диска", hint: tilde(p) });
+        if (p && seq === chatDraft.sequence) addAttached({ ref: "file:" + p, title: p.split(/[\\/]/).pop(), via: "с диска", hint: tilde(p) });
       } catch (err) { showChatNote("Файл не выбран: " + errText(err)); }
       return;
     }
@@ -5728,6 +5881,8 @@ $("#chat-attached").addEventListener("click", (e) => {
   const b = e.target.closest("[data-unattach]");
   if (!b) return;
   chatState.attached.splice(+b.dataset.unattach, 1);
+  fitChatQ();
+  scheduleChatDraft(true);
   renderAttached();
 });
 document.addEventListener("click", (e) => {
@@ -5916,12 +6071,14 @@ $("#chat-list").addEventListener("click", async (e) => {
   }
   const yes = e.target.closest("[data-del-yes]");
   if (yes && !chatState.busy) {
+    chatDraft.navigation++;
     const id = yes.dataset.delYes;
     chatState.confirmDel = null;
     const title = (chatState.list.find((c) => c.id === id) || {}).title || "чат";
+    if (id === chatState.id) await flushChatDraft();
     try { await native().DeleteChat(id); } catch (err) { paintChatList(); showChatNote("Чат не удален: " + errText(err)); return; }
     toast("Чат удален", ` · «${title}» в корзине неделю`, () => restoreChat(id), "del");
-    if (id === chatState.id) { chatState.id = ""; chatState.chat = null; }
+    if (id === chatState.id) { chatState.id = ""; chatState.chat = null; resetChatDraft(); }
     await renderChatList();
     renderChat();
     if (!chatState.id) await loadChatDraft(); // у «нового» чата свой черновик
@@ -5934,11 +6091,18 @@ $("#chat-list").addEventListener("click", async (e) => {
 });
 // selectChat opens chat id in the chat view: из колонки чатов и из «Денег» (#541).
 async function selectChat(id) {
+  if (chatDraft.clearing || chatDraft.loading) return false;
+  const turn = ++chatDraft.navigation;
   chatImages.text();
-  await flushChatDraft(); // набранное остается за прежним чатом
+  if (!await flushChatDraft()) return false;
   try {
-    chatState.chat = await native().Chat(id);
+    const chat = await native().Chat(id);
+    if (chatState.busy) return false;
+    if (!await flushChatDraft()) return false;
+    if (turn !== chatDraft.navigation || chatState.busy) return false;
+    chatState.chat = chat;
     chatState.id = id;
+    closeAttachMenu();
     resetHint(); // совет и роль — про вопрос в том чате, где их показали
     chatState.offerAsk = chatState.offerCost = chatState.declined = false; // предложение сжать — про тот чат, где его показали
     // Источники чата — только те, что есть сейчас: удаленный или выключенный
