@@ -18,6 +18,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/daniil/kb-engine/internal/adapter/imagegen"
 	"github.com/daniil/kb-engine/internal/adapter/mpstats"
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
 	"github.com/daniil/kb-engine/internal/domain"
@@ -122,17 +123,17 @@ func (a *App) MarketsImageGenerate(cab, sku, prompt string) (ownImage, error) {
 
 // MarketsImageSave asks where to save a picture of the own model (data URL); "" — отменил.
 func (a *App) MarketsImageSave(data, sku string) (string, error) {
-	return a.saveGeneratedImage(data, "Сохранить инфографику", "Инфографика "+sku)
+	return a.saveGeneratedImage(data, "Сохранить инфографику", "Инфографика "+sku, 48<<20)
 }
 
 // SaveChatImage exports a local result without invoking a provider.
 func (a *App) SaveChatImage(data string) (string, error) {
-	return a.saveGeneratedImage(data, "Сохранить изображение", "Изображение DVK")
+	return a.saveGeneratedImage(data, "Сохранить изображение", "Изображение DVK", imagegen.MaxEncoded4K)
 }
 
-func (a *App) saveGeneratedImage(data, title, name string) (string, error) {
+func (a *App) saveGeneratedImage(data, title, name string, maxEncoded int) (string, error) {
 	head, b64, ok := strings.Cut(data, ",")
-	if !ok || !strings.HasPrefix(head, "data:image/") || !strings.HasSuffix(head, ";base64") || len(b64) > 48<<20 {
+	if !ok || !strings.HasPrefix(head, "data:image/") || !strings.HasSuffix(head, ";base64") || len(b64) > maxEncoded {
 		return "", errors.New("сохраняются только картинки, которые нарисовала модель")
 	}
 	raw, err := base64.StdEncoding.DecodeString(b64)

@@ -1,0 +1,35 @@
+name: DVK chat on Windows
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/dvk-chat-windows.yml'
+      - 'desktop/**'
+      - 'internal/adapter/imagegen/**'
+      - 'internal/adapter/desktopconfig/**'
+      - 'frontend/src/desktopChatImage.test.js'
+
+permissions:
+  contents: read
+
+jobs:
+  chat-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: "1.27"
+          cache: false
+      - uses: ./.github/actions/frontend-dist
+      - name: Test image adapter without paid requests
+        run: go test -count=1 -v -run '^Test(Seedream|ImageResolution|GenerateReadsOpenRouter)' ./internal/adapter/imagegen
+      - name: Test profile changes, image requests and draft recovery
+        run: go -C desktop test -count=1 -v -run '^Test(ChatImage|ChatDraftAttachments|ChatDraftLegacy|ChatDraftReply|ChatDraftRecovered)' .
+      - name: Test the chat interface
+        working-directory: frontend
+        run: npm exec --offline -- vitest run src/desktopChatImage.test.js
