@@ -321,3 +321,37 @@ describe('Свой товар Ozon', () => {
     }
   })
 })
+
+it('показывает ожидание MPStats, защищает от дубля и сохраняет прежние поля при частичном ответе', async () => {
+  vi.useFakeTimers()
+  localStorage.clear()
+  try {
+    const page = new DOMParser().parseFromString(readFileSync('../desktop/frontend/index.html', 'utf8'), 'text/html')
+    const root = page.querySelector('#mk-draft')
+    document.body.replaceChildren(root, page.querySelector('#mk-draft-import-preview'))
+    const late = Promise.withResolvers()
+    const lookup = vi.fn().mockResolvedValueOnce({ niche: 'Обувь', items: [{ sku: '42', title: 'Туфли', price: 123 }] })
+      .mockReturnValueOnce(late.promise).mockRejectedValueOnce(new Error('Нет ответа'))
+    const init = new Function(code + '\nreturn initMarketDraft')()
+    init(root, () => ({ MarketsDraftResearch: lookup }), vi.fn(), vi.fn())
+    const f = root.querySelector('#mk-draft-research'), status = f.querySelector('[role=status]')
+    f.elements.reference.value = '42'
+    f.requestSubmit()
+    await vi.advanceTimersByTimeAsync(0)
+    f.requestSubmit()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(status.textContent).toContain('ожидание')
+    f.requestSubmit()
+    expect(lookup).toHaveBeenCalledTimes(2)
+    late.resolve({ niche: 'Обувь', items: [{ sku: '42', title: 'Новые туфли' }], note: 'Истекло время ожидания' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(status.textContent).toContain('Истекло время')
+    expect(f.textContent).toContain('Новые туфли')
+    expect(f.textContent).not.toContain('123 ₽')
+    f.requestSubmit()
+    await vi.advanceTimersByTimeAsync(12000)
+    expect(status.textContent).toContain('ранее')
+    expect(f.textContent).toContain('Новые туфли')
+    expect(lookup).toHaveBeenCalledTimes(3)
+  } finally { vi.useRealTimers(); localStorage.clear() }
+})
