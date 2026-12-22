@@ -260,10 +260,10 @@ func TestChatImageFormatPersistsWithoutChangingRoute(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.SaveChatImageFormat(offer.Ticket, "2048x2048", "8K") == nil {
+	if a.SaveChatImageFormat(offer.Ticket, "2048x2048", "8K", 1) == nil {
 		t.Fatal("invalid tier accepted")
 	}
-	if err = a.SaveChatImageFormat(offer.Ticket, "2048x2048", "4K"); err != nil {
+	if err = a.SaveChatImageFormat(offer.Ticket, "2048x2048", "4K", 1); err != nil {
 		t.Fatal(err)
 	}
 	if a.chatImages.ticket != offer.Ticket {
@@ -281,7 +281,7 @@ func TestChatImageFormatPersistsWithoutChangingRoute(t *testing.T) {
 	if err = restarted.AddChatImageProfile("Second", "vercel", "second-test"); err != nil {
 		t.Fatal(err)
 	}
-	if restarted.SaveChatImageFormat(saved.Ticket, "1728x2304", "2K") == nil {
+	if restarted.SaveChatImageFormat(saved.Ticket, "1728x2304", "2K", 1) == nil {
 		t.Fatal("stale preference")
 	}
 	second, err := restarted.ChatImageOffer()
@@ -316,10 +316,10 @@ func TestChatImageFormatTwoWindows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = a.SaveChatImageFormat(one.Ticket, "2048x2048", "4K"); err != nil {
+	if err = a.SaveChatImageFormat(one.Ticket, "2048x2048", "4K", 1); err != nil {
 		t.Fatal(err)
 	}
-	if err = b.SaveChatImageFormat(two.Ticket, "1728x2304", "2K"); err != nil {
+	if err = b.SaveChatImageFormat(two.Ticket, "1728x2304", "2K", 2); err != nil {
 		t.Fatal(err)
 	}
 	if err = a.SelectChatImage("markets", one.Model); err != nil {
@@ -328,5 +328,28 @@ func TestChatImageFormatTwoWindows(t *testing.T) {
 	v, err := a.ChatImageOffer()
 	if err != nil || v.Format == nil || v.Format.Size != "1728x2304" {
 		t.Fatal("lost latest preferences")
+	}
+}
+
+func TestChatImageFormatUnaffectedByUnrelatedSave(t *testing.T) {
+	a := imageChatFixture(t)
+	old, err := desktopconfig.Read(a.settings.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer, err := a.ChatImageOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.SaveChatImageFormat(offer.Ticket, "2048x2048", "4K", 55); err != nil {
+		t.Fatal(err)
+	}
+	old.Exclude = []string{"cache"}
+	if err = desktopconfig.Write(a.settings.path, old); err != nil {
+		t.Fatal(err)
+	}
+	current, err := a.ChatImageOffer()
+	if err != nil || current.Format == nil || current.Format.Resolution != "4K" {
+		t.Fatal("unrelated save erased the new format")
 	}
 }

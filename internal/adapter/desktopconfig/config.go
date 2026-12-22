@@ -167,6 +167,10 @@ func Write(path string, cfg Config) error {
 	if err != nil {
 		return err
 	}
+	return writeAtomic(path, raw)
+}
+
+func writeAtomic(path string, raw []byte) error {
 	// Через временный файл и rename: MCP-сервер, другой процесс, читает конфиг
 	// и без замка (search_files) и не должен видеть его обрезанным.
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".config-*.tmp") // CreateTemp создает с 0600

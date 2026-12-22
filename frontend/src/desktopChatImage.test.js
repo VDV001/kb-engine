@@ -631,7 +631,7 @@ it('системный профиль восстанавливает после�
   expect(el('#ci-resolution').value).toBe('4K')
   el('#ci-size').value = '1728x2304'
   for (const name of ['input','change']) el('#ci-size').dispatchEvent(new win.Event(name))
-  await vi.waitFor(() => expect(SaveChatImageFormat).toHaveBeenCalledExactlyOnceWith('demo','1728x2304','4K'))
+  await vi.waitFor(() => expect(SaveChatImageFormat).toHaveBeenCalledExactlyOnceWith('demo','1728x2304','4K',expect.any(Number)))
 })
 
 it('более свежая запись WebView не теряется при задержке диска', async () => {
@@ -642,4 +642,15 @@ it('более свежая запись WebView не теряется при з
   await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
   expect(el('#ci-size').value).toBe('2048x2048')
   expect(el('#ci-resolution').value).toBe('4K')
+})
+
+it('правка текста во втором окне не заменяет более свежий формат', async () => {
+  const { win, el, type } = await setup({ChatImageOffer: async () => ({...offer, profile:'a', resolutions:['2K','4K']})})
+  const key = JSON.stringify(['a', offer.provider, offer.model])
+  el('#chat-image-mode').click()
+  await vi.waitFor(() => expect(el('#ci-resolution').value).toBe('2K'))
+  const formats = { [key]: {size:'2048x2048',resolution:'4K',updated:22} }
+  win.localStorage.setItem('dvk.image.draft.v1',JSON.stringify({formats}))
+  type('#ci-prompt','Еще один кадр')
+  expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).formats).toEqual(formats)
 })
