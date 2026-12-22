@@ -1038,6 +1038,7 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .chat-box { position: relative; }
 .chat-attached { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-att { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; border: 1px solid var(--z-rule-2); border-radius: 12px; padding: 1px 4px 1px 10px; font: 11px var(--z-font); color: var(--z-ink-2); }
+.chat-att.missing .w { color:var(--z-bad); }
 .chat-att .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .chat-att .w { color: var(--z-muted); white-space: nowrap; }
 .chat-att.auto { border-style: dashed; }

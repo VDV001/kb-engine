@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 )
 
 // Черновик чата (#540): набранный, но не отправленный вопрос лежит рядом с
@@ -28,30 +31,102 @@ func (d *chatDesk) draftPath(id string) (string, error) {
 	return filepath.Join(d.dir, id+".draft"), nil
 }
 
-// Draft returns the saved draft of chat id ("" — еще не созданный чат).
-func (d *chatDesk) Draft(id string) (string, error) {
+// An invalid UTF-8 prefix cannot be mistaken for an old plain-text question,
+// even if someone pasted an entire JSON document into the chat.
+const composerHeader = "\xffDVK1\n"
+const maxComposerBytes = 4 * maxDraft
+
+type draftAttachment struct {
+	Ref     string `json:"ref"`
+	Title   string `json:"title"`
+	Via     string `json:"via"`
+	Missing bool   `json:"missing,omitzero"`
+}
+
+type chatComposerDraft struct {
+	Text     string            `json:"text"`
+	Attached []draftAttachment `json:"attached"`
+}
+
+func (draft chatComposerDraft) check() error {
+	if len(draft.Text) > maxDraft || !utf8.ValidString(draft.Text) {
+		return fmt.Errorf("черновик больше %d КБ или повреждён", maxDraft>>10)
+	}
+	if len(draft.Attached) > maxAttached {
+		return fmt.Errorf("можно приложить до %d документов", maxAttached)
+	}
+	for _, item := range draft.Attached {
+		path, file := strings.CutPrefix(item.Ref, "file:")
+		if strings.TrimSpace(item.Ref) == "" || len(item.Ref) > maxDraft || (file && !filepath.IsAbs(path)) {
+			return errors.New("некорректное вложение черновика")
+		}
+	}
+	return nil
+}
+
+func (d *chatDesk) composerDraft(id string) (chatComposerDraft, error) {
+	var draft chatComposerDraft
 	p, err := d.draftPath(id)
 	if err != nil {
-		return "", err
+		return draft, err
 	}
 	raw, err := os.ReadFile(p)
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return draft, nil
 	}
-	return string(raw), err
+	if err != nil {
+		return draft, err
+	}
+	if body, ok := bytes.CutPrefix(raw, []byte(composerHeader)); ok {
+		if len(raw) > maxComposerBytes || json.Unmarshal(body, &draft) != nil {
+			return chatComposerDraft{}, errors.New("не удалось прочитать черновик")
+		}
+	} else {
+		draft.Text = string(raw)
+	}
+	if err := draft.check(); err != nil {
+		return chatComposerDraft{}, err
+	}
+	// Don't fetch links or extract document text when reopening a conversation.
+	for i, item := range draft.Attached {
+		draft.Attached[i].Missing = false
+		if path, ok := strings.CutPrefix(item.Ref, "file:"); ok {
+			info, err := os.Stat(path)
+			draft.Attached[i].Missing = err != nil || !info.Mode().IsRegular() || info.Size() > maxDiskFile
+		}
+	}
+	return draft, nil
 }
 
-// SaveDraft keeps text as the draft of chat id; пустой текст черновик снимает.
+func (d *chatDesk) Draft(id string) (string, error) {
+	draft, err := d.composerDraft(id)
+	return draft.Text, err
+}
+
 func (d *chatDesk) SaveDraft(id, text string) error {
+	return d.saveComposerDraft(id, chatComposerDraft{Text: text})
+}
+
+func (d *chatDesk) saveComposerDraft(id string, draft chatComposerDraft) error {
 	p, err := d.draftPath(id)
 	if err != nil {
 		return err
 	}
-	if strings.TrimSpace(text) == "" {
-		return d.DropDraft(id)
+	if err := draft.check(); err != nil {
+		return err
 	}
-	if len(text) > maxDraft {
-		return fmt.Errorf("черновик больше %d КБ не сохраняется", maxDraft>>10)
+	text := draft.Text
+	if len(draft.Attached) > 0 {
+		for i := range draft.Attached {
+			draft.Attached[i].Missing = false
+		}
+		body, err := json.Marshal(draft)
+		if err != nil || len(body)+len(composerHeader) > maxComposerBytes {
+			return errors.New("не удалось сохранить вложения черновика")
+		}
+		text = composerHeader + string(body)
+	} else if strings.TrimSpace(text) == "" {
+		return d.DropDraft(id)
 	}
 	if err := os.MkdirAll(d.dir, 0o700); err != nil {
 		return err

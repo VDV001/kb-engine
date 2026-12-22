@@ -313,6 +313,14 @@ func (a *App) Chats() ([]chatSummary, error) { return a.chat.List() }
 // RenameChat gives chat id the title the person typed.
 func (a *App) RenameChat(id, title string) error { return a.chat.RenameChat(id, title) }
 
+// ChatComposer restores only the draft and attachment metadata for this chat.
+func (a *App) ChatComposer(id string) (chatComposerDraft, error) { return a.chat.composerDraft(id) }
+
+// SaveChatComposer commits the question and its attachment list together.
+func (a *App) SaveChatComposer(id string, draft chatComposerDraft) error {
+	return a.chat.saveComposerDraft(id, draft)
+}
+
 // ChatDraft returns the unsent text of chat id ("" — новый чат) saved before.
 func (a *App) ChatDraft(id string) (string, error) { return a.chat.Draft(id) }
 

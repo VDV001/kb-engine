@@ -119,3 +119,100 @@ func TestChatDraft_Refusals(t *testing.T) {
 		t.Error("черновик больше предела принят")
 	}
 }
+
+func TestChatDraftReplyPreservesNewQuestion(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	id := askedChat(t, d)
+	if err := d.SaveDraft("", "другой вопрос"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Ask(askReq{ID: id, Question: "ответ"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Draft(""); err != nil || got != "другой вопрос" {
+		t.Fatalf("lost unrelated new draft: %q, %v", got, err)
+	}
+}
+
+func TestChatDraftAttachmentsSurviveRestart(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	file := filepath.Join(t.TempDir(), "source.txt")
+	if err := os.WriteFile(file, []byte("private body"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	draft := chatComposerDraft{Text: "вопрос", Attached: []draftAttachment{
+		{Ref: "file:" + file, Title: "source.txt", Via: "с диска"},
+		{Ref: "url:https://example.test/doc", Title: "example.test", Via: "ссылка"},
+	}}
+	if err := d.saveComposerDraft("", draft); err != nil {
+		t.Fatal(err)
+	}
+	again := newChatDesk(d.settings, d.dir)
+	got, err := again.composerDraft("")
+	if err != nil || got.Text != draft.Text || len(got.Attached) != 2 || got.Attached[0].Missing || got.Attached[1].Ref != draft.Attached[1].Ref {
+		t.Fatalf("restore failed: %v", err)
+	}
+	p, _ := d.draftPath("")
+	raw, err := os.ReadFile(p)
+	if err != nil || strings.Contains(string(raw), "private body") {
+		t.Fatal("unexpected file content")
+	}
+	if err := os.Rename(file, file+".moved"); err != nil {
+		t.Fatal(err)
+	}
+	got, err = again.composerDraft("")
+	if err != nil || !got.Attached[0].Missing || got.Attached[1].Missing {
+		t.Fatal("unavailable attachment not marked")
+	}
+	if err := d.saveComposerDraft(draftChatID, chatComposerDraft{Attached: draft.Attached}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := again.composerDraft(draftChatID); err != nil || len(got.Attached) != 2 {
+		t.Fatal("attachment-only draft missing")
+	}
+	if err := d.saveComposerDraft("", chatComposerDraft{}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := again.composerDraft(""); err != nil || len(got.Attached) != 0 {
+		t.Fatal("cleared draft restored")
+	}
+}
+
+func TestChatDraftLegacyAndBounds(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	const plain = `{"text":"legacy","attached":[{"ref":"file:/ignored"}]}`
+	if err := d.SaveDraft("", plain); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.composerDraft("")
+	if err != nil || got.Text != plain || len(got.Attached) != 0 {
+		t.Fatal("legacy text misinterpreted")
+	}
+	for _, bad := range []chatComposerDraft{
+		{Attached: make([]draftAttachment, maxAttached+1)},
+		{Attached: []draftAttachment{{Ref: " "}}},
+		{Attached: []draftAttachment{{Ref: "file:relative"}}},
+		{Attached: []draftAttachment{{Ref: "file:" + strings.Repeat("x", maxDraft+1)}}},
+	} {
+		if d.saveComposerDraft("", bad) == nil {
+			t.Fatal("invalid attachments saved")
+		}
+	}
+	if text, err := d.Draft(""); err != nil || text != plain {
+		t.Fatal("draft lost after invalid update")
+	}
+}
+
+func TestChatDraftRecoveredQuestionKeepsExistingDraft(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	_ = askedChat(t, d)
+	if err := d.SaveDraft("", "самостоятельный черновик"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Ask(askReq{Question: "восстановленный вопрос", Recovered: true}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := d.Draft(""); err != nil || s != "самостоятельный черновик" {
+		t.Fatal("original draft overwritten")
+	}
+}
