@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json/v2"
 	"fmt"
@@ -55,9 +57,21 @@ type rateGate struct {
 	last    time.Time
 }
 
-// Seller IDs are hashed in memory; no token or token payload is retained.
+// The index and its random key share the process lifetime. Token rotation
+// keeps the same gate without storing a seller ID or a reusable public digest.
+var sellerGateKey = func() (key [sha256.Size]byte) {
+	_, _ = rand.Read(key[:])
+	return key
+}()
+
+func sellerTag(sid string) [sha256.Size]byte {
+	mac := hmac.New(sha256.New, sellerGateKey[:])
+	_, _ = mac.Write([]byte(sid))
+	return [sha256.Size]byte(mac.Sum(nil))
+}
+
 type sellerMethod struct {
-	seller [32]byte
+	seller [sha256.Size]byte
 	method string
 }
 
@@ -71,7 +85,7 @@ func (c *Client) sharedGate(local *rateGate, method string) *rateGate {
 		// Invalid/legacy opaque credentials have no seller identity.
 		return local
 	}
-	key := sellerMethod{sha256.Sum256([]byte(sid)), method}
+	key := sellerMethod{sellerTag(sid), method}
 	gate, _ := sellerGates.LoadOrStore(key, &rateGate{})
 	return gate.(*rateGate)
 }

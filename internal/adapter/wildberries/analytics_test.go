@@ -1,6 +1,7 @@
 package wildberries
 
 import (
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json/v2"
 	"errors"
@@ -287,4 +288,21 @@ func TestSharedGateRetainsServerCooldown(t *testing.T) {
 			t.Fatalf("cooldown: %v elapsed=%s", err, time.Since(start))
 		}
 	})
+}
+
+func TestSellerGateIdentityIsNotPublicDigest(t *testing.T) {
+	const method = "seller-privacy-test"
+	client := &Client{Token: testAnalyticsToken("Synthetic-Seller", 3, "one")}
+	gate := client.sharedGate(&client.analyticsGate, method)
+	if _, ok := sellerGates.Load(sellerMethod{sha256.Sum256([]byte("synthetic-seller")), method}); ok {
+		t.Fatal("seller gate can be looked up with a public digest")
+	}
+	replacement := &Client{Token: testAnalyticsToken("synthetic-seller", 3, "two")}
+	if gate != replacement.sharedGate(&replacement.analyticsGate, method) {
+		t.Fatal("a replacement token lost the seller cooldown")
+	}
+	opaque := &Client{Token: "opaque"}
+	if opaque.sharedGate(&opaque.analyticsGate, method) != &opaque.analyticsGate {
+		t.Fatal("an opaque token must keep its local gate")
+	}
 }
