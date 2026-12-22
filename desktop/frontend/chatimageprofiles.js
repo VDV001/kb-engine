@@ -8,15 +8,42 @@ function initChatImageProfiles({ native, refresh, openSettings, el }) {
   const providers = new Map([["ai-gateway.vercel.sh", "Vercel"], ["openrouter.ai", "OpenRouter"]]);
   const selected = () => rows.find(item => item.id === profile.value);
 
+  const profileName = item => [item.name, providers.get(item.provider) || item.provider].filter(Boolean).join(" · ");
+
   function renderModels(preferred) {
     const row = selected();
-    const models = row?.models || [];
-    choice.replaceChildren(...models.map(id => new Option(id, id)));
-    if (models.includes(preferred)) choice.value = preferred;
+    const enabled = rows.filter(item => !item.disabled && item.models?.length);
+    const needsChoice = !enabled.includes(row);
+    const grouped = opener === el("ci-model") && enabled.length > (needsChoice ? 0 : 1);
+    if (grouped) {
+      choice.replaceChildren(...enabled.map(item => {
+        const group = document.createElement("optgroup");
+        group.label = profileName(item);
+        group.dataset.profile = item.id;
+        const model = item.models.includes(preferred) ? preferred : item.models[0];
+        for (const id of item.models) group.append(new Option(id, id, false, item === row && id === model));
+        return group;
+      }));
+      if (needsChoice) {
+        const placeholder = new Option("Выберите модель", "", true, true);
+        placeholder.disabled = true;
+        choice.prepend(placeholder);
+        choice.selectedIndex = 0;
+      }
+    } else {
+      const models = row?.models || [];
+      choice.replaceChildren(...models.map(id => new Option(id, id)));
+      if (models.includes(preferred)) choice.value = preferred;
+    }
+    renderActions(row);
+    if (grouped && needsChoice) choice.disabled = false;
+  }
+
+  function renderActions(row) {
     const legacy = !row || row.id === "markets";
     el("ci-tools").hidden = legacy;
     el("ci-enable").querySelector("span").textContent = row?.disabled ? "Включить" : "Отключить";
-    choice.disabled = !!row?.disabled || !models.length;
+    choice.disabled = !!row?.disabled || !row?.models?.length;
     el("ci-select").disabled = choice.disabled;
     note.textContent = row?.disabled ? "Подключение отключено. Включите его или выберите другое." : "";
   }
@@ -46,7 +73,7 @@ function initChatImageProfiles({ native, refresh, openSettings, el }) {
     activeID = view.selected;
     activeModel = view.model;
     profile.replaceChildren(...rows.map(item => new Option(
-      [item.name, providers.get(item.provider) || item.provider, item.disabled ? "отключено" : ""].filter(Boolean).join(" · "), item.id)));
+      [profileName(item), item.disabled ? "отключено" : ""].filter(Boolean).join(" · "), item.id)));
     const id = keep || view.selected;
     if (rows.some(item => item.id === id)) profile.value = id;
     clearCredentials();
@@ -88,6 +115,12 @@ function initChatImageProfiles({ native, refresh, openSettings, el }) {
     settings = true;
     dialog.close();
   };
+  choice.onchange = () => {
+    const id = choice.selectedOptions[0]?.parentElement?.dataset.profile;
+    if (!id) return;
+    profile.value = id;
+    renderActions(selected());
+  };
   profile.onchange = () => renderModels(profile.value === activeID ? activeModel : "");
   el("ci-add").onclick = () => { if (!busy) edit(null); };
   el("ci-rotate").onclick = () => { if (!busy) edit(selected()); };
@@ -100,6 +133,7 @@ function initChatImageProfiles({ native, refresh, openSettings, el }) {
     el(trigger).focus();
   };
   el("ci-select").onclick = () => perform(async () => {
+    if (!choice.value || selected()?.disabled) return;
     await native().SelectChatImage(profile.value, choice.value);
     dialog.close();
   });
@@ -129,7 +163,7 @@ function initChatImageProfiles({ native, refresh, openSettings, el }) {
     dialog.showModal();
     void perform(async () => {
       await load();
-      if (rows.length) profile.focus();
+      if (rows.length) (opener === el("ci-model") && !choice.disabled ? choice : profile).focus();
     });
   };
 }
