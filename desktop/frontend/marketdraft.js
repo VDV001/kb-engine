@@ -509,6 +509,7 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
   research.addEventListener("submit", async (event) => {
     event.preventDefault();
     const app = native();
+    if (researchBusy) return;
     if (!app?.MarketsDraftResearch) {
       researchStatus.textContent = "Поиск MPStats доступен в окне приложения.";
       return;
@@ -523,6 +524,9 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
     const previous = researchAccepted?.request === request ? researchAccepted : null;
     showResearch(previous?.rows || []);
     researchStatus.textContent = "Читаю данные MPStats…";
+    const slow = setTimeout(() => {
+      if (seq === researchSeq) researchStatus.textContent = "Продолжается ожидание ответа MPStats. Повторно запускать поиск не нужно.";
+    }, 10000);
     try {
       const result = await app.MarketsDraftResearch(sku, niche, query);
       if (seq !== researchSeq) return;
@@ -550,7 +554,10 @@ function initMarketDraft(root, native, cabinets, loadNiches, onImported) {
       if (seq !== researchSeq) return;
       const reason = error instanceof Error ? error.message : String(error);
       researchStatus.textContent = `${reason}${previous?.rows.length ? " Показаны ранее найденные аналоги." : ""}`;
-    } finally { if (seq === researchSeq) researchBusy = button.disabled = false; }
+    } finally {
+      clearTimeout(slow);
+      if (seq === researchSeq) researchBusy = button.disabled = false;
+    }
   });
 
   return {
