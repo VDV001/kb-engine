@@ -28,12 +28,13 @@ var (
 
 // Client uses the gateway endpoint appropriate for the configured image model.
 type Client struct {
-	URL      string // адрес шлюза с /v1
-	Model    string
-	Key      string
-	Size     string // Optional explicit size for a supported image endpoint.
-	HTTP     *http.Client
-	MaxBytes int64 // предел ответа; 0 — 32 МБ
+	Resolution string // Optional output tier, validated against the selected route.
+	URL        string // адрес шлюза с /v1
+	Model      string
+	Key        string
+	Size       string // Optional explicit size for a supported image endpoint.
+	HTTP       *http.Client
+	MaxBytes   int64 // предел ответа; 0 выбирает предел по разрешению
 }
 
 // Image is a generated picture.
@@ -44,6 +45,19 @@ type Image struct {
 }
 
 const defaultMax = 32 << 20
+
+// MaxEncoded4K covers a base64 encoded 4096 x 4096 RGBA file with PNG overhead.
+const MaxEncoded4K = 96 << 20
+
+func (c Client) replyLimit() int64 {
+	if c.MaxBytes > 0 {
+		return c.MaxBytes
+	}
+	if c.Resolution == "4K" {
+		return MaxEncoded4K + 1<<20
+	}
+	return defaultMax
+}
 
 type part struct {
 	Type     string    `json:"type"`
@@ -95,10 +109,35 @@ func (c Client) EstimateUSD(now time.Time) (string, time.Time) {
 	return "0.04", until
 }
 
+func (c Client) routerGemini() bool {
+	return strings.TrimRight(c.URL, "/") == "https://openrouter.ai/api/v1" &&
+		(c.Model == "google/gemini-3-pro-image" || c.Model == "google/gemini-3.1-flash-image")
+}
+
+// Resolutions returns output tiers supported by this gateway and model.
+func (c Client) Resolutions() []string {
+	switch {
+	case c.vercelSeedream():
+		return []string{"2K", "4K"}
+	case c.routerGemini():
+		return []string{"1K", "2K", "4K"}
+	}
+	return nil
+}
+
+// SupportsFormat validates the renderer's choices before billing or dispatch.
+func (c Client) SupportsFormat(size, resolution string) bool {
+	return (size == "" || slices.Contains(c.Sizes(), size)) &&
+		(resolution == "" || slices.Contains(c.Resolutions(), resolution))
+}
+
 // Sizes returns the explicit formats exposed by the desktop for this route.
 func (c Client) Sizes() []string {
 	if c.SupportsSize() {
 		return []string{"1728x2304", "2048x2048"}
+	}
+	if c.routerGemini() {
+		return []string{"3:4", "1:1"}
 	}
 	return nil
 }
@@ -107,7 +146,7 @@ func (c Client) Sizes() []string {
 func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Image, error) {
 	base := strings.TrimRight(c.URL, "/")
 	edit := c.SupportsSize()
-	if c.Size != "" && !slices.Contains(c.Sizes(), c.Size) {
+	if !c.SupportsFormat(c.Size, c.Resolution) {
 		return Image{}, errors.New("неподдерживаемый размер изображения")
 	}
 	endpoint, payload := c.payload(edit, prompt, refs)
@@ -122,16 +161,28 @@ func (c Client) Generate(ctx context.Context, prompt string, refs [][]byte) (Ima
 	return c.send(req, edit)
 }
 
+// The 4K portrait preset in the BytePlus Seedream 4.5 resolution table is
+// approximate. The export controls check the actual returned dimensions.
+func (c Client) seedreamPixels() string {
+	if c.Resolution == "4K" {
+		if c.Size == "2048x2048" {
+			return "4096x4096"
+		}
+		return "3520x4704"
+	}
+	if c.Size != "" {
+		return c.Size
+	}
+	return "1728x2304"
+}
+
 func (c Client) payload(edit bool, prompt string, refs [][]byte) (string, map[string]any) {
 	images := make([]imageURL, 0, len(refs))
 	for _, r := range refs {
 		images = append(images, imageURL{URL: "data:" + http.DetectContentType(r) + ";base64," + base64.StdEncoding.EncodeToString(r)})
 	}
 	if edit {
-		options := map[string]any{"model": c.Model, "prompt": prompt, "size": "1728x2304", "n": 1}
-		if c.Size != "" {
-			options["size"] = c.Size
-		}
+		options := map[string]any{"model": c.Model, "prompt": prompt, "size": c.seedreamPixels(), "n": 1}
 		if len(images) == 0 {
 			return "/images/generations", options
 		}
@@ -146,7 +197,18 @@ func (c Client) payload(edit bool, prompt string, refs [][]byte) (string, map[st
 	for i := range images {
 		content = append(content, part{Type: "image_url", ImageURL: &images[i]})
 	}
-	return "/chat/completions", map[string]any{"model": c.Model, "modalities": []string{"text", "image"}, "messages": []map[string]any{{"role": "user", "content": content}}}
+	payload := map[string]any{"model": c.Model, "modalities": []string{"text", "image"}, "messages": []map[string]any{{"role": "user", "content": content}}}
+	if c.routerGemini() && (c.Size != "" || c.Resolution != "") {
+		cfg := map[string]string{}
+		if c.Size != "" {
+			cfg["aspect_ratio"] = c.Size
+		}
+		if c.Resolution != "" {
+			cfg["image_size"] = c.Resolution
+		}
+		payload["image_config"] = cfg
+	}
+	return "/chat/completions", payload
 }
 
 func (c Client) send(req *http.Request, edit bool) (Image, error) {
@@ -166,7 +228,7 @@ func (c Client) send(req *http.Request, edit bool) (Image, error) {
 	if err := statusError(resp.StatusCode); err != nil {
 		return Image{}, err
 	}
-	raw, err := readLimited(resp.Body, c.MaxBytes)
+	raw, err := readLimited(resp.Body, c.replyLimit())
 	if err != nil {
 		return Image{}, err
 	}

@@ -9,7 +9,6 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -31,6 +30,8 @@ type chatImageGate struct {
 }
 
 type chatImageOffer struct {
+	Profile       string   `json:"profile"`
+	Resolutions   []string `json:"resolutions"`
 	EstimateUntil int64    `json:"estimateUntil,omitzero"`
 	EstimateUSD   string   `json:"estimateUSD,omitempty"`
 	Connection    string   `json:"connection"`
@@ -41,10 +42,11 @@ type chatImageOffer struct {
 }
 
 type chatImageRequest struct {
-	Ticket    string `json:"ticket"`
-	Prompt    string `json:"prompt"`
-	Reference string `json:"reference"`
-	Size      string `json:"size"`
+	Resolution string `json:"resolution"`
+	Ticket     string `json:"ticket"`
+	Prompt     string `json:"prompt"`
+	Reference  string `json:"reference"`
+	Size       string `json:"size"`
 }
 
 type chatImageResult struct {
@@ -81,7 +83,7 @@ func (a *App) ChatImageOffer() (chatImageOffer, error) {
 		return chatImageOffer{}, errImageRoute
 	}
 	g.ticket = uuid.NewV4().String()
-	offer := chatImageOffer{Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}
+	offer := chatImageOffer{Profile: route.id, Resolutions: cl.Resolutions(), Connection: route.name, Ticket: g.ticket, Provider: hostOf(cl.URL), Model: cl.Model, Sizes: cl.Sizes()}
 	if price, until := cl.EstimateUSD(time.Now()); price != "" {
 		offer.EstimateUSD = price
 		offer.EstimateUntil = until.UnixMilli()
@@ -102,7 +104,7 @@ func (in chatImageRequest) inputs(cl imagegen.Client) (string, [][]byte, error) 
 	if prompt == "" || utf8.RuneCountInString(prompt) > maxImagePrompt {
 		return "", nil, errors.New("проверьте длину описания")
 	}
-	if in.Size != "" && !slices.Contains(cl.Sizes(), in.Size) {
+	if !cl.SupportsFormat(in.Size, in.Resolution) {
 		return "", nil, errors.New("выберите доступный формат")
 	}
 	if in.Reference == "" {
@@ -164,14 +166,14 @@ func (a *App) createChatImage(in chatImageRequest, hc *http.Client, calls usage.
 		if err != nil {
 			return errImageRoute
 		}
-		result, err = a.dispatchChatImage(cl, in.Size, route.name, prompt, refs, hc, calls)
+		cl.Size, cl.Resolution = in.Size, in.Resolution
+		result, err = a.dispatchChatImage(cl, route.name, prompt, refs, hc, calls)
 		return err
 	})
 	return result, err
 }
 
-func (a *App) dispatchChatImage(cl imagegen.Client, size, name, prompt string, refs [][]byte, hc *http.Client, calls usage.Recorder) (chatImageResult, error) {
-	cl.Size = size
+func (a *App) dispatchChatImage(cl imagegen.Client, name, prompt string, refs [][]byte, hc *http.Client, calls usage.Recorder) (chatImageResult, error) {
 	if hc != nil {
 		cl.HTTP = hc
 	}

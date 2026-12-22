@@ -585,3 +585,36 @@ it('повторное открытие модуля во время отказ�
   await Promise.all([flush, load])
   expect(el('#chat-q').value).toBe('Сегодня')
 })
+
+it('восстанавливает разрешение кадра отдельно для профиля и модели', async () => {
+  let current = { ...offer, profile: 'a', resolutions: ['2K', '4K'] }
+  const CreateChatImage = vi.fn().mockRejectedValue('image:rate')
+  const { win, el, type } = await setup({ ChatImageOffer: async () => current, CreateChatImage })
+  const open = async () => {
+    el('#chat-text-mode').click()
+    el('#chat-image-mode').click()
+    await vi.waitFor(() => expect(el('#ci-send').disabled).toBe(false))
+  }
+  type('#ci-prompt', 'Фон')
+  await open()
+  const resolution = el('#ci-resolution'), size = el('#ci-size')
+  expect(resolution.value).toBe('2K')
+  for (const [select, value] of [[size, '2048x2048'], [resolution, '4K']]) {
+    select.value = value
+    select.dispatchEvent(new win.Event('change'))
+  }
+  const original = current
+  for (const other of [{ profile: 'b' }, { model: 'other' }, { provider: 'other' }]) {
+    current = { ...original, ...other }
+    await open()
+    expect([size.value, resolution.value]).toEqual(['1728x2304', '2K'])
+  }
+  current = { ...original, sizes: [], resolutions: [] }
+  await open()
+  expect(resolution.hidden && size.hidden).toBe(true)
+  current = original
+  await open()
+  expect([size.value, resolution.value]).toEqual(['2048x2048', '4K'])
+  el('#ci-send').click()
+  expect(CreateChatImage).toHaveBeenCalledExactlyOnceWith({ticket:'demo',prompt:'Фон',size:'2048x2048',resolution:'4K',reference:''})
+})

@@ -36,6 +36,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   const el = id => document.getElementById(id);
   const textMode = el("chat-text-mode"), imageMode = el("chat-image-mode"), provider = el("chat-provider");
   const form = el("ci-form"), prompt = el("ci-prompt"), model = el("ci-model"), size = el("ci-size");
+  const resolution = el("ci-resolution");
   const send = el("ci-send"), gallery = el("ci-gallery"), list = el("ci-list"), error = el("ci-error");
   const sample = el("ci-reference"), file = el("ci-file"), more = el("ci-more");
   // ponytail: a single local gallery for this desktop profile. Per-conversation
@@ -45,20 +46,20 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   el("chat-modes").hidden = el("chat-create-image").hidden = !enabled;
   let offer, busy = false, reading = false, reference = "", opened = false, version = 0;
   let missing = false, sampleState;
-  let savedSize = "", ids = [], referenceVersion = 0;
+  let formats = {}, savedSize = "", ids = [], referenceVersion = 0;
   const active = () => !form.hidden;
   const notice = message => {
     error.querySelector("span").textContent = message;
     error.hidden = false;
   };
   const remember = () => {
-    try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize, sampleState })); }
+    try { localStorage.setItem("dvk.image.draft.v1", JSON.stringify({ prompt: prompt.value, size: savedSize, formats, sampleState })); }
     catch { notice("Описание не сохранилось на устройстве."); }
   };
   function controls() {
     send.disabled = busy || reading || missing || !offer?.ticket || !prompt.value.trim();
     send.textContent = busy ? "Создаю…" : "Создать";
-    for (const item of [prompt, size, el("ci-pick"), el("ci-remove"), model]) item.disabled = busy || reading;
+    for (const item of [prompt, size, resolution, el("ci-pick"), el("ci-remove"), model]) item.disabled = busy || reading;
     provider.disabled = active() && busy;
     list.querySelectorAll("[data-ci-edit]").forEach(b => { b.disabled = busy || reading; });
     el("ci-note").textContent = missing ? "Образец недоступен. Выберите его заново или уберите." : busy ? "Запрос отправлен. Автоматических повторов нет." :
@@ -187,6 +188,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
       const draft = JSON.parse(localStorage.getItem("dvk.image.draft.v1") || "{}");
       prompt.value = draft.prompt || "";
       savedSize = draft.size || "";
+      if (draft.formats && typeof draft.formats === "object" && !Array.isArray(draft.formats)) formats = draft.formats;
       sampleState = draft.sampleState;
     } catch { notice("Не удалось вернуть описание."); }
     const expected = sampleState === "ready" || sampleState === "missing";
@@ -244,9 +246,15 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
     provider.dataset.tipB = provider.textContent;
     model.dataset.tipB = offer?.model || "Выберите подключение и модель";
     model.textContent = offer?.model || "Настроить модель";
-    size.replaceChildren(...(offer?.sizes || []).map(v => new Option(v === "2048x2048" ? "1:1" : "3:4", v)));
-    size.hidden = !size.options.length;
-    if (offer?.sizes?.includes(savedSize)) size.value = savedSize;
+    const stored = formats[formatKey()];
+    const sizes = offer?.sizes || [], tiers = offer?.resolutions || [];
+    size.replaceChildren(...sizes.map(v => new Option(v === "2048x2048" ? "1:1" : v === "1728x2304" ? "3:4" : v, v)));
+    resolution.replaceChildren(...tiers.map(v => new Option(v, v)));
+    size.hidden = !sizes.length;
+    resolution.hidden = !tiers.length;
+    const preferred = stored?.size || savedSize;
+    if (sizes.includes(preferred)) size.value = preferred;
+    if (tiers.includes(stored?.resolution)) resolution.value = stored.resolution;
     showEstimate(offer?.estimateUSD, offer?.estimateUntil);
     controls();
   }
@@ -281,7 +289,14 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   el("ci-pick").onclick = () => file.click();
   el("ci-remove").onclick = () => { setSample(""); prompt.focus(); };
   prompt.oninput = () => { remember(); controls(); };
-  size.onchange = () => { savedSize = size.value; remember(); };
+  function formatKey() {
+    return JSON.stringify([offer?.profile || offer?.connection || "", offer?.provider, offer?.model]);
+  }
+  size.onchange = resolution.onchange = () => {
+    if (!offer?.ticket) return;
+    formats[formatKey()] = { size: size.value, resolution: resolution.value };
+    remember();
+  };
   file.onchange = () => {
     const f = file.files[0];
     file.value = "";
@@ -315,6 +330,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
       return;
     }
     const request = { ticket: offer.ticket, prompt: prompt.value.trim(), size: size.value, reference };
+    if (resolution.value) request.resolution = resolution.value;
     busy = true;
     error.hidden = true;
     controls();

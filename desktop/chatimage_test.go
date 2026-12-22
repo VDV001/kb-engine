@@ -206,3 +206,33 @@ func TestChatImageGatewayFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestChatImageResolution(t *testing.T) {
+	a := imageChatFixture(t)
+	offer, err := a.ChatImageOffer()
+	if err != nil || offer.Profile == "" || strings.Join(offer.Resolutions, ",") != "2K,4K" {
+		t.Fatal("missing route or resolutions")
+	}
+	log := &memCalls{}
+	called := 0
+	hc := &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		called++
+		var data map[string]any
+		if json.UnmarshalRead(r.Body, &data) != nil || data["size"] != "4096x4096" {
+			t.Fatal("wrong resolution")
+		}
+		return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader(""))}, nil
+	})}
+	req := chatImageRequest{Ticket: offer.Ticket, Prompt: "sample", Size: "2048x2048", Resolution: "8K"}
+	if _, err = a.createChatImage(req, hc, log); err == nil || called != 0 || len(log.calls) != 0 {
+		t.Fatal("sent unsupported size")
+	}
+	offer, err = a.ChatImageOffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Ticket, req.Resolution = offer.Ticket, "4K"
+	if _, err = a.createChatImage(req, hc, log); err == nil || called != 1 || len(log.calls) != 1 {
+		t.Fatal("unexpected calls")
+	}
+}

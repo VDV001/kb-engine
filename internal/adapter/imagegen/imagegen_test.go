@@ -277,3 +277,52 @@ func TestSeedreamEstimate(t *testing.T) {
 		t.Fatal("estimate leaked to a different model")
 	}
 }
+
+func TestImageResolution(t *testing.T) {
+	const seed = "bytedance/seedream-4.5"
+	const vercel = "https://ai-gateway.vercel.sh/v1"
+	const router = "https://openrouter.ai/api/v1"
+	for _, tc := range []struct {
+		url, model, size, resolution, pixels string
+		valid                                bool
+	}{
+		{vercel, seed, "1728x2304", "2K", "1728x2304", true},
+		{vercel, seed, "1728x2304", "4K", "3520x4704", true},
+		{vercel, seed, "2048x2048", "4K", "4096x4096", true},
+		{vercel, seed, "2048x2048", "1K", "", false},
+		{router, "google/gemini-3-pro-image", "3:4", "2K", "", true},
+		{router, "google/gemini-3.1-flash-image", "1:1", "4K", "", true},
+		{router, "google/gemini-3.1-flash-image", "", "", "", true},
+		{router, "google/gemini-3-pro-image", "3:4", "8K", "", false},
+		{vercel, "google/gemini-3-pro-image", "", "4K", "", false},
+		{"https://other.test/v1", seed, "1728x2304", "4K", "", false},
+	} {
+		for _, refs := range [][][]byte{nil, {{137, 80, 78, 71, 13, 10, 26, 10}}} {
+			calls := 0
+			cl := imagegen.Client{URL: tc.url, Model: tc.model, Size: tc.size, Resolution: tc.resolution, Key: "fixture", HTTP: &http.Client{Transport: imageGatewayTransport(func(req *http.Request) (*http.Response, error) {
+				calls++
+				var body map[string]any
+				if json.NewDecoder(req.Body).Decode(&body) != nil {
+					t.Fatal("decode")
+				}
+				if tc.pixels != "" {
+					if body["size"] != tc.pixels || body["image_config"] != nil {
+						t.Fatalf("wrong size for %v", tc)
+					}
+				} else if tc.resolution != "" {
+					cfg, ok := body["image_config"].(map[string]any)
+					if !ok || cfg["image_size"] != tc.resolution || cfg["aspect_ratio"] != tc.size || body["size"] != nil {
+						t.Fatalf("bad gateway config %v", tc)
+					}
+				} else if body["image_config"] != nil {
+					t.Fatal("implicit format override")
+				}
+				return &http.Response{StatusCode: 401, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})}}
+			_, err := cl.Generate(t.Context(), "prompt", refs)
+			if err == nil || tc.valid != (calls == 1) || calls > 1 {
+				t.Fatalf("case %+v: %d calls", tc, calls)
+			}
+		}
+	}
+}
