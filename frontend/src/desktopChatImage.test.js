@@ -654,3 +654,21 @@ it('правка текста во втором окне не заменяет �
   type('#ci-prompt','Еще один кадр')
   expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).formats).toEqual(formats)
 })
+
+it('явный выбор формата побеждает более старое значение после правок в соседнем окне', async () => {
+  const SaveChatImageFormat = vi.fn()
+  const { win, el, type } = await setup({SaveChatImageFormat,ChatImageOffer: async () => ({...offer,profile:'a',resolutions:['2K','4K']})})
+  el('#chat-image-mode').click()
+  const picker=el('#ci-resolution')
+  await vi.waitFor(()=>expect(picker.value).toBe('2K'))
+  const key=JSON.stringify(['a',offer.provider,offer.model])
+  const change=(resolution,updated)=>win.localStorage.setItem('dvk.image.draft.v1',JSON.stringify({formats:{[key]:{size:'1728x2304',resolution,updated}}}))
+  change('4K',10)
+  type('#ci-prompt','Образец')
+  change('2K',11)
+  picker.value='4K'
+  picker.dispatchEvent(new win.Event('change'))
+  await Promise.resolve()
+  expect(SaveChatImageFormat).toHaveBeenCalledOnce()
+  expect(JSON.parse(win.localStorage.getItem('dvk.image.draft.v1')).formats[key].resolution).toBe('4K')
+})

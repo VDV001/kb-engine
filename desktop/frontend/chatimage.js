@@ -310,6 +310,7 @@ function initChatImages({ native, toast, textHost, openSettings, settingsOpen, c
   }
   size.oninput = resolution.oninput = size.onchange = resolution.onchange = () => {
     if (!offer?.ticket) return;
+    mergeFormats();
     const choice = { size: size.value, resolution: resolution.value };
     const key = formatKey(), previous = formats[key], ticket = offer.ticket;
     if (previous?.size === choice.size && previous.resolution === choice.resolution) return;
