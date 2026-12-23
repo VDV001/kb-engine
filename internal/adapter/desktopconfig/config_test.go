@@ -14,6 +14,7 @@ import (
 
 func TestLoadConfig_CreatesDefaultOnFirstRun(t *testing.T) {
 	home := t.TempDir()
+	makeFirstCatalog(t, home)
 	path := filepath.Join(home, "cfg", "config.json")
 
 	cfg, err := desktopconfig.Load(path, home)

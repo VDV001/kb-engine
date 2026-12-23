@@ -33,8 +33,9 @@ func newSourcesSettings(t *testing.T) (*folderSettings, *appliedSources, string)
 		t.Fatal(err)
 	}
 	path := filepath.Join(home, "cfg", "config.json")
-	cfg, err := desktopconfig.Load(path, home)
-	if err != nil {
+	// Model an existing profile with temporarily unavailable sources.
+	cfg := desktopconfig.Default(home)
+	if err := desktopconfig.Write(path, cfg); err != nil {
 		t.Fatal(err)
 	}
 	got := &appliedSources{}

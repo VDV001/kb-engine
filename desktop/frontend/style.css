@@ -498,7 +498,23 @@ mark { background: var(--z-accent-wash); color: var(--z-ink); box-shadow: inset 
    ссылка в строке (отзыв 15.11: ссылка выглядела дешево). */
 .voice-add { display: grid; gap: 8px; justify-items: start; }
 .voice-add .muted { margin: 0; }
-.lnk { border: 0; background: none; padding: 0; color: var(--z-accent); text-decoration: underline; text-underline-offset: 2px; font: inherit; cursor: pointer; }
+/* Secondary actions share the same accent and focus ring in both themes. */
+.lnk {
+  max-width: 100%; min-width: 0; min-height: 28px; padding: 4px 8px;
+  border: 1px solid transparent; border-radius: var(--z-radius);
+  background: var(--z-accent-wash); color: var(--z-accent-hi);
+  font: inherit; line-height: 1.4; white-space: normal; overflow-wrap: anywhere;
+  text-decoration: none; cursor: pointer;
+}
+.lnk:not(:disabled):hover { border-color: var(--z-accent); color: var(--z-ink); }
+.lnk:not(:disabled):active { background: var(--z-bg-3); }
+.lnk:disabled { opacity: .55; cursor: default; }
+.lnk:focus-visible, .model-help > summary:focus-visible {
+  outline: 2px solid var(--z-accent); outline-offset: 2px;
+}
+.settings li .lnk { padding: 1px 5px; min-height: 24px; }
+.settings li .lnk[data-open-url]::after, #mk-draft-saved-analogs .lnk[data-open-url]::after,
+#upd-news::after { content: " ↗"; }
 .settings-head { display: flex; justify-content: space-between; align-items: flex-start; }
 .settings h2 { margin: 6px 0 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
 .settings h3 { margin: 8px 0 0; font-size: 12px; font-weight: 500; color: var(--z-ink-2); }
@@ -2404,7 +2420,7 @@ body:not(.no-connection-fields) #conn-list .conn-google :is(input:not([type=chec
 .conn-grid .d { overflow-wrap: anywhere; }
 .conn-grid .conn-uses { font-size: 11px; }
 .conn-grid .d.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.conn-grid .conn-quiet { display: flex; gap: 14px; justify-content: flex-end; font-size: 12px; }
+.conn-grid .conn-quiet { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; font-size: 12px; }
 .conn-grid .conn-quiet .lnk { color: var(--z-muted); }
 .conn-grid .conn-quiet .lnk:hover { color: var(--z-ink); }
 .telegram-guide { font-size: 12px; color: var(--z-ink-2); }
@@ -2862,7 +2878,20 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 .chat-model { container-type: inline-size; }
 .chat-model :is(.acc,.acc-b,.key-field,.model-help,.voice-group) { min-width: 0; overflow-wrap: anywhere; }
 .chat-model .muted,.model-help,.mode-info,.voice-guide { font-size: 12px; line-height: 1.55; color: var(--z-muted); }
-.model-help summary { cursor: pointer; color: var(--z-accent-hi); }
+.model-help > summary {
+  display: flex; align-items: center; gap: 10px; list-style: none;
+  min-height: 34px; padding: 6px 10px; border-radius: var(--z-radius);
+  color: var(--z-ink-2); background: var(--z-bg-3); cursor: pointer;
+}
+.model-help > summary::-webkit-details-marker { display: none; }
+.model-help > summary::after {
+  content: ""; flex: none; width: 6px; height: 6px; margin: 0 3px 3px auto;
+  border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg);
+}
+.model-help[open] > summary::after { transform: rotate(225deg); margin-block: 3px 0; }
+.model-help[open] > summary, .model-help > summary:hover {
+  background: var(--z-accent-wash); color: var(--z-accent-hi);
+}
 .model-help ol { padding-left: 21px; margin: 8px 0; }
 .model-help li + li { margin-top: 6px; }
 .model-help p,.voice-guide p { margin: 6px 0; }

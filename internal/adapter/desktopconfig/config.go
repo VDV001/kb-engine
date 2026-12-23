@@ -87,7 +87,7 @@ func ExtractDir(configPath string) string {
 	return filepath.Join(filepath.Dir(configPath), "extract")
 }
 
-// Default is the config written on the window's first run.
+// Default describes the conventional workspace, independent of its availability.
 func Default(home string) Config {
 	cowork := filepath.Join(home, "claude-cowork")
 	cfg := Config{
@@ -137,7 +137,15 @@ func LoadProfile(path, home string) (Config, bool, error) {
 	if !errors.Is(err, fs.ErrNotExist) {
 		return cfg, false, err
 	}
+	// Discover only existing sources when creating a profile. Returning
+	// users may have temporarily disconnected drives, so never prune on Read.
 	cfg = Default(home)
+	cfg.Roots, _ = NormalizeRoots(cfg.Roots, home)
+	if info, statErr := os.Stat(cfg.Catalog); statErr != nil || !info.Mode().IsRegular() {
+		cfg.Catalog = ""
+	}
+	cfg.Sources = []Source{}
+	cfg.migrate()
 	err = Write(path, cfg)
 	return cfg, err == nil, err
 }
