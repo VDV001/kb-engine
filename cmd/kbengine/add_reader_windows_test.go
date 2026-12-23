@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/catalogjson"
@@ -21,27 +22,35 @@ func TestAddCatalogReaderReleasesHandle(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = reader.Close() }()
-	closed := make(chan error, 1)
-	changes := 0
-	err = catalogjson.UpdateLocal(path, func(raw []byte) ([]byte, error) {
-		changes++
-		if string(raw) != "[]" {
-			t.Fatalf("unexpected document: %s", raw)
+	// Disk latency cannot release this handle. Only the writer sleeping
+	// between failed renames advances the virtual clock.
+	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		closed := make(chan error, 1)
+		changes := 0
+		err = catalogjson.UpdateLocal(path, func(raw []byte) ([]byte, error) {
+			changes++
+			if string(raw) != "[]" {
+				t.Fatalf("unexpected document: %s", raw)
+			}
+			time.AfterFunc(80*time.Millisecond, func() { closed <- reader.Close() })
+			return []byte("[1]"), nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
-		time.AfterFunc(80*time.Millisecond, func() { closed <- reader.Close() })
-		return []byte("[1]"), nil
+		if elapsed := time.Since(start); elapsed < 150*time.Millisecond {
+			t.Fatalf("no retry after reader release: %v", elapsed)
+		}
+		if err := <-closed; err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(path)
+		if err != nil || string(got) != "[1]" || changes != 1 {
+			t.Fatalf("document=%s changes=%d err=%v", got, changes, err)
+		}
+		checkCatalogSnapshot(t, path)
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := <-closed; err != nil {
-		t.Fatal(err)
-	}
-	got, err := os.ReadFile(path)
-	if err != nil || string(got) != "[1]" || changes != 1 {
-		t.Fatalf("document=%s changes=%d err=%v", got, changes, err)
-	}
-	checkCatalogSnapshot(t, path)
 }
 
 func checkCatalogSnapshot(t *testing.T, path string) {
