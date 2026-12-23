@@ -431,3 +431,60 @@ func TestRecoverOldPendingJournal(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Restart from the journal alone, including a second stop midway through rollback.
+func TestRecoveryInterruptedTwice(t *testing.T) {
+	for _, phase := range []string{"save", "withdraw", "restore"} {
+		t.Run(phase, func(t *testing.T) {
+			dir := fixture(t)
+			tx, err := prepare(dir, candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := updateNames()
+			if phase == "save" {
+				for _, name := range names[:len(names)/2] {
+					if err := tx.save(name); err != nil {
+						t.Fatal(err)
+					}
+				}
+			} else {
+				if err := tx.replace(); err != nil {
+					t.Fatal(err)
+				}
+				for i, name := range names {
+					if phase == "withdraw" && i == len(names)/2 {
+						break
+					}
+					if err := tx.withdraw(name); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if phase == "restore" {
+					for i := len(names) - 1; i >= len(names)/2; i-- {
+						if err := tx.restore(names[i]); err != nil {
+							t.Fatal(err)
+						}
+					}
+				}
+			}
+			for range 2 {
+				if err := recoverUpdate(dir); err != nil {
+					t.Fatal(err)
+				}
+				checkSet(t, dir, "old ")
+			}
+			if _, err := os.Lstat(filepath.Join(dir, pending)); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("pending journal: %v", err)
+			}
+			next, err := prepare(dir, candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := next.apply(func() error { return nil }); err != nil {
+				t.Fatal(err)
+			}
+			checkSet(t, dir, "new ")
+		})
+	}
+}
