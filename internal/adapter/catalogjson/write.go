@@ -366,8 +366,20 @@ func writeFileAtomic(path string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("close temp: %w", err)
 	}
-	if err := os.Rename(tmpName, path); err != nil {
+	if err := renameCatalog(func() error { return os.Rename(tmpName, path) }, transientRename); err != nil {
 		return fmt.Errorf("rename temp: %w", err)
 	}
 	return nil
+}
+
+// Keep the same staged file and writer lock. Never replay the edit or snapshot.
+func renameCatalog(rename func() error, retryable func(error) bool) error {
+	// Six waits total 630 ms. A persistent ACL error must reach the caller.
+	for attempt := 0; ; attempt++ {
+		err := rename()
+		if err == nil || attempt == 6 || !retryable(err) {
+			return err
+		}
+		time.Sleep((10 * time.Millisecond) << attempt)
+	}
 }

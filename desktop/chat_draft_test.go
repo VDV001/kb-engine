@@ -216,3 +216,34 @@ func TestChatDraftRecoveredQuestionKeepsExistingDraft(t *testing.T) {
 		t.Fatal("original draft overwritten")
 	}
 }
+
+func TestChatDraftLegacyProfileOnDisk(t *testing.T) {
+	d, _, _, _ := newTestChatDesk(t)
+	if err := os.MkdirAll(d.dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// Write the old layout directly so new writer and reader cannot drift together.
+	const plain = "{\"text\":\"текст\",\"attached\":[{\"ref\":\"file:/ignored\"}]}"
+	const question = "  Вопрос\r\nстрока 2  "
+	for name, text := range map[string]string{"new.draft": plain, draftChatID + ".draft": question} {
+		if err := os.WriteFile(filepath.Join(d.dir, name), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for range 2 {
+		again := newChatDesk(d.settings, d.dir)
+		for id, want := range map[string]string{"": plain, draftChatID: question} {
+			got, err := again.composerDraft(id)
+			if err != nil || got.Text != want || len(got.Attached) != 0 {
+				t.Fatalf("legacy %q: %#v, %v", id, got, err)
+			}
+		}
+		if err := again.SaveDraft(draftChatID, question); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := os.ReadFile(filepath.Join(d.dir, "new.draft"))
+	if err != nil || string(raw) != plain {
+		t.Fatalf("unrelated draft changed: %q, %v", raw, err)
+	}
+}
