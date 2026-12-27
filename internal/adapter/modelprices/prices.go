@@ -46,10 +46,12 @@ type Cache struct {
 type price map[string]json.RawMessage
 
 type file struct {
-	FetchedAt    time.Time          `json:"fetchedAt"`
-	Names        map[string]string  `json:"names,omitempty"`
-	Prices       map[string]price   `json:"prices"` // долларов за токен, как прислал шлюз
-	Capabilities cachedCapabilities `json:"capabilities,omitempty"`
+	FetchedAt        time.Time          `json:"fetchedAt"`
+	Names            map[string]string  `json:"names,omitempty"`
+	Prices           map[string]price   `json:"prices"` // долларов за токен, как прислал шлюз
+	Capabilities     cachedCapabilities `json:"capabilities,omitempty"`
+	EffortSource     string             `json:"effortSource,omitempty"`
+	ReasoningEfforts cachedEfforts      `json:"reasoningEfforts,omitempty"`
 }
 
 // Load returns prices by model id. Кэш свежее суток — без сети; иначе список
@@ -66,14 +68,14 @@ func (c *Cache) CachedCatalog() (domain.ModelCatalog, error) {
 	if err != nil {
 		return domain.ModelCatalog{}, err
 	}
-	return book(saved), nil
+	return c.book(saved), nil
 }
 
 // LoadCatalog reads names and prices from the same response, including unpriced IDs.
 func (c *Cache) LoadCatalog(ctx context.Context) (domain.ModelCatalog, error) {
 	old, readErr := c.read()
 	if readErr == nil && c.Now().Sub(old.FetchedAt) < maxAge {
-		return book(old), nil
+		return c.book(old), nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -91,21 +93,24 @@ func (c *Cache) LoadCatalog(ctx context.Context) (domain.ModelCatalog, error) {
 		if readErr != nil {
 			return domain.ModelCatalog{}, fmt.Errorf("цены моделей: %w", err)
 		}
-		return book(old), fmt.Errorf("цены моделей от %s: шлюз не ответил: %w", old.FetchedAt.Format(time.DateOnly), err)
+		return c.book(old), fmt.Errorf("цены моделей от %s: шлюз не ответил: %w", old.FetchedAt.Format(time.DateOnly), err)
 	}
 	if err := c.write(fresh); err != nil {
-		return book(fresh), fmt.Errorf("цены моделей не сохранились: %w", err)
+		return c.book(fresh), fmt.Errorf("цены моделей не сохранились: %w", err)
 	}
-	return book(fresh), nil
+	return c.book(fresh), nil
 }
 
 // book parses the kept strings; модель с испорченной ценой остается без цены.
-func book(f file) domain.ModelCatalog {
+func (c *Cache) book(f file) domain.ModelCatalog {
 	b := domain.ModelCatalog{
 		Names: f.Names, ExactOnly: f.Names == nil,
 		Capabilities: f.Capabilities,
 		Prices:       make(map[string]domain.ModelPrice, len(f.Prices)),
 		Tariffs:      make(map[string]domain.ModelTariff),
+	}
+	if f.EffortSource != "" && f.EffortSource == strings.TrimRight(c.BaseURL, "/") {
+		b.ReasoningEfforts = f.ReasoningEfforts.forRoute(f.EffortSource)
 	}
 	for id, p := range f.Prices {
 		if mp, err := domain.ParseModelPricePerToken(p.amount("input"), p.amount("output")); err == nil {
@@ -135,10 +140,10 @@ func (c *Cache) fetch(ctx context.Context) (file, error) {
 	if resp.StatusCode != http.StatusOK {
 		return file{}, fmt.Errorf("шлюз ответил %s", resp.Status)
 	}
-	return decodeCatalog(io.LimitReader(resp.Body, maxBody), c.Now())
+	return decodeCatalog(io.LimitReader(resp.Body, maxBody), c.Now(), strings.TrimRight(c.BaseURL, "/"))
 }
 
-func decodeCatalog(r io.Reader, fetchedAt time.Time) (file, error) {
+func decodeCatalog(r io.Reader, fetchedAt time.Time, baseURL string) (file, error) {
 	var list struct {
 		Data []struct {
 			modelMetadata
@@ -151,10 +156,11 @@ func decodeCatalog(r io.Reader, fetchedAt time.Time) (file, error) {
 		return file{}, fmt.Errorf("список моделей не прочитан: %w", err)
 	}
 	f := file{
-		FetchedAt:    fetchedAt,
-		Names:        make(map[string]string),
-		Prices:       make(map[string]price),
-		Capabilities: make(cachedCapabilities),
+		FetchedAt:        fetchedAt,
+		Names:            make(map[string]string),
+		Prices:           make(map[string]price),
+		Capabilities:     make(cachedCapabilities),
+		ReasoningEfforts: make(cachedEfforts),
 	}
 	for _, m := range list.Data {
 		if m.ID == "" {
@@ -163,6 +169,10 @@ func decodeCatalog(r io.Reader, fetchedAt time.Time) (file, error) {
 		f.Names[m.ID] = strings.TrimSpace(m.Name)
 		if caps := m.capabilities(); caps != (domain.ModelCapabilities{}) {
 			f.Capabilities[m.ID] = caps
+		}
+		if efforts := m.efforts(baseURL); len(efforts) > 0 {
+			f.EffortSource = baseURL
+			f.ReasoningEfforts[m.ID] = efforts
 		}
 		if p := m.Pricing; p.hasTariff() || p.amount("input") != "" && p.amount("output") != "" {
 			f.Prices[m.ID] = p

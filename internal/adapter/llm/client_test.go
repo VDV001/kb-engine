@@ -104,6 +104,72 @@ func TestComplete_TextAnswerNoTools(t *testing.T) {
 	}
 }
 
+func TestReasoningRequest(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		mode := "complete"
+		if stream {
+			mode = "stream"
+		}
+		t.Run(mode, func(t *testing.T) {
+			for _, tc := range []struct {
+				effort string
+				status int
+			}{
+				{"", http.StatusOK},
+				{"high", http.StatusOK},
+				{"high", http.StatusBadRequest},
+				{"low", http.StatusUnprocessableEntity},
+			} {
+				calls := 0
+				srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
+					calls++
+					var body struct {
+						Reasoning *struct {
+							Effort string `json:"effort"`
+						} `json:"reasoning"`
+						Stream bool `json:"stream"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Stream != stream {
+						t.Errorf("request: %+v, %v", body, err)
+					}
+					if tc.effort == "" && body.Reasoning != nil ||
+						tc.effort != "" && (body.Reasoning == nil || body.Reasoning.Effort != tc.effort) {
+						t.Errorf("reasoning = %+v, want %q", body.Reasoning, tc.effort)
+					}
+					if stream && tc.status == http.StatusOK {
+						w.Header().Set("Content-Type", "text/event-stream")
+						_, _ = io.WriteString(w, `data: {"choices":[{"delta":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":2}}}`+"\n\ndata: [DONE]\n\n")
+						return
+					}
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(tc.status)
+					if tc.status == http.StatusOK {
+						_, _ = io.WriteString(w, `{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":12,"completion_tokens":5,"completion_tokens_details":{"reasoning_tokens":2}}}`)
+					}
+				})
+				c := llm.Client{BaseURL: srv.URL, Model: "some/model", HTTP: srv.Client(), ReasoningEffort: tc.effort}
+				var got chat.ModelReply
+				var err error
+				if stream {
+					got, err = c.Stream(t.Context(), nil, nil, func(string) {})
+				} else {
+					got, err = c.Complete(t.Context(), nil, nil)
+				}
+				if calls != 1 {
+					t.Errorf("calls = %d, want 1", calls)
+				}
+				if tc.status != http.StatusOK {
+					if !errors.Is(err, llm.ErrReasoningRequest) {
+						t.Errorf("status %d: error = %v", tc.status, err)
+					}
+				} else if err != nil || got.Content != "ok" || got.Usage.Details.Reasoning == nil || *got.Usage.Details.Reasoning != 2 {
+					t.Errorf("reply = %+v, error = %v", got, err)
+				}
+			}
+		})
+	}
+}
+
 // Отказы — свои ошибки, ключ не попадает в текст ошибки ни при каком ответе.
 func TestComplete_Errors(t *testing.T) {
 	tests := []struct {

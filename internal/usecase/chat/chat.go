@@ -126,6 +126,8 @@ type Turn struct {
 	// PromptTokens — сколько токенов провайдер насчитал в запросе последнего
 	// вызова модели: это заполнение контекста. 0 — счет не пришел (неизвестно).
 	PromptTokens int
+	// ReasoningTokens belong to the final call and can be absent even if the provider counted the reply.
+	ReasoningTokens *int
 	// Uses — откуда ход брал данные, по порядку и без повторов (режим «модель ищет»).
 	Uses []Use
 }
@@ -263,7 +265,7 @@ func (s *Service) Respond(ctx context.Context, r Request) (Turn, error) {
 	if len(r.Attached) > 0 && len(used) < len(docs) {
 		used = appendNew(slices.Clone(r.Attached), used...)
 	}
-	return Turn{Answer: reply.Content, Docs: used, PromptTokens: promptTokens(reply.Usage)}, nil
+	return Turn{Answer: reply.Content, Docs: used, PromptTokens: promptTokens(reply.Usage), ReasoningTokens: reply.Usage.Details.Reasoning}, nil
 }
 
 // withAbout adds the person's portrait to the system prompt.

@@ -140,7 +140,7 @@ function showAdsTip(event) {
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #st-body [data-tip]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #st-body [data-tip]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -4733,10 +4733,23 @@ function setEye(id, show) {
 // maskKey прячет набранный ключ обратно: при каждой загрузке настроек чата.
 const maskKey = (id) => setEye(id, false);
 async function loadChatSettings() {
+  const session = {};
+  reasoningSession = session;
+  reasoningBox.hidden = effortSelect.parentElement.hidden = true;
+  effortSelect.replaceChildren();
+  updateChatSend();
   maskKey("chat-key");
   $("#chat-key-saved").hidden = true;
-  try { chatState.settings = await native().ChatSettings(); } catch (e) { chatState.settings = null; showChatNote("Настройки чата не прочитаны: " + errText(e)); return; }
-  const s = chatState.settings;
+  let s;
+  try { s = await native().ChatSettings(); } catch (e) {
+    if (session !== reasoningSession) return;
+    chatState.settings = null;
+    showChatNote("Настройки чата не прочитаны: " + errText(e));
+    return;
+  }
+  if (session !== reasoningSession) return;
+  chatState.settings = s;
+  void loadReasoning(session);
   $("#chat-url").value = s.url || "";
   chatGateway = imageGatewayHost(s.url);
   $("#chat-name").value = s.model || "";
@@ -4755,6 +4768,93 @@ async function loadChatSettings() {
   renderMemSettings();
   renderAccValues();
 }
+// --- Глубина рассуждения модели (#993) -------------------------------------
+const effortNames = new Map([
+  ["none", "Без рассуждения"], ["minimal", "Минимальная"], ["low", "Низкая"],
+  ["medium", "Средняя"], ["high", "Высокая"], ["xhigh", "Очень высокая"], ["max", "Максимальная"],
+]);
+const reasoningBox = $("#chat-reasoning"), effortSelect = $("#chat-effort");
+const effortStatus = $("#chat-effort-status"), retryEffort = reasoningBox.querySelector("button");
+let reasoningSession;
+
+function reasoningStatus(text, failed = false) {
+  effortStatus.textContent = text;
+  effortStatus.classList.toggle("bad", failed);
+  retryEffort.hidden = !failed;
+}
+// Даже при возврате к тому же ID прежнее чтение уже не относится к этому выбору.
+async function loadReasoning(session) {
+  const { model } = chatState.settings;
+  if (!model || !native()?.ChatReasoning || !native().SetChatReasoning) return;
+  session.model = model;
+  reasoningBox.hidden = false;
+  reasoningStatus("Проверяю глубину…");
+  try {
+    const view = await native().ChatReasoning();
+    if (session !== reasoningSession) return;
+    if (typeof view?.scope !== "string" || !view.scope.trim() || view.model !== model || model !== chatState.settings?.model ||
+        (session.scope && session.scope !== view.scope)) {
+      reasoningBox.hidden = true;
+      return;
+    }
+    const levels = [...new Set(Array.isArray(view.options) ? view.options : [])].filter(level => effortNames.has(level));
+    const saved = view.effort || "";
+    const stale = saved && !levels.includes(saved);
+    session.scope = view.scope;
+    session.options = new Set(["", ...levels]);
+    session.saved = stale ? "unknown" : saved;
+    effortSelect.replaceChildren(new Option("По умолчанию", ""));
+    for (const level of levels) effortSelect.add(new Option(effortNames.get(level), level));
+    if (stale) {
+      const unknown = new Option("Не подтверждена", "unknown");
+      unknown.disabled = true;
+      effortSelect.add(unknown);
+    }
+    effortSelect.value = session.saved;
+    effortSelect.dataset.tip = "Глубина рассуждения";
+    effortSelect.dataset.tipB = "Чем глубже модель обдумывает вопрос, тем дольше и дороже может быть ответ. «По умолчанию» оставляет выбор провайдеру. Выбор сразу сохраняется для этой модели и подключения.";
+    effortSelect.disabled = false;
+    effortSelect.parentElement.hidden = !levels.length && !stale;
+    reasoningStatus(view.note || (stale ? "Выберите доступную глубину или сбросьте настройку." : ""), !!view.note);
+    reasoningBox.hidden = effortSelect.parentElement.hidden && !view.note;
+  } catch {
+    if (session === reasoningSession) reasoningStatus("Не удалось загрузить глубину.", true);
+  }
+}
+retryEffort.addEventListener("click", () => {
+  effortSelect.parentElement.hidden = true;
+  reasoningSession = { scope: reasoningSession.scope };
+  void loadReasoning(reasoningSession);
+});
+effortSelect.addEventListener("change", async () => {
+  const session = reasoningSession, effort = effortSelect.value;
+  if (!session || session.saving || !session.options?.has(effort) || session.model !== chatState.settings?.model) {
+    effortSelect.value = session?.saved || "";
+    return;
+  }
+  session.saving = true;
+  effortSelect.disabled = true;
+  reasoningStatus("Сохраняю глубину…");
+  updateChatSend();
+  try {
+    await native().SetChatReasoning(session.scope, session.model, effort);
+    if (session !== reasoningSession) return;
+    session.saved = effort;
+    effortSelect.querySelector("option:disabled")?.remove();
+    reasoningBox.hidden = effortSelect.options.length === 1;
+    reasoningStatus("");
+  } catch {
+    if (session !== reasoningSession) return;
+    effortSelect.value = session.saved;
+    reasoningStatus("Глубина не сохранена. Обновите список.", true);
+  } finally {
+    if (session === reasoningSession) {
+      session.saving = effortSelect.disabled = false;
+      updateChatSend();
+    }
+  }
+});
+
 // renderVoiceSettings: кто слушает (Apple Speech, без сети ли) и каким голосом
 // читать ответ.
 async function renderVoiceSettings() {
@@ -5059,7 +5159,7 @@ function renderChat() {
     const saveNote = native()?.SaveChatNote;
     log.innerHTML = c.messages.map((m, i) => (m.role === "user"
       ? `<div class="msg user">${esc(m.text)}${m.from === "phone" ? phoneTag() : ""}</div>`
-      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}${saveNote && m.role === "assistant" && m.text.trim() ? `
+      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}${reasoningTags(m)}${saveNote && m.role === "assistant" && m.text.trim() ? `
         <div class="chat-note-entry"><button class="btn" type="button" data-chat-note="${i}" aria-haspopup="dialog">Сохранить как заметку</button></div>` : ""}</div>`)
       + (i === folded - 1 ? `<div class="chat-fold" role="separator">Выше сжато ${folded} сообщ.: модель видит конспект, а не их. Исходный разговор сохранен.</div>` : "")).join("");
   }
@@ -5128,6 +5228,17 @@ if (window.runtime) window.runtime.EventsOn("chat:step", (u) => {
 // Функция, а не константа: mkTip объявлен ниже, при загрузке его еще нет.
 // modelTag signs an answer with the model that wrote it (#678).
 const modelTag = (id) => `<span class="msg-from"${mkTip("Модель ответа", id)}>${esc(id.split("/").pop())}</span>`;
+function reasoningTags({ role, reasoningEffort, reasoningTokens }) {
+  if (role !== "assistant") return "";
+  const depth = effortNames.get(reasoningEffort);
+  const tokens = Number.isSafeInteger(reasoningTokens) && reasoningTokens >= 0;
+  if (!depth && !tokens) return "";
+  const requested = depth ? `<span tabindex="0"${mkTip("Запрошенная глубина", "Такую глубину DVK попросил у модели для этого ответа. Более глубокое рассуждение может занять больше времени и стоить дороже.")}>Запрошенная глубина · ${depth}</span>` : "";
+  const used = tokens
+    ? `<span tabindex="0"${mkTip("Токены рассуждения", "Сколько токенов модель потратила на обдумывание по данным провайдера за последний вызов. Они могут входить в стоимость ответа.")}>Токены рассуждения · ${reasoningTokens.toLocaleString("ru-RU")}</span>`
+    : `<span tabindex="0"${mkTip("Токены рассуждения", "Провайдер не передал число токенов рассуждения за последний вызов.")}>Токены рассуждения · нет данных</span>`;
+  return `<div class="msg-reasoning">${requested}${used}</div>`;
+}
 const phoneTag = () => `<span class="msg-from"${mkTip("С телефона", "вопрос задан на телефоне; ответ ушел и туда")}>с телефона</span>`;
 const phoneWait = (t) => (t.steps.length ? stepsHTML(t.steps) : `<span class="building"></span>думаю…`);
 if (window.runtime) window.runtime.EventsOn("phone:turn", async (t) => {
@@ -5417,6 +5528,7 @@ async function compressChat(pending) {
   if (pending) askChat();
 }
 async function askChat() {
+  if (reasoningSession?.saving) return;
   if (chatImages.active() || chatDraftBlocked()) return;
   const q = $("#chat-q").value.trim();
   if (!q || chatState.busy || chatState.compressing) return;
@@ -5611,12 +5723,15 @@ async function loadChatDraft() {
 function chatDraftBlocked() {
   return chatDraft.clearing || chatDraft.loading || chatDraft.id !== chatState.id || chatState.attached.some(a => a.missing);
 }
+function updateChatSend() {
+  $("#chat-send").disabled = chatState.busy || reasoningSession?.saving || chatDraftBlocked() || !$("#chat-q").value.trim();
+}
 // Поле растет по тексту до 40% высоты; кнопка «Спросить» — только с вопросом.
 function fitChatQ() {
   const q = $("#chat-q");
   q.style.height = "auto";
   q.style.height = q.scrollHeight + "px";
-  $("#chat-send").disabled = chatState.busy || chatDraftBlocked() || !q.value.trim();
+  updateChatSend();
   q.closest(".chat-box").classList.toggle("has-text", !!q.value.trim() || chatState.busy);
   scheduleChatDraft();
 }
@@ -5909,7 +6024,7 @@ async function openModelPick() {
   pop.hidden = false;
   $("#chat-model-chip").setAttribute("aria-expanded", "true");
   pop.innerHTML = '<p class="md-note">Загружаю список моделей…</p>';
-  const session = { q: "", sel: -1, filters: new Set(), sort: "", pending: new Set() };
+  const session = { q: "", sel: -1, filters: new Set(), sort: "", pending: new Set(), reasoning: reasoningSession };
   mdl = session;
   try {
     session.v = await native().ChatModels();
@@ -5919,6 +6034,13 @@ async function openModelPick() {
   }
   if (mdl !== session) return;
   const v = mdl.v;
+  if (reasoningSession && session.reasoning === reasoningSession && v.scope && reasoningSession.model) {
+    if ((reasoningSession.scope && reasoningSession.scope !== v.scope) || v.current !== chatState.settings?.model) {
+      reasoningSession = {};
+      reasoningBox.hidden = true;
+      updateChatSend();
+    } else reasoningSession.scope = v.scope;
+  }
   mdl.favorites = new Set(v.favorites || []);
   const models = new Map((v.all || []).map(m => [m.id, m]));
   const recent = new Set((v.recent || []).map(m => m.id));

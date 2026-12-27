@@ -996,6 +996,14 @@ body:not(.no-fin-src) .fin-src-name { background: var(--sp-cool); -webkit-backgr
 .msg.thinking.streaming { color: var(--z-ink); display: block; }
 /* Поле вопроса как в Claude: блок, сверху текст, снизу ряд кнопок. */
 .chat-ask { padding: 0 12px 6px; }
+#chat-reasoning, .msg-reasoning { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; font: 12px/1.45 var(--z-font); color: var(--z-muted); overflow-wrap: anywhere; }
+#chat-reasoning { padding-bottom: 6px; }
+#chat-reasoning label { display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; }
+#chat-effort { min-width: 0; padding: 4px 6px; font: inherit; color: var(--z-ink); background: var(--z-bg-3); border: 1px solid var(--z-rule-2); border-radius: 6px; cursor: pointer; }
+#chat-effort:disabled { cursor: wait; }
+#chat-effort:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+#chat-effort-status.bad { color: var(--z-bad); }
+.msg-reasoning { margin-top: 4px; font-size: 11px; }
 .chat-box { display: flex; flex-direction: column; gap: 6px; padding: 10px 10px 8px 14px; border: 1px solid var(--z-rule-2); border-radius: 12px; background: var(--z-bg-3); }
 .chat-box:focus-within { border-color: var(--z-accent); }
 .chat-box textarea { resize: none; border: 0; outline: none; background: none; color: var(--z-ink); font: 13px/1.5 var(--z-font); padding: 0; max-height: 40vh; overflow-y: auto; }
