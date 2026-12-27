@@ -98,16 +98,15 @@ func modelChoices(current, chatURL string, calls []domain.ModelCall, book ownFir
 	}
 	for _, id := range recentIDs {
 		m := choice(id)
-		if v.Gateway && book.conflicts[id] && !m.Own {
-			v.PriceNote = strings.TrimSpace(v.PriceNote + " Своя цена по короткому имени может относиться к другому серверу. Задайте цену по полному ID в разделе «Деньги».")
+		if book.unscoped[id] && !m.Own && !strings.Contains(v.PriceNote, unscopedPriceNote) {
+			v.PriceNote = strings.TrimSpace(v.PriceNote + " " + unscopedPriceNote)
 		}
 		v.Recent = append(v.Recent, m)
 	}
 	for key := range book.own {
 		if id, ok := strings.CutPrefix(key, "@"+string(route)+":"); ok {
+			id, _ = book.index.Resolve(id)
 			ids[id] = true
-		} else if !strings.HasPrefix(key, "@") && legacyPriceRoute(key) == route {
-			ids[key] = true
 		}
 	}
 	for id := range book.gateway.Prices {

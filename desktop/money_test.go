@@ -37,7 +37,7 @@ func TestChat_Money(t *testing.T) {
 	now := d.now()
 	a, _ := domain.NewModelCall(now.Add(-time.Hour), domain.CallSearch, "anthropic/claude-sonnet-5.5", 1_000_000, 0, true, time.Second, time.Second, false)
 	b, _ := domain.NewModelCall(now.Add(-time.Hour), domain.CallAnswer, "qwen3", 9000, 900, true, time.Second, time.Second, false)
-	rec.calls = []domain.ModelCall{a, b}
+	rec.calls = []domain.ModelCall{a.WithRoute(domain.GatewayRoute), b}
 
 	v, err := d.StatsMoney()
 	if err != nil {
@@ -57,14 +57,14 @@ func TestChat_Money(t *testing.T) {
 	if err := d.SetModelPrice("qwen3", "0", "0"); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetModelPrice("anthropic/claude-sonnet-5.5", "1", "5"); err != nil {
+	if err := d.SetModelPrice(priceKey("anthropic/claude-sonnet-5.5", domain.GatewayRoute), "1", "5"); err != nil {
 		t.Fatal(err)
 	}
 	v, _ = d.StatsMoney()
 	if !near(v.Spent, 1) || v.Unpriced != 0 {
 		t.Fatalf("со своими ценами = %+v", v)
 	}
-	if err := d.SetModelPrice("anthropic/claude-sonnet-5.5", "", ""); err != nil {
+	if err := d.SetModelPrice(priceKey("anthropic/claude-sonnet-5.5", domain.GatewayRoute), "", ""); err != nil {
 		t.Fatal(err)
 	}
 	if v, _ = d.StatsMoney(); !near(v.Spent, 2) {
@@ -159,7 +159,7 @@ func TestChat_MoneyByChat(t *testing.T) {
 	if err := d.SetSettings(desktopconfig.Chat{URL: "http://127.0.0.1:11434/v1", Model: "qwen3", MemoryOff: true}, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.SetModelPrice("qwen3", "1", "0"); err != nil {
+	if err := d.SetModelPrice(priceKey("qwen3", domain.CustomRoute), "1", "0"); err != nil {
 		t.Fatal(err)
 	}
 	a, err := d.Ask(askReq{Question: "первый чат"})
@@ -206,7 +206,7 @@ func TestMoneyLegacyRoute(t *testing.T) {
 	for _, route := range []domain.ModelRoute{"", "unknown"} {
 		for _, model := range []string{short, id} {
 			raw, p, ok := book.ResolvePrice(call(t, now, model).WithRoute(route))
-			if raw != model || ok != (model == id) || (ok && p != gateway) {
+			if raw != model || ok {
 				t.Errorf("route %q model %q: %q %v %v", route, model, raw, p, ok)
 			}
 		}
@@ -228,7 +228,10 @@ func TestMoneyShortPriceConflict(t *testing.T) {
 		call(t, d.now(), short).WithRoute(domain.GatewayRoute),
 		call(t, d.now(), short).WithRoute(domain.CustomRoute),
 	}}
-	if err := d.SetModelPrice(short, "3", "4"); err != nil {
+	if err := d.SetModelPrice(short, "9", "9"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetModelPrice(priceKey(short, domain.CustomRoute), "3", "4"); err != nil {
 		t.Fatal(err)
 	}
 	v, err := d.StatsMoney()
@@ -283,7 +286,7 @@ func TestMoneySeparateRateKeys(t *testing.T) {
 		call(t, d.now(), id).WithRoute(domain.GatewayRoute),
 		call(t, d.now(), id).WithRoute(domain.CustomRoute),
 	}}
-	if err := d.SetModelPrice(id, "1", "2"); err != nil {
+	if err := d.SetModelPrice(priceKey(id, domain.GatewayRoute), "1", "2"); err != nil {
 		t.Fatal(err)
 	}
 	v, err := d.StatsMoney()
@@ -299,39 +302,43 @@ func TestMoneySeparateRateKeys(t *testing.T) {
 	}
 }
 
-func TestMoneyEditUnknownRoutePreservesLegacyRates(t *testing.T) {
-	for _, id := range []string{"vendor/demo", "demo"} {
-		t.Run(id, func(t *testing.T) {
-			d, _, _, _ := newTestChatDesk(t)
-			d.prices = gatewayPrices(t)
-			known := legacyPriceRoute(id)
-			d.calls = &callsRec{calls: []domain.ModelCall{
-				call(t, d.now(), id).WithRoute(known), call(t, d.now(), id),
-			}}
-			if err := d.SetModelPrice(id, "1", "2"); err != nil {
-				t.Fatal(err)
-			}
-			assertRates := func(want map[domain.ModelRoute]string) {
-				t.Helper()
-				v, err := d.StatsMoney()
-				if err != nil || len(v.Models) != len(want) {
-					t.Fatalf("rates: %+v, %v", v, err)
-				}
-				for _, m := range v.Models {
-					if m.PriceKey != priceKey(id, m.Route) || m.In != want[m.Route] {
-						t.Errorf("route %q: %+v, want %q", m.Route, m, want[m.Route])
-					}
-				}
-			}
-			assertRates(map[domain.ModelRoute]string{known: "1", "": "1"})
-			if err := d.SetModelPrice(priceKey(id, ""), "3", "4"); err != nil {
-				t.Fatal(err)
-			}
-			assertRates(map[domain.ModelRoute]string{known: "1", "": "3"})
-			if err := d.SetModelPrice(priceKey(id, known), "", ""); err != nil {
-				t.Fatal(err)
-			}
-			assertRates(map[domain.ModelRoute]string{known: "", "": "3"})
-		})
+func TestMoneyLegacyRateWithSlashStaysUnscoped(t *testing.T) {
+	const id = "vendor/demo"
+	d, _, _, _ := newTestChatDesk(t)
+	d.prices = func(context.Context) (domain.ModelCatalog, error) {
+		return domain.ModelCatalog{Prices: map[string]domain.ModelPrice{id: price(t, "1", "2")}}, nil
 	}
+	d.calls = &callsRec{calls: []domain.ModelCall{
+		call(t, d.now(), id).WithRoute(domain.GatewayRoute),
+		call(t, d.now(), id).WithRoute(domain.CustomRoute),
+		call(t, d.now(), id),
+	}}
+	if err := d.SetModelPrice(id, "3", "4"); err != nil {
+		t.Fatal(err)
+	}
+	assertRates := func(want map[domain.ModelRoute]string) {
+		t.Helper()
+		v, err := d.StatsMoney()
+		if err != nil || len(v.Models) != len(want) {
+			t.Fatalf("rates: %+v, %v", v, err)
+		}
+		for _, m := range v.Models {
+			if m.PriceKey != priceKey(id, m.Route) || m.In != want[m.Route] {
+				t.Errorf("route %q: %+v, want %q", m.Route, m, want[m.Route])
+			}
+		}
+	}
+	assertRates(map[domain.ModelRoute]string{domain.GatewayRoute: "1", domain.CustomRoute: "", "": "3"})
+	if err := d.SetModelPrice(priceKey(id, domain.CustomRoute), "8", "9"); err != nil {
+		t.Fatal(err)
+	}
+	assertRates(map[domain.ModelRoute]string{domain.GatewayRoute: "1", domain.CustomRoute: "8", "": "3"})
+	if err := d.SetModelPrice(priceKey(id, ""), "5", "6"); err != nil {
+		t.Fatal(err)
+	}
+	assertRates(map[domain.ModelRoute]string{domain.GatewayRoute: "1", domain.CustomRoute: "8", "": "5"})
+	if err := d.SetModelPrice(priceKey(id, ""), "", ""); err != nil {
+		t.Fatal(err)
+	}
+	assertRates(map[domain.ModelRoute]string{domain.GatewayRoute: "1", domain.CustomRoute: "8", "": ""})
 }

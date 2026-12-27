@@ -45,7 +45,7 @@ func TestModelChoices(t *testing.T) {
 		"anthropic/claude-sonnet-5.5": price(t, "3", "15"),
 		"openai/gpt-5-mini":           price(t, "0.25", "2"),
 	}
-	own := map[string]domain.ModelPrice{"anthropic/claude-haiku-5.5": price(t, "0.8", "4")}
+	own := map[string]domain.ModelPrice{priceKey("anthropic/claude-haiku-5.5", domain.GatewayRoute): price(t, "0.8", "4")}
 
 	v := modelChoices("anthropic/claude-haiku-5.5", pricesURL, calls, newModelBook(domain.ModelCatalog{Prices: gw}, own))
 	if v.Current != "anthropic/claude-haiku-5.5" || !v.Gateway {
@@ -139,8 +139,8 @@ func TestModelChoicesUsePricesFromCurrentRoute(t *testing.T) {
 		priceKey("unknown-demo", ""):                  p,
 	})
 	for url, want := range map[string][]string{
-		pricesURL:                   {"current", "gateway-demo", "vendor/legacy"},
-		"http://127.0.0.1:11434/v1": {"current", "legacy-local", "local/demo"},
+		pricesURL:                   {"current", "gateway-demo"},
+		"http://127.0.0.1:11434/v1": {"current", "local/demo"},
 	} {
 		v := modelChoices("current", url, nil, book)
 		got := make([]string, 0, len(v.All))
@@ -217,7 +217,7 @@ func TestMuseIdentity(t *testing.T) {
 	if err != nil || money.Models[0].PriceKey != priceKey(id, domain.GatewayRoute) || money.PriceNote == "" || !near(money.Spent, 2*(10*0.07+5*0.35)/1e6) {
 		t.Fatalf("legacy custom rate: %+v, %v", money, err)
 	}
-	if err := d.SetModelPrice(id, "1", "2"); err != nil {
+	if err := d.SetModelPrice(priceKey(id, domain.GatewayRoute), "1", "2"); err != nil {
 		t.Fatal(err)
 	}
 	v, err = d.Models()
@@ -273,6 +273,49 @@ func TestMuseUnresolved(t *testing.T) {
 	v, err = d.Models()
 	if err != nil || v.Recent[0].ID != label || v.Recent[0].In != "" || !strings.Contains(v.PriceNote, "offline") || !strings.Contains(v.PriceNote, "ID") {
 		t.Fatal(v, err)
+	}
+}
+
+func TestMuseScopedRateSurvivesCatalogRecovery(t *testing.T) {
+	const label, id = "Muse Ember 1.1", "meta/muse-ember-1.1"
+	d, _, _, _ := newTestChatDesk(t)
+	d.settings.cfg.Chat.Model = label
+	d.calls = &callsRec{calls: []domain.ModelCall{call(t, d.now(), label).WithRoute(domain.GatewayRoute)}}
+	var catalog domain.ModelCatalog
+	d.prices = func(context.Context) (domain.ModelCatalog, error) { return catalog, nil }
+	money, err := d.StatsMoney()
+	if err != nil || len(money.Models) != 1 || money.Models[0].ID != label {
+		t.Fatalf("without catalog: %+v, %v", money, err)
+	}
+	key := money.Models[0].PriceKey
+	if err := d.SetModelPrice(key, "3", "4"); err != nil {
+		t.Fatal(err)
+	}
+	catalog.Names = map[string]string{id: label}
+	catalog.Prices = map[string]domain.ModelPrice{id: price(t, "0.07", "0.35")}
+	v, err := d.Models()
+	if err != nil || len(v.Recent) != 1 || len(v.All) != 1 || v.All[0] != v.Recent[0] || v.All[0].ID != id || !v.All[0].Own || v.All[0].In != "3" {
+		t.Fatalf("recovered picker: %+v, %v", v, err)
+	}
+	money, err = d.StatsMoney()
+	if err != nil || len(money.Models) != 1 || money.Models[0].ID != id || money.Models[0].PriceKey != key || !near(money.Spent, 50e-6) {
+		t.Fatalf("recovered pricing: %+v, %v", money, err)
+	}
+	const duplicate = "other/muse-ember-1.1"
+	catalog.Names[duplicate] = label
+	catalog.Prices[duplicate] = price(t, "1", "2")
+	v, err = d.Models()
+	if err != nil || len(v.All) != 3 || slices.ContainsFunc(v.All, func(m modelChoice) bool { return m.Catalog && m.Own }) {
+		t.Fatalf("catalog collision inherited alias rate: %+v, %v", v, err)
+	}
+	delete(catalog.Names, duplicate)
+	delete(catalog.Prices, duplicate)
+	if err := d.SetModelPrice(money.Models[0].PriceKey, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	v, err = d.Models()
+	if err != nil || len(v.All) != 1 || v.All[0].Own || v.All[0].In != "0.07" {
+		t.Fatalf("cleared price: %+v, %v", v, err)
 	}
 }
 

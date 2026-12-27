@@ -33,11 +33,11 @@ func gatewayPriceCache(dir string) *modelprices.Cache {
 
 // ownFirst is the price book: своя цена главнее шлюза.
 type ownFirst struct {
-	own           map[string]domain.ModelPrice
-	gateway       domain.ModelCatalog
-	index         domain.ModelIndex
-	legacyGateway bool
-	conflicts     map[string]bool
+	own          map[string]domain.ModelPrice
+	gateway      domain.ModelCatalog
+	index        domain.ModelIndex
+	gatewayAlias map[string]string
+	unscoped     map[string]bool
 }
 
 func (b ownFirst) ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool) {
@@ -58,23 +58,33 @@ func priceKey(id string, route domain.ModelRoute) string {
 	return "@" + string(route) + ":" + id
 }
 
-func legacyPriceRoute(id string) domain.ModelRoute {
-	if strings.Contains(id, "/") {
-		return domain.GatewayRoute
+func isScopedPriceKey(key string) bool {
+	prefix, _, found := strings.Cut(key, ":")
+	return found && (prefix == "@gateway" || prefix == "@custom" || prefix == "@unknown")
+}
+
+func (b ownFirst) rateKey(id string, route domain.ModelRoute) string {
+	key := priceKey(id, route)
+	if route == domain.GatewayRoute {
+		if _, exact := b.own[key]; !exact && b.gatewayAlias[id] != "" {
+			return b.gatewayAlias[id]
+		}
 	}
-	return domain.CustomRoute
+	return key
 }
 
 func (b ownFirst) rate(id string, route domain.ModelRoute) (domain.ModelPrice, string, bool) {
-	if p, ok := b.own[priceKey(id, route)]; ok {
+	if p, ok := b.own[b.rateKey(id, route)]; ok {
 		return p, "своя", true
 	}
-	if route == legacyPriceRoute(id) || (route != domain.GatewayRoute && route != domain.CustomRoute) {
+	// Old keys carry no route. Keep them for old calls and let the user
+	// explicitly set the rate for a known route.
+	if route != domain.GatewayRoute && route != domain.CustomRoute && !isScopedPriceKey(id) {
 		if p, ok := b.own[id]; ok {
 			return p, "своя", true
 		}
 	}
-	if route == domain.GatewayRoute || (route != domain.CustomRoute && b.legacyGateway && strings.Contains(id, "/")) {
+	if route == domain.GatewayRoute {
 		if p, ok := b.gateway.Prices[id]; ok {
 			return p, "шлюз", true
 		}
@@ -105,7 +115,6 @@ func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history 
 		}
 	}
 	book := newModelBook(gw, own)
-	book.legacyGateway = activeGateway
 	if err != nil {
 		return book, err.Error()
 	}
@@ -114,15 +123,27 @@ func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history 
 
 func newModelBook(gw domain.ModelCatalog, own map[string]domain.ModelPrice) ownFirst {
 	index := gw.Index()
-	conflicts := map[string]bool{}
+	aliases := map[string]string{}
+	unscoped := map[string]bool{}
 	for key := range own {
-		if !strings.Contains(key, "/") {
+		if raw, ok := strings.CutPrefix(key, "@gateway:"); ok {
+			if id, known := index.Resolve(raw); known && id != raw {
+				if _, exists := aliases[id]; exists {
+					aliases[id] = ""
+				} else {
+					aliases[id] = key
+				}
+			}
+		} else if !isScopedPriceKey(key) {
 			id, _ := index.Resolve(key)
-			conflicts[id] = true
+			unscoped[id] = true
 		}
 	}
-	return ownFirst{own: own, gateway: gw, index: index, legacyGateway: true, conflicts: conflicts}
+	return ownFirst{own: own, gateway: gw, index: index, gatewayAlias: aliases, unscoped: unscoped}
 }
+
+const unscopedPriceNote = "У прежней цены не указан маршрут. Чтобы назначить цену для шлюза или своего сервера, сохраните её в соответствующей строке раздела «Деньги»."
+const missingRoutePriceNote = "Для старых вызовов без маршрута цена каталога не применяется. При необходимости задайте цену в строке «маршрут неизвестен»."
 
 type moneyGroup struct {
 	ID    string  `json:"id"`
@@ -220,14 +241,17 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 			mm.PriceScope = "маршрут неизвестен"
 		}
 		if mm.Priceable {
-			mm.PriceKey = priceKey(x.Model, x.Route)
+			mm.PriceKey = book.rateKey(x.Model, x.Route)
 			p, source, ok := book.rate(x.Model, x.Route)
 			if ok {
 				mm.In, mm.Out = p.PerMillion()
 				mm.Source = source
 			}
-			if x.Route == domain.GatewayRoute && source != "своя" && v.PriceNote == note && book.conflicts[x.Model] {
-				v.PriceNote = strings.TrimSpace(note + " Своя цена по короткому имени может относиться к другому серверу. Чтобы задать цену шлюза, заполните поля в строке шлюза и нажмите «Сохранить».")
+			if source != "своя" && book.unscoped[x.Model] && !strings.Contains(v.PriceNote, unscopedPriceNote) {
+				v.PriceNote = strings.TrimSpace(v.PriceNote + " " + unscopedPriceNote)
+			}
+			if !ok && mm.PriceScope == "маршрут неизвестен" && !strings.Contains(v.PriceNote, missingRoutePriceNote) {
+				v.PriceNote = strings.TrimSpace(v.PriceNote + " " + missingRoutePriceNote)
 			}
 		}
 		v.Models = append(v.Models, mm)
@@ -250,14 +274,7 @@ func (d *chatDesk) SetModelPrice(model, in, out string) error {
 	}
 	return d.settings.updateConfig(func(c *desktopconfig.Config) {
 		c.Spend.Prices = maps.Clone(c.Spend.Prices) // карта общая с текущим конфигом: правка — на копии
-		prefix, id, _ := strings.Cut(model, ":")
-		if p, ok := c.Spend.Prices[id]; ok && (prefix == "@gateway" || prefix == "@custom" || prefix == "@unknown") {
-			// Preserve the old rate in every previously eligible scope except the one being edited.
-			for _, key := range []string{priceKey(id, legacyPriceRoute(id)), priceKey(id, "")} {
-				if _, exists := c.Spend.Prices[key]; key != model && !exists {
-					c.Spend.Prices[key] = p
-				}
-			}
+		if id, ok := strings.CutPrefix(model, "@unknown:"); ok && !isScopedPriceKey(id) {
 			delete(c.Spend.Prices, id)
 		}
 		if in == "" && out == "" {
