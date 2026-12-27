@@ -5983,12 +5983,16 @@ async function chooseModel(id) {
   refreshHint();
   toast("Модель", " · " + id);
 }
-function renderModelAction(button, attribute) {
-  const focused = document.activeElement === button;
-  const id = button.getAttribute(attribute);
+function renderModelAction() {
+  if (!$("#md-list")) return;
+  const pop = $("#chat-mdl-pop");
+  const focused = document.activeElement;
+  const attribute = pop.contains(focused) && ["data-mdl-phone", "data-mdl-second", "data-mdl"].find((name) => focused.hasAttribute(name));
   renderModelPick();
-  if (!focused) return;
-  const same = [...$("#chat-mdl-pop").querySelectorAll(`[${attribute}]`)].find((b) => b.getAttribute(attribute) === id);
+  dropStaleTip();
+  if (!attribute) return;
+  const id = focused.getAttribute(attribute);
+  const same = [...pop.querySelectorAll(`[${attribute}]`)].find((b) => b.getAttribute(attribute) === id);
   (same || $("#md-saved button") || $("#md-q")).focus();
 }
 $("#chat-mdl-pop").addEventListener("input", (e) => { if (e.target.id === "md-q") { mdl.q = e.target.value; mdl.sel = -1; renderModelPick(); } });
@@ -6005,7 +6009,7 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
   if (sc) { // вторая модель чата (#678) — не выбор модели окна
     hideTip();
     const id = sc.dataset.mdlSecond, on = sc.getAttribute("aria-pressed") !== "true";
-    native().SetChatSecondModel(on ? id : "").then(async () => { mdl.v.second = on ? id : ""; renderModelAction(sc, "data-mdl-second"); await loadChatSettings(); refreshHint(); })
+    native().SetChatSecondModel(on ? id : "").then(async () => { mdl.v.second = on ? id : ""; renderModelAction(); await loadChatSettings(); refreshHint(); })
       .catch((err) => showChatNote("Вторая модель не сохранена: " + errText(err)));
     return;
   }
@@ -6015,7 +6019,7 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
     const id = p.dataset.mdlPhone, on = p.getAttribute("aria-pressed") !== "true";
     native().SetChatPhoneModel(id, on).then(() => {
       mdl.v.phone = on ? [...(mdl.v.phone || []), id] : (mdl.v.phone || []).filter((x) => x !== id);
-      renderModelAction(p, "data-mdl-phone");
+      renderModelAction();
     }).catch((err) => showChatNote("Разрешение телефону не сохранено: " + errText(err)));
     return;
   }

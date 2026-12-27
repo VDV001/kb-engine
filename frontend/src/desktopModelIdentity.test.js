@@ -6,7 +6,8 @@ it('поиск по названию отправляет ID, при колли�
   const model = { id: 'meta/muse-ember-1.1', name, catalog: true, in: '0.07', out: '0.35' }
   const all = [model]
   const SetChatModel = vi.fn()
-  const SetChatPhoneModel = vi.fn(async () => {})
+  let finishPhoneSave
+  const SetChatPhoneModel = vi.fn(() => new Promise(resolve => { finishPhoneSave = resolve }))
   const SetChatSecondModel = vi.fn(async () => {})
   const win = openDesktopPage(async () => Response.json({ hits: [], indexed: 0, skipped: 0 }), {
     Ask: vi.fn(), Chats: async () => [], ChatDraft: async () => '', Portrait: async () => ({}),
@@ -45,6 +46,9 @@ it('поиск по названию отправляет ID, при колли�
   await vi.waitFor(() => expect(el('#tip .tip-t').textContent).toBe('Убрать доступ с телефона'))
   el(savedPhone + ' span').click()
   await vi.waitFor(() => expect(SetChatPhoneModel).toHaveBeenCalledExactlyOnceWith(name, false))
+  el(savedSecond).focus()
+  finishPhoneSave()
+  await vi.waitFor(() => expect(el(savedPhone)).toBeNull())
   await vi.waitFor(() => expect(win.document.activeElement).toBe(el(savedSecond)))
   el(savedSecond + ' span').click()
   await vi.waitFor(() => expect(SetChatSecondModel).toHaveBeenCalledExactlyOnceWith(''))
