@@ -25,6 +25,7 @@ func modelKey(name string) string {
 	}), " ")
 }
 
+// Index returns the exact IDs and unambiguous aliases from this catalog snapshot.
 func (c ModelCatalog) Index() ModelIndex {
 	idx := ModelIndex{ids: maps.Clone(c.Names), aliases: map[string]string{}}
 	if idx.ids == nil {
