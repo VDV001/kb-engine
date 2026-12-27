@@ -3103,3 +3103,53 @@ body:not(.no-buttons) #ci-profiles .btn.primary { color:#0b0b0c; }
   #ci-profiles #ci-tools .btn { padding:0 5px; height:36px; }
   #ci-profiles #ci-add { padding:0 8px; }
 }
+
+/* Сравнение моделей в статистике */
+.st-tabs { flex-wrap: wrap; }
+#comparison { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; user-select: text; }
+#comparison :is(section, fieldset, details, label, select, input, textarea) { min-width: 0; max-width: 100%; }
+#comparison :is(#cmp-view, #cmp-editor, #cmp-plan, #cmp-summary) { display: grid; gap: 10px; }
+#comparison :empty:is(#cmp-status, #cmp-error, #cmp-path, #cmp-plan, .cmp-line) { display: none; }
+#comparison .cmp-line, #comparison fieldset { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+#comparison fieldset { margin: 0; padding: 8px 12px 12px; border: 1px solid var(--z-rule); }
+#comparison legend, #comparison .st-sub { color: var(--z-muted); font-size: 12px; }
+#comparison label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#comparison #cmp-models label { width: 100%; display: grid; grid-template-columns: auto 1fr; }
+#comparison :is(select, textarea, input:not([type="checkbox"])) {
+  padding: 6px 8px; border: 1px solid var(--z-rule-2); border-radius: var(--z-radius);
+  color: var(--z-ink); background: var(--z-bg); font: inherit; font-size: 12px;
+}
+#comparison select { max-width: min(100%, 38ch); text-overflow: ellipsis; }
+#comparison input:not([type="checkbox"]) { width: 12ch; }
+#comparison input[type="checkbox"] { accent-color: var(--z-accent); margin: 0; }
+#comparison textarea, #comparison #cmp-editor label { width: 100%; resize: vertical; }
+#comparison pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; background: var(--z-bg-2); padding: 8px; margin: 4px 0 10px; }
+#comparison summary { padding: 7px 0; cursor: pointer; color: var(--z-ink-2); }
+#comparison summary:hover { color: var(--z-accent-hi); }
+#comparison :focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+#comparison h3 { font-size: 13px; margin: 0; }
+#comparison .st-table td:first-child { white-space: normal; min-width: 16em; max-width: 26em; }
+#comparison .st-table td:nth-child(2), #cmp-state { color: var(--z-accent-hi); }
+#cmp-best { white-space: pre-line; padding-left: 12px; border-left: 2px solid var(--z-accent); }
+#cmp-rows { max-height: 54vh; overflow: auto; }
+#cmp-rows details { border-bottom: 1px solid var(--z-rule); padding: 0 4px; }
+#cmp-rows details[open] { padding-bottom: 10px; }
+#cmp-error, #comparison .cmp-bad { color: var(--z-bad); }
+#comparison .cmp-ok { color: var(--z-ok); }
+@media (max-width: 620px) {
+  .st-bar { gap: 6px; padding: 0 6px; }
+  .st-tabs { width: 100%; }
+  .st-tabs button { padding: 8px 6px; font-size: 12px; }
+  .st-bar:has(#st-t-comparison[aria-current]) .st-cmd { display: none; }
+  #comparison { padding: 10px; gap: 10px; }
+  #comparison .st-panel { padding: 10px; }
+  #comparison .cmp-line { gap: 8px; }
+  #comparison .btn { padding-inline: 9px; }
+  #comparison .st-gap { display: none; }
+  #comparison .st-table, #comparison .st-table tbody { display: block; min-width: 0; }
+  #comparison .st-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #comparison .st-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-block-end: 1px solid var(--z-rule); }
+  #comparison .st-table td { min-width: 0; max-width: none; white-space: normal; }
+  #comparison .st-table td:first-child { grid-column: 1 / -1; min-width: 0; max-width: none; }
+  #comparison .st-table td:not(:first-child)::before { content: attr(data-label); display: block; color: var(--z-muted); font-size: 11px; }
+}

@@ -19,7 +19,8 @@ type callLog interface {
 
 // purposeTitles are the call purposes as the person reads them.
 var purposeTitles = map[domain.CallPurpose]string{
-	domain.CallAnswer: "Ответ в чате", domain.CallSearch: "Поиск моделью",
+	domain.CallBenchmark: "Сравнение моделей",
+	domain.CallAnswer:    "Ответ в чате", domain.CallSearch: "Поиск моделью",
 	domain.CallExtract: "Разбор портрета", domain.CallCompress: "Сжатие портрета",
 	domain.CallListen: "Распознавание речи", domain.CallSpeak: "Облачный голос",
 	domain.CallDescribe: "Описание версий",
@@ -69,6 +70,7 @@ type statsCall struct {
 	Out               int               `json:"out"`
 	Counted           bool              `json:"counted"`
 	FirstMS           int64             `json:"firstMs"`
+	FirstTokenUnknown bool              `json:"firstTokenUnknown,omitempty"`
 	TookMS            int64             `json:"tookMs"`
 	Failed            bool              `json:"failed"`
 	Chat              string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
@@ -105,7 +107,7 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 	if d.calls == nil {
 		return statsView{}, errors.New("журнал вызовов модели не ведется")
 	}
-	calls, bad, err := d.calls.Load()
+	calls, bad, err := d.accountedCalls()
 	if err != nil {
 		return statsView{}, err
 	}
@@ -152,7 +154,7 @@ func statsCallView(c usage.PricedCall, loc *time.Location) statsCall {
 		ReportingModel: c.ReportingModel, ResponseModel: details.ResponseModel,
 		RequestedProvider: details.RequestedProvider, Provider: details.Provider,
 		In: c.In(), Out: c.Out(), Counted: c.Counted(),
-		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
+		FirstMS: c.FirstToken().Milliseconds(), FirstTokenUnknown: details.FirstTokenUnknown, TookMS: c.Took().Milliseconds(),
 		Failed: c.Failed(), Chat: c.Chat(),
 		Price: statsCallPrice{Source: c.Price.Source},
 	}

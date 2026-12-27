@@ -92,6 +92,7 @@ type wireReasoning struct {
 type wireReply struct {
 	Choices []struct {
 		Message wireMessage `json:"message"`
+		Finish  string      `json:"finish_reason"`
 	} `json:"choices"`
 	Error json.RawMessage `json:"error"`
 	wireAccounting
@@ -415,7 +416,7 @@ func (acc *streamed) finish(scanErr error, got, done bool) (chat.ModelReply, err
 	if !useful(acc.text.String(), acc.calls) {
 		return acc.failure(), ErrBadReply
 	}
-	return chat.ModelReply{Content: acc.text.String(), ToolCalls: acc.calls, Usage: acc.use}, nil
+	return chat.ModelReply{Content: acc.text.String(), ToolCalls: acc.calls, Usage: acc.use, Finish: acc.finishReason}, nil
 }
 
 // take adds one event; true — поток кончился сам (finish_reason).
@@ -427,6 +428,9 @@ func (a *streamed) take(ch wireChunk, show func(string)) (bool, error) {
 		return false, err
 	}
 	fr := ch.Choices[0].FinishReason
+	if fr != nil && *fr != "" {
+		a.finishReason = identifier(*fr)
+	}
 	return fr != nil && *fr != "", nil
 }
 
@@ -444,12 +448,13 @@ func decodeChunk(data string) (wireChunk, error) {
 
 // streamed is the reply put together from the pieces so far.
 type streamed struct {
-	text     strings.Builder
-	calls    []chat.ToolCall
-	slot     map[int]int // index потока → место в calls
-	use      chat.Usage  // счет токенов: в последнем событии без choices
-	costRank int         // более точная стоимость сохраняется при повторном usage
-	routing  routeCheck
+	text         strings.Builder
+	calls        []chat.ToolCall
+	slot         map[int]int // index потока → место в calls
+	use          chat.Usage  // счет токенов: в последнем событии без choices
+	costRank     int         // более точная стоимость сохраняется при повторном usage
+	routing      routeCheck
+	finishReason string
 }
 
 func (a *streamed) account(ch wireChunk, failed bool) replyRoute {
@@ -476,7 +481,7 @@ func (a *streamed) account(ch wireChunk, failed bool) replyRoute {
 
 func (a *streamed) failure() chat.ModelReply {
 	removeReflectedText(&a.use, a.text.String())
-	return chat.ModelReply{Usage: a.use}
+	return chat.ModelReply{Usage: a.use, Finish: a.finishReason}
 }
 
 // slotFor returns where the pieces of call index go: новый вызов — новый index
@@ -569,6 +574,7 @@ func parse(raw []byte) (chat.ModelReply, replyRoute, error) {
 		return out, route, ErrBadReply
 	}
 	m := w.Choices[0].Message
+	out.Finish = identifier(w.Choices[0].Finish)
 	if m.Content != nil {
 		out.Content = *m.Content
 	}
@@ -577,7 +583,7 @@ func parse(raw []byte) (chat.ModelReply, replyRoute, error) {
 	}
 	if !useful(out.Content, out.ToolCalls) {
 		removeReflectedText(&out.Usage, out.Content)
-		return chat.ModelReply{Usage: out.Usage}, route, ErrBadReply
+		return chat.ModelReply{Usage: out.Usage, Finish: out.Finish}, route, ErrBadReply
 	}
 	return out, route, nil
 }

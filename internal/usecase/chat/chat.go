@@ -87,6 +87,7 @@ type ModelReply struct {
 	Content   string
 	ToolCalls []ToolCall
 	Usage     Usage // счет провайдера
+	Finish    string
 }
 
 // Usage is the tokens the provider counted for one reply; Counted — счет

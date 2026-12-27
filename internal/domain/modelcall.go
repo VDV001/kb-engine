@@ -29,20 +29,21 @@ type CallPurpose string
 
 // Назначения — только те, что окно уже зовет.
 const (
-	CallAnswer   CallPurpose = "answer"   // ответ в чате
-	CallSearch   CallPurpose = "search"   // шаг, где модель ищет и читает документы
-	CallExtract  CallPurpose = "extract"  // разбор ответа для портрета
-	CallCompress CallPurpose = "compress" // сжатие портрета или чата
-	CallListen   CallPurpose = "listen"   // облачное распознавание диктовки
-	CallSpeak    CallPurpose = "speak"    // облачный голос
-	CallDescribe CallPurpose = "describe" // описание версии документа (#547)
-	CallForecast CallPurpose = "forecast" // прогноз продаж моделью в «Маркетах» (#580)
-	CallCardText CallPurpose = "cardtext" // новое описание карточки товара (#611)
-	CallReviews  CallPurpose = "reviews"  // выводы из отзывов о товаре (#612)
-	CallImage    CallPurpose = "image"    // изображение моделью изображений (#678)
+	CallAnswer    CallPurpose = "answer"   // ответ в чате
+	CallSearch    CallPurpose = "search"   // шаг, где модель ищет и читает документы
+	CallExtract   CallPurpose = "extract"  // разбор ответа для портрета
+	CallCompress  CallPurpose = "compress" // сжатие портрета или чата
+	CallListen    CallPurpose = "listen"   // облачное распознавание диктовки
+	CallSpeak     CallPurpose = "speak"    // облачный голос
+	CallDescribe  CallPurpose = "describe" // описание версии документа (#547)
+	CallForecast  CallPurpose = "forecast" // прогноз продаж моделью в «Маркетах» (#580)
+	CallCardText  CallPurpose = "cardtext" // новое описание карточки товара (#611)
+	CallReviews   CallPurpose = "reviews"  // выводы из отзывов о товаре (#612)
+	CallImage     CallPurpose = "image"    // изображение моделью изображений (#678)
+	CallBenchmark CallPurpose = "benchmark"
 )
 
-var callPurposes = []CallPurpose{CallAnswer, CallSearch, CallExtract, CallCompress, CallListen, CallSpeak, CallDescribe, CallForecast, CallCardText, CallReviews, CallImage}
+var callPurposes = []CallPurpose{CallAnswer, CallSearch, CallExtract, CallCompress, CallListen, CallSpeak, CallDescribe, CallForecast, CallCardText, CallReviews, CallImage, CallBenchmark}
 
 // ModelRoute distinguishes gateway IDs from another server's private namespace.
 type ModelRoute string
@@ -134,6 +135,7 @@ type CallDetails struct {
 	CacheWrite    *int   `json:"cache_write_tokens,omitzero"`
 
 	RequestedProvider string `json:"requested_provider,omitempty"`
+	FirstTokenUnknown bool   `json:"first_token_unknown,omitzero"`
 }
 
 // WithDetails keeps a snapshot of the provider's optional counters.

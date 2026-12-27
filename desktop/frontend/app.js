@@ -140,7 +140,7 @@ function showAdsTip(event) {
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #st-body [data-tip]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -4134,7 +4134,9 @@ function showModule(id) {
   $("#app").classList.toggle("module-open", !!mod);
   $("#module-view").hidden = !mod || !!mod.view;
   $("#chat-view").hidden = !mod || mod.view !== "chat";
+  const statsWasOpen = !$("#stats-view").hidden;
   $("#stats-view").hidden = !mod || mod.view !== "stats";
+  if (statsWasOpen && $("#stats-view").hidden) comparison?.hide();
   $("#access-view").hidden = !mod || mod.view !== "access";
   const mmWasOpen = !$("#memory-view").hidden; // render() зовет showModule часто: не перечитывать память зря
   $("#memory-view").hidden = !mod || mod.view !== "memory";
@@ -7484,7 +7486,9 @@ function stResetPrices() {
   st.calRequest = null;
 }
 
+let comparison;
 async function openStats(fresh = true) {
+  if (st.screen === "comparison") return stRender();
   if (fresh) {
     stResetPrices();
     if (st.f.journal) Object.assign(st, { f: {}, open: null, from: null, hist: [] });
@@ -7529,8 +7533,22 @@ function stDescribe() {
 }
 function stRender() {
   stTipHide();
-  if (!st.data) return;
   document.querySelectorAll("#stats-view [data-st]").forEach((b) => { if (b.dataset.st === st.screen) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
+  const comparing = st.screen === "comparison";
+  $("#st-range").hidden = $("#st-body").hidden = comparing;
+  $("#comparison").hidden = !comparing;
+  if (comparing) {
+    ++st.seq;
+    $("#st-ctx").hidden = true;
+    $("#st-cmd").textContent = "dvk stats comparison";
+    comparison ??= createComparison($("#comparison"), native, esc, mkTip, stPicoUsd, errText);
+    return comparison.show();
+  }
+  comparison?.hide();
+  if (!st.data) {
+    if (comparison) openStats();
+    return;
+  }
   const f = st.f, d = stDescribe();
   $("#st-cmd").textContent = "dvk stats" + (st.screen === "pulse" ? "" : " " + st.screen) + (st.screen === "money" ? " --month" : f.day ? ` --day ${f.day}` : f.from ? ` --from ${f.from} --to ${f.to}` : ` --since ${st.days}d`) + (f.wd != null ? ` --weekday ${f.wd + 1} --hour ${f.hour}` : "") + (f.purpose ? ` --purpose ${f.purpose}` : "") + (f.model ? ` --model ${f.model}` : "") + (f.chat ? ` --chat ${f.chat}` : "");
   $("#st-ctx").hidden = !(st.from || d);
@@ -7761,7 +7779,7 @@ function stLog(host) {
     <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> ${plural(rows.length, "вызов", "вызова", "вызовов")}${tokens}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
     ${rows.length ? stSpendSummary(spend) : ""}
     ${note ? `<div class="st-sub">${esc(note)}</div>` : ""}
-    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение и цена вызова</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}<div class="st-sub st-call-cost">${prices[i]}</div>${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}${c.responseModel && c.responseModel !== c.model ? `<div class="st-sub">Ответила ${esc(c.responseModel)}</div>` : ""}${stProviders(c)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
+    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение и цена вызова</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}<div class="st-sub st-call-cost">${prices[i]}</div>${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}${c.responseModel && c.responseModel !== c.model ? `<div class="st-sub">Ответила ${esc(c.responseModel)}</div>` : ""}${stProviders(c)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" || c.firstTokenUnknown ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
   host.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, purpose: st.f.purpose === b.dataset.p ? undefined : b.dataset.p }; st.open = null; stRender(); }));
   host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, logIDs: undefined, route: undefined, reportingModel: undefined, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
   host.querySelectorAll("tr.row").forEach((tr) => { const go = () => { st.open = st.open === +tr.dataset.i ? null : +tr.dataset.i; stRender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
@@ -7770,7 +7788,7 @@ function stLog(host) {
     const byH = Array.from({ length: 24 }, (_, h) => same.filter((x) => +x.at.slice(11, 13) === h).length), mx = Math.max(1, ...byH);
     $("#st-card").innerHTML = `<div class="st-card">
       <div><b>${esc(c.title)}</b> · ${esc(c.model)} · ${time(c.at)}</div>
-      <div class="st-sub">${prices[st.open]} · ${c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны"} · ${c.purpose === "image" ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
+      <div class="st-sub">${prices[st.open]} · ${c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны"} · ${c.purpose === "image" || c.firstTokenUnknown ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
       <div class="st-sub">${stDay(day)}: вызовы по часам · синим отмечен выбранный час</div>
       <div class="st-hrs">${byH.map((n, h) => `<i class="${h === h0 ? "me" : ""}" style="height:${Math.max(4, (n / mx) * 100)}%" title="${h}:00 — ${n}"></i>`).join("")}</div>
       <div><button class="st-go" id="st-card-day">${stDayCalls(same.length)}</button></div></div>`;
