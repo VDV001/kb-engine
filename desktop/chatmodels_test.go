@@ -298,7 +298,7 @@ func TestMuseScopedRateSurvivesCatalogRecovery(t *testing.T) {
 		t.Fatalf("recovered picker: %+v, %v", v, err)
 	}
 	money, err = d.StatsMoney()
-	if err != nil || len(money.Models) != 1 || money.Models[0].ID != id || money.Models[0].PriceKey != key || !near(money.Spent, 50e-6) {
+	if err != nil || len(money.Models) != 1 || money.Models[0].ID != id || money.Models[0].PriceKey != priceKey(id, domain.GatewayRoute) || !near(money.Spent, 50e-6) {
 		t.Fatalf("recovered pricing: %+v, %v", money, err)
 	}
 	const duplicate = "other/muse-ember-1.1"
@@ -310,9 +310,17 @@ func TestMuseScopedRateSurvivesCatalogRecovery(t *testing.T) {
 	}
 	delete(catalog.Names, duplicate)
 	delete(catalog.Prices, duplicate)
+	if err := d.SetModelPrice(money.Models[0].PriceKey, "5", "6"); err != nil {
+		t.Fatal(err)
+	}
 	if err := d.SetModelPrice(money.Models[0].PriceKey, "", ""); err != nil {
 		t.Fatal(err)
 	}
+	cfg, err := desktopconfig.Read(d.settings.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.settings.cfg = cfg
 	v, err = d.Models()
 	if err != nil || len(v.All) != 1 || v.All[0].Own || v.All[0].In != "0.07" {
 		t.Fatalf("cleared price: %+v, %v", v, err)

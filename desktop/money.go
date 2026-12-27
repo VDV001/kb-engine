@@ -37,6 +37,7 @@ type ownFirst struct {
 	gateway      domain.ModelCatalog
 	index        domain.ModelIndex
 	gatewayAlias map[string]string
+	catalogOnly  map[string]bool
 	unscoped     map[string]bool
 }
 
@@ -65,7 +66,7 @@ func isScopedPriceKey(key string) bool {
 
 func (b ownFirst) rateKey(id string, route domain.ModelRoute) string {
 	key := priceKey(id, route)
-	if route == domain.GatewayRoute {
+	if route == domain.GatewayRoute && !b.catalogOnly[key] {
 		if _, exact := b.own[key]; !exact && b.gatewayAlias[id] != "" {
 			return b.gatewayAlias[id]
 		}
@@ -95,7 +96,12 @@ func (b ownFirst) rate(id string, route domain.ModelRoute) (domain.ModelPrice, s
 // modelBook shares a single catalog snapshot between the picker and reporting.
 func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history bool) (ownFirst, string) {
 	own := make(map[string]domain.ModelPrice, len(spend.Prices))
+	catalogOnly := map[string]bool{}
 	for m, p := range spend.Prices {
+		if p.UseCatalog {
+			catalogOnly[m] = true
+			continue
+		}
 		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
 			own[m] = mp
 		}
@@ -115,6 +121,7 @@ func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history 
 		}
 	}
 	book := newModelBook(gw, own)
+	book.catalogOnly = catalogOnly
 	if err != nil {
 		return book, err.Error()
 	}
@@ -241,7 +248,7 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 			mm.PriceScope = "маршрут неизвестен"
 		}
 		if mm.Priceable {
-			mm.PriceKey = book.rateKey(x.Model, x.Route)
+			mm.PriceKey = priceKey(x.Model, x.Route)
 			p, source, ok := book.rate(x.Model, x.Route)
 			if ok {
 				mm.In, mm.Out = p.PerMillion()
@@ -277,14 +284,15 @@ func (d *chatDesk) SetModelPrice(model, in, out string) error {
 		if id, ok := strings.CutPrefix(model, "@unknown:"); ok && !isScopedPriceKey(id) {
 			delete(c.Spend.Prices, id)
 		}
-		if in == "" && out == "" {
+		resetGateway := in == "" && out == "" && strings.HasPrefix(model, "@gateway:")
+		if in == "" && out == "" && !resetGateway {
 			delete(c.Spend.Prices, model)
 			return
 		}
 		if c.Spend.Prices == nil {
 			c.Spend.Prices = map[string]desktopconfig.Price{}
 		}
-		c.Spend.Prices[model] = desktopconfig.Price{In: in, Out: out}
+		c.Spend.Prices[model] = desktopconfig.Price{In: in, Out: out, UseCatalog: resetGateway}
 	})
 }
 
