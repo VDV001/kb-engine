@@ -55,22 +55,24 @@ type statsGroup struct {
 
 // statsCall is one call for the journal screen; текста вопроса нет и в журнале.
 type statsCall struct {
-	BilledUSD      *float64          `json:"billedUSD,omitempty"` // nil when the provider did not report a price
-	At             string            `json:"at"`                  // RFC 3339 в поясе Мака
-	Purpose        string            `json:"purpose"`
-	Title          string            `json:"title"`
-	Model          string            `json:"model"`
-	ReportingModel string            `json:"reportingModel"`
-	ResponseModel  string            `json:"responseModel,omitempty"`
-	Route          domain.ModelRoute `json:"route"`
-	In             int               `json:"in"`
-	Out            int               `json:"out"`
-	Counted        bool              `json:"counted"`
-	FirstMS        int64             `json:"firstMs"`
-	TookMS         int64             `json:"tookMs"`
-	Failed         bool              `json:"failed"`
-	Chat           string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
-	Price          statsCallPrice    `json:"price"`
+	BilledUSD         *float64          `json:"billedUSD,omitempty"` // nil when the provider did not report a price
+	At                string            `json:"at"`                  // RFC 3339 в поясе Мака
+	Purpose           string            `json:"purpose"`
+	Title             string            `json:"title"`
+	Model             string            `json:"model"`
+	ReportingModel    string            `json:"reportingModel"`
+	ResponseModel     string            `json:"responseModel,omitempty"`
+	RequestedProvider string            `json:"requestedProvider,omitempty"`
+	Provider          string            `json:"provider,omitempty"`
+	Route             domain.ModelRoute `json:"route"`
+	In                int               `json:"in"`
+	Out               int               `json:"out"`
+	Counted           bool              `json:"counted"`
+	FirstMS           int64             `json:"firstMs"`
+	TookMS            int64             `json:"tookMs"`
+	Failed            bool              `json:"failed"`
+	Chat              string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
+	Price             statsCallPrice    `json:"price"`
 }
 
 type statsCallPrice struct {
@@ -143,10 +145,12 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 }
 
 func statsCallView(c usage.PricedCall, loc *time.Location) statsCall {
+	details := c.Details()
 	row := statsCall{
 		At:      c.At().In(loc).Format(time.RFC3339),
 		Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(), Route: c.Route(),
-		ReportingModel: c.ReportingModel, ResponseModel: c.Details().ResponseModel,
+		ReportingModel: c.ReportingModel, ResponseModel: details.ResponseModel,
+		RequestedProvider: details.RequestedProvider, Provider: details.Provider,
 		In: c.In(), Out: c.Out(), Counted: c.Counted(),
 		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
 		Failed: c.Failed(), Chat: c.Chat(),

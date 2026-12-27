@@ -80,11 +80,11 @@ func (d *chatDesk) DescribeVersion(older, newer string, consent bool) (string, e
 		return "", errors.New("строки версий не отличаются: описывать нечего (правка оформления или порядка)")
 	}
 	c := d.config()
-	key, err := d.modelKey(c)
+	baseModel, err := d.modelFor(c)
 	if err != nil {
 		return "", err
 	}
-	model := d.metered(d.model(c, key), c, usage.Fixed(domain.CallDescribe), "")
+	model := d.metered(baseModel, c, usage.Fixed(domain.CallDescribe), "")
 	reply, err := model.Complete(ctx, []chat.ModelMessage{
 		{Role: chat.RoleSystem, Content: describeSystem},
 		{Role: chat.RoleUser, Content: describePrompt(filepath.Base(newer), removed, added)},

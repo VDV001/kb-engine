@@ -49,9 +49,14 @@ type wireMetadata struct {
 	} `json:"gateway"`
 }
 
+type replyRoute struct {
+	model     routeID
+	providers [3]routeID
+}
+
 // apply merges snapshots, never deltas. Model and price may arrive separately
 // from token totals, and a repeated usage event must not charge twice.
-func (w wireAccounting) apply(u *chat.Usage, costRank *int, providerMetadata []byte) {
+func (w wireAccounting) apply(u *chat.Usage, costRank *int, providerMetadata []byte) replyRoute {
 	var usage wireUsage
 	var meta, nested wireMetadata
 	if len(w.Usage) > 0 {
@@ -81,11 +86,15 @@ func (w wireAccounting) apply(u *chat.Usage, costRank *int, providerMetadata []b
 		}
 		d.CostInvalid = u.CostPico == nil
 	}
-	d.ResponseModel = cmp.Or(wireID(w.Model), d.ResponseModel)
-	d.Provider = cmp.Or(wireID(nested.Gateway.Routing.FinalProvider), wireID(meta.Gateway.Routing.FinalProvider), d.Provider, wireID(w.Provider))
+	route := replyRoute{model: wireID(w.Model), providers: [3]routeID{
+		wireID(nested.Gateway.Routing.FinalProvider), wireID(meta.Gateway.Routing.FinalProvider), wireID(w.Provider),
+	}}
+	d.ResponseModel = cmp.Or(route.model.value, d.ResponseModel)
+	d.Provider = cmp.Or(route.providers[0].value, route.providers[1].value, d.Provider, route.providers[2].value)
 	d.Reasoning = cmp.Or(tokens(usage.CompletionDetails.Reasoning), d.Reasoning)
 	d.CacheRead = cmp.Or(tokens(usage.PromptDetails.Cached), tokens(usage.CacheRead), d.CacheRead)
 	d.CacheWrite = cmp.Or(tokens(usage.PromptDetails.Write), tokens(usage.CacheWrite), d.CacheWrite)
+	return route
 }
 
 // Keep decimal digits intact for both quoted and numeric prices.
@@ -140,12 +149,25 @@ func tokens(raw jsontext.Value) *int {
 	return n
 }
 
-func wireID(raw jsontext.Value) string {
-	var id string
-	if len(raw) == 0 || json.Unmarshal(raw, &id) != nil {
-		return ""
+type routeID struct {
+	value   string
+	invalid bool
+}
+
+func (id routeID) conflicts(expected string) bool {
+	return id.invalid || (id.value != "" && id.value != expected)
+}
+
+func wireID(raw jsontext.Value) routeID {
+	if len(raw) == 0 || raw.Kind() == 'n' {
+		return routeID{}
 	}
-	return identifier(id)
+	var id string
+	if json.Unmarshal(raw, &id) != nil {
+		return routeID{invalid: true}
+	}
+	value := identifier(id)
+	return routeID{value: value, invalid: value == ""}
 }
 
 // Only short model/provider identifiers may reach the journal. No URLs,

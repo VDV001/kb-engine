@@ -132,6 +132,8 @@ type CallDetails struct {
 	Reasoning     *int   `json:"reasoning_tokens,omitzero"`
 	CacheRead     *int   `json:"cache_read_tokens,omitzero"`
 	CacheWrite    *int   `json:"cache_write_tokens,omitzero"`
+
+	RequestedProvider string `json:"requested_provider,omitempty"`
 }
 
 // WithDetails keeps a snapshot of the provider's optional counters.

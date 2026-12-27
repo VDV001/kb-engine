@@ -1395,6 +1395,7 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
   if (!settingsOpen()) settingsReturnFocus = returnFocus;
   hideTip(); // ⌘, перехватывается раньше общего keydown подсказки
   if (panel.dataset.view === "chat" && view !== "chat") {
+    invalidateRouting();
     clearModelResult("chat");
     clearModelResult("img");
   }
@@ -2719,6 +2720,7 @@ window.addEventListener("focus", () => {
 });
 
 function closeSettings() {
+  invalidateRouting();
   clearModelResult("chat");
   clearModelResult("img");
   invalidateOzonCheck();
@@ -4733,6 +4735,8 @@ function setEye(id, show) {
 // maskKey прячет набранный ключ обратно: при каждой загрузке настроек чата.
 const maskKey = (id) => setEye(id, false);
 async function loadChatSettings() {
+  invalidateRouting();
+  const draftVersion = routingDraftVersion;
   const session = {};
   reasoningSession = session;
   reasoningBox.hidden = effortSelect.parentElement.hidden = true;
@@ -4750,6 +4754,12 @@ async function loadChatSettings() {
   if (session !== reasoningSession) return;
   chatState.settings = s;
   void loadReasoning(session);
+  // Поля могли измениться, пока окно читало сохранённое подключение.
+  if (draftVersion !== routingDraftVersion) {
+    updateModelActions();
+    routingDraft();
+    return;
+  }
   $("#chat-url").value = s.url || "";
   chatGateway = imageGatewayHost(s.url);
   $("#chat-name").value = s.model || "";
@@ -4767,6 +4777,7 @@ async function loadChatSettings() {
   chatImages.refresh();
   renderMemSettings();
   renderAccValues();
+  void loadRouting();
 }
 // --- Глубина рассуждения модели (#993) -------------------------------------
 const effortNames = new Map([
@@ -6463,7 +6474,12 @@ async function saveChatPart(patch, head, rest) {
     await native().SetChatSettings(next, "");
     chatState.settings = { ...s, ...patch };
     // Режим «кто ищет» считает окно: сменились режим или модель — спросить заново (ряд «ищет в»).
-    if ("mode" in patch || "url" in patch || "model" in patch) chatState.settings = await native().ChatSettings().catch(() => chatState.settings);
+    if ("mode" in patch || "url" in patch || "model" in patch) {
+      const changed = next.url !== s.url || next.model !== s.model;
+      if (changed) invalidateRouting();
+      chatState.settings = await native().ChatSettings().catch(() => chatState.settings);
+      if (changed) void loadRouting();
+    }
     renderChatSources();
     toast(head, rest, () => saveChatPart(before, "Вернул", " · как было"));
     // Где лежит портрет поменялось (и при «Вернуть» тоже) — портрет с нового места.
@@ -6510,6 +6526,171 @@ $("#chat-mics").addEventListener("click", (e) => {
 $("#voice-add").addEventListener("click", () => {
   if (native() && native().OpenVoiceSettings) native().OpenVoiceSettings().catch((err) => { $("#chat-model-note").textContent = errText(err); });
 });
+// Маршрут принадлежит сохранённой паре подключения и модели.
+const routingBox = $("#chat-routing"), routeMode = $("#chat-route"), routeProvider = $("#routing-provider");
+const routeSave = $("#routing-save"), routeReset = $("#routing-reset"), routeRetry = $("#routing-retry");
+const routeStatus = $("#routing-status"), routeRates = $("#routing-rates");
+let routingSession, routingDraftVersion = 0;
+function invalidateRouting() {
+  routingSession = null;
+  routingBox.hidden = true;
+}
+function routingReady() {
+  const s = chatState.settings;
+  return settingsOpen() && panel.dataset.view === "chat" && s?.model &&
+    $("#chat-name").value.trim() === s.model && $("#chat-url").value.trim() === (s.url || "") &&
+    !$("#chat-key").value.trim() && native()?.ChatProviderRouting && native().SetChatProviderRouting;
+}
+function routingCurrent(session) {
+  return session === routingSession && routingReady() && session.model === chatState.settings.model;
+}
+function routingDraft() {
+  if (!routingReady()) invalidateRouting();
+  else if (!routingSession) void loadRouting();
+}
+for (const field of [$("#chat-name"), $("#chat-url"), $("#chat-key")]) {
+  field.addEventListener("input", () => {
+    ++routingDraftVersion;
+    routingDraft();
+  });
+  field.addEventListener("change", routingDraft);
+}
+
+async function loadRouting() {
+  if (!routingReady()) return;
+  const session = routingSession = { model: chatState.settings.model };
+  routingBox.hidden = false;
+  routingBox.querySelector(".routing-fields").hidden = routeRates.hidden = true;
+  routeRates.open = false;
+  routeSave.hidden = routeReset.hidden = routeRetry.hidden = true;
+  $("#routing-hint").textContent = "";
+  routeStatus.textContent = "Загружаю поставщиков…";
+  try {
+    const view = await native().ChatProviderRouting();
+    if (!routingCurrent(session)) return;
+    if (!view?.supported) {
+      routingBox.hidden = true;
+      return;
+    }
+    if (!view.scope?.trim() || view.model !== session.model) throw new Error();
+    session.scope = view.scope;
+    session.mode = view.mode || "";
+    session.provider = view.provider || "";
+    session.providers = (Array.isArray(view.providers) ? view.providers : []).filter(p => p.provider);
+    session.note = view.note || "";
+    routeProvider.replaceChildren(new Option("Выберите поставщика", ""));
+    for (const p of session.providers) {
+      const suffix = p.availability === "unavailable" ? " · недоступен" :
+        p.availability === "available" ? "" : " · доступность неизвестна";
+      const option = new Option(p.provider + suffix, p.provider);
+      option.disabled = p.availability !== "available";
+      routeProvider.add(option);
+    }
+    if (session.provider && !session.providers.some(p => p.provider === session.provider)) {
+      const missing = new Option(session.provider + " · нет в каталоге", session.provider);
+      missing.disabled = true;
+      routeProvider.add(missing);
+    }
+    routeProvider.value = session.provider;
+    routeMode.value = session.mode;
+    routingBox.querySelector(".routing-fields").hidden = false;
+    routeReset.hidden = !session.mode && !session.provider;
+    routeRetry.hidden = session.providers.some(p => p.availability === "available") && !session.note;
+    renderRoutingRates(session.providers);
+    renderRouting();
+  } catch {
+    if (!routingCurrent(session)) return;
+    routeStatus.textContent = "Не удалось загрузить маршрут.";
+    routeRetry.hidden = false;
+  }
+}
+
+function renderRoutingRates(providers) {
+  const fields = [
+    ["Вход", "in", "Вопрос и контекст"],
+    ["Выход", "out", "Ответ модели"],
+    ["Чтение кеша", "cacheRead", "Повторное использование сохранённых токенов"],
+    ["Запись кеша", "cacheWrite", "Сохранение токенов для следующих запросов"],
+  ];
+  routeRates.hidden = !providers.length;
+  $("#routing-price-list").innerHTML = providers.map(p => {
+    const availability = p.availability === "unavailable" ? "недоступен" :
+      p.availability === "available" ? "" : "доступность неизвестна";
+    const rates = fields.map(([label, field, hint]) => {
+      const rate = p[field];
+      return `<div><dt tabindex="0"${mkTip(label, hint + ". Ноль означает бесплатную ставку.")}>${label}</dt><dd>${rate == null || rate === "" ? '<span class="muted">нет данных</span>' : "$" + esc(String(rate))}</dd></div>`;
+    }).join("");
+    return `<div class="routing-price-row" data-provider-rate="${esc(p.provider)}"><b>${esc(p.provider)}</b>${availability ? ` <span class="muted">· ${availability}</span>` : ""}<dl>${rates}</dl></div>`;
+  }).join("");
+}
+
+function renderRouting() {
+  const session = routingSession;
+  if (!session?.providers) return;
+  const provider = session.providers.find(p => p.provider === routeProvider.value);
+  const mode = routeMode.value;
+  const explanations = {
+    "": "Шлюз сам выберет поставщика.",
+    prefer: "Шлюз попробует этого поставщика первым и может выбрать другого.",
+    strict: "Запрос пойдёт только выбранному поставщику. Если он недоступен, запрос завершится ошибкой.",
+  };
+  $("#routing-hint").textContent = explanations[mode];
+  routeMode.dataset.tip = "Маршрут";
+  routeMode.dataset.tipB = explanations[mode];
+  routeProvider.dataset.tip = "Поставщик";
+  routeProvider.dataset.tipB = "Кто выполнит запрос для сохранённой модели. Доступность и цены сообщает шлюз.";
+  const unavailable = provider?.availability === "unavailable";
+  routeSave.hidden = !mode && !session.mode;
+  const valid = !mode || provider?.availability === "available";
+  const changed = mode !== session.mode || (mode && provider?.provider !== session.provider);
+  routeSave.disabled = session.saving || !valid || !changed;
+  routeReset.hidden = !session.mode || !mode;
+  routeReset.disabled = routeRetry.disabled = routeMode.disabled = routeProvider.disabled = !!session.saving;
+  const saved = session.provider && !session.providers.some(p => p.provider === session.provider) ? "Сохранён поставщик " + session.provider + "." : "";
+  const status = unavailable ? "Поставщик недоступен." : !session.providers.length && !session.note ? "Список поставщиков недоступен." :
+    mode && !provider ? "Выберите поставщика." : provider?.availability === "unknown" ? "Доступность неизвестна." :
+    changed ? "Изменение не сохранено." : "";
+  routeStatus.textContent = [saved, status, session.note].filter(Boolean).join(" ");
+}
+routeProvider.onchange = () => {
+  if (routeProvider.value && !routeMode.value) routeMode.value = "prefer";
+  renderRouting();
+};
+routeMode.onchange = () => {
+  if (!routeMode.value) routeProvider.value = "";
+  renderRouting();
+};
+routeRetry.onclick = loadRouting;
+async function saveRouting(reset) {
+  const session = routingSession;
+  if (!session?.scope || session.saving || !routingCurrent(session) || modelWriting) return;
+  const mode = reset ? "" : routeMode.value, provider = mode ? routeProvider.value : "";
+  if (mode && !session.providers.some(p => p.provider === provider && p.availability === "available")) return;
+  session.saving = true;
+  renderRouting();
+  routeStatus.textContent = "Сохраняю маршрут…";
+  try {
+    const scope = await native().SetChatProviderRouting(session.scope, session.model, mode, provider);
+    if (!routingCurrent(session)) return;
+    session.scope = scope;
+    if (!mode && session.providers.length) session.note = "";
+    session.mode = routeMode.value = mode;
+    session.provider = routeProvider.value = provider;
+    routeReset.hidden = !mode;
+    session.saving = false;
+    renderRouting();
+    routeStatus.textContent = mode ? "Маршрут сохранён." : "Шлюз выбирает автоматически.";
+  } catch {
+    if (!routingCurrent(session)) return;
+    session.saving = false;
+    renderRouting();
+    routeStatus.textContent = "Не удалось сохранить маршрут. Проверьте подключение и обновите список.";
+    routeRetry.hidden = false;
+  }
+}
+routeSave.onclick = () => saveRouting(false);
+routeReset.onclick = () => saveRouting(true);
+
 $("#chat-name").addEventListener("input", renderAccValues);
 $("#chat-listens").addEventListener("click", (e) => {
   const b = e.target.closest("[data-listen]");
@@ -7556,6 +7737,12 @@ function stSpendSummary(s, prev) {
   </div>` : "";
 }
 
+function stProviders(c) {
+  const requested = c.requestedProvider ? `<div class="st-sub">Запрошен · ${esc(c.requestedProvider)}</div>` : "";
+  const actual = c.provider ? "Ответил · " + esc(c.provider) : c.route === "gateway" ? "Маршрут неизвестен" : "";
+  return requested + (actual ? `<div class="st-sub">${actual}</div>` : "");
+}
+
 function stLog(host) {
   const v = st.data, f = st.f;
   const calls = f.journal ?? v.calls;
@@ -7574,7 +7761,7 @@ function stLog(host) {
     <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> ${plural(rows.length, "вызов", "вызова", "вызовов")}${tokens}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
     ${rows.length ? stSpendSummary(spend) : ""}
     ${note ? `<div class="st-sub">${esc(note)}</div>` : ""}
-    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение и цена вызова</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}<div class="st-sub st-call-cost">${prices[i]}</div>${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}${c.responseModel && c.responseModel !== c.model ? `<div class="st-sub">Ответила ${esc(c.responseModel)}</div>` : ""}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
+    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение и цена вызова</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}<div class="st-sub st-call-cost">${prices[i]}</div>${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}${c.responseModel && c.responseModel !== c.model ? `<div class="st-sub">Ответила ${esc(c.responseModel)}</div>` : ""}${stProviders(c)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
   host.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, purpose: st.f.purpose === b.dataset.p ? undefined : b.dataset.p }; st.open = null; stRender(); }));
   host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, logIDs: undefined, route: undefined, reportingModel: undefined, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
   host.querySelectorAll("tr.row").forEach((tr) => { const go = () => { st.open = st.open === +tr.dataset.i ? null : +tr.dataset.i; stRender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });

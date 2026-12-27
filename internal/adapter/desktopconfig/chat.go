@@ -52,6 +52,12 @@ type ChatPicker struct {
 	Favorites map[string][]string `json:"favorites,omitempty"`
 }
 
+// ChatProviderRoute is the rule for selecting a gateway provider.
+type ChatProviderRoute struct {
+	Mode     string `json:"mode"`
+	Provider string `json:"provider"`
+}
+
 // Chat — модель чата окна. Ключ сюда не пишется никогда: он в Связке ключей.
 type Chat struct {
 	URL   string `json:"url,omitempty"`

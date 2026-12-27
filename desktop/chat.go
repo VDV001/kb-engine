@@ -166,9 +166,10 @@ type chatDesk struct {
 	openFound func(ctx context.Context, doc chat.Doc) (chat.Doc, error)
 	model     func(c desktopconfig.Chat, key string) chat.Model
 	// Protected by settings.mu. Old profiles get a revision on their first favorite.
-	pickerSeed string
-	pickerIDs  map[string]bool
-	now        func() time.Time
+	pickerSeed       string
+	pickerIDs        map[string]bool
+	providerRevision uint64
+	now              func() time.Time
 	// show shows the answer while the model writes it (событие chat:delta);
 	// nil — без показа. Вопрос один за раз, поэтому текст без id чата.
 	show func(text string)
@@ -210,6 +211,7 @@ type chatDesk struct {
 	// prices gives the gateway's model prices for «Деньги» (#493); nil — без цен шлюза.
 	prices           priceList
 	openRouterModels priceList
+	gatewayEndpoints providerEndpointList
 }
 
 // everyAtMost passes text to show at most once per gap: кусков ответа сотни,
@@ -227,12 +229,13 @@ func everyAtMost(gap time.Duration, now func() time.Time, show func(string)) fun
 }
 
 func newChatDesk(s *folderSettings, dir string) *chatDesk {
+	gateway := gatewayPriceCache(dir)
 	return &chatDesk{settings: s, dir: dir, now: time.Now, pickerSeed: rand.Text(),
 		model: func(c desktopconfig.Chat, key string) chat.Model {
 			return llm.Client{BaseURL: strings.TrimRight(c.URL, "/"), Key: key, Model: c.Model}
 		},
-		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gatewayPriceCache(dir).LoadCatalog,
-		openRouterModels: openRouterCatalog(dir).LoadCatalog}
+		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gateway.LoadCatalog,
+		openRouterModels: openRouterCatalog(dir).LoadCatalog, gatewayEndpoints: gateway.ProviderEndpoints}
 }
 
 // metered counts the calls of m for the window statistics: назначение, токены,
@@ -278,6 +281,10 @@ var errChatAddressChanged = errors.New("адрес модели изменилс
 func (f *folderSettings) chatKey(address string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	return f.chatKeyForLocked(address)
+}
+
+func (f *folderSettings) chatKeyForLocked(address string) (string, error) {
 	if strings.TrimRight(address, "/") != strings.TrimRight(f.cfg.Chat.WithDefaults().URL, "/") {
 		return "", errChatAddressChanged
 	}
@@ -294,6 +301,10 @@ func (f *folderSettings) chatKeyLocked() (string, error) {
 // modelKey returns the chat model key; у модели на этом Маке ключа может не быть.
 func (d *chatDesk) modelKey(c desktopconfig.Chat) (string, error) {
 	key, err := d.settings.chatKey(c.URL)
+	return modelKeyResult(c, key, err)
+}
+
+func modelKeyResult(c desktopconfig.Chat, key string, err error) (string, error) {
 	switch {
 	case err == nil, errors.Is(err, keychain.ErrNotFound) && c.Local():
 		return key, nil
@@ -350,8 +361,9 @@ func (d *chatDesk) changeChatKeyLocked(c desktopconfig.Chat, change func() error
 		previous, previousErr := f.chatKeyLocked()
 		next := old
 		// ponytail: the keychain has one slot for chat. When it changes,
-		// discard old favorites. Named accounts can each keep their own list.
+		// discard old favorites and provider rules. Named accounts can keep their own settings.
 		next.ChatPicker = desktopconfig.ChatPicker{Revision: rand.Text()}
+		next.ChatProviders = nil
 		next.ChatKeyPending = true
 		if err := desktopconfig.Write(f.path, next); err != nil {
 			return err
@@ -462,7 +474,7 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 		return chatRecord{}, err
 	}
 	r.Sources = sources
-	key, err := d.modelKey(c)
+	model, err := d.modelFor(c)
 	if err != nil {
 		return chatRecord{}, err
 	}
@@ -495,7 +507,6 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 		read = append(read, doc.Ref)
 	}
 	web := webUses(read) // источник ответа — только прочитанная ссылка (ревью 14.11)
-	model := d.model(c, key)
 	answerModel := model
 	if client, ok := model.(llm.Client); ok && effort != "" {
 		client.ReasoningEffort = effort
@@ -802,6 +813,8 @@ func chatError(err error) string {
 	switch {
 	case errors.Is(err, chat.ErrEmptyQuestion):
 		return "пустой вопрос — напишите, что найти"
+	case errors.Is(err, llm.ErrProviderRoute):
+		return "шлюз не смог выполнить запрос по выбранному маршруту — проверьте поставщика в настройках чата"
 	case errors.Is(err, llm.ErrUnauthorized):
 		return "модель не приняла ключ — проверьте ключ в настройках чата"
 	case errors.Is(err, llm.ErrNoCredit):
@@ -1049,7 +1062,7 @@ func (d *chatDesk) CompressChat(id string) (chatRecord, error) {
 		return chatRecord{}, err
 	}
 	c := d.config()
-	key, err := d.modelKey(c)
+	baseModel, err := d.modelFor(c)
 	if err != nil {
 		return chatRecord{}, err
 	}
@@ -1065,7 +1078,7 @@ func (d *chatDesk) CompressChat(id string) (chatRecord, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), compressTimeout)
 	defer cancel()
-	model := d.metered(d.model(c, key), c, usage.Fixed(domain.CallCompress), id)
+	model := d.metered(baseModel, c, usage.Fixed(domain.CallCompress), id)
 	sum, err := chat.NewService(nil, model).Compress(ctx, raw, compressKeep)
 	switch {
 	case errors.Is(err, chat.ErrNothingToCompress):

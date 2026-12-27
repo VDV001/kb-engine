@@ -2951,6 +2951,23 @@ body.no-lesson-edge .tour .task-guide-header::before { background:var(--z-rule);
 .model-help p,.voice-guide p { margin: 6px 0; }
 .model-actions,.model-save,.model-result,.voice-group-title { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .model-actions { padding-top:4px; }
+#chat-routing {
+  display:grid; gap:6px; min-width:0; padding-block:8px;
+  border-block:1px solid var(--z-rule); overflow-wrap:anywhere;
+}
+.routing-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 12px; }
+.routing-fields select { width:100%; text-overflow:ellipsis; }
+#routing-rates summary small { margin-inline-start:6px; font-size:11px; }
+.routing-price-row { padding:8px 4px; border-block-end:1px solid var(--z-rule); }
+.routing-price-row:last-child { border-block-end:0; }
+.routing-price-row dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px 12px; margin:4px 0 0; }
+.routing-price-row dt { color:var(--z-muted); font-size:11px; }
+.routing-price-row dd { margin:0; font-variant-numeric:tabular-nums; }
+#chat-routing .btn { white-space:normal; height:auto; min-height:28px; }
+@container (max-width:380px) {
+  .routing-fields { grid-template-columns:minmax(0,1fr); }
+  .routing-price-row dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
 .model-actions .key-saved { font-size:11px; }
 .model-actions .key-saved::before { content:"✓ "; }
 .model-actions .model-off { margin-left:auto; }
