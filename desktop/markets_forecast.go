@@ -207,13 +207,13 @@ func (d *chatDesk) modelForecast(series [3]domain.DailySales) (modelForecastView
 		return modelForecastView{}, err
 	}
 	c := d.config()
-	key, err := d.modelKey(c)
+	baseModel, err := d.modelFor(c)
 	if err != nil {
 		return modelForecastView{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
 	defer cancel()
-	model := d.metered(d.model(c, key), c, usage.Fixed(domain.CallForecast), "")
+	model := d.metered(baseModel, c, usage.Fixed(domain.CallForecast), "")
 	reply, err := model.Complete(ctx, []chat.ModelMessage{
 		{Role: chat.RoleSystem, Content: markets.ForecastSystem},
 		{Role: chat.RoleUser, Content: markets.ForecastPrompt(series[0], series[1], series[2])},

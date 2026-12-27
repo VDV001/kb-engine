@@ -365,13 +365,13 @@ func (d *chatDesk) modelText(system, user string) (descriptionDraft, error) {
 // modelTextFor is modelText under its own purpose in the usage log.
 func (d *chatDesk) modelTextFor(purpose domain.CallPurpose, system, user string) (descriptionDraft, error) {
 	cfg := d.config()
-	key, err := d.modelKey(cfg)
+	baseModel, err := d.modelFor(cfg)
 	if err != nil {
 		return descriptionDraft{}, err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
 	defer cancel()
-	model := d.metered(d.model(cfg, key), cfg, usage.Fixed(purpose), "")
+	model := d.metered(baseModel, cfg, usage.Fixed(purpose), "")
 	reply, err := model.Complete(ctx, []chat.ModelMessage{{Role: chat.RoleSystem, Content: system}, {Role: chat.RoleUser, Content: user}}, nil)
 	if err != nil {
 		return descriptionDraft{}, errors.New(chatError(err))

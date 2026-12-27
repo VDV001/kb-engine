@@ -1158,6 +1158,27 @@
           </details>
           <label>Адрес API<input id="chat-url" data-tip="Адрес API" data-tip-b="Скопируйте адрес из настроек провайдера. Пример для Vercel - https://ai-gateway.vercel.sh/v1." placeholder="https://ai-gateway.vercel.sh/v1" autocomplete="off" spellcheck="false"></label>
           <label>Модель<input id="chat-name" data-tip="Имя модели" data-tip-b="Укажите точное имя из каталога, включая название провайдера." placeholder="anthropic/claude-sonnet-5.5" autocomplete="off" spellcheck="false"></label>
+          <div id="chat-routing" hidden>
+            <div class="routing-fields" hidden>
+              <label>Поставщик<select id="routing-provider" aria-describedby="routing-status"></select></label>
+              <label>Маршрут<select id="chat-route" aria-describedby="routing-hint">
+                <option value="">Автоматически</option>
+                <option value="prefer">Предпочесть</option>
+                <option value="strict">Только выбранный</option>
+              </select></label>
+            </div>
+            <div id="routing-hint" class="muted"></div>
+            <div class="model-actions">
+              <button type="button" class="btn" id="routing-save" hidden>Сохранить маршрут</button>
+              <button type="button" class="btn" id="routing-reset" hidden>Вернуть автовыбор</button>
+              <button type="button" class="btn" id="routing-retry" hidden>Повторить загрузку</button>
+              <span class="muted" id="routing-status" role="status"></span>
+            </div>
+            <details id="routing-rates" class="model-help" hidden>
+              <summary>Тарифы поставщиков <small class="muted">$ за млн токенов</small></summary>
+              <div id="routing-price-list"></div>
+            </details>
+          </div>
           <label>Кто ищет документы
             <select id="chat-mode" data-tip="Поиск документов" data-tip-b="Оставьте автоматический выбор, если не знаете, поддерживает ли модель инструменты.">
               <option value="">Автоматически</option>

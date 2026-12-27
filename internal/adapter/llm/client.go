@@ -43,6 +43,7 @@ type Client struct {
 	Temperature         *float64     // nil leaves the provider default
 	MaxTokens           int          // zero leaves the provider default
 	ReasoningEffort     string       // empty leaves the provider default
+	ProviderPolicy      ProviderPolicy
 }
 
 type wireToolCall struct {
@@ -80,7 +81,8 @@ type wireRequest struct {
 	MaxTokens   int            `json:"max_tokens,omitzero"`
 	Reasoning   *wireReasoning `json:"reasoning,omitempty"`
 	// Счет токенов в потоке OpenAI-совместимые серверы шлют только по просьбе.
-	StreamOptions *wireStreamOptions `json:"stream_options,omitempty"`
+	StreamOptions   *wireStreamOptions `json:"stream_options,omitempty"`
+	ProviderOptions *providerOptions   `json:"providerOptions,omitempty"`
 }
 
 type wireReasoning struct {
@@ -105,7 +107,7 @@ func (c Client) Complete(ctx context.Context, msgs []chat.ModelMessage, tools []
 	if err != nil {
 		return c.accountingReply(err, msgs), err
 	}
-	reply, err := parse(raw)
+	reply, err := c.parse(raw)
 	c.sanitizeAccounting(&reply, msgs)
 	return reply, err
 }
@@ -132,8 +134,11 @@ func (c Client) accountingReply(err error, msgs []chat.ModelMessage) chat.ModelR
 func (c Client) sanitizeAccounting(reply *chat.ModelReply, msgs []chat.ModelMessage) {
 	d := &reply.Usage.Details
 	d.RequestModel = identifier(c.Model)
+	if c.ProviderPolicy.Check() == nil {
+		d.RequestedProvider = c.ProviderPolicy.Provider
+	}
 	removeReflectedText(&reply.Usage, reply.Content)
-	for _, id := range []*string{&d.RequestModel, &d.ResponseModel, &d.Provider} {
+	for _, id := range []*string{&d.RequestModel, &d.ResponseModel, &d.Provider, &d.RequestedProvider} {
 		if *id == "" {
 			continue
 		}
@@ -188,6 +193,9 @@ func (c Client) post(ctx context.Context, r wireRequest) ([]byte, error) {
 
 // send posts the request; ответ не 200 — ошибка, тело закрыто.
 func (c Client) send(ctx context.Context, r wireRequest) (*http.Response, error) {
+	if err := c.route(&r); err != nil {
+		return nil, err
+	}
 	// Ключ уходит только по https или на этот Мак — в одном месте, где ставится заголовок.
 	if c.Key != "" && !safeForKey(c.BaseURL) {
 		return nil, ErrInsecureURL
@@ -208,17 +216,32 @@ func (c Client) send(ctx context.Context, r wireRequest) (*http.Response, error)
 	if hc == nil {
 		hc = http.DefaultClient
 	}
+	if r.ProviderOptions != nil {
+		local := *hc
+		local.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc = &local
+	}
 	res, err := hc.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
-	if err := statusErr(res.StatusCode); err != nil {
-		if r.Reasoning != nil && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) {
-			err = errors.Join(err, ErrReasoningRequest)
-		}
+	if err := c.requestStatusError(res.StatusCode, r.Reasoning != nil); err != nil {
 		return nil, c.responseError(res.Body, err)
 	}
 	return res, nil
+}
+
+func (c Client) requestStatusError(code int, reasoning bool) error {
+	err := statusErr(code)
+	if err != nil {
+		if c.ProviderPolicy.Mode == "strict" && (errors.Is(err, ErrServer) || errors.Is(err, ErrModelNotFound)) {
+			err = errors.Join(err, ErrProviderRoute)
+		}
+		if reasoning && (code == http.StatusBadRequest || code == http.StatusUnprocessableEntity) {
+			err = errors.Join(err, ErrReasoningRequest)
+		}
+	}
+	return err
 }
 
 func (c Client) responseError(body io.ReadCloser, status error) error {
@@ -227,9 +250,14 @@ func (c Client) responseError(body io.ReadCloser, status error) error {
 	if err != nil {
 		return status
 	}
-	reply, _ := parse(raw)
+	reply, parseErr := c.parse(raw)
+	if errors.Is(parseErr, ErrProviderRoute) {
+		status = errors.Join(status, ErrProviderRoute)
+	}
 	c.sanitizeAccounting(&reply, nil)
-	if u := reply.Usage; u.CostPico != nil || u.Details.CostInvalid || u.Counted {
+	u := reply.Usage
+	hasRoute := c.ProviderPolicy.Mode != "" && (u.Details.Provider != "" || u.Details.ResponseModel != "")
+	if u.CostPico != nil || u.Details.CostInvalid || u.Counted || hasRoute {
 		return billedHTTPError{err: status, usage: u}
 	}
 	return status
@@ -281,15 +309,24 @@ func (c Client) Stream(ctx context.Context, msgs []chat.ModelMessage, tools []ch
 			err = fmt.Errorf("%w: %w", ErrServer, err)
 			return c.accountingReply(err, msgs), err
 		}
-		reply, err := parse(raw)
+		reply, err := c.parse(raw)
 		c.sanitizeAccounting(&reply, msgs)
 		if err == nil && reply.Content != "" {
 			show(reply.Content)
 		}
 		return reply, err
 	}
-	reply, err := readStream(io.LimitReader(res.Body, maxReply), show)
+	render := show
+	strict := c.ProviderPolicy.Mode == "strict"
+	if strict {
+		// Gateway routing metadata can arrive after the answer text.
+		render = func(string) {}
+	}
+	reply, err := c.readStream(io.LimitReader(res.Body, maxReply), render)
 	c.sanitizeAccounting(&reply, msgs)
+	if strict && err == nil && reply.Content != "" {
+		show(reply.Content)
+	}
 	return reply, err
 }
 
@@ -297,6 +334,10 @@ func (c Client) Stream(ctx context.Context, msgs []chat.ModelMessage, tools []ch
 // не отказывался от stream_options раньше; отказ (400) — тот же запрос без
 // поля, и ответ сервера запоминается.
 func (c Client) sendStream(ctx context.Context, r wireRequest) (*http.Response, error) {
+	if c.ProviderPolicy.Mode == "strict" {
+		r.StreamOptions = &wireStreamOptions{IncludeUsage: true}
+		return c.send(ctx, r)
+	}
 	takes, known := streamOptions.Load(c.BaseURL)
 	if !known || takes.(bool) {
 		r.StreamOptions = &wireStreamOptions{IncludeUsage: true}
@@ -319,7 +360,7 @@ func (c Client) sendStream(ctx context.Context, r wireRequest) (*http.Response, 
 }
 
 // readStream reads SSE events until [DONE] or the end of the body.
-func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
+func (c Client) readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 	sc := bufio.NewScanner(body)
 	sc.Buffer(make([]byte, 0, 64<<10), maxReply)
 	var (
@@ -338,7 +379,10 @@ func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 			break
 		}
 		ch, err := decodeChunk(data)
-		acc.account(ch, err != nil)
+		if acc.routing.observe(c, acc.account(ch, err != nil)) {
+			// Continue reading for the final usage event, discarding text and tools.
+			continue
+		}
 		if err != nil {
 			return acc.failure(), err // счет провайдер уже посчитал
 		}
@@ -349,8 +393,18 @@ func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 		}
 		done = done || fin
 	}
-	if err := sc.Err(); err != nil {
-		return acc.failure(), fmt.Errorf("%w: %w", ErrServer, err)
+	return acc.finish(sc.Err(), got, done)
+}
+
+func (acc *streamed) finish(scanErr error, got, done bool) (chat.ModelReply, error) {
+	if acc.routing.rejected {
+		if acc.routing.ambiguousProvider {
+			acc.use.Details.Provider = ""
+		}
+		return acc.failure(), ErrProviderRoute
+	}
+	if scanErr != nil {
+		return acc.failure(), fmt.Errorf("%w: %w", ErrServer, scanErr)
 	}
 	if !got {
 		return chat.ModelReply{}, ErrBadReply
@@ -395,18 +449,19 @@ type streamed struct {
 	slot     map[int]int // index потока → место в calls
 	use      chat.Usage  // счет токенов: в последнем событии без choices
 	costRank int         // более точная стоимость сохраняется при повторном usage
+	routing  routeCheck
 }
 
-func (a *streamed) account(ch wireChunk, failed bool) {
+func (a *streamed) account(ch wireChunk, failed bool) replyRoute {
 	if len(ch.Choices) == 0 {
-		ch.apply(&a.use, &a.costRank, nil)
+		route := ch.apply(&a.use, &a.costRank, nil)
 		if failed {
 			removeReflectedError(&a.use, ch.Error)
 		}
-		return
+		return route
 	}
 	delta := ch.Choices[0].Delta
-	ch.apply(&a.use, &a.costRank, delta.ProviderMetadata)
+	route := ch.apply(&a.use, &a.costRank, delta.ProviderMetadata)
 	if failed {
 		removeReflectedError(&a.use, ch.Error)
 	}
@@ -416,6 +471,7 @@ func (a *streamed) account(ch wireChunk, failed bool) {
 			removeReflectedText(&a.use, a.text.String()+*delta.Content)
 		}
 	}
+	return route
 }
 
 func (a *streamed) failure() chat.ModelReply {
@@ -479,8 +535,21 @@ func useful(content string, calls []chat.ToolCall) bool {
 	return false
 }
 
+func (c Client) parse(raw []byte) (chat.ModelReply, error) {
+	reply, route, err := parse(raw)
+	var check routeCheck
+	if check.observe(c, route) {
+		removeReflectedText(&reply.Usage, reply.Content)
+		if check.ambiguousProvider {
+			reply.Usage.Details.Provider = ""
+		}
+		return chat.ModelReply{Usage: reply.Usage}, ErrProviderRoute
+	}
+	return reply, err
+}
+
 // parse reads the first choice of a reply.
-func parse(raw []byte) (chat.ModelReply, error) {
+func parse(raw []byte) (chat.ModelReply, replyRoute, error) {
 	var w wireReply
 	err := json.Unmarshal(raw, &w)
 	var out chat.ModelReply
@@ -489,7 +558,7 @@ func parse(raw []byte) (chat.ModelReply, error) {
 		metadata = w.Choices[0].Message.ProviderMetadata
 	}
 	var costRank int
-	w.apply(&out.Usage, &costRank, metadata)
+	route := w.apply(&out.Usage, &costRank, metadata)
 	if len(w.Error) != 0 {
 		removeReflectedError(&out.Usage, w.Error)
 	}
@@ -497,7 +566,7 @@ func parse(raw []byte) (chat.ModelReply, error) {
 		if len(w.Choices) > 0 && w.Choices[0].Message.Content != nil {
 			removeReflectedText(&out.Usage, *w.Choices[0].Message.Content)
 		}
-		return out, ErrBadReply
+		return out, route, ErrBadReply
 	}
 	m := w.Choices[0].Message
 	if m.Content != nil {
@@ -508,9 +577,9 @@ func parse(raw []byte) (chat.ModelReply, error) {
 	}
 	if !useful(out.Content, out.ToolCalls) {
 		removeReflectedText(&out.Usage, out.Content)
-		return chat.ModelReply{Usage: out.Usage}, ErrBadReply
+		return chat.ModelReply{Usage: out.Usage}, route, ErrBadReply
 	}
-	return out, nil
+	return out, route, nil
 }
 
 func (c Client) request(msgs []chat.ModelMessage, tools []chat.Tool) wireRequest {

@@ -266,12 +266,12 @@ func (d *chatDesk) PortraitApprove(id, text string) error {
 // PortraitCompress asks the chat model for a shorter portrait; применяется по согласию.
 func (d *chatDesk) PortraitCompress() (compressionView, error) {
 	c := d.config()
-	key, err := d.modelKey(c)
+	model, err := d.modelFor(c)
 	if err != nil {
 		return compressionView{}, err
 	}
 	out := compressionView{Proposals: []proposalView{}}
-	err = d.withPortrait(d.metered(d.model(c, key), c, usage.Fixed(domain.CallCompress), ""), func(s *portrait.Service) error {
+	err = d.withPortrait(d.metered(model, c, usage.Fixed(domain.CallCompress), ""), func(s *portrait.Service) error {
 		ctx, cancel := context.WithTimeout(context.Background(), extractTimeout)
 		defer cancel()
 		cmp, err := s.Compress(ctx)

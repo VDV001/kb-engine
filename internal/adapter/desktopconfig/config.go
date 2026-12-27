@@ -64,6 +64,8 @@ type Config struct {
 	ChatKeyPending bool `json:"chatKeyPending,omitempty"`
 	// ChatReasoning stores the requested effort by chat endpoint and literal model ID.
 	ChatReasoning map[string]map[string]string `json:"chatReasoning,omitempty"`
+	// ChatProviders stores provider rules by endpoint and literal model ID.
+	ChatProviders map[string]map[string]ChatProviderRoute `json:"chatProviders,omitempty"`
 	// Images — модель изображений, подключенная человеком (#678).
 	Images Images `json:"images,omitzero"`
 	// ChatImages keeps only route metadata. Credentials stay in the OS keychain.
