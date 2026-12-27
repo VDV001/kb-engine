@@ -2078,6 +2078,13 @@ body:not(.no-mk-load) .sh-progress-bar span::after { content: ""; position: abso
    выше окна; в высоту строки сама не вкладывается — contain (отзыв 17.11). */
 .mk-grid > .mk-scroll { align-self: stretch; contain: size; min-height: 62vh; max-height: calc(100vh - 120px); }
 .mk-scroll { min-height: 0; max-height: 62vh; overflow: auto; border: 1px solid var(--z-rule); border-radius: var(--z-radius); background: var(--z-bg); padding: 0 10px; }
+#sh-results { overflow-anchor: none; }
+#sh-table.sh-windowed { table-layout: fixed; min-width: var(--sh-table-min); }
+#sh-table.sh-windowed tr[data-sh-n] td { box-sizing: border-box; height: var(--sh-window-row); padding-block: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sh-table .sh-row-gap td { padding: 0; border: 0; }
+#sh-table .sh-row-name, #sh-table .sh-row-article-text { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sh-table.sh-windowed .sku, #sh-table .sh-row-article { display: flex; align-items: center; min-width: 0; gap: 2px; }
+#sh-table.sh-windowed .sku > button, #sh-table .sh-row-article button { flex-shrink: 0; }
 .mk-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mk-table th { position: sticky; top: 0; z-index: 1; background: var(--z-bg); text-align: left; font-weight: 400; color: var(--z-muted); padding: 0; border-bottom: 1px solid var(--z-rule); }
 .mk-table th button { all: unset; display: block; width: 100%; box-sizing: border-box; padding: 12px 8px; cursor: pointer; white-space: nowrap; }

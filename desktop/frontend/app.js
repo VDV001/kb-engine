@@ -11123,7 +11123,11 @@ function shRender(syncPeriodDates = false) {
   transitNote.hidden = !v?.transitWhy;
   transitNote.textContent = v?.transitWhy || "";
   if (v && v.costsErr) mkErr("Себестоимость не прочитана, прибыль не посчитана: " + v.costsErr);
-  if (!v) return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
+  if (!v) {
+    if (shTableView) $("#sh-table").replaceChildren();
+    shTableView = null;
+    return void ($("#sh-advice").hidden = $("#sh-econ").hidden = $("#sh-loss").hidden = $("#sh-probs").hidden = true);
+  }
   const t = v.total, urgent = v.products.filter((p) => p.urgent).length, oz = shOzon();
   const kpi = (k, val, s, cls, tip) => `<div class="mk-kpi"${mkTip(k, tip)}><div class="k">${k}</div><div class="v${cls ? " " + cls : ""}">${val}</div><div class="s">${s}</div></div>`;
   $("#sh-kpis").innerHTML =
@@ -11213,6 +11217,8 @@ function shAdvice() {
       `<button class="btn" type="button" data-sh-adv="${a.kind}"${mkTip(on ? "Все товары" : "Товары совета", on ? "вернуть все товары в таблицу" : "оставить в таблице только эти товары, по важности")}>${on ? "Все товары" : "Показать " + fmt(a.skus.length)}</button></div>`;
   }).join("") : "";
 }
+let shTableView = null, shDeferredCostCard = null, shScrollFrame = 0;
+const SH_WINDOW_MIN = 5000, SH_WINDOW_ROW = 68, SH_WINDOW_MARGIN = 12;
 function shList() {
   const fold = (t) => t.toLowerCase().replace(/ё/g, "е"), q = fold(sh.q.trim()), ps = sh.v.products, k = sh.sort;
   const missingLast = ["profit", "toCustomer", "toWarehouse"].includes(k);
@@ -11223,16 +11229,178 @@ function shList() {
       : sh.dir * ((ps[a][k] || 0) - (ps[b][k] || 0))));
 }
 function shTable(renderCard = true) {
-  const ps = sh.v.products, list = shList();
-  if (!list.includes(sh.sel)) sh.sel = list.length ? list[0] : -1;
-  const th = (k, label, cls, tip) => `<th class="${cls}"${sh.sort === k ? ` aria-sort="${sh.dir > 0 ? "ascending" : "descending"}"` : ""}><button type="button" data-sh-sort="${k}"${mkTip(label, tip + " · нажмите — сортировка")}>${label}${sh.sort === k ? (sh.dir > 0 ? " ↑" : " ↓") : ""}</button></th>`;
-  const bad = (k, p) => (k === "profit" && p.profit < 0) || (k === "onAccount" && p.onAccount < 0) || (k === "cancel" && p.cancel > 0.5) || (k === "refuse" && p.refuse >= SH_REFUSE) || (k === "return" && p.return > 0.1) || (k === "drr" && p.drr > 0.15) || (k === "daysOut" && p.daysOut >= 7) || (k === "rating" && p.reviews && Number.isFinite(p.rating) && p.rating < 4.5);
-  const tags = (p) => p.issues.map((i) => `<span class="sh-tag ${i}"${mkTip(SH_ISSUE[i][0], SH_ISSUE[i][1])}>${esc(SH_ISSUE[i][0])}</span>`).join("");
-  $("#sh-table").innerHTML = `<thead><tr>${th("name", "Товар", "", "название и SKU")}${shCols().map(([k, l]) => th(k, l, "n", shHint(k))).join("")}${th("issues", "Что не так", "", "проблемы товара по порогам; пороги — в подсказках плашек выше")}</tr></thead><tbody>` +
-    list.map((i) => { const p = ps[i]; return `<tr tabindex="0" data-sh-n="${i}" aria-selected="${i === sh.sel}"><td>${esc(p.name)}<span class="sku">${p.article ? esc(p.article) + shCopyBtn(p.article) + " · " : ""}${shOzonSKU(p.sku)}${p.scheme ? " · " + esc(p.scheme) : ""}</span></td>` +
-      shCols().map(([k]) => `<td class="n${bad(k, p) ? " bad" : ""}">${shVal(k, p)}</td>`).join("") + `<td>${tags(p)}</td></tr>`; }).join("") + "</tbody>";
+  const list = shList();
+  if (!list.includes(sh.sel)) sh.sel = list[0] ?? -1;
+  const table = $("#sh-table");
+  if (shTableView?.report !== sh.v || !shTableView.body.isConnected) shTableView = shNewTable(table);
+  const view = shTableView;
+  shSortHeading(view);
+  if (view.windowed) {
+    if (view.dirty || !shSameOrder(view.order, list)) view.windowKey = "";
+    view.order = list;
+    table.setAttribute("aria-rowcount", String(list.length + 1));
+    shRenderWindow(view);
+  } else shRenderShopRows(view, list);
+  shSelectRow(view);
+  view.dirty = false;
   $("#sh-none").hidden = list.length > 0;
   if (renderCard) shCard();
+}
+const shSameOrder = (a, b) => a.length === b.length && a.every((i, pos) => i === b[pos]);
+function shCacheRows(view, cache, list) {
+  const missing = list.filter((index) => !cache[index]);
+  if (missing.length) {
+    const pending = document.createElement("tbody");
+    pending.innerHTML = missing.map((i) => shRow(i, sh.v.products[i], view.columns, view.windowed)).join("");
+    for (const row of pending.rows) cache[Number(row.dataset.shN)] = row;
+  }
+  return missing.length;
+}
+function shRenderShopRows(view, list) {
+  const missing = shCacheRows(view, view.rows, list);
+  // Leave filtered rows attached when the visible order permits it.
+  // Restoring them avoids rebuilding the table's offscreen layout from detached nodes.
+  const visible = new Set(list);
+  const current = view.physical.filter((i) => visible.has(i));
+  for (const i of view.order) {
+    if (!visible.has(i) && view.rows[i]) view.rows[i].hidden = true;
+  }
+  for (const i of list) view.rows[i].hidden = false;
+  if (view.dirty || missing || list.some((i, index) => i !== current[index])) {
+    const focused = view.body.contains(document.activeElement) ? document.activeElement : null;
+    const hidden = view.physical.filter((i) => !visible.has(i) && view.rows[i]);
+    view.physical = list.concat(hidden);
+    const rows = document.createDocumentFragment();
+    for (const i of view.physical) rows.append(view.rows[i]);
+    view.body.replaceChildren(rows);
+    if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+  }
+  view.order = list;
+}
+// ponytail: large reports use fixed-height rows. The card and the name tooltip show the
+// full text. Measured variable row heights can be added if multi-line rows are needed.
+function shRenderWindow(view) {
+  const host = $("#sh-results"), size = view.order.length;
+  const first = Math.max(0, Math.min(size - 1, Math.floor(host.scrollTop / SH_WINDOW_ROW)) - SH_WINDOW_MARGIN);
+  const end = Math.min(size, first + Math.ceil(host.clientHeight / SH_WINDOW_ROW) + SH_WINDOW_MARGIN * 2);
+  const active = document.activeElement;
+  const focused = view.body.contains(active) ? active : null;
+  const focusedRow = focused?.closest("[data-sh-n]");
+  const pinned = focusedRow ? view.order.indexOf(Number(focusedRow.dataset.shN)) : -1;
+  const outside = pinned >= 0 && (pinned < first || pinned >= end) ? pinned : -1;
+  const key = first + ":" + end + ":" + outside;
+  if (key === view.windowKey) return;
+  view.windowKey = key;
+
+  const positions = Array.from({ length: end - first }, (_, index) => first + index);
+  if (outside >= 0 && outside < first) positions.unshift(outside);
+  else if (outside >= end) positions.push(outside);
+  const old = view.rows, cache = [];
+  for (const pos of positions) {
+    const i = view.order[pos];
+    cache[i] = old[i];
+  }
+  shCacheRows(view, cache, positions.map((pos) => view.order[pos]));
+
+  const rows = document.createDocumentFragment();
+  const gap = (count) => {
+    if (count <= 0) return;
+    const row = document.createElement("tr");
+    row.className = "sh-row-gap";
+    row.setAttribute("aria-hidden", "true");
+    const cell = row.insertCell();
+    cell.colSpan = view.columns.length + 2;
+    cell.style.height = count * SH_WINDOW_ROW + "px";
+    rows.append(row);
+  };
+  let previous = 0;
+  for (const pos of positions) {
+    gap(pos - previous);
+    const i = view.order[pos], row = cache[i];
+    row.setAttribute("aria-rowindex", pos + 2);
+    row.setAttribute("aria-selected", i === sh.sel);
+    rows.append(row);
+    previous = pos + 1;
+  }
+  gap(size - previous);
+  view.rows = cache;
+  view.body.replaceChildren(rows);
+  if (focused?.isConnected && focused !== document.activeElement) focused.focus({ preventScroll: true });
+}
+function shScheduleWindow() {
+  const view = shTableView;
+  if (!view?.windowed || shScrollFrame) return;
+  shScrollFrame = requestAnimationFrame(() => {
+    shScrollFrame = 0;
+    if (view === shTableView) shRenderWindow(view);
+    else shScheduleWindow();
+  });
+}
+$("#sh-results").addEventListener("scroll", shScheduleWindow, { passive: true });
+new ResizeObserver(shScheduleWindow).observe($("#sh-results"));
+
+function shNewTable(table) {
+  const columns = shCols(), windowed = sh.v.products.length >= SH_WINDOW_MIN;
+  table.classList.toggle("sh-windowed", windowed);
+  if (!windowed) {
+    table.removeAttribute("aria-rowcount");
+    table.style.removeProperty("--sh-table-min");
+  }
+  const widths = [36, ...columns.map(([, label]) => Math.max(16, label.length + 5)), 25];
+  if (windowed) {
+    table.style.setProperty("--sh-table-min", widths.reduce((sum, width) => sum + width, 0) + "ch");
+    table.style.setProperty("--sh-window-row", SH_WINDOW_ROW + "px");
+  }
+  const colgroup = windowed ? `<colgroup>${widths.map((width) => `<col style="width:${width}ch">`).join("")}</colgroup>` : "";
+  const th = (k, label, cls, tip) => `<th class="${cls}"><button type="button" data-sh-sort="${k}"${mkTip(label, tip + " · нажмите — сортировка")}>${label}</button></th>`;
+  table.innerHTML = `${colgroup}<thead><tr>${th("name", "Товар", "", "название и SKU")}${columns.map(([k, label]) => th(k, label, "n", shHint(k))).join("")}${th("issues", "Что не так", "", "проблемы товара по порогам; пороги — в подсказках плашек выше")}</tr></thead><tbody></tbody>`;
+  const headings = Array.from(table.tHead.querySelectorAll("[data-sh-sort]"), (button) => ({ button, label: button.textContent }));
+  return { report: sh.v, columns, body: table.tBodies[0], headings, rows: [], order: [], physical: [], selected: -1, windowed };
+}
+function shSortHeading(view) {
+  if (view.sort === sh.sort && view.dir === sh.dir) return;
+  for (const { button, label } of view.headings) {
+    const active = button.dataset.shSort === sh.sort;
+    if (active) button.parentElement.setAttribute("aria-sort", sh.dir > 0 ? "ascending" : "descending");
+    else button.parentElement.removeAttribute("aria-sort");
+    button.textContent = label + (active ? (sh.dir > 0 ? " ↑" : " ↓") : "");
+  }
+  view.sort = sh.sort;
+  view.dir = sh.dir;
+}
+function shRow(i, p, columns, windowed) {
+  const bad = (k) => (k === "profit" && p.profit < 0) || (k === "onAccount" && p.onAccount < 0) || (k === "cancel" && p.cancel > 0.5) || (k === "refuse" && p.refuse >= SH_REFUSE) || (k === "return" && p.return > 0.1) || (k === "drr" && p.drr > 0.15) || (k === "daysOut" && p.daysOut >= 7) || (k === "rating" && p.reviews && Number.isFinite(p.rating) && p.rating < 4.5);
+  const tags = p.issues.map((issue) => `<span class="sh-tag ${issue}"${mkTip(SH_ISSUE[issue][0], SH_ISSUE[issue][1])}>${esc(SH_ISSUE[issue][0])}</span>`).join("");
+  const article = p.article ? (windowed
+    ? `<span class="sh-row-article"><span class="sh-row-article-text" title="${esc(p.article)}">${esc(p.article)}</span>${shCopyBtn(p.article)} · </span>`
+    : esc(p.article) + shCopyBtn(p.article) + " · ") : "";
+  const name = windowed ? `<span class="sh-row-name"${mkTip("Название товара", p.name)}>${esc(p.name)}</span>` : esc(p.name);
+  return `<tr tabindex="0" data-sh-n="${i}" aria-selected="${i === sh.sel}"><td>${name}<span class="sku">${article}${shOzonSKU(p.sku)}${p.scheme ? " · " + esc(p.scheme) : ""}</span></td>` +
+    columns.map(([k, label]) => {
+      const value = shVal(k, p);
+      return `<td class="n${bad(k) ? " bad" : ""}"${windowed && value.length > 14 ? mkTip(label, value) : ""}>${value}</td>`;
+    }).join("") +
+    `<td${windowed && p.issues.length ? mkTip("Что не так", p.issues.map((issue) => SH_ISSUE[issue][0]).join(", ")) : ""}>${tags}</td></tr>`;
+}
+function shSelectRow(view) {
+  if (view.selected === sh.sel) return;
+  view.rows[view.selected]?.setAttribute("aria-selected", "false");
+  view.rows[sh.sel]?.setAttribute("aria-selected", "true");
+  view.selected = sh.sel;
+}
+function shFilterTable() {
+  const selected = sh.sel;
+  shTable(false);
+  if (sh.sel !== selected) shCard();
+}
+function shPickRow(index) {
+  const selected = sh.sel;
+  sh.sel = index;
+  if (shTableView?.report !== sh.v || shTableView.dirty) shTable();
+  else if (selected !== index) {
+    shSelectRow(shTableView);
+    shCard();
+  }
 }
 // shWhy — выводы по товару из тех же чисел, что в таблице.
 function shWhy(p) {
@@ -11268,6 +11436,7 @@ async function shCopy(btn) {
 }
 document.addEventListener("click", (e) => { const b = e.target.closest("[data-sh-copy]"); if (b) { hideTip(); shCopy(b); } });
 function shCard() {
+  shDeferredCostCard = null;
   const p = sh.v.products[sh.sel];
   if (!p) { shRememberUnitOpen(); $("#sh-card").innerHTML = ""; return; }
   const rows = [["SKU", p.sku || "—", "номер товара на Ozon"], ["Артикул", p.article || "—", "артикул продавца: размер и цвет обычно в нем"], ["Схема", p.scheme || "—", "FBO — со склада Ozon, FBS — со своего"], ["ABC по сумме", p.abc || "—", sh.v.hints.abc || "A — 80 % заказов, B — 15 %, C — 5 %"],
@@ -11860,18 +12029,20 @@ document.addEventListener("click", async (e) => {
   if (sh.v && sh.v.products[sh.sel] && sh.v.products[sh.sel].sku === sku) shCard(); // товар сменили, пока читали — ответ дождется его
 });
 // Деньги товара в карточке (#580): строки начислений и себестоимость — поле, по артикулу.
-function shMoneyCard(p) {
-  if (!shOzon()) return "";
-  const m = p.money || { units: 0, total: 0, unitCost: 0, hasCost: false, cost: 0 };
+function shMoneyRows(p, m) {
   const line = (k, v, t) => `<dt${mkTip(k, t)}>${k}</dt><dd>${esc(v)}</dd>`;
-  const rows = p.money && (m.units || m.total) ? line("Продано", `${fmt(m.units)} шт за вычетом возвратов`, "по начислениям Ozon за период") +
+  return m && (m.units || m.total) ? line("Продано", `${fmt(m.units)} шт за вычетом возвратов`, "по начислениям Ozon за период") +
     line("Продажи", shRub(m.sales), "по цене продавца, с баллами за скидки") + line("Вознаграждение", shRub(m.commission), "комиссия Ozon") +
     line("Доставка", shRub(m.delivery), "логистика и обратная логистика") + line("Услуги", shRub(m.partners + m.other), "партнеры, эквайринг, упаковка, прочее") +
     line("На счет", shRub(m.total), "до рекламы: ее Ozon начисляет на магазин") + (m.hasCost ? line("Себестоимость", `${shRub(m.cost)} (${shRub(m.unitCost)} × ${fmt(m.units)})`, "себестоимость проданного") +
     line("Прибыль", shRub(p.profit ?? m.total - m.cost), "на счет минус себестоимость; до рекламы и налогов") : "")
     : line("Деньги", sh.v.economy && sh.v.economy.err ? "начисления не загрузились — причина в «Деньгах магазина»" : "начислений по товару за период нет", "");
-  const cost = m.hasCost ? String(m.unitCost).replace(".", ",") : "";
-  return `<h4 class="sh-money-h">Деньги товара</h4><dl>${rows}</dl>` + (p.article
+}
+function shMoneyCard(p) {
+  if (!shOzon()) return "";
+  const m = p.money;
+  const cost = m?.hasCost ? String(m.unitCost).replace(".", ",") : "";
+  return `<h4 class="sh-money-h">Деньги товара</h4><dl data-sh-money>${shMoneyRows(p, m)}</dl>` + (p.article
     ? `<label class="sh-cost"${mkTip("Себестоимость штуки", "по артикулу продавца; хранится на этом Mac, у каждого кабинета своя; пусто — убрать")}>Себестоимость штуки <input data-sh-cost="${esc(p.article)}" inputmode="decimal" value="${esc(cost)}" placeholder="—"> ₽</label>`
     : `<div class="note">у товара нет артикула — себестоимость не задать</div>`) + shPriceCalc(p);
 }
@@ -11900,9 +12071,13 @@ $("#mk-shop").addEventListener("input", (e) => {
   const inp = e.target.closest("[data-sh-price]");
   if (!inp || !sh.v) return;
   shPrices.set(inp.dataset.shPrice, inp.value);
-  const p = sh.v.products.find((x) => x.sku === inp.dataset.shPrice), out = $("#sh-price-out");
-  if (p && out) out.outerHTML = shPriceCalc(p).replace(/^[\s\S]*?(<div class="note" id="sh-price-out">)/, "$1"); // поле не перерисовываем: курсор остается
+  const p = sh.v.products.find((x) => x.sku === inp.dataset.shPrice);
+  if (p) shPaintPriceResult(p);
 });
+function shPaintPriceResult(p) {
+  const out = $("#sh-price-out");
+  if (out) out.outerHTML = shPriceCalc(p).replace(/^[\s\S]*?(<div class="note" id="sh-price-out">)/, "$1");
+}
 // ponytail: один сценарий на карточку до закрытия окна. Для сравнения нескольких
 // сценариев понадобятся именованные черновики и сохранение отдельно от себестоимости.
 const shUnitScenarios = new Map();
@@ -12549,19 +12724,47 @@ async function shSaveCost(cabinet, article, raw, onSaved) {
   }
 }
 function shRepaintCosts(articles) {
-  const product = sh.v.products[sh.sel];
-  const input = $("#sh-card input[data-sh-cost]:focus");
+  const product = sh.v.products[sh.sel], input = $("#sh-card input[data-sh-cost]:focus");
+  const refresh = !!product && articles.includes(product.article);
   const editing = input && input.value !== input.defaultValue;
-  // Перестройка таблицы не заменяет карточку другого товара или поле с черновиком.
-  shTable(!!product && articles.includes(product.article) && !editing);
+  shTable(refresh && !editing);
+  // Show the confirmed money figures without replacing a field with a newer draft.
+  if (refresh && editing && input.isConnected) {
+    const rows = $("#sh-card [data-sh-money]");
+    if (rows) rows.innerHTML = shMoneyRows(product, product.money);
+    shPaintPriceResult(product);
+    const form = $("#sh-card form[data-sh-unit]");
+    const state = form && shUnitScenarios.get(form.dataset.shUnit);
+    if (state) shUnitRefreshFields(form, product, state);
+    shDeferredCostCard = { report: sh.v, product };
+  }
 }
+$("#sh-card").addEventListener("focusout", () => {
+  if (!shDeferredCostCard) return;
+  // Let the browser finish focus and change events before replacing controls.
+  setTimeout(() => {
+    const pending = shDeferredCostCard;
+    if (!pending) return;
+    if (pending.report !== sh.v || pending.product !== sh.v.products[sh.sel]) {
+      shDeferredCostCard = null;
+      return;
+    }
+    if ($("#sh-card").contains(document.activeElement)) return;
+    const key = JSON.stringify([sh.v.path, pending.product.article]);
+    if (!shCostSaves.has(key)) shCard();
+  }, 0);
+});
 // shApplyCosts пересчитывает прибыль на месте: артикул → рубли, null — убрать.
 function shApplyCosts(costs, repaint = true) {
-  for (const p of sh.v.products) {
+  for (const [index, p] of sh.v.products.entries()) {
     if (!Object.hasOwn(costs, p.article)) continue;
     const unit = costs[p.article], m = (p.money ||= { units: 0, sales: 0, commission: 0, delivery: 0, partners: 0, other: 0, total: 0, unitCost: 0, hasCost: false, cost: 0 });
     Object.assign(m, { unitCost: unit ?? 0, hasCost: unit !== null, cost: unit !== null ? unit * Math.max(m.units, 0) : 0 });
     p.profit = unit !== null && (m.units || m.total) ? m.total - m.cost : null;
+    if (shTableView?.report === sh.v) {
+      shTableView.rows[index] = undefined;
+      shTableView.dirty = true;
+    }
   }
   if (repaint) shRepaintCosts(Object.keys(costs));
 }
@@ -12671,20 +12874,43 @@ $("#mk-shop").addEventListener("click", (e) => {
   if (s) {
     const k = s.dataset.shSort === "issues" ? "cancel" : s.dataset.shSort;
     if (sh.sort === k) sh.dir = -sh.dir; else { sh.sort = k; sh.dir = k === "name" ? 1 : -1; }
-    shTable(); return;
+    shFilterTable(); return;
   }
   const tr = e.target.closest("[data-sh-n]");
-  if (tr && !e.target.closest("[data-open-url], [data-sh-copy]")) { sh.sel = +tr.dataset.shN; shTable(); } // ссылка и копирование не меняют выбор
+  if (tr && !tr.hidden && !e.target.closest("[data-open-url], [data-sh-copy]")) shPickRow(Number(tr.dataset.shN)); // ссылка и копирование не меняют выбор
 });
+const shRowButtons = (row) => Array.from(row.querySelectorAll("button:not(:disabled)"));
+function shBringRowIntoWindow(position) {
+  const view = shTableView, index = view.order[position];
+  if (view.windowed && !view.rows[index]) {
+    $("#sh-results").scrollTop = position * SH_WINDOW_ROW;
+    shRenderWindow(view);
+  }
+  return view.rows[index];
+}
 $("#sh-table").addEventListener("keydown", (e) => {
-  const tr = e.target.closest("[data-sh-n]"); if (!tr) return;
-  const sib = e.key === "ArrowDown" ? tr.nextElementSibling : e.key === "ArrowUp" ? tr.previousElementSibling : null;
-  if (!sib) return;
-  e.preventDefault(); sh.sel = +sib.dataset.shN; shTable();
-  const now = document.querySelector(`[data-sh-n="${sh.sel}"]`); if (now) now.focus();
+  const row = e.target.closest("[data-sh-n]"), view = shTableView;
+  if (!row || !view) return;
+  const isArrow = e.key === "ArrowDown" || e.key === "ArrowUp";
+  const isTab = e.key === "Tab" && view.windowed && !e.ctrlKey && !e.metaKey && !e.altKey;
+  if (!isArrow && !isTab) return;
+  const index = view.order.indexOf(Number(row.dataset.shN));
+  if (index < 0) return;
+  const backwards = e.key === "ArrowUp" || (isTab && e.shiftKey);
+  const position = index + (backwards ? -1 : 1), next = view.order[position];
+  if (next === undefined) return;
+  if (isTab) {
+    const edge = backwards ? row : shRowButtons(row).at(-1) ?? row;
+    if (document.activeElement !== edge || view.rows[next]) return;
+  }
+  e.preventDefault();
+  if (isArrow) shPickRow(next);
+  const target = shBringRowIntoWindow(position);
+  if (!target) return;
+  (isTab && backwards ? shRowButtons(target).at(-1) ?? target : target).focus();
 });
-$("#sh-q").addEventListener("input", (e) => { sh.q = e.target.value; if (sh.v) shTable(); });
-$("#sh-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ""; sh.q = ""; shTable(); } });
+$("#sh-q").addEventListener("input", (e) => { sh.q = e.target.value; if (sh.v) shFilterTable(); });
+$("#sh-q").addEventListener("keydown", (e) => { if (e.key === "Escape" && e.target.value) { e.preventDefault(); e.stopPropagation(); e.target.value = ""; sh.q = ""; shFilterTable(); } });
 // «Оформление → Маркеты» (accents.look mk-*): палитра, свои цвета, анимация,
 // вид графика и плотность строк. Владелец 13.11: гибкость, как у Артефактов.
 const MK_ANIMS = [["full", "перелив при наведении"], ["none", "без анимации"]];
