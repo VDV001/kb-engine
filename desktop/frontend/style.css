@@ -1602,7 +1602,16 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 .chat-ctx-pop[data-tone="warn"] { border-left-color: var(--z-lvl-warn); } .chat-ctx-pop[data-tone="bad"] { border-left-color: var(--z-bad); }
 .chat-ctx-pop p { margin: 0; line-height: 1.5; }
 /* Быстрый выбор модели (#584): над полем, как окошко контекста. */
-.chat-mdl-pop { position: absolute; left: 10px; bottom: calc(100% + 8px); width: min(520px, calc(100% - 20px)); max-height: 360px; display: flex; flex-direction: column; background: var(--z-bg); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); box-shadow: 0 8px 28px #0004; font-size: 13px; z-index: 6; overflow: hidden; }
+.chat-main:has(.chat-mdl-pop:not([hidden])) { overflow: visible; }
+.chat-mdl-pop { position: absolute; left: 10px; bottom: calc(100% + 8px); width: min(680px, calc(100% - 20px)); max-height: min(480px, 62vh); display: flex; flex-direction: column; background: var(--z-bg); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); box-shadow: 0 8px 28px #0004; font-size: 13px; z-index: 6; overflow: hidden; }
+.chat-mdl-pop .md-connection { margin: 8px 12px 0; color: var(--z-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.chat-mdl-pop .md-search { display: flex; align-items: center; padding-right: 8px; }
+.chat-mdl-pop .md-search input { min-width: 0; flex: 1; }
+.chat-mdl-pop select { max-width: 47%; padding: 6px; font: inherit; color: var(--z-ink); background: var(--z-bg-2); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); }
+.chat-mdl-pop .md-filters { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 8px 7px; border-bottom: 1px solid var(--z-rule); }
+.chat-mdl-pop #md-reset { margin-left: auto; color: var(--z-accent); }
+.chat-mdl-pop [data-mdl-copy] svg { width: 12px; height: 12px; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.chat-mdl-pop [data-mdl-favorite] { font-size: 16px; line-height: 1.2; }
 .chat-mdl-pop input { margin: 8px; padding: 7px 9px; font: 13px var(--z-font); color: var(--z-ink); background: var(--z-bg-2); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); outline: 0; }
 .chat-mdl-pop input:focus { border-color: var(--z-accent); }
 .chat-mdl-pop .md-scroll { overflow: auto; padding: 0 4px 4px; }
@@ -1610,14 +1619,20 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 .chat-mdl-pop .md-cap { padding: 6px 8px 2px; font-size: 11px; color: var(--z-faint); }
 .chat-mdl-pop .md-it { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr) max-content; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border-radius: var(--z-radius); cursor: pointer; color: var(--z-ink); }
 .chat-mdl-pop .md-it .id { white-space: normal; overflow-wrap: anywhere; }
+.chat-mdl-pop .md-it:disabled { color: var(--z-muted); cursor: default; }
+.chat-mdl-pop .md-it:focus-visible, .chat-mdl-pop .md-foot:focus-visible { outline: 2px solid var(--z-accent); outline-offset: -2px; }
 .chat-mdl-pop { container-type: inline-size; }
 /* On small windows keep both supplier IDs readable, even when names match. */
-@container (max-width: 410px) {
-  .chat-mdl-pop .md-row { flex-wrap: wrap; gap: 2px 6px; padding-bottom: 6px; }
+@container (max-width: 550px) {
+  .chat-mdl-pop .md-row { flex-wrap: wrap; gap: 2px 6px; padding: 0 4px 6px; border-bottom: 1px solid var(--z-rule); }
   .chat-mdl-pop .md-it { flex: 0 0 100%; }
   .chat-mdl-pop .md-ph { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 }
-.chat-mdl-pop .md-it .pr { color: var(--z-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+@container (max-width: 360px) {
+  .chat-mdl-pop .md-row .md-it { grid-template-columns: 10px minmax(0, 1fr); gap: 2px 4px; }
+  .chat-mdl-pop .md-it .pr { grid-column: 2; }
+}
+.chat-mdl-pop .md-it .pr { color: var(--z-muted); font-size: 12px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; max-width: 28cqi; }
 .chat-mdl-pop .md-it .dot { color: var(--z-accent); }
 .chat-mdl-pop .md-it[aria-selected="true"], .chat-mdl-pop .md-it:hover { background: var(--z-bg-2); }
 .chat-mdl-pop .md-row { display: flex; align-items: center; gap: 4px; }

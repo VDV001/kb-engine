@@ -8,10 +8,19 @@ import (
 
 // ModelCatalog includes unpriced IDs because they can make a name ambiguous.
 type ModelCatalog struct {
-	ExactOnly bool // старый кэш без полного списка ID и названий
-	Prices    map[string]ModelPrice
-	Tariffs   map[string]ModelTariff // presence takes precedence over Prices, even on estimation failure
-	Names     map[string]string
+	ExactOnly    bool // старый кэш без полного списка ID и названий
+	Prices       map[string]ModelPrice
+	Tariffs      map[string]ModelTariff // presence takes precedence over Prices, even on estimation failure
+	Names        map[string]string
+	Capabilities map[string]ModelCapabilities
+}
+
+// ModelCapabilities records only explicit support. A missing flag is unknown.
+type ModelCapabilities struct {
+	Tools            bool `json:"tools,omitempty"`
+	ImageInput       bool `json:"imageInput,omitempty"`
+	StructuredOutput bool `json:"structuredOutput,omitempty"`
+	Reasoning        bool `json:"reasoning,omitempty"`
 }
 
 // ModelIndex resolves only complete names. An empty target marks a collision.

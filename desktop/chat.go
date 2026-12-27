@@ -162,8 +162,10 @@ type chatDesk struct {
 	// безопасности #636) — только находку Диска его подключением.
 	openFound func(ctx context.Context, doc chat.Doc) (chat.Doc, error)
 	model     func(c desktopconfig.Chat, key string) chat.Model
-	phoneMu   sync.Mutex // переключатели «телефону» (#657): чтение-запись списка моделей
-	now       func() time.Time
+	// Protected by settings.mu. Old profiles get a revision on their first favorite.
+	pickerSeed string
+	pickerIDs  map[string]bool
+	now        func() time.Time
 	// show shows the answer while the model writes it (событие chat:delta);
 	// nil — без показа. Вопрос один за раз, поэтому текст без id чата.
 	show func(text string)
@@ -221,7 +223,7 @@ func everyAtMost(gap time.Duration, now func() time.Time, show func(string)) fun
 }
 
 func newChatDesk(s *folderSettings, dir string) *chatDesk {
-	return &chatDesk{settings: s, dir: dir, now: time.Now,
+	return &chatDesk{settings: s, dir: dir, now: time.Now, pickerSeed: rand.Text(),
 		model: func(c desktopconfig.Chat, key string) chat.Model {
 			return llm.Client{BaseURL: strings.TrimRight(c.URL, "/"), Key: key, Model: c.Model}
 		},
@@ -261,16 +263,37 @@ func (d *chatDesk) config() desktopconfig.Chat {
 // Settings returns the chat settings for the page.
 func (d *chatDesk) Settings() chatSettingsView {
 	c := d.config()
-	_, err := d.settings.tokens.Get(chatKeyAccount)
+	_, err := d.settings.chatKey(c.URL)
 	return chatSettingsView{Chat: c, HasKey: err == nil, Local: c.Local(), Mode: string(chatMode(c))}
+}
+
+var errChatKeyPending = errors.New("замена ключа не завершилась — заново сохраните адрес модели и ключ в настройках чата")
+var errChatAddressChanged = errors.New("адрес модели изменился — повторите действие")
+
+func (f *folderSettings) chatKey(address string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.TrimRight(address, "/") != strings.TrimRight(f.cfg.Chat.WithDefaults().URL, "/") {
+		return "", errChatAddressChanged
+	}
+	return f.chatKeyLocked()
+}
+
+func (f *folderSettings) chatKeyLocked() (string, error) {
+	if f.cfg.ChatKeyPending {
+		return "", errChatKeyPending
+	}
+	return f.tokens.Get(chatKeyAccount)
 }
 
 // modelKey returns the chat model key; у модели на этом Маке ключа может не быть.
 func (d *chatDesk) modelKey(c desktopconfig.Chat) (string, error) {
-	key, err := d.settings.tokens.Get(chatKeyAccount)
+	key, err := d.settings.chatKey(c.URL)
 	switch {
 	case err == nil, errors.Is(err, keychain.ErrNotFound) && c.Local():
 		return key, nil
+	case errors.Is(err, errChatKeyPending), errors.Is(err, errChatAddressChanged):
+		return "", err
 	case !errors.Is(err, keychain.ErrNotFound):
 		return "", humanErr{keychain.Locked, err}
 	}
@@ -283,26 +306,72 @@ func (d *chatDesk) gatewayKey() (string, error) { return d.settings.gatewayKey()
 
 // SetSettings saves the model settings; key — новый ключ, пусто — прежний.
 func (d *chatDesk) SetSettings(c desktopconfig.Chat, key string) error {
+	f := d.settings
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return d.saveChatLocked(c, key)
+}
+
+func (d *chatDesk) saveChatLocked(c desktopconfig.Chat, key string) error {
 	c = c.WithDefaults()
 	if err := c.Check(); err != nil {
 		return err
 	}
-	if key = strings.TrimSpace(key); key != "" {
-		if err := d.settings.tokens.Set(chatKeyAccount, key); err != nil {
-			return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
-		}
-	}
 	f := d.settings
-	f.mu.Lock()
-	defer f.mu.Unlock()
 	next := f.cfg
 	next.Chat = c
+	if key = strings.TrimSpace(key); key != "" {
+		saved, err := f.chatKeyLocked()
+		if err != nil || saved != key {
+			return d.changeChatKeyLocked(c, func() error {
+				if err := f.tokens.Set(chatKeyAccount, key); err != nil {
+					return fmt.Errorf("ключ не сохранен в Связке ключей: %w", err)
+				}
+				return nil
+			})
+		}
+	}
+	if pickerEndpoint(f.path, c.URL) != pickerEndpoint(f.path, f.cfg.Chat.WithDefaults().URL) {
+		next.ChatPicker.Revision = rand.Text()
+	}
+	return f.saveConfigLocked(next)
+}
+
+// Block reads durably while the config and keychain may disagree.
+func (d *chatDesk) changeChatKeyLocked(c desktopconfig.Chat, change func() error) error {
+	f := d.settings
 	return filelock.With(f.path, func() error {
+		old := f.cfg
+		previous, previousErr := f.chatKeyLocked()
+		next := old
+		// ponytail: the keychain has one slot for chat. When it changes,
+		// discard old favorites. Named accounts can each keep their own list.
+		next.ChatPicker = desktopconfig.ChatPicker{Revision: rand.Text()}
+		next.ChatKeyPending = true
 		if err := desktopconfig.Write(f.path, next); err != nil {
 			return err
 		}
 		f.cfg = next
-		f.publishLocked(false)
+		defer f.publishLocked(false)
+		if err := change(); err != nil {
+			current, readErr := f.tokens.Get(chatKeyAccount)
+			keyUnchanged := previousErr == nil && readErr == nil && previous == current
+			keyAbsent := errors.Is(previousErr, keychain.ErrNotFound) && errors.Is(readErr, keychain.ErrNotFound)
+			if !keyUnchanged && !keyAbsent {
+				return errors.Join(err, errChatKeyPending)
+			}
+			if restore := desktopconfig.Write(f.path, old); restore != nil {
+				return errors.Join(err, restore, errChatKeyPending)
+			}
+			f.cfg = old
+			return err
+		}
+		next.Chat = c
+		next.ChatKeyPending = false
+		if err := desktopconfig.Write(f.path, next); err != nil {
+			return errors.Join(err, errChatKeyPending)
+		}
+		f.cfg = next
 		return nil
 	})
 }

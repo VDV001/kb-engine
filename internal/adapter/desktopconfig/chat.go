@@ -45,6 +45,13 @@ const (
 // ErrChatSettings — настройки чата не подходят.
 var ErrChatSettings = errors.New("настройки чата не подходят")
 
+// ChatPicker keeps literal IDs per endpoint under the active credential.
+// Revision invalidates opened lists. The credential stays in the keychain.
+type ChatPicker struct {
+	Revision  string              `json:"revision"`
+	Favorites map[string][]string `json:"favorites,omitempty"`
+}
+
 // Chat — модель чата окна. Ключ сюда не пишется никогда: он в Связке ключей.
 type Chat struct {
 	URL   string `json:"url,omitempty"`

@@ -168,12 +168,29 @@ func (a *App) ChatSettings() chatSettingsView { return a.chat.Settings() }
 // Разрешения телефону страница не показывает и не правит: они остаются прежними
 // (меняются переключателем «телефону» у модели, #657).
 func (a *App) SetChatSettings(c desktopconfig.Chat, key string) error {
-	c.PhoneModels = a.chat.config().PhoneModels
-	return a.chat.SetSettings(c, key)
+	f := a.chat.settings
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	c.PhoneModels = f.cfg.Chat.PhoneModels
+	c.SecondModel = f.cfg.Chat.SecondModel
+	return a.chat.saveChatLocked(c, key)
 }
 
 // ChatModels returns the quick picker list under the chat field (#584).
 func (a *App) ChatModels() (modelsView, error) { return a.chat.Models() }
+
+// SetChatFavorite updates the literal ID in the active profile.
+func (a *App) SetChatFavorite(scope, id string, on bool) error {
+	return a.chat.setFavorite(scope, id, on)
+}
+
+// ChooseChatModel rejects picks made against a previous connection.
+func (a *App) ChooseChatModel(scope, id string) error {
+	if scope == "" {
+		return errPickerChanged
+	}
+	return a.chat.chooseModel(scope, id)
+}
 
 // SetChatModel switches the chat model from the quick picker; остальное не трогает.
 func (a *App) SetChatModel(model string) error { return a.chat.SetModel(model) }
@@ -765,5 +782,7 @@ func (a *App) DisconnectChatKey(address, model string) error {
 	if address != c.URL || model != c.Model {
 		return errors.New("настройки чата изменились, откройте их заново")
 	}
-	return f.tokens.Delete(chatKeyAccount)
+	return a.chat.changeChatKeyLocked(f.cfg.Chat, func() error {
+		return f.tokens.Delete(chatKeyAccount)
+	})
 }

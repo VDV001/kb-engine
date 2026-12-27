@@ -5894,24 +5894,55 @@ $("#chat-model-chip").addEventListener("click", () => { hideTip(); $("#chat-mdl-
 // --- Быстрый выбор модели (#584) -----------------------------------------------------
 // Чип под полем — список: последние модели сверху, все модели шлюза с ценой за
 // миллион токенов, поиск; выбор меняет только модель. «Настройки чата» слева — все остальное.
-const mdl = { v: null, q: "", sel: 0 };
+const mdlFilters = [
+  ["favorites", "★ Избранное", "Показать только избранные модели этого подключения"],
+  ["tools", "Инструменты", "Модель умеет вызывать инструменты"],
+  ["imageInput", "Картинки", "Модель принимает изображения на входе"],
+  ["structuredOutput", "JSON", "Модель поддерживает структурированный ответ по схеме"],
+  ["reasoning", "Рассуждение", "Модель поддерживает режим рассуждения"],
+];
+let mdl;
 async function openModelPick() {
-  if (!native() || !native().ChatModels) return openSettings("chat");
+  if (!native()?.ChatModels) return openSettings("chat");
   closeChatCtx();
   const pop = $("#chat-mdl-pop");
   pop.hidden = false;
   $("#chat-model-chip").setAttribute("aria-expanded", "true");
   pop.innerHTML = '<p class="md-note">Загружаю список моделей…</p>';
-  try { mdl.v = await native().ChatModels(); } catch (e) { pop.innerHTML = `<p class="md-note">Список не прочитан: ${esc(errText(e))}</p>`; return; }
-  mdl.q = ""; mdl.sel = 0;
-  pop.innerHTML = `<input id="md-q" type="search" placeholder="найти модель или вписать ID…" aria-label="Найти модель" autocomplete="off" spellcheck="false"><div class="md-scroll"><div class="md-saved" id="md-saved" role="group" aria-label="Сохранённые настройки моделей" hidden></div><div id="md-list" role="listbox" aria-label="Модели"></div></div>` +
-    (mdl.v.priceNote ? `<p class="md-note">${esc(mdl.v.priceNote)}</p>` : "") +
-    (mdl.v.gateway ? "" : '<p class="md-note">Адрес чата — не шлюз Vercel: окно знает только модели, которыми Вы уже пользовались. Другую впишите в поиск и нажмите Enter.</p>') +
-    '<button class="md-foot" type="button" id="md-set">Все настройки чата →</button>';
+  const session = { q: "", sel: -1, filters: new Set(), sort: "", pending: new Set() };
+  mdl = session;
+  try {
+    session.v = await native().ChatModels();
+  } catch (e) {
+    if (mdl === session) pop.innerHTML = `<p class="md-note">Список не прочитан: ${esc(errText(e))}</p>`;
+    return;
+  }
+  if (mdl !== session) return;
+  const v = mdl.v;
+  mdl.favorites = new Set(v.favorites || []);
+  const models = new Map((v.all || []).map(m => [m.id, m]));
+  const recent = new Set((v.recent || []).map(m => m.id));
+  for (const m of v.recent || []) if (!models.has(m.id)) models.set(m.id, m);
+  for (const id of mdl.favorites) if (!models.has(id)) models.set(id, { id, unavailable: true });
+  mdl.models = [...models.values()];
+  mdl.recent = recent;
+  pop.innerHTML = `<div class="md-connection"${mkTip("Действующее подключение", "Избранное хранится отдельно для каждого подключения")}>Подключение · ${esc(v.connection || (v.gateway ? "Шлюз Vercel" : "Свой сервер"))}</div>
+    <div class="md-search"><input id="md-q" type="search" placeholder="Название или ID модели" aria-label="Найти модель" autocomplete="off" spellcheck="false">
+    <select id="md-sort" aria-label="Сортировка по цене"${mkTip("Цена за миллион токенов", "Вход — запрос, выход — ответ. Для диапазона используется начальная ставка. Неизвестные цены всегда в конце.")}>
+      <option value="">По умолчанию</option><option value="in-asc">Вход ↑</option><option value="in-desc">Вход ↓</option>
+      <option value="out-asc">Выход ↑</option><option value="out-desc">Выход ↓</option>
+    </select></div>
+    <div class="md-filters" role="group" aria-label="Фильтры моделей">${mdlFilters.map(([key, label, tip]) => `<button type="button" class="md-ph" data-md-filter="${key}" aria-pressed="false"${mkTip(label, tip)}>${label}</button>`).join("")}
+    <button type="button" class="md-ph" id="md-reset"${mkTip("Сбросить", "Очистить поиск, фильтры и сортировку")}>Сбросить</button></div>
+    <div class="md-scroll"><div class="md-saved" id="md-saved" role="group" aria-label="Сохранённые настройки моделей" hidden></div><div id="md-list" role="listbox" aria-label="Модели"></div>
+    ${v.priceNote ? `<p class="md-note">${esc(v.priceNote)}</p>` : ""}
+    ${v.gateway ? "" : '<p class="md-note">Для своего сервера сбросьте фильтры и сортировку, впишите ID и нажмите Enter.</p>'}</div>
+    <button class="md-foot" type="button" id="md-set">Все настройки чата →</button>`;
   renderModelPick();
   $("#md-q").focus();
 }
 function closeModelPick() {
+  mdl = null;
   $("#chat-mdl-pop").hidden = true;
   $("#chat-model-chip").setAttribute("aria-expanded", "false");
 }
@@ -5919,66 +5950,120 @@ function closeModelPick() {
 function mdlKey(text) {
   return text.toLowerCase().split(/[-_\p{White_Space}]+/u).filter(Boolean).join(" ");
 }
+function mdlSortRate(value) {
+  if (typeof value !== "string" || !/^[0-9]+(?:\.[0-9]{1,6})?$/.test(value)) return null;
+  const [whole, fraction = ""] = value.split(".");
+  return BigInt(whole + fraction.padEnd(6, "0"));
+}
 function mdlItems() {
-  const typed = mdl.q.trim(), q = typed.toLowerCase(), v = mdl.v, out = [];
-  if (!q) {
-    v.recent.forEach((m) => out.push({ cap: out.length ? "" : "Последние", m }));
-    const rest = v.all.filter((m) => !v.recent.some((r) => r.id === m.id));
-    rest.forEach((m, i) => out.push({ cap: i ? "" : v.gateway ? "Все модели шлюза" : "Модели", m }));
-    return { out, ambiguous: false };
-  }
-  const key = mdlKey(typed);
+  const { models, filters, favorites, recent, sort, v } = mdl;
+  const typed = mdl.q.trim(), q = typed.toLowerCase(), key = mdlKey(typed);
   const keys = (m) => [mdlKey(m.name || ""), mdlKey(m.id.replace(/^[^/]+\//, ""))];
-  const literal = v.all.find((m) => m.id === typed);
-  const qualified = typed.includes("/");
-  const aliases = v.gateway && !qualified && key && !literal?.catalog ?
-    v.all.filter((m) => m.catalog && keys(m).includes(key)) : [];
+  // Resolve identity before filtering: hiding a supplier must never disambiguate a name.
+  const literal = models.find(m => m.id === typed);
+  const aliases = !typed.includes("/") && key && !literal?.catalog && !literal?.unavailable ?
+    models.filter(m => m.catalog && keys(m).includes(key)) : [];
   const matches = aliases.length ? aliases : literal ? [literal] : [];
-  const selected = new Set(matches);
-  const found = v.all.filter((m) => !selected.has(m) &&
-    (m.id.toLowerCase().includes(q) || (key && keys(m).some((k) => k.includes(key)))));
-  for (const m of [...matches, ...found]) out.push({ cap: "", m });
-  if (!matches.length) {
-    out.unshift({ cap: "", m: { id: typed, in: "", out: "", typed: true } });
+  const exact = new Set(matches);
+  const rows = models.filter(m => !exact.has(m) && (!q || m.id.toLowerCase().includes(q) ||
+    (key && keys(m).some(k => k.includes(key)))));
+  const visible = [...matches, ...rows].filter(m => {
+    if (m.unavailable && !favorites.has(m.id)) return false;
+    for (const f of filters) {
+      if (f === "favorites" ? !favorites.has(m.id) : m.capabilities?.[f] !== true) return false;
+    }
+    return true;
+  });
+  if (sort) {
+    const [field, dir] = sort.split("-");
+    visible.sort((a, b) => {
+      const x = mdlSortRate(a[field]), y = mdlSortRate(b[field]);
+      if (x === null || y === null) return Number(x === null) - Number(y === null);
+      if (x === y) return 0;
+      return (x < y ? -1 : 1) * (dir === "asc" ? 1 : -1);
+    });
   }
-  return { out, ambiguous: aliases.length > 1 };
+  const out = [];
+  const group = (label, entries) => entries.forEach((m, i) => out.push({ cap: i ? "" : label, m }));
+  if (!q && !sort) {
+    const byID = new Map(visible.map(m => [m.id, m]));
+    group("Последние", [...recent].map(id => byID.get(id)).filter(Boolean));
+    group(v.gateway ? "Все модели шлюза" : "Модели", visible.filter(m => !recent.has(m.id)));
+  } else {
+    if (q && !matches.length && !filters.size && !sort) out.push({ cap: "", m: { id: typed, typed: true } });
+    group("", visible);
+  }
+  return { out, ambiguous: aliases.length > 1, exact };
 }
 function renderModelPick() {
-  const { out: items, ambiguous } = mdlItems(), cur = mdl.v.current;
-  mdl.sel = Math.max(ambiguous ? -1 : 0, Math.min(mdl.sel, items.length - 1));
-  const price = (m) => (m.typed ? "вписать" : m.in ? `$${m.in} / $${m.out}` : "цена неизвестна");
-  const tip = (m) => (m.typed ? "модель с таким именем у адреса чата; окно его не проверяет — проверит первый ответ"
-    : m.in ? `за миллион токенов: $${m.in} на входе, $${m.out} на выходе${m.own ? " · своя цена из «Статистики»" : " · цена шлюза"}` : "цены нет ни у шлюза, ни своей в «Статистике»");
+  const { out: items, ambiguous, exact } = mdlItems(), cur = mdl.v.current;
+  mdl.items = items;
+  if (mdl.sel < 0) {
+    mdl.sel = ambiguous ? -1 : items.findIndex(({ m }) => !m.unavailable && (!exact.size || exact.has(m)));
+  }
+  const rate = (value) => value ? "$" + value : "—";
+  const price = (m) => {
+    if (m.unavailable) return "Недоступна";
+    if (m.typed) return "Свой ID";
+    const input = (m.tiered && m.inRange) || m.in;
+    const output = (m.tiered && m.outRange) || m.out;
+    return input || output ? rate(input) + " / " + rate(output) : "цена неизвестна";
+  };
+  const tip = (m) => {
+    if (m.unavailable) return "Можно скопировать ID или убрать из избранного";
+    if (m.typed) return "ID проверит сервер при первом ответе";
+    const caps = mdlFilters.slice(1).filter(([key]) => m.capabilities?.[key] === true).map(([, label]) => label);
+    return `За миллион токенов (вход / выход): ${price(m)}` +
+      (m.tiered ? " · цена зависит от объёма" : "") + (m.own ? " · своя цена из «Статистики»" : "") +
+      (caps.length ? " · " + caps.join(", ") : "");
+  };
   // «телефону» (#657): модель, которую телефон может выбрать для своих ходов; модель окна телефон видит всегда.
   const ph = (m) => {
-    if (m.typed) return "";
+    if (m.typed || m.unavailable) return "";
     const on = (mdl.v.phone || []).includes(m.id);
     return `<button class="md-ph" type="button" data-mdl-phone="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Выбор с телефона разрешён" : "Разрешить выбор с телефона", on ? "Нажмите, чтобы убрать эту модель из списка выбора на телефоне. Основная модель чата всегда доступна с телефона." : "Телефон сможет выбирать эту модель для своих вопросов. Основная модель чата останется прежней.")}>Телефон</button>`;
   };
   // «второстепенная» (#678): вторая модель чата; подсказка при вводе советует, какой из двух отвечать.
   const sec = (m) => {
-    if (m.typed) return "";
+    if (m.typed || m.unavailable) return "";
     const on = mdl.v.second === m.id;
     return `<button class="md-ph" type="button" data-mdl-second="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Сбросить выбор второй модели" : "Назначить второй моделью", on ? "Чат предлагает эту модель для коротких и простых вопросов. Нажмите, чтобы убрать это назначение. Основная модель останется прежней." : "Чат сможет предложить эту модель для коротких и простых вопросов. Основная модель останется прежней.")}>Вторая модель</button>`;
   };
   // Legacy permissions remain revocable by their literal ID. Never transfer a grant to a catalog match.
-  const missing = (id) => id && !mdl.v.all.some((m) => m.id === id);
+  const missing = (id) => id && !mdl.models.some((m) => m.id === id && !m.unavailable);
   const saved = (mdl.v.phone || []).filter(missing).map((id) =>
     `<button type="button" class="md-ph" data-mdl-phone="${esc(id)}" aria-pressed="true"${mkTip("Убрать доступ с телефона", "У этой модели есть сохранённое разрешение для телефона. Нажмите, чтобы убрать её из списка, где телефон сам выбирает модель. Основная модель чата всегда доступна с телефона.")}><span>Убрать доступ с телефона</span><span class="md-saved-id">${esc(id)}</span></button>`);
   if (missing(mdl.v.second)) saved.push(`<button type="button" class="md-ph" data-mdl-second="${esc(mdl.v.second)}" aria-pressed="true"${mkTip("Сбросить выбор второй модели", "Чат предлагает эту модель для коротких и простых вопросов. После сброса чат перестанет её предлагать. Основная модель останется прежней.")}><span>Сбросить выбор второй модели</span><span class="md-saved-id">${esc(mdl.v.second)}</span></button>`);
   const savedActions = $("#md-saved");
-  savedActions.hidden = !!mdl.q.trim() || saved.length === 0;
+  savedActions.hidden = !!mdl.q.trim() || !!mdl.filters.size || saved.length === 0;
   savedActions.innerHTML = savedActions.hidden ? "" : saved.join("");
-  $("#md-list").innerHTML = (ambiguous ? '<p class="md-note">У нескольких моделей это название. Выберите полный ID поставщика.</p>' : "") + items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
-    `<div class="md-row"><button class="md-it" type="button" role="option" data-mdl="${esc(m.id)}" aria-selected="${i === mdl.sel}" data-tip="${esc(m.id)}" data-tip-b="${esc(tip(m))}">` +
-    `<span class="dot">${m.id === cur ? "●" : ""}</span><span class="id">${esc(m.name && m.name !== m.id ? m.id + " · " + m.name : m.id)}</span><span class="pr">${price(m)}</span></button>${sec(m)}${ph(m)}</div>`).join("");
-  const s = $("#md-list").querySelector('[aria-selected="true"]'); if (s) s.scrollIntoView({ block: "nearest" });
+  const actions = (m) => {
+    const on = mdl.favorites.has(m.id);
+    const label = on ? "Убрать из избранного" : "В избранное";
+    const star = !m.typed && mdl.v.scope && native().SetChatFavorite ?
+      `<button class="md-ph" type="button" data-mdl-favorite="${esc(m.id)}" aria-label="${label}" aria-pressed="${on}"${mdl.pending.has(m.id) ? " disabled" : ""}${mkTip(label, m.id)}>${on ? "★" : "☆"}</button>` : "";
+    return star + `<button class="md-ph" type="button" data-mdl-copy="${esc(m.id)}" aria-label="Скопировать ID"${mkTip("Скопировать ID", m.id)}>ID ${COPY_ICON}</button>` + sec(m) + ph(m);
+  };
+  const empty = mdl.filters.has("favorites") && !mdl.favorites.size ? "В избранном пока пусто. Добавьте модель звёздочкой." :
+    mdl.filters.size || mdl.q.trim() ? "Нет подходящих моделей. Измените поиск или сбросьте фильтры." : "Список пуст. Впишите ID модели.";
+  $("#md-list").innerHTML = (ambiguous ? '<p class="md-note">У нескольких моделей это название. Выберите полный ID поставщика.</p>' : "") +
+    (items.length ? "" : `<p class="md-note">${empty}</p>`) +
+    items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
+    `<div class="md-row"><button class="md-it" type="button" role="option" ${m.unavailable ? "disabled" : `data-mdl="${esc(m.id)}"`} aria-selected="${i === mdl.sel}"${mkTip(m.id, tip(m))}>` +
+    `<span class="dot">${m.id === cur ? "●" : ""}</span><span class="id">${esc(m.name && m.name !== m.id ? m.id + " · " + m.name : m.id)}</span><span class="pr">${esc(price(m))}</span></button>${actions(m)}</div>`).join("");
+  const selected = $("#md-list").querySelector('[aria-selected="true"]');
+  if (selected) selected.scrollIntoView({ block: "nearest" });
+  else $("#chat-mdl-pop .md-scroll").scrollTop = 0;
 }
 async function chooseModel(id) {
+  if (!mdl) return;
+  const { current, scope } = mdl.v;
   closeModelPick();
-  if (!id || id === mdl.v.current) return;
-  try { await native().SetChatModel(id); } catch (e) { return showChatNote("Модель не сменилась: " + errText(e)); }
-  if (mdl.v && mdl.v.second === id) mdl.v.second = ""; // вторая, ставшая главной, — уже не вторая
+  if (!id || id === current) return;
+  try {
+    if (scope && native().ChooseChatModel) await native().ChooseChatModel(scope, id);
+    else await native().SetChatModel(id);
+  } catch (e) { return showChatNote("Модель не сменилась: " + errText(e)); }
   await loadChatSettings();
   refreshHint();
   toast("Модель", " · " + id);
@@ -5987,7 +6072,7 @@ function renderModelAction() {
   if (!$("#md-list")) return;
   const pop = $("#chat-mdl-pop");
   const focused = document.activeElement;
-  const attribute = pop.contains(focused) && ["data-mdl-phone", "data-mdl-second", "data-mdl"].find((name) => focused.hasAttribute(name));
+  const attribute = pop.contains(focused) && ["data-mdl-phone", "data-mdl-second", "data-mdl-favorite", "data-mdl-copy", "data-mdl"].find((name) => focused.hasAttribute(name));
   renderModelPick();
   dropStaleTip();
   if (!attribute) return;
@@ -5996,20 +6081,98 @@ function renderModelAction() {
   (same || $("#md-saved button") || $("#md-q")).focus();
 }
 $("#chat-mdl-pop").addEventListener("input", (e) => { if (e.target.id === "md-q") { mdl.q = e.target.value; mdl.sel = -1; renderModelPick(); } });
-$("#chat-mdl-pop").addEventListener("keydown", (e) => {
-  if (e.target.id !== "md-q") return;
-  const { out: items } = mdlItems(), n = items.length;
-  if (e.key === "ArrowDown" && n) { e.preventDefault(); mdl.sel = (mdl.sel + 1) % n; renderModelPick(); }
-  else if (e.key === "ArrowUp" && n) { e.preventDefault(); mdl.sel = (Math.max(0, mdl.sel) - 1 + n) % n; renderModelPick(); }
-  else if (e.key === "Enter") { e.preventDefault(); const it = items[mdl.sel]; if (it) chooseModel(it.m.id); }
+$("#chat-mdl-pop").addEventListener("change", (e) => {
+  if (e.target.id !== "md-sort") return;
+  mdl.sort = e.target.value;
+  mdl.sel = -1;
+  renderModelPick();
 });
-$("#chat-mdl-pop").addEventListener("click", (e) => {
+$("#chat-mdl-pop").addEventListener("keydown", (e) => {
+  if (e.target.id !== "md-q" || e.isComposing) return;
+  const { items } = mdl;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    const step = e.key === "ArrowDown" ? 1 : -1;
+    let i = Math.max(mdl.sel, step > 0 ? -1 : 0);
+    for (let n = 0; n < items.length; n++) {
+      i = (i + step + items.length) % items.length;
+      if (items[i].m.unavailable) continue;
+      const options = $("#md-list").querySelectorAll(".md-it");
+      options[mdl.sel]?.setAttribute("aria-selected", "false");
+      mdl.sel = i;
+      options[i].setAttribute("aria-selected", "true");
+      options[i].scrollIntoView({ block: "nearest" });
+      break;
+    }
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const m = items[mdl.sel]?.m;
+    if (m && !m.unavailable) chooseModel(m.id);
+  }
+});
+$("#chat-mdl-pop").addEventListener("click", async (e) => {
+  if (!mdl?.v) return;
+  const session = mdl;
   if (e.target.closest("#md-set")) { closeModelPick(); openSettings("chat"); return; }
+  const filter = e.target.closest("[data-md-filter]");
+  if (filter || e.target.closest("#md-reset")) {
+    hideTip();
+    if (filter) {
+      const key = filter.dataset.mdFilter;
+      if (mdl.filters.has(key)) mdl.filters.delete(key);
+      else mdl.filters.add(key);
+      filter.setAttribute("aria-pressed", mdl.filters.has(key));
+    } else {
+      mdl.filters.clear();
+      $("#md-q").value = mdl.q = "";
+      $("#md-sort").value = mdl.sort = "";
+      for (const b of document.querySelectorAll("[data-md-filter]")) b.setAttribute("aria-pressed", "false");
+    }
+    mdl.sel = -1;
+    renderModelPick();
+    $("#md-q").focus();
+    return;
+  }
+  const copy = e.target.closest("[data-mdl-copy]");
+  if (copy) {
+    hideTip();
+    try { await copyText(copy.dataset.mdlCopy); toast("ID скопирован", " · " + copy.dataset.mdlCopy); }
+    catch { toast("Не удалось скопировать ID", "", null, "off"); }
+    return;
+  }
+  const star = e.target.closest("[data-mdl-favorite]");
+  if (star) {
+    hideTip();
+    const id = star.dataset.mdlFavorite, on = !mdl.favorites.has(id);
+    if (mdl.pending.has(id)) return;
+    mdl.pending.add(id);
+    star.setAttribute("aria-disabled", "true");
+    try {
+      await native().SetChatFavorite(session.v.scope, id, on);
+      if (mdl !== session) return;
+      if (on) mdl.favorites.add(id);
+      else mdl.favorites.delete(id);
+      mdl.sel = -1;
+    } catch (err) {
+      if (mdl === session) showChatNote("Избранное не сохранено: " + errText(err));
+    } finally {
+      session.pending.delete(id);
+      if (mdl === session) renderModelAction();
+    }
+    return;
+  }
   const sc = e.target.closest("[data-mdl-second]");
   if (sc) { // вторая модель чата (#678) — не выбор модели окна
     hideTip();
     const id = sc.dataset.mdlSecond, on = sc.getAttribute("aria-pressed") !== "true";
-    native().SetChatSecondModel(on ? id : "").then(async () => { mdl.v.second = on ? id : ""; renderModelAction(); await loadChatSettings(); refreshHint(); })
+    native().SetChatSecondModel(on ? id : "").then(async () => {
+      if (session === mdl) {
+        mdl.v.second = on ? id : "";
+        renderModelAction();
+      }
+      await loadChatSettings();
+      refreshHint();
+    })
       .catch((err) => showChatNote("Вторая модель не сохранена: " + errText(err)));
     return;
   }
@@ -6018,6 +6181,7 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
     hideTip();
     const id = p.dataset.mdlPhone, on = p.getAttribute("aria-pressed") !== "true";
     native().SetChatPhoneModel(id, on).then(() => {
+      if (session !== mdl) return;
       mdl.v.phone = on ? [...(mdl.v.phone || []), id] : (mdl.v.phone || []).filter((x) => x !== id);
       renderModelAction();
     }).catch((err) => showChatNote("Разрешение телефону не сохранено: " + errText(err)));
@@ -6025,7 +6189,10 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
   }
   const b = e.target.closest("[data-mdl]"); if (b) { hideTip(); chooseModel(b.dataset.mdl); }
 });
-document.addEventListener("click", (e) => { if (!$("#chat-mdl-pop").hidden && !e.target.closest("#chat-mdl-pop, #chat-model-chip")) closeModelPick(); });
+document.addEventListener("click", (e) => {
+  const pop = $("#chat-mdl-pop"), path = e.composedPath();
+  if (!pop.hidden && !path.includes(pop) && !path.includes($("#chat-model-chip"))) closeModelPick();
+});
 document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#chat-mdl-pop").hidden) { closeModelPick(); $("#chat-q").focus(); e.stopPropagation(); } }, true);
 // Подсказка модели при вводе (#678): правилами в Go, без вызова модели. Совет —
 // строка над полем; «второй» отвечать нужно разрешить нажатием, главная — по умолчанию.
@@ -10709,11 +10876,15 @@ const shOzonSKU = (sku) => /^\d+$/.test(sku || "")
 // shCopyBtn — значок «скопировать» у артикула продавца: его ищут в кабинете и в своих таблицах.
 const COPY_ICON = `<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>`;
 const shCopyBtn = (text) => `<button type="button" class="sh-copy" data-sh-copy="${esc(text)}" aria-label="Скопировать артикул"${mkTip("Скопировать артикул", text)}>${COPY_ICON}</button>`;
+async function copyText(text) {
+  if (window.runtime?.ClipboardSetText) {
+    if (!await window.runtime.ClipboardSetText(text)) throw new Error("буфер");
+  } else await navigator.clipboard.writeText(text);
+}
 async function shCopy(btn) {
   const text = btn.dataset.shCopy;
   try {
-    if (window.runtime && window.runtime.ClipboardSetText) { if (!(await window.runtime.ClipboardSetText(text))) throw new Error("буфер"); }
-    else await navigator.clipboard.writeText(text);
+    await copyText(text);
     toast("Скопировано", ` · ${text}`);
   } catch { toast("Не скопировал", " · выделите артикул и нажмите ⌘C", null, "off"); }
 }
