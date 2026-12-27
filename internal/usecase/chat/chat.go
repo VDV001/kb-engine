@@ -181,6 +181,8 @@ type Request struct {
 	// Step tells the window where the turn goes before each tool runs (отзыв
 	// 14.11: человек видит документы, подключения и внешнее); nil — без показа.
 	Step func(Use)
+	// ObserveUsage receives accounting for every model call made for this turn.
+	ObserveUsage func(Usage)
 }
 
 // Service answers questions.
@@ -250,12 +252,7 @@ func (s *Service) Respond(ctx context.Context, r Request) (Turn, error) {
 		}
 		docs = appendNew(slices.Clone(r.Attached), found...)
 	}
-	msgs := []ModelMessage{{Role: RoleSystem, Content: withAbout(systemPrompt, r.About)}}
-	for _, m := range r.History {
-		msgs = append(msgs, ModelMessage{Role: m.Role, Content: m.Text})
-	}
-	msgs = append(msgs, ModelMessage{Role: RoleUser, Content: documentsBlock(docs, len(r.Attached)) + "\n\nВопрос: " + r.Question})
-	reply, err := s.complete(ctx, msgs, nil, r.Show)
+	reply, err := s.complete(ctx, contextMessages(r, docs), nil, r)
 	if err != nil {
 		return Turn{}, fmt.Errorf("%w: %w", ErrModel, err)
 	}
@@ -269,6 +266,24 @@ func (s *Service) Respond(ctx context.Context, r Request) (Turn, error) {
 	return Turn{Answer: reply.Content, Docs: used, PromptTokens: promptTokens(reply.Usage), ReasoningTokens: reply.Usage.Details.Reasoning}, nil
 }
 
+func contextMessages(r Request, docs []Doc) []ModelMessage {
+	msgs := []ModelMessage{{Role: RoleSystem, Content: withAbout(systemPrompt, r.About)}}
+	for _, m := range r.History {
+		msgs = append(msgs, ModelMessage{Role: m.Role, Content: m.Text})
+	}
+	return append(msgs, ModelMessage{Role: RoleUser, Content: documentsBlock(docs, len(r.Attached)) + "\n\nВопрос: " + r.Question})
+}
+
+// KnownRequestMessages returns the messages available before search, reads and
+// model calls. Instructions and documents added later can enlarge the request.
+func KnownRequestMessages(history []Message, question string, mode Mode) []ModelMessage {
+	r := Request{History: history, Question: strings.TrimSpace(question)}
+	if mode == ModeTools {
+		return toolsMessages(r)
+	}
+	return contextMessages(r, nil)
+}
+
 // withAbout adds the person's portrait to the system prompt.
 func withAbout(prompt, about string) string {
 	if strings.TrimSpace(about) == "" {
@@ -278,11 +293,18 @@ func withAbout(prompt, about string) string {
 }
 
 // complete asks the model, by stream when show is set (тогда модель — Streamer).
-func (s *Service) complete(ctx context.Context, msgs []ModelMessage, tools []Tool, show func(string)) (ModelReply, error) {
-	if show != nil {
-		return s.model.(Streamer).Stream(ctx, msgs, tools, show)
+func (s *Service) complete(ctx context.Context, msgs []ModelMessage, tools []Tool, r Request) (ModelReply, error) {
+	var reply ModelReply
+	var err error
+	if r.Show != nil {
+		reply, err = s.model.(Streamer).Stream(ctx, msgs, tools, r.Show)
+	} else {
+		reply, err = s.model.Complete(ctx, msgs, tools)
 	}
-	return s.model.Complete(ctx, msgs, tools)
+	if r.ObserveUsage != nil {
+		r.ObserveUsage(reply.Usage)
+	}
+	return reply, err
 }
 
 // documentsBlock numbers the documents for the model; первые attached —

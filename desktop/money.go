@@ -138,17 +138,6 @@ func (b ownFirst) rate(id string, route domain.ModelRoute) (domain.ModelPrice, s
 
 // modelBook shares a single catalog snapshot between the picker and reporting.
 func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history bool) (ownFirst, string) {
-	own := make(map[string]domain.ModelPrice, len(spend.Prices))
-	catalogOnly := map[string]bool{}
-	for m, p := range spend.Prices {
-		if p.UseCatalog {
-			catalogOnly[m] = true
-			continue
-		}
-		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
-			own[m] = mp
-		}
-	}
 	var gw domain.ModelCatalog
 	var err error
 	activeGateway := isGateway(chatURL)
@@ -163,12 +152,28 @@ func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history 
 			err = nil
 		}
 	}
-	book := newModelBook(gw, own)
-	book.catalogOnly = catalogOnly
+	book := spendModelBook(gw, spend)
 	if err != nil {
 		return book, err.Error()
 	}
 	return book, ""
+}
+
+func spendModelBook(gw domain.ModelCatalog, spend desktopconfig.Spend) ownFirst {
+	own := make(map[string]domain.ModelPrice, len(spend.Prices))
+	catalogOnly := map[string]bool{}
+	for m, p := range spend.Prices {
+		if p.UseCatalog {
+			catalogOnly[m] = true
+			continue
+		}
+		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
+			own[m] = mp
+		}
+	}
+	book := newModelBook(gw, own)
+	book.catalogOnly = catalogOnly
+	return book
 }
 
 func newModelBook(gw domain.ModelCatalog, own map[string]domain.ModelPrice) ownFirst {

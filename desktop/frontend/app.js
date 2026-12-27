@@ -140,7 +140,7 @@ function showAdsTip(event) {
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -4133,7 +4133,9 @@ function showModule(id) {
   const stTipNow = document.querySelector(".st-tip"); if (stTipNow) stTipNow.hidden = true;
   $("#app").classList.toggle("module-open", !!mod);
   $("#module-view").hidden = !mod || !!mod.view;
+  const chatWasOpen = !$("#chat-view").hidden;
   $("#chat-view").hidden = !mod || mod.view !== "chat";
+  if (chatWasOpen && $("#chat-view").hidden) refreshChatCost();
   const statsWasOpen = !$("#stats-view").hidden;
   $("#stats-view").hidden = !mod || mod.view !== "stats";
   if (statsWasOpen && $("#stats-view").hidden) comparison?.hide();
@@ -4633,6 +4635,7 @@ function chatSrcBad(id) {
   return p ? p.what + (p.todo ? " · " + p.todo : "") : "";
 }
 function renderChatSources() {
+  refreshChatCost();
   const row = $("#chat-srcs");
   const all = chatSources(), list = all.filter((s) => !s.conn);
   // «Окно ищет» (локальная модель): инструментов нет — подключения чат не спрашивает вовсе.
@@ -4739,7 +4742,7 @@ const maskKey = (id) => setEye(id, false);
 async function loadChatSettings() {
   invalidateRouting();
   const draftVersion = routingDraftVersion;
-  const session = {};
+  const session = { loadingSettings: true };
   reasoningSession = session;
   reasoningBox.hidden = effortSelect.parentElement.hidden = true;
   effortSelect.replaceChildren();
@@ -4750,11 +4753,14 @@ async function loadChatSettings() {
   try { s = await native().ChatSettings(); } catch (e) {
     if (session !== reasoningSession) return;
     chatState.settings = null;
+    refreshChatCost();
     showChatNote("Настройки чата не прочитаны: " + errText(e));
     return;
   }
   if (session !== reasoningSession) return;
+  session.loadingSettings = false;
   chatState.settings = s;
+  invalidateChatCost();
   void loadReasoning(session);
   // Поля могли измениться, пока окно читало сохранённое подключение.
   if (draftVersion !== routingDraftVersion) {
@@ -4767,6 +4773,7 @@ async function loadChatSettings() {
   $("#chat-name").value = s.model || "";
   $("#chat-mode").value = s.mode || "";
   $("#chat-ctx-win").value = s.contextWindow || "";
+  $("#chat-max-output").value = s.maxOutputTokens || "";
   $("#chat-mic-mode").value = s.mic || "";
   renderMicChoices();
   setMic(dict.on);
@@ -4816,6 +4823,7 @@ async function loadReasoning(session) {
     session.scope = view.scope;
     session.options = new Set(["", ...levels]);
     session.saved = stale ? "unknown" : saved;
+    refreshChatCost();
     effortSelect.replaceChildren(new Option("По умолчанию", ""));
     for (const level of levels) effortSelect.add(new Option(effortNames.get(level), level));
     if (stale) {
@@ -5155,6 +5163,7 @@ $("#chat-log").addEventListener("click", (event) => {
   chatNoteDialog.open(button, question, answer.text);
 });
 function renderChat() {
+  refreshChatCost();
   renderChatCtx();
   renderCompressOffer();
   const c = chatState.chat;
@@ -5172,7 +5181,7 @@ function renderChat() {
     const saveNote = native()?.SaveChatNote;
     log.innerHTML = c.messages.map((m, i) => (m.role === "user"
       ? `<div class="msg user">${esc(m.text)}${m.from === "phone" ? phoneTag() : ""}</div>`
-      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}${reasoningTags(m)}${saveNote && m.role === "assistant" && m.text.trim() ? `
+      : `<div class="msg bot">${answerHTML(m.text)}${usesHTML(m.uses)}${m.model ? modelTag(m.model) : ""}${reasoningTags(m)}${m.cost ? chatCostHTML(m.cost.estimate, m.cost) : ""}${saveNote && m.role === "assistant" && m.text.trim() ? `
         <div class="chat-note-entry"><button class="btn" type="button" data-chat-note="${i}" aria-haspopup="dialog">Сохранить как заметку</button></div>` : ""}</div>`)
       + (i === folded - 1 ? `<div class="chat-fold" role="separator">Выше сжато ${folded} сообщ.: модель видит конспект, а не их. Исходный разговор сохранен.</div>` : "")).join("");
   }
@@ -5547,6 +5556,7 @@ async function askChat() {
   if (!q || chatState.busy || chatState.compressing) return;
   // Вопрос не помещается: предложить сжать до отправки; текст остается в поле.
   if (canCompress() && !chatState.declined && askNeedsRoom(q)) { chatState.offerAsk = true; renderChat(); return; }
+  const quoteId = refreshChatCost.shownID();
   const pendingDraft = flushChatDraft();
   chatState.busy = true;
   chatState.partial = "";
@@ -5563,7 +5573,7 @@ async function askChat() {
     const role = chatState.role;
     resetHint(); // вопрос ушел: старая плашка не висит, пока модель думает; роль — только этому вопросу
     await pendingDraft;
-    const c = await native().Ask({ id: chatState.id, question: q, refs: sent, ...(chatDraft.conflict ? { recovered: true } : {}), sources: chatState.only || [], portrait: mode, role });
+    const c = await native().Ask({ id: chatState.id, question: q, refs: sent, ...(quoteId ? { quoteId } : {}), ...(chatDraft.conflict ? { recovered: true } : {}), sources: chatState.only || [], portrait: mode, role });
     if (mode) chatState.portraitMode[c.id] = mode; // новый чат получил id
     if (!chatState.id) delete chatState.portraitMode[""]; // выбор до вопроса — только для этого чата
     const pn = c.portrait;
@@ -5736,7 +5746,27 @@ async function loadChatDraft() {
 function chatDraftBlocked() {
   return chatDraft.clearing || chatDraft.loading || chatDraft.id !== chatState.id || chatState.attached.some(a => a.missing);
 }
+let chatCostVersion = 0;
+const refreshChatCost = createChatCost($("#chat-cost"), () => {
+  const { id, role, settings, attached, chat, busy, compressing, portraitMode, only } = chatState;
+  const draft = $("#chat-q").value, question = draft.trim();
+  if (!native()?.ChatCostEstimate || !question || busy || compressing || $("#chat-view").hidden || chatImages.active() ||
+      reasoningSession?.loadingSettings || reasoningSession?.saving || chatDraftBlocked() || !settings?.model) return null;
+  const model = role === "second" ? settings.secondModel || chatState.hint?.model : settings.model;
+  const request = { id, question, refs: attached.map(a => a.ref), sources: only || [], role, portrait: portraitMode[id] || "" };
+  const key = JSON.stringify([request, draft, settings.url, settings.model, model, settings.mode,
+    settings.maxOutputTokens, !!(settings.memoryDir || settings.memoryServer) && !settings.memoryOff,
+    reasoningSession?.scope, reasoningSession?.saved, chatCostVersion]);
+  return { request, key, model, history: chat };
+});
+function invalidateChatCost() {
+  chatCostVersion++;
+  refreshChatCost();
+}
+$("#chat-modes").addEventListener("click", refreshChatCost);
+$("#chat-create-image").addEventListener("click", refreshChatCost);
 function updateChatSend() {
+  refreshChatCost();
   $("#chat-send").disabled = chatState.busy || reasoningSession?.saving || chatDraftBlocked() || !$("#chat-q").value.trim();
 }
 // Поле растет по тексту до 40% высоты; кнопка «Спросить» — только с вопросом.
@@ -6041,6 +6071,7 @@ async function openModelPick() {
   mdl = session;
   try {
     session.v = await native().ChatModels();
+    invalidateChatCost();
   } catch (e) {
     if (mdl === session) pop.innerHTML = `<p class="md-note">Список не прочитан: ${esc(errText(e))}</p>`;
     return;
@@ -6348,6 +6379,7 @@ function resetHint() {
   paintHint();
 }
 function paintHint() {
+  refreshChatCost();
   const box = $("#chat-hint"), h = chatState.hint;
   box.hidden = !h;
   if (!h) return;
@@ -6477,6 +6509,7 @@ async function saveChatPart(patch, head, rest) {
     chatState.settings = { ...s, ...patch };
     // Режим «кто ищет» считает окно: сменились режим или модель — спросить заново (ряд «ищет в»).
     if ("mode" in patch || "url" in patch || "model" in patch) {
+      refreshChatCost();
       const changed = next.url !== s.url || next.model !== s.model;
       if (changed) invalidateRouting();
       chatState.settings = await native().ChatSettings().catch(() => chatState.settings);
@@ -6569,6 +6602,7 @@ async function loadRouting() {
   routeStatus.textContent = "Загружаю поставщиков…";
   try {
     const view = await native().ChatProviderRouting();
+    invalidateChatCost();
     if (!routingCurrent(session)) return;
     if (!view?.supported) {
       routingBox.hidden = true;
@@ -6688,6 +6722,8 @@ async function saveRouting(reset) {
     renderRouting();
     routeStatus.textContent = "Не удалось сохранить маршрут. Проверьте подключение и обновите список.";
     routeRetry.hidden = false;
+  } finally {
+    invalidateChatCost();
   }
 }
 routeSave.onclick = () => saveRouting(false);
@@ -6710,11 +6746,12 @@ $("#chat-model").addEventListener("submit", async (e) => {
     url: $("#chat-url").value.trim(), model: $("#chat-name").value.trim(), mode: $("#chat-mode").value,
     voice: $("#chat-voice-name").value, listen: $("#chat-listen").value, mic: $("#chat-mic-mode").value,
     contextWindow: parseInt($("#chat-ctx-win").value, 10) || 0,
+    maxOutputTokens: $("#chat-max-output").valueAsNumber || 0,
   };
   const chatKey = $("#chat-key").value.trim();
   const imageURL = $("#img-url").value.trim(), imageModel = $("#img-name").value.trim(), imageKey = $("#img-key").value.trim();
   const chatChanged = chatKey || Object.entries(chat).some(([field, value]) =>
-    value !== (saved[field] ?? (field === "contextWindow" ? 0 : "")));
+    value !== (saved[field] ?? (typeof value === "number" ? 0 : "")));
   const imageChanged = !$("#img-model").hidden && (imageKey ||
     imageURL !== (savedImageSettings.url || "") || imageModel !== (savedImageSettings.model || ""));
   if (!chatChanged && !imageChanged) return;
@@ -6872,9 +6909,10 @@ const checkSerial = { chat: 0, img: 0 };
 const modelField = (k, part) => $("#" + k + "-" + part);
 function modelChanges() {
   const s = chatState.settings || {};
-  const chat = $("#chat-key").value.trim() || ["url","name","mode","ctx-win"].some(part => {
+  const chat = $("#chat-key").value.trim() || ["url","name","mode","ctx-win","max-output"].some(part => {
     const value = modelField("chat",part).value.trim();
     if (part === "ctx-win") return Number(value) !== (s.contextWindow || 0);
+    if (part === "max-output") return Number(value) !== (s.maxOutputTokens || 0);
     return value !== (s[part === "name" ? "model" : part] || "");
   });
   const img = !$("#img-model").hidden && ($("#img-key").value.trim() ||
@@ -6884,7 +6922,7 @@ function modelChanges() {
 function updateModelActions() {
   const dirty = modelChanges();
   for (const field of document.querySelectorAll("#chat-model .acc-b input:not([type=hidden]), #chat-model .acc-b select")) {
-    if (/^(chat-(url|name|mode|ctx-win|key)|img-(preset|url|name|key))$/.test(field.id)) field.disabled = modelWriting;
+    if (/^(chat-(url|name|mode|ctx-win|max-output|key)|img-(preset|url|name|key))$/.test(field.id)) field.disabled = modelWriting;
   }
   const pending = [dirty.chat && "чат", dirty.img && "изображения"].filter(Boolean);
   $("#chat-settings-save").disabled = modelWriting || !pending.length;
@@ -6992,7 +7030,7 @@ for (const k of ["chat","img"]) {
   };
 }
 function modelInput(e) {
-  const match = /^(chat|img)-(url|name|key|mode|ctx-win|preset)$/.exec(e.target.id);
+  const match = /^(chat|img)-(url|name|key|mode|ctx-win|max-output|preset)$/.exec(e.target.id);
   if (!match) return;
   if (e.target.id === "chat-url") {
     const host = imageGatewayHost(e.target.value.trim());
@@ -7309,7 +7347,7 @@ $("#chat-log").addEventListener("click", async (e) => {
     chatState.portraitMode[o.chat] = act;
     chatState.over = null;
     renderChat();
-    return void toast("Портрет", act === "full" ? " · целиком в этот чат, со следующего вопроса" : " · только нужное в этот чат, со следующего вопроса", () => { delete chatState.portraitMode[o.chat]; }, "info");
+    return void toast("Портрет", act === "full" ? " · целиком в этот чат, со следующего вопроса" : " · только нужное в этот чат, со следующего вопроса", () => { delete chatState.portraitMode[o.chat]; refreshChatCost(); }, "info");
   }
   if (act === "close") { o.props = null; return void renderChat(); }
   if (act === "compress") {
@@ -8052,8 +8090,12 @@ async function stMoney(host) {
     // Заполнена одна сторона — другая берется из нынешней цены (ее и показывает подсказка поля).
     if (pin || pout) { pin = pin || x.in; pout = pout || x.out; }
     b.disabled = true;
-    try { await native().SetModelPrice(x.priceKey || x.id, pin, pout); showError(""); toast("Сохранено", ` · тариф ${x.id}`); }
-    catch (e) { b.disabled = false; showError("Тариф не сохранён: " + errText(e)); return; }
+    try {
+      await native().SetModelPrice(x.priceKey || x.id, pin, pout);
+      invalidateChatCost();
+      showError("");
+      toast("Сохранено", ` · тариф ${x.id}`);
+    } catch (e) { b.disabled = false; showError("Тариф не сохранён: " + errText(e)); return; }
     // stLoad обновит вызовы и сам вызовет stMoney, если вкладка еще открыта.
     stResetPrices();
     await stLoad();

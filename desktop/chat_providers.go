@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/adapter/llm"
@@ -42,7 +43,10 @@ func (d *chatDesk) providerOptions(model string) ([]modelprices.ProviderEndpoint
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), pricesTimeout)
 	defer cancel()
-	return d.gatewayEndpoints(ctx, model)
+	started := time.Now()
+	rows, err := d.gatewayEndpoints(ctx, model)
+	d.rememberCostEndpoints(model, started, rows, err)
+	return rows, err
 }
 
 // ChatProviderRouting returns the saved rule and current public gateway rates.
@@ -158,10 +162,18 @@ func (f *folderSettings) saveProviderRuleLocked(model string, rule desktopconfig
 
 // modelFor pairs the credential and routing rule from the same connection snapshot.
 func (d *chatDesk) modelFor(c desktopconfig.Chat) (chat.Model, error) {
+	return d.prepareChatModel(c, nil)
+}
+
+// prepareChatModel can capture the quote alongside the route used by the request.
+func (d *chatDesk) prepareChatModel(c desktopconfig.Chat, cost *costQuoteSettings) (chat.Model, error) {
 	f := d.settings
 	f.mu.Lock()
 	key, err := f.chatKeyForLocked(c.URL)
 	rule := f.providerRuleLocked(c)
+	if cost != nil {
+		*cost = d.costSettingsLocked(c)
+	}
 	f.mu.Unlock()
 	key, err = modelKeyResult(c, key, err)
 	if err != nil {
