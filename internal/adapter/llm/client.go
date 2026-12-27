@@ -84,6 +84,7 @@ type wireReply struct {
 	Choices []struct {
 		Message wireMessage `json:"message"`
 	} `json:"choices"`
+	Error json.RawMessage `json:"error"`
 	wireAccounting
 }
 
@@ -150,6 +151,18 @@ func removeReflectedText(u *chat.Usage, text string) {
 	if u.Details.Provider == text {
 		u.Details.Provider = ""
 	}
+}
+
+func removeReflectedError(u *chat.Usage, raw json.RawMessage) {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		var object struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(raw, &object)
+		text = object.Message
+	}
+	removeReflectedText(u, text)
 }
 
 // post sends the request and returns the body of a 200 answer.
@@ -315,7 +328,7 @@ func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 			break
 		}
 		ch, err := decodeChunk(data)
-		acc.account(ch)
+		acc.account(ch, err != nil)
 		if err != nil {
 			return acc.failure(), err // счет провайдер уже посчитал
 		}
@@ -374,15 +387,24 @@ type streamed struct {
 	costRank int         // более точная стоимость сохраняется при повторном usage
 }
 
-func (a *streamed) account(ch wireChunk) {
+func (a *streamed) account(ch wireChunk, failed bool) {
 	if len(ch.Choices) == 0 {
 		ch.apply(&a.use, &a.costRank, nil)
+		if failed {
+			removeReflectedError(&a.use, ch.Error)
+		}
 		return
 	}
 	delta := ch.Choices[0].Delta
 	ch.apply(&a.use, &a.costRank, delta.ProviderMetadata)
+	if failed {
+		removeReflectedError(&a.use, ch.Error)
+	}
 	if delta.Content != nil {
 		removeReflectedText(&a.use, *delta.Content)
+		if failed {
+			removeReflectedText(&a.use, a.text.String()+*delta.Content)
+		}
 	}
 }
 
@@ -458,7 +480,10 @@ func parse(raw []byte) (chat.ModelReply, error) {
 	}
 	var costRank int
 	w.apply(&out.Usage, &costRank, metadata)
-	if err != nil || len(w.Choices) == 0 {
+	if len(w.Error) != 0 {
+		removeReflectedError(&out.Usage, w.Error)
+	}
+	if err != nil || len(w.Choices) == 0 || (len(w.Error) != 0 && string(w.Error) != "null") {
 		if len(w.Choices) > 0 && w.Choices[0].Message.Content != nil {
 			removeReflectedText(&out.Usage, *w.Choices[0].Message.Content)
 		}

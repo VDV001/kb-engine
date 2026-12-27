@@ -143,6 +143,10 @@ func TestTextUsageFailure(t *testing.T) {
 		{"break with reflected answer", `data: {"choices":[{"delta":{"content":"private-answer"}}],"model":"private-answer"}`, true, false},
 		{"error after usage", "data: " + price + "\ndata: " + `{"error":{"message":"private-answer"}}`, true, true},
 		{"error, reflected text and usage together", `data: {"choices":[{"delta":{"content":"private-answer"}}],"model":"private-answer","provider":"private-answer","error":{"message":"failed"},"usage":{"cost":0.00021497}}`, true, true},
+		{"error after a fragmented reflected answer", `data: {"choices":[{"delta":{"content":"private-"}}]}` + "\n\n" + `data: {"choices":[{"delta":{"content":"answer"}}],"model":"private-answer","provider":"private-answer","error":{"message":"failed"},"usage":{"cost":0.00021497}}`, true, true},
+		{"reflected error", `{"error":{"message":"private-answer"},"model":"private-answer","provider":"private-answer","usage":{"cost":0.00021497}}`, false, true},
+		{"reflected streaming error", `data: {"error":"private-answer","model":"private-answer","provider":"private-answer","usage":{"cost":0.00021497}}`, true, true},
+		{"reflected streaming error object", `data: {"error":{"message":"private-answer"},"model":"private-answer","provider":"private-answer","usage":{"cost":0.00021497}}`, true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := recorded(t, tt.stream, tt.body, true)
