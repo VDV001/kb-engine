@@ -190,3 +190,21 @@ it('показывает ступенчатый тариф и открывает
   expect(el('#st-body tr.row').textContent).toContain('Ответила provider/fallback')
   expect(el('.st-spend-summary').textContent).toContain('Оценка $0,00007 (1)')
 })
+
+it.each([
+  ['9999999999999999999', 'Расход почти достиг лимита месяца.'],
+  ['10000000000000000000', 'Лимит месяца достигнут.'],
+  ['10000000000000000001', 'Лимит месяца превышен.'],
+])('сравнивает расход %s с лимитом до округления', async (actualPico, warning) => {
+  const { win, el } = page({
+    Stats: async () => stats([]),
+    StatsMoney: async () => ({
+      month: '2026-12', daysPassed: 1, daysInMonth: 31, days: [10_000_000], spent: 10_000_000,
+      forecast: 10_000_000, forecastPico: actualPico, limit: '10000000', purposes: [], chats: [], models: [],
+      spend: { actualPico, actualCalls: 1, estimatedPico: '0', estimatedCalls: 0, unknownCalls: 0 },
+    }),
+  })
+  await win.openStats()
+  el('#st-t-money').click()
+  await vi.waitFor(() => expect(el('.st-warn')?.textContent).toBe(warning))
+})

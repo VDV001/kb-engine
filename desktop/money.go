@@ -247,22 +247,23 @@ type moneyModel struct {
 // moneyView is the month's spend for the page; доллары — только для показа,
 // считается все в пикодолларах.
 type moneyView struct {
-	Month       string               `json:"month"`
-	DaysPassed  int                  `json:"daysPassed"`
-	DaysInMonth int                  `json:"daysInMonth"`
-	Spent       float64              `json:"spent"`
-	Forecast    float64              `json:"forecast"`
-	Days        []float64            `json:"days"`
-	Purposes    []moneyGroup         `json:"purposes"`
-	Models      []moneyModel         `json:"models"`
-	Chats       []moneyChat          `json:"chats"`
-	Uncounted   int                  `json:"uncounted"`
-	Unpriced    int                  `json:"unpriced"`
-	Limit       string               `json:"limit"`
-	PriceNote   string               `json:"priceNote"` // почему цены шлюза не свежие
-	Spend       spendBreakdownView   `json:"spend"`
-	DaySpend    []spendBreakdownView `json:"daySpend"`
-	Journal     []statsCall          `json:"journal"`
+	Month        string               `json:"month"`
+	DaysPassed   int                  `json:"daysPassed"`
+	DaysInMonth  int                  `json:"daysInMonth"`
+	Spent        float64              `json:"spent"`
+	Forecast     float64              `json:"forecast"`
+	ForecastPico string               `json:"forecastPico"`
+	Days         []float64            `json:"days"`
+	Purposes     []moneyGroup         `json:"purposes"`
+	Models       []moneyModel         `json:"models"`
+	Chats        []moneyChat          `json:"chats"`
+	Uncounted    int                  `json:"uncounted"`
+	Unpriced     int                  `json:"unpriced"`
+	Limit        string               `json:"limit"`
+	PriceNote    string               `json:"priceNote"` // почему цены шлюза не свежие
+	Spend        spendBreakdownView   `json:"spend"`
+	DaySpend     []spendBreakdownView `json:"daySpend"`
+	Journal      []statsCall          `json:"journal"`
 }
 
 const picoPerDollar = 1e12
@@ -303,7 +304,9 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 		v.Journal = append(v.Journal, statsCallView(c, now.Location()))
 	}
 	v.Month, v.DaysPassed, v.DaysInMonth = m.Month, m.DaysPassed, m.DaysInMonth
-	v.Spent, v.Forecast, v.Uncounted, v.Unpriced = exactDollars(m.Spend.TotalPico()), exactDollars(m.ForecastPico()), m.Uncounted, m.Unpriced
+	forecast := m.ForecastPico()
+	v.Spent, v.Forecast, v.Uncounted, v.Unpriced = exactDollars(m.Spend.TotalPico()), exactDollars(forecast), m.Uncounted, m.Unpriced
+	v.ForecastPico = forecast.String()
 	v.Spend = spendView(m.Spend)
 	for _, s := range m.DaySpend {
 		v.Days = append(v.Days, exactDollars(s.TotalPico()))

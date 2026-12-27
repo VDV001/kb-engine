@@ -7228,9 +7228,26 @@ function stSumSpend(calls) {
   return sum;
 }
 
+function stSpendPico(s) {
+  return BigInt(s.actualPico || 0) + BigInt(s.estimatedPico || 0);
+}
+
 function stSpendTotal(s) {
   if (!s.actualCalls && !s.estimatedCalls && s.unknownCalls) return "—";
-  return stPicoUsd(BigInt(s.actualPico || 0) + BigInt(s.estimatedPico || 0));
+  return stPicoUsd(stSpendPico(s));
+}
+
+function stCompareLimit(pico, limit, percent = 100n) {
+  const [whole, fraction = ""] = limit.replace(",", ".").split(".");
+  const measured = BigInt(pico) * 100n * 10n ** BigInt(fraction.length);
+  const threshold = BigInt(whole + fraction) * percent * 1_000_000_000_000n;
+  return measured === threshold ? 0 : measured < threshold ? -1 : 1;
+}
+
+function stLimitComparison(m, percent) {
+  if (!m.limit) return -1;
+  if (m.spend) return stCompareLimit(stSpendPico(m.spend), m.limit, percent);
+  return Math.sign(m.spent - +m.limit.replace(",", ".") * Number(percent) / 100);
 }
 
 function stSpend(s) {
@@ -7484,7 +7501,14 @@ async function stMoney(host) {
     stGo("log", { ...monthF, ...f, journal: m.journal, priceNote: m.priceNote }, why);
   };
   const share = (x) => (m.spent ? Math.round((x / m.spent) * 100) : 0);
-  const warn = hasLim && m.spent >= lim && m.spent > 0 ? `Лимит месяца превышен: ${stUsd(m.spent)} из ${stUsd(lim)}.` : hasLim && lim > 0 && m.spent >= lim * 0.8 ? `Потрачено ${Math.round((m.spent / lim) * 100)}% лимита месяца.` : lim && m.forecast > lim ? `По прогнозу месяц выйдет за лимит на ${stUsd(m.forecast - lim)}.` : "";
+  const limitComparison = stLimitComparison(m, 100n);
+  const forecastOverLimit = lim && (m.forecastPico ? stCompareLimit(m.forecastPico, m.limit) > 0 : m.forecast > lim);
+  const percent = lim > 0 ? Math.round(m.spent / lim * 100) : 0;
+  const warn = hasLim && m.spent > 0 && limitComparison >= 0
+    ? `Лимит месяца ${limitComparison === 0 ? "достигнут" : "превышен"}.`
+    : lim > 0 && stLimitComparison(m, 80n) >= 0
+      ? (percent >= 100 ? "Расход почти достиг лимита месяца." : `Потрачено ${percent}% лимита месяца.`)
+      : forecastOverLimit ? `По прогнозу месяц выйдет за лимит на ${stUsd(Math.max(0, m.forecast - lim))}.` : "";
   const tips = [];
   const topP = m.purposes.find((p) => p.cost > 0);
   if (topP && share(topP.cost) >= 40) tips.push({ text: `«${topP.title}» — ${share(topP.cost)}% расхода месяца (${stUsd(topP.cost)})`, f: { purpose: topP.id }, why: `совет про «${topP.title}» в Деньгах` });
@@ -7555,7 +7579,7 @@ function stTariffLabel(x) {
 function stScale(host, m, lim, setLimit) {
   const top = Math.max(lim, m.forecast, m.spent, 1) * 1.25, pct = (v) => Math.min(100, (v / top) * 100);
   const round = (v) => (top > 20 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString());
-  host.innerHTML = `<div class="st-track"><i class="fill${lim && m.spent >= lim * 0.8 ? " hot" : ""}" style="width:${pct(m.spent)}%"></i><i class="fc" style="left:${pct(m.forecast)}%" title="прогноз ${stUsd(m.forecast)}"></i>
+  host.innerHTML = `<div class="st-track"><i class="fill${lim && stLimitComparison(m, 80n) >= 0 ? " hot" : ""}" style="width:${pct(m.spent)}%"></i><i class="fc" style="left:${pct(m.forecast)}%" title="прогноз ${stUsd(m.forecast)}"></i>
       ${lim ? `<i class="p80" style="left:${pct(lim * 0.8)}%"></i>` : ""}<button class="lim" id="st-lim-h" style="left:${pct(lim)}%" aria-label="Лимит месяца ${lim ? stUsd(lim) : "не задан"}; потяните"><span>${lim ? stUsd(lim) : "лимит"}</span></button></div>
     <div class="st-legend"><span>${stSw("--z-accent")}${m.spend ? "факт + оценка " + stSpendTotal(m.spend) : "потрачено " + stUsd(m.spent)}</span><span><i class="st-sw st-fc"></i>прогноз ${stUsd(m.forecast)}</span>${lim ? `<span><i class="st-sw st-p80"></i>80% лимита — ${stUsd(lim * 0.8)}</span>` : ""}<span>шкала до ${stUsd(top)}</span></div>`;
   const h = $("#st-lim-h"), track = host.querySelector(".st-track");
