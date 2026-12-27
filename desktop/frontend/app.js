@@ -140,7 +140,7 @@ function showAdsTip(event) {
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible, #help-view [data-tip]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -8830,6 +8830,13 @@ const helpDestinations = new Map([
   ["storage", ["Открыть хранилище", () => openSettings("storage")]],
   ["capabilities", ["Открыть подключения", () => openSettings("conn")]],
   ["first-document", ["Перейти к поиску", openHelpSearch]],
+  ["model-comparison", ["Открыть сравнение", (trigger) => {
+    if (!moduleKeys().includes("module:stats")) return openSettings("prefs", trigger);
+    pickTab("module:stats");
+    const tab = $("#st-t-comparison");
+    tab.click();
+    tab.focus();
+  }, "Откроет вкладку «Сравнение». Если «Статистика» скрыта, откроются настройки модулей."]],
   ["files", ["Вернуться к поиску", openHelpSearch]],
   ["ozon-ads", ["Открыть рекламу Ozon", (trigger) => openHelpMarket("ads", trigger)]],
   ["ozon-attention", ["Открыть «Что проверить сегодня»", (trigger) => openHelpMarket("attention", trigger)]],
@@ -8846,7 +8853,9 @@ const helpDestinations = new Map([
 ]);
 function helpDestinationButton(section) {
   const action = helpDestinations.get(section.id);
-  return action ? `<button class="btn hp-destination" type="button" data-help-destination="${esc(section.id)}">${action[0]}</button>` : "";
+  if (!action) return "";
+  const [label, , hint] = action;
+  return `<button class="btn hp-destination" type="button" data-help-destination="${esc(section.id)}"${hint ? mkTip(label, hint) : ""}>${esc(label)}</button>`;
 }
 function hpRender(animate) {
   const q = hp.terms.words.length > 0;
