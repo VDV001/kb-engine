@@ -33,6 +33,7 @@ type fileChecker interface {
 // App is bound into the window: its exported methods are callable from the
 // page as window.go.main.App.<Method>.
 type App struct {
+	comparison   comparisonDesk
 	chatImages   chatImageGate
 	firstLaunch  bool
 	marketLedger *marketledger.Desk

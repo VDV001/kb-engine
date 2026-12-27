@@ -650,6 +650,7 @@
           <button id="st-t-heat" data-st="heat">Карта</button>
           <button id="st-t-money" data-st="money">Деньги</button>
           <button id="st-t-log" data-st="log">Журнал</button>
+          <button id="st-t-comparison" data-st="comparison">Сравнение</button>
         </div>
         <span class="st-cmd"><span class="dot">$</span> <span id="st-cmd">dvk stats</span></span>
         <div class="st-seg" role="group" aria-label="Период" id="st-range">
@@ -661,6 +662,7 @@
         <button class="btn" id="st-back">← Назад</button><button class="btn" id="st-reset">Сбросить фильтр</button>
       </div>
       <div class="st-body" id="st-body"></div>
+      <div class="st-body" id="comparison" hidden></div>
     </section>
 
     <!-- Чат над документами (#436): как в Claude Desktop — значок панели в шапке
@@ -1549,6 +1551,7 @@
   <script src="marketattention.js"></script>
   <script src="telegramconnection.js"></script>
   <script src="connectiondraft.js"></script>
+  <script src="comparison.js"></script>
   <script src="app.js"></script>
   <script src="filecopy.js"></script>
   <script src="lessons.js"></script>

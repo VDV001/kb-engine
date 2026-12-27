@@ -55,6 +55,9 @@ func (b ownFirst) ReportingModel(c domain.ModelCall) string {
 }
 
 func (b ownFirst) Estimate(c domain.ModelCall) usage.CallCost {
+	if c.Purpose() == domain.CallBenchmark {
+		return usage.CallCost{Source: usage.CostUnknown}
+	}
 	id := b.ReportingModel(c)
 	details := c.Details()
 	p, source, known := b.rate(id, c.Route())
@@ -286,7 +289,7 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 	if d.calls == nil {
 		return moneyView{}, errors.New("журнал вызовов модели не ведется")
 	}
-	calls, _, err := d.calls.Load()
+	calls, _, err := d.accountedCalls()
 	if err != nil {
 		return moneyView{}, err
 	}
