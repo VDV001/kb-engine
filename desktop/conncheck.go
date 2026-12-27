@@ -360,7 +360,10 @@ func (f *folderSettings) checkModel(ctx context.Context, c desktopconfig.Chat, h
 	if c.Local() {
 		return checkOpenAI(ctx, c.URL, "", hc, "модель на этом Маке")
 	}
-	key, err := f.tokens.Get(chatKeyAccount)
+	key, err := f.chatKey(c.URL)
+	if errors.Is(err, errChatKeyPending) || errors.Is(err, errChatAddressChanged) {
+		return failed(err.Error())
+	}
 	if err != nil {
 		return failed("ключа модели нет в Связке ключей — впишите его в «Чат и модель»")
 	}

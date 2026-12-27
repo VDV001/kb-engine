@@ -103,11 +103,12 @@ func (f *folderSettings) listenTranscriber() (transcriber, error) {
 // gatewayKey returns the chat key when the chat goes through Vercel AI
 // Gateway; ключ другого провайдера на шлюз не уходит.
 func (f *folderSettings) gatewayKey() (string, error) {
-	u, err := url.Parse(f.snapshot().cfg.Chat.WithDefaults().URL)
+	address := f.snapshot().cfg.Chat.WithDefaults().URL
+	u, err := url.Parse(address)
 	if err != nil || u.Hostname() != "ai-gateway.vercel.sh" {
 		return "", errors.New("облачный голос и распознавание работают через Vercel AI Gateway: в «Модель» нужен адрес шлюза и его ключ")
 	}
-	key, err := f.tokens.Get(chatKeyAccount)
+	key, err := f.chatKey(address)
 	if err != nil {
 		return "", errors.New("нет ключа шлюза — введите его в «Модель»")
 	}

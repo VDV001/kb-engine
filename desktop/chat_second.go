@@ -26,13 +26,11 @@ var hintReasons = map[domain.HintReason]string{
 
 // SetSecondModel sets the second, secondary chat model (#678); пусто — одна модель.
 func (d *chatDesk) SetSecondModel(model string) error {
-	d.phoneMu.Lock() // чтение-запись настроек: не теряем соседнее переключение
-	defer d.phoneMu.Unlock()
 	d.settings.mu.Lock()
+	defer d.settings.mu.Unlock()
 	c := d.settings.cfg.Chat
-	d.settings.mu.Unlock()
 	c.SecondModel = strings.TrimSpace(model)
-	return d.SetSettings(c, "")
+	return d.saveChatLocked(c, "")
 }
 
 // Hint advises which model fits the question: главная и вторая — настройки чата;

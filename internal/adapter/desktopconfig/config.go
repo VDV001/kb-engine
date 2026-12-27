@@ -58,6 +58,10 @@ type Config struct {
 	AgentCopySources []string `json:"agentCopySources,omitempty"`
 	// Chat — модель чата (#436): адрес, имя, режим. Ключ — в Связке ключей.
 	Chat Chat `json:"chat"`
+	// ChatPicker belongs to the profile. The settings form replaces Chat wholesale.
+	ChatPicker ChatPicker `json:"chatPicker,omitzero"`
+	// ChatKeyPending blocks key use after an interrupted keychain update.
+	ChatKeyPending bool `json:"chatKeyPending,omitempty"`
 	// Images — модель изображений, подключенная человеком (#678).
 	Images Images `json:"images,omitzero"`
 	// ChatImages keeps only route metadata. Credentials stay in the OS keychain.

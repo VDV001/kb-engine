@@ -90,7 +90,9 @@ func (f *folderSettings) googleConn(c desktopconfig.Connection) connRow {
 func (f *folderSettings) modelConn(c desktopconfig.Chat) connRow {
 	r := connRow{ID: "chat-model", Kind: "model", Name: modelProvider(c), Detail: c.URL + " · " + c.Model,
 		UsedBy: []string{"модель чата"}, Section: "chat"}
-	switch _, err := f.tokens.Get(chatKeyAccount); {
+	switch _, err := f.chatKey(c.URL); {
+	case errors.Is(err, errChatKeyPending), errors.Is(err, errChatAddressChanged):
+		r.Status = err.Error()
 	case c.Local():
 		r.Status, r.OK = "ключ не нужен", true
 	case err == nil:

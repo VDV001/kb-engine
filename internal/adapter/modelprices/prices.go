@@ -46,9 +46,10 @@ type Cache struct {
 type price map[string]json.RawMessage
 
 type file struct {
-	FetchedAt time.Time         `json:"fetchedAt"`
-	Names     map[string]string `json:"names,omitempty"`
-	Prices    map[string]price  `json:"prices"` // долларов за токен, как прислал шлюз
+	FetchedAt    time.Time          `json:"fetchedAt"`
+	Names        map[string]string  `json:"names,omitempty"`
+	Prices       map[string]price   `json:"prices"` // долларов за токен, как прислал шлюз
+	Capabilities cachedCapabilities `json:"capabilities,omitempty"`
 }
 
 // Load returns prices by model id. Кэш свежее суток — без сети; иначе список
@@ -102,8 +103,9 @@ func (c *Cache) LoadCatalog(ctx context.Context) (domain.ModelCatalog, error) {
 func book(f file) domain.ModelCatalog {
 	b := domain.ModelCatalog{
 		Names: f.Names, ExactOnly: f.Names == nil,
-		Prices:  make(map[string]domain.ModelPrice, len(f.Prices)),
-		Tariffs: make(map[string]domain.ModelTariff),
+		Capabilities: f.Capabilities,
+		Prices:       make(map[string]domain.ModelPrice, len(f.Prices)),
+		Tariffs:      make(map[string]domain.ModelTariff),
 	}
 	for id, p := range f.Prices {
 		if mp, err := domain.ParseModelPricePerToken(p.amount("input"), p.amount("output")); err == nil {
@@ -133,22 +135,35 @@ func (c *Cache) fetch(ctx context.Context) (file, error) {
 	if resp.StatusCode != http.StatusOK {
 		return file{}, fmt.Errorf("шлюз ответил %s", resp.Status)
 	}
+	return decodeCatalog(io.LimitReader(resp.Body, maxBody), c.Now())
+}
+
+func decodeCatalog(r io.Reader, fetchedAt time.Time) (file, error) {
 	var list struct {
 		Data []struct {
+			modelMetadata
 			ID      string `json:"id"`
 			Name    string `json:"name"`
 			Pricing price  `json:"pricing"`
 		} `json:"data"`
 	}
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&list); err != nil {
+	if err := json.NewDecoder(r).Decode(&list); err != nil {
 		return file{}, fmt.Errorf("список моделей не прочитан: %w", err)
 	}
-	f := file{FetchedAt: c.Now(), Names: map[string]string{}, Prices: map[string]price{}}
+	f := file{
+		FetchedAt:    fetchedAt,
+		Names:        make(map[string]string),
+		Prices:       make(map[string]price),
+		Capabilities: make(cachedCapabilities),
+	}
 	for _, m := range list.Data {
 		if m.ID == "" {
 			continue
 		}
 		f.Names[m.ID] = strings.TrimSpace(m.Name)
+		if caps := m.capabilities(); caps != (domain.ModelCapabilities{}) {
+			f.Capabilities[m.ID] = caps
+		}
 		if p := m.Pricing; p.hasTariff() || p.amount("input") != "" && p.amount("output") != "" {
 			f.Prices[m.ID] = p
 		}

@@ -20,18 +20,18 @@ func (a *App) CheckModelConnection(kind, base, model, key string) connCheck {
 func (f *folderSettings) draftModelKey(kind, base string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	saved, account := f.cfg.Chat.WithDefaults().URL, chatKeyAccount
-	if kind == "img" {
-		saved, account = f.cfg.Images.URL, imageAccount(f.cfg.Images)
+	var key string
+	var err error
+	switch {
+	case kind == "img" && strings.TrimRight(f.cfg.Images.URL, "/") == base:
+		key, err = f.tokens.Get(imageAccount(f.cfg.Images))
+	case kind == "chat" && strings.TrimRight(f.cfg.Chat.WithDefaults().URL, "/") == base:
+		key, err = f.chatKeyLocked()
 	}
-	if strings.TrimRight(saved, "/") != base {
-		return ""
-	}
-	k, err := f.tokens.Get(account)
 	if err != nil {
 		return ""
 	}
-	return k
+	return key
 }
 
 func (f *folderSettings) checkModelDraft(ctx context.Context, kind, base, model, key string, hc *http.Client) connCheck {
