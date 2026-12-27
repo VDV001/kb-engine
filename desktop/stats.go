@@ -52,18 +52,19 @@ type statsGroup struct {
 
 // statsCall is one call for the journal screen; текста вопроса нет и в журнале.
 type statsCall struct {
-	BilledUSD *float64 `json:"billedUSD,omitempty"` // nil when the provider did not report a price
-	At        string   `json:"at"`                  // RFC 3339 в поясе Мака
-	Purpose   string   `json:"purpose"`
-	Title     string   `json:"title"`
-	Model     string   `json:"model"`
-	In        int      `json:"in"`
-	Out       int      `json:"out"`
-	Counted   bool     `json:"counted"`
-	FirstMS   int64    `json:"firstMs"`
-	TookMS    int64    `json:"tookMs"`
-	Failed    bool     `json:"failed"`
-	Chat      string   `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
+	BilledUSD *float64          `json:"billedUSD,omitempty"` // nil when the provider did not report a price
+	At        string            `json:"at"`                  // RFC 3339 в поясе Мака
+	Purpose   string            `json:"purpose"`
+	Title     string            `json:"title"`
+	Model     string            `json:"model"`
+	Route     domain.ModelRoute `json:"route"`
+	In        int               `json:"in"`
+	Out       int               `json:"out"`
+	Counted   bool              `json:"counted"`
+	FirstMS   int64             `json:"firstMs"`
+	TookMS    int64             `json:"tookMs"`
+	Failed    bool              `json:"failed"`
+	Chat      string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
 }
 
 // statsView is the statistics of the last days for the page.
@@ -109,7 +110,7 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 	for _, c := range r.Calls {
 		row := statsCall{
 			At:      c.At().In(d.now().Location()).Format(time.RFC3339),
-			Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(),
+			Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(), Route: c.Route(),
 			In: c.In(), Out: c.Out(), Counted: c.Counted(),
 			FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
 			Failed: c.Failed(), Chat: c.Chat(),

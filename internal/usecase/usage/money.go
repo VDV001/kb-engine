@@ -8,9 +8,9 @@ import (
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
-// PriceBook gives the price of a model; нет цены — false, а не ноль.
+// PriceBook returns the reporting ID and the rate applicable to the original call.
 type PriceBook interface {
-	Price(model string) (domain.ModelPrice, bool)
+	ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool)
 }
 
 // PurposeCost is the month's spend of one purpose.
@@ -29,7 +29,9 @@ type ChatCost struct {
 
 // ModelCost is the month's spend of one model; Priced — цена модели известна.
 type ModelCost struct {
+	LogIDs  []string // исходные имена для перехода в журнал
 	Model   string
+	Route   domain.ModelRoute
 	Cost    int64
 	Calls   int
 	Counted int  // вызовов со счетом токенов: только у них цена модели что-то меняет
@@ -76,11 +78,10 @@ const (
 
 // callCost returns the price of a call: цену прислал провайдер — она, иначе
 // токены по цене модели; priced — у модели есть цена либо вызов с ценой.
-func callCost(c domain.ModelCall, prices PriceBook) (cost int64, priced bool, st costState) {
+func callCost(c domain.ModelCall, p domain.ModelPrice, ok bool) (cost int64, priced bool, st costState) {
 	if c.Billed() { // цена модели не нужна
 		return c.Cost(), true, costBilled
 	}
-	p, ok := prices.Price(c.Model())
 	switch {
 	case !c.Counted():
 		return 0, ok, costUncounted
@@ -98,7 +99,11 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 	start := time.Date(y, mo, 1, 0, 0, 0, 0, loc)
 	m := Money{Month: start.Format("2006-01"), DaysPassed: d, DaysInMonth: start.AddDate(0, 1, -1).Day(), Days: make([]int64, d)}
 	byPurpose := map[domain.CallPurpose]*PurposeCost{}
-	byModel := map[string]*ModelCost{}
+	type modelKey struct {
+		id    string
+		route domain.ModelRoute
+	}
+	byModel := map[modelKey]*ModelCost{}
 	byChat := map[string]*ChatCost{}
 	for _, c := range calls {
 		at := c.At().In(loc)
@@ -106,14 +111,18 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 			continue // прошлый месяц или из будущего: часы Мака сбились
 		}
 		pc := entry(byPurpose, c.Purpose(), PurposeCost{Purpose: c.Purpose()})
-		mc := entry(byModel, c.Model(), ModelCost{Model: c.Model()})
+		id, p, ok := prices.ResolvePrice(c)
+		mc := entry(byModel, modelKey{id, c.Route()}, ModelCost{Model: id, Route: c.Route()})
+		if !slices.Contains(mc.LogIDs, c.Model()) {
+			mc.LogIDs = append(mc.LogIDs, c.Model())
+		}
 		pc.Calls++
 		var cc *ChatCost
 		if c.Chat() != "" {
 			cc = entry(byChat, c.Chat(), ChatCost{Chat: c.Chat()})
 			cc.Calls++
 		}
-		cost, priced, st := callCost(c, prices)
+		cost, priced, st := callCost(c, p, ok)
 		mc.add(st, priced)
 		switch st {
 		case costUncounted:
@@ -148,7 +157,7 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 		m.Models = append(m.Models, *x)
 	}
 	slices.SortFunc(m.Models, func(a, b ModelCost) int {
-		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Model, b.Model))
+		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Route, b.Route))
 	})
 	return m
 }

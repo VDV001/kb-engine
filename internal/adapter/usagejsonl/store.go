@@ -23,11 +23,12 @@ type Journal struct {
 }
 
 type line struct {
-	At      time.Time `json:"at"`
-	Purpose string    `json:"purpose"`
-	Model   string    `json:"model"`
-	In      int       `json:"in"`
-	Out     int       `json:"out"`
+	Route   domain.ModelRoute `json:"route,omitempty"`
+	At      time.Time         `json:"at"`
+	Purpose string            `json:"purpose"`
+	Model   string            `json:"model"`
+	In      int               `json:"in"`
+	Out     int               `json:"out"`
 	// Uncounted — сервер счет не прислал: in/out неизвестны, а не нули.
 	Uncounted bool `json:"uncounted,omitempty"`
 	// CostPico — цену вызова прислал провайдер (облачная речь у шлюза);
@@ -52,7 +53,7 @@ func (j Journal) Record(c domain.ModelCall) error {
 	if err := os.MkdirAll(filepath.Dir(j.Path), 0o700); err != nil {
 		return fmt.Errorf("usage: не создать каталог журнала: %w", err)
 	}
-	l := line{At: c.At(), Purpose: string(c.Purpose()), Model: c.Model(), In: c.In(), Out: c.Out(), Uncounted: !c.Counted(),
+	l := line{At: c.At(), Purpose: string(c.Purpose()), Model: c.Model(), Route: c.Route(), In: c.In(), Out: c.Out(), Uncounted: !c.Counted(),
 		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(), Failed: c.Failed(), Chat: c.Chat()}
 	if c.Billed() {
 		cost := c.Cost()
@@ -119,9 +120,9 @@ func parse(raw []byte) (domain.ModelCall, bool) {
 	took := time.Duration(l.TookMS) * time.Millisecond
 	if l.CostPico != nil {
 		c, err := domain.NewBilledModelCall(l.At, domain.CallPurpose(l.Purpose), l.Model, *l.CostPico, took, l.Failed)
-		return c.WithChat(l.Chat), err == nil
+		return c.WithChat(l.Chat).WithRoute(l.Route), err == nil
 	}
 	c, err := domain.NewModelCall(l.At, domain.CallPurpose(l.Purpose), l.Model, l.In, l.Out, !l.Uncounted,
 		time.Duration(l.FirstMS)*time.Millisecond, took, l.Failed)
-	return c.WithChat(l.Chat), err == nil
+	return c.WithChat(l.Chat).WithRoute(l.Route), err == nil
 }

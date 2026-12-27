@@ -47,14 +47,30 @@ type price struct {
 }
 
 type file struct {
-	FetchedAt time.Time        `json:"fetchedAt"`
-	Prices    map[string]price `json:"prices"` // долларов за токен, как прислал шлюз
+	FetchedAt time.Time         `json:"fetchedAt"`
+	Names     map[string]string `json:"names,omitempty"`
+	Prices    map[string]price  `json:"prices"` // долларов за токен, как прислал шлюз
 }
 
 // Load returns prices by model id. Кэш свежее суток — без сети; иначе список
 // запрашивается заново, а при отказе шлюза служит старый кэш и ошибка
 // говорит, почему цены не обновились.
 func (c *Cache) Load(ctx context.Context) (map[string]domain.ModelPrice, error) {
+	catalog, err := c.LoadCatalog(ctx)
+	return catalog.Prices, err
+}
+
+// CachedCatalog reads the last saved snapshot, even if it is stale.
+func (c *Cache) CachedCatalog() (domain.ModelCatalog, error) {
+	saved, err := c.read()
+	if err != nil {
+		return domain.ModelCatalog{}, err
+	}
+	return book(saved), nil
+}
+
+// LoadCatalog reads names and prices from the same response, including unpriced IDs.
+func (c *Cache) LoadCatalog(ctx context.Context) (domain.ModelCatalog, error) {
 	old, readErr := c.read()
 	if readErr == nil && c.Now().Sub(old.FetchedAt) < maxAge {
 		return book(old), nil
@@ -73,7 +89,7 @@ func (c *Cache) Load(ctx context.Context) (map[string]domain.ModelPrice, error) 
 	}
 	if err != nil {
 		if readErr != nil {
-			return map[string]domain.ModelPrice{}, fmt.Errorf("цены моделей: %w", err)
+			return domain.ModelCatalog{}, fmt.Errorf("цены моделей: %w", err)
 		}
 		return book(old), fmt.Errorf("цены моделей от %s: шлюз не ответил: %w", old.FetchedAt.Format(time.DateOnly), err)
 	}
@@ -84,14 +100,14 @@ func (c *Cache) Load(ctx context.Context) (map[string]domain.ModelPrice, error) 
 }
 
 // book parses the kept strings; модель с испорченной ценой остается без цены.
-func book(f file) map[string]domain.ModelPrice {
+func book(f file) domain.ModelCatalog {
 	b := make(map[string]domain.ModelPrice, len(f.Prices))
 	for id, p := range f.Prices {
 		if mp, err := domain.ParseModelPricePerToken(p.In, p.Out); err == nil {
 			b[id] = mp
 		}
 	}
-	return b
+	return domain.ModelCatalog{Names: f.Names, Prices: b, ExactOnly: f.Names == nil}
 }
 
 func (c *Cache) fetch(ctx context.Context) (file, error) {
@@ -114,15 +130,20 @@ func (c *Cache) fetch(ctx context.Context) (file, error) {
 	var list struct {
 		Data []struct {
 			ID      string `json:"id"`
+			Name    string `json:"name"`
 			Pricing *price `json:"pricing"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&list); err != nil {
 		return file{}, fmt.Errorf("список моделей не прочитан: %w", err)
 	}
-	f := file{FetchedAt: c.Now(), Prices: map[string]price{}}
+	f := file{FetchedAt: c.Now(), Names: map[string]string{}, Prices: map[string]price{}}
 	for _, m := range list.Data {
-		if m.ID != "" && m.Pricing != nil && m.Pricing.In != "" && m.Pricing.Out != "" {
+		if m.ID == "" {
+			continue
+		}
+		f.Names[m.ID] = strings.TrimSpace(m.Name)
+		if m.Pricing != nil && m.Pricing.In != "" && m.Pricing.Out != "" {
 			f.Prices[m.ID] = *m.Pricing
 		}
 	}

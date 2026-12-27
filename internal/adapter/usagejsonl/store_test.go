@@ -125,7 +125,7 @@ func TestJournal_Billed(t *testing.T) {
 func TestJournal_ChatRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "usage.jsonl")
 	j := usagejsonl.Journal{Path: path}
-	if err := j.Record(call(t).WithChat("0123456789abcdef")); err != nil {
+	if err := j.Record(call(t).WithChat("0123456789abcdef").WithRoute(domain.CustomRoute)); err != nil {
 		t.Fatal(err)
 	}
 	if err := j.Record(call(t)); err != nil {
@@ -134,6 +134,9 @@ func TestJournal_ChatRoundTrip(t *testing.T) {
 	calls, bad, err := j.Load()
 	if err != nil || bad != 0 || len(calls) != 2 {
 		t.Fatalf("Load = %d вызовов, %d битых, %v", len(calls), bad, err)
+	}
+	if calls[0].Route() != domain.CustomRoute || calls[1].Route() != "" {
+		t.Fatal("route did not survive round trip or old journal changed")
 	}
 	if calls[0].Chat() != "0123456789abcdef" || calls[1].Chat() != "" {
 		t.Fatalf("чаты: %q, %q", calls[0].Chat(), calls[1].Chat())

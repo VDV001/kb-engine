@@ -225,7 +225,7 @@ func newChatDesk(s *folderSettings, dir string) *chatDesk {
 		model: func(c desktopconfig.Chat, key string) chat.Model {
 			return llm.Client{BaseURL: strings.TrimRight(c.URL, "/"), Key: key, Model: c.Model}
 		},
-		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gatewayPriceList(dir)}
+		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gatewayPriceCache(dir).LoadCatalog}
 }
 
 // metered counts the calls of m for the window statistics: назначение, токены,
@@ -235,7 +235,7 @@ func (d *chatDesk) metered(m chat.Model, c desktopconfig.Chat, p usage.Purpose, 
 	if d.calls == nil {
 		return m
 	}
-	return usage.NewMeter(m, c.Model, p, d.calls, d.now, func(err error) { log.Printf("статистика: %v", err) }, usage.WithChat(chatID))
+	return usage.NewMeter(m, c.Model, p, d.calls, d.now, func(err error) { log.Printf("статистика: %v", err) }, usage.WithChat(chatID), usage.WithRoute(modelRoute(c.URL)))
 }
 
 // chatMode is who finds the documents: явный выбор или по модели.

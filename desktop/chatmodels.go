@@ -1,7 +1,7 @@
 package main
 
 import (
-	"context"
+	"cmp"
 	"maps"
 	"net/url"
 	"slices"
@@ -19,10 +19,12 @@ const recentModels = 3
 
 // modelChoice — модель в списке и ее цена за миллион токенов, $; пусто — цена неизвестна.
 type modelChoice struct {
-	ID  string `json:"id"`
-	In  string `json:"in"`
-	Out string `json:"out"`
-	Own bool   `json:"own"` // цена своя, из «Статистики»
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Catalog bool   `json:"catalog,omitzero"`
+	In      string `json:"in"`
+	Out     string `json:"out"`
+	Own     bool   `json:"own"` // цена своя, из «Статистики»
 }
 
 // modelsView — что показывает список: текущая, последние и все.
@@ -41,44 +43,77 @@ type modelsView struct {
 func isGateway(chatURL string) bool {
 	u, err := url.Parse(strings.TrimSpace(chatURL))
 	g, _ := url.Parse(pricesURL)
-	return err == nil && u.Host == g.Host
+	return err == nil && u.Scheme == g.Scheme && strings.EqualFold(u.Host, g.Host) &&
+		strings.TrimRight(u.Path, "/") == g.Path && u.User == nil
 }
 
-func modelChoices(current, chatURL string, calls []domain.ModelCall, gw, own map[string]domain.ModelPrice) modelsView {
+func modelRoute(chatURL string) domain.ModelRoute {
+	if isGateway(chatURL) {
+		return domain.GatewayRoute
+	}
+	return domain.CustomRoute
+}
+
+func modelChoices(current, chatURL string, calls []domain.ModelCall, book ownFirst) modelsView {
 	v := modelsView{Current: current, Gateway: isGateway(chatURL), Recent: []modelChoice{}, All: []modelChoice{}}
+	if !v.Gateway && len(book.gateway.Prices)+len(book.gateway.Names) > 0 {
+		book = newModelBook(domain.ModelCatalog{}, book.own)
+	}
+	labels := map[string]string{}
+	var recentIDs []string
+	route := modelRoute(chatURL)
 	choice := func(id string) modelChoice {
-		if p, ok := own[id]; ok {
-			in, out := p.PerMillion()
-			return modelChoice{ID: id, In: in, Out: out, Own: true}
+		_, known := book.index.Resolve(id)
+		m := modelChoice{ID: id, Name: cmp.Or(book.gateway.Names[id], labels[id]), Catalog: known && !book.gateway.ExactOnly}
+		if p, source, ok := book.rate(id, route); ok {
+			m.In, m.Out = p.PerMillion()
+			m.Own = source == "своя"
 		}
-		if p, ok := gw[id]; ok && v.Gateway {
-			in, out := p.PerMillion()
-			return modelChoice{ID: id, In: in, Out: out}
-		}
-		return modelChoice{ID: id}
+		return m
 	}
 	ids := map[string]bool{}
-	used := usedModels(calls)
-	for _, m := range used {
-		ids[m] = true
+	// Keep the raw current setting until an explicit pick, even if its row resolves.
+	used, skipped := usedModels(calls, route, book.index)
+	if skipped {
+		v.PriceNote = "Для старых вызовов с коротким именем неизвестен маршрут. Выберите точный ID в каталоге."
 	}
-	// Текущая — первой: ею пользуются сейчас, даже если журнал пуст.
-	if current != "" {
-		used = append([]string{current}, slices.DeleteFunc(used, func(m string) bool { return m == current })...)
-	}
-	for _, m := range used[:min(len(used), recentModels)] {
-		v.Recent = append(v.Recent, choice(m))
-	}
-	if current != "" {
-		ids[current] = true
-	}
-	for id := range own {
+	for _, model := range append([]string{current}, used...) {
+		if model == "" {
+			continue
+		}
+		id, known := book.index.Resolve(model)
+		if id != model && labels[id] == "" {
+			labels[id] = model
+		}
+		if ids[id] {
+			continue
+		}
 		ids[id] = true
+		if v.Gateway && !known && (model == current || !strings.Contains(model, "/")) {
+			v.PriceNote = "Для некоторых записей нет однозначного совпадения в каталоге. Найдите модель и выберите полный ID поставщика."
+		}
+		if len(recentIDs) < recentModels {
+			recentIDs = append(recentIDs, id)
+		}
 	}
-	if v.Gateway {
-		for id := range gw {
+	for _, id := range recentIDs {
+		m := choice(id)
+		if book.unscoped[id] && !m.Own && !strings.Contains(v.PriceNote, unscopedPriceNote) {
+			v.PriceNote = strings.TrimSpace(v.PriceNote + " " + unscopedPriceNote)
+		}
+		v.Recent = append(v.Recent, m)
+	}
+	for key := range book.own {
+		if id, ok := strings.CutPrefix(key, "@"+string(route)+":"); ok {
+			id, _ = book.index.Resolve(id)
 			ids[id] = true
 		}
+	}
+	for id := range book.gateway.Prices {
+		ids[id] = true
+	}
+	for id := range book.gateway.Names {
+		ids[id] = true
 	}
 	for _, id := range slices.Sorted(maps.Keys(ids)) {
 		v.All = append(v.All, choice(id))
@@ -86,17 +121,29 @@ func modelChoices(current, chatURL string, calls []domain.ModelCall, gw, own map
 	return v
 }
 
-// usedModels lists the models of the call journal, последняя по времени первой, без повторов.
-func usedModels(calls []domain.ModelCall) []string {
+// usedModels lists raw IDs newest first. Deduplicate after catalog resolution.
+func usedModels(calls []domain.ModelCall, route domain.ModelRoute, index domain.ModelIndex) ([]string, bool) {
 	byTime := slices.Clone(calls)
 	slices.SortStableFunc(byTime, func(a, b domain.ModelCall) int { return b.At().Compare(a.At()) })
 	var out []string
+	var skipped bool
 	for _, c := range byTime {
-		if m := c.Model(); m != "" && !slices.Contains(out, m) {
+		// Keep legacy IDs for exact lookups. An old label cannot attest
+		// to which endpoint received it, even if today's catalog is unique.
+		if c.Route() == "" && route == domain.GatewayRoute {
+			if id, ok := index.Resolve(c.Model()); ok && id != c.Model() {
+				skipped = true
+				continue
+			}
+		}
+		if c.Route() != "" && c.Route() != route {
+			continue
+		}
+		if m := c.Model(); m != "" {
 			out = append(out, m)
 		}
 	}
-	return out
+	return out, skipped
 }
 
 // Models returns the quick picker list; цены шлюза — из кэша, без них список остается.
@@ -111,24 +158,14 @@ func (d *chatDesk) Models() (modelsView, error) {
 			return modelsView{}, err
 		}
 	}
-	own := make(map[string]domain.ModelPrice, len(spend.Prices))
-	for m, p := range spend.Prices {
-		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
-			own[m] = mp
-		}
+	book, note := d.modelBook(c.URL, spend, false)
+	v := modelChoices(c.Model, c.URL, calls, book)
+	if len(v.Recent) > 0 && c.Model != v.Recent[0].ID {
+		v.PriceNote += " В настройках сохранено «" + c.Model + "». Выберите " + v.Recent[0].ID + ", чтобы отправлять этот ID в запросах."
 	}
-	gw := map[string]domain.ModelPrice{}
-	note := ""
-	if d.prices != nil && isGateway(c.URL) {
-		ctx, cancel := context.WithTimeout(context.Background(), pricesTimeout)
-		var err error
-		if gw, err = d.prices(ctx); err != nil {
-			note = err.Error()
-		}
-		cancel()
-	}
-	v := modelChoices(c.Model, c.URL, calls, gw, own)
-	v.PriceNote, v.Phone, v.Second = note, append([]string{}, c.PhoneModels...), c.SecondModel
+	v.PriceNote = strings.TrimSpace(note + " " + v.PriceNote)
+	v.Phone = append([]string{}, c.PhoneModels...)
+	v.Second = c.SecondModel
 	return v, nil
 }
 

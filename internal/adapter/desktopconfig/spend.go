@@ -25,8 +25,9 @@ type Spend struct {
 
 // Price is a model's own price per million input and output tokens.
 type Price struct {
-	In  string `json:"in"`
-	Out string `json:"out"`
+	In         string `json:"in"`
+	Out        string `json:"out"`
+	UseCatalog bool   `json:"useCatalog,omitempty"` // explicit reset also suppresses rates saved under an alias
 }
 
 var limitRe = regexp.MustCompile(`^[0-9]+([.,][0-9]+)?$`)
@@ -54,6 +55,10 @@ func (c *Config) dropBadSpend() {
 		c.Spend.Limit = ""
 	}
 	maps.DeleteFunc(c.Spend.Prices, func(m string, p Price) bool {
+		if p.UseCatalog {
+			id, gateway := strings.CutPrefix(m, "@gateway:")
+			return !gateway || strings.TrimSpace(id) == "" || p.In != "" || p.Out != ""
+		}
 		_, err := domain.ParseModelPricePerMillion(p.In, p.Out)
 		return strings.TrimSpace(m) == "" || err != nil
 	})
