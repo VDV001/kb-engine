@@ -1585,7 +1585,8 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 .chat-mdl-pop { position: absolute; left: 10px; bottom: calc(100% + 8px); width: min(520px, calc(100% - 20px)); max-height: 360px; display: flex; flex-direction: column; background: var(--z-bg); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); box-shadow: 0 8px 28px #0004; font-size: 13px; z-index: 6; overflow: hidden; }
 .chat-mdl-pop input { margin: 8px; padding: 7px 9px; font: 13px var(--z-font); color: var(--z-ink); background: var(--z-bg-2); border: 1px solid var(--z-rule-2); border-radius: var(--z-radius); outline: 0; }
 .chat-mdl-pop input:focus { border-color: var(--z-accent); }
-.chat-mdl-pop .md-list { overflow: auto; padding: 0 4px 4px; }
+.chat-mdl-pop .md-scroll { overflow: auto; padding: 0 4px 4px; }
+.chat-mdl-pop .md-saved { display: flex; flex-wrap: wrap; gap: 6px; padding: 2px 0 6px; }
 .chat-mdl-pop .md-cap { padding: 6px 8px 2px; font-size: 11px; color: var(--z-faint); }
 .chat-mdl-pop .md-it { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr) max-content; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border-radius: var(--z-radius); cursor: pointer; color: var(--z-ink); }
 .chat-mdl-pop .md-it .id { white-space: normal; overflow-wrap: anywhere; }
@@ -1602,7 +1603,10 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 .chat-mdl-pop .md-row { display: flex; align-items: center; gap: 4px; }
 .chat-mdl-pop .md-ph { all: unset; flex: none; padding: 2px 6px; border-radius: var(--z-radius); font-size: 11px; color: var(--z-muted); cursor: pointer; border: 1px solid transparent; }
 .chat-mdl-pop .md-ph:hover { color: var(--z-ink); border-color: var(--z-line, var(--z-bg-2)); }
+.chat-mdl-pop .md-ph:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 1px; }
 .chat-mdl-pop .md-ph[aria-pressed="true"] { color: var(--z-accent); border-color: var(--z-accent); }
+.chat-mdl-pop .md-saved .md-ph { box-sizing: border-box; display: grid; gap: 2px; max-width: 100%; min-width: 0; padding: 4px 8px; overflow-wrap: anywhere; }
+.chat-mdl-pop .md-saved-id { color: var(--z-muted); }
 .chat-mdl-pop .md-note { padding: 6px 10px; font-size: 12px; color: var(--z-muted); }
 .chat-mdl-pop .md-foot { all: unset; cursor: pointer; padding: 9px 12px; border-top: 1px solid var(--z-rule); color: var(--z-ink-2); font-size: 12px; }
 .chat-mdl-pop .md-foot:hover { color: var(--z-ink); background: var(--z-bg-2); }
