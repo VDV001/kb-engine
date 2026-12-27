@@ -122,6 +122,9 @@ type chatMessage struct {
 	From string `json:"from,omitempty"`
 	// Model — какой моделью сделан ответ (#678).
 	Model string `json:"model,omitempty"`
+	// ReasoningTokens — usage from the provider for the final model call.
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
+	ReasoningTokens *int   `json:"reasoningTokens,omitempty"`
 }
 
 type chatDoc struct {
@@ -205,7 +208,8 @@ type chatDesk struct {
 	// calls keeps every model call for the window statistics; nil — не считать.
 	calls callLog
 	// prices gives the gateway's model prices for «Деньги» (#493); nil — без цен шлюза.
-	prices priceList
+	prices           priceList
+	openRouterModels priceList
 }
 
 // everyAtMost passes text to show at most once per gap: кусков ответа сотни,
@@ -227,7 +231,8 @@ func newChatDesk(s *folderSettings, dir string) *chatDesk {
 		model: func(c desktopconfig.Chat, key string) chat.Model {
 			return llm.Client{BaseURL: strings.TrimRight(c.URL, "/"), Key: key, Model: c.Model}
 		},
-		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gatewayPriceCache(dir).LoadCatalog}
+		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gatewayPriceCache(dir).LoadCatalog,
+		openRouterModels: openRouterCatalog(dir).LoadCatalog}
 }
 
 // metered counts the calls of m for the window statistics: назначение, токены,
@@ -468,6 +473,10 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	}
 	ctx, cancel := context.WithTimeout(parent, askTimeout)
 	defer cancel()
+	effort, err := d.reasoningForTurn(ctx, c)
+	if err != nil {
+		return chatRecord{}, err
+	}
 	about, pnote := d.portraitFor(ctx, c, question, r.Portrait)
 	// id — до ответа: «запомнить» во время ответа и разбор после него
 	// называют странице свой чат, даже новый.
@@ -487,7 +496,12 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	}
 	web := webUses(read) // источник ответа — только прочитанная ссылка (ревью 14.11)
 	model := d.model(c, key)
-	svc := chat.NewService(searcherFunc(scoped(d.search, r.Sources)), d.metered(model, c, usage.AnswerOrSearch, rec.ID), chat.WithReader(readerFunc(d.read)))
+	answerModel := model
+	if client, ok := model.(llm.Client); ok && effort != "" {
+		client.ReasoningEffort = effort
+		answerModel = client
+	}
+	svc := chat.NewService(searcherFunc(scoped(d.search, r.Sources)), d.metered(answerModel, c, usage.AnswerOrSearch, rec.ID), chat.WithReader(readerFunc(d.read)))
 	turn, err := svc.Respond(ctx, chat.Request{History: history(rec), Question: question, Mode: chatMode(c), Attached: attached, Show: show, About: about, Remember: d.rememberFor(c, rec.ID), Versions: d.versionsAccess(), ProposeVersion: d.proposeVersionFor(rec.ID),
 		Extras: slices.Concat(shopExtras(d.settings, ozon.DefaultURL, nil, time.Now, r.Sources), mpstatsExtras(d.settings, nil, time.Now, r.Sources), yandexExtras(d.settings, time.Now, r.Sources)), Step: step})
 	if err != nil {
@@ -502,7 +516,8 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	}
 	rec.Messages = append(rec.Messages,
 		chatMessage{Role: string(chat.RoleUser), Text: strings.TrimSpace(question), From: phoneFrom(out)},
-		chatMessage{Role: string(chat.RoleAssistant), Text: turn.Answer, Model: c.Model, Docs: used, Uses: append(web, turn.Uses...)})
+		chatMessage{Role: string(chat.RoleAssistant), Text: turn.Answer, Model: c.Model, Docs: used, Uses: append(web, turn.Uses...),
+			ReasoningEffort: effort, ReasoningTokens: turn.ReasoningTokens})
 	rec.Updated, rec.Sources = d.now(), windowSources
 	// Ход телефона на другой модели не пишет ни модель чата, ни счет токенов: окно
 	// заполнения считается по модели окна. 0 — провайдер не прислал счет: старое число не показываем.
@@ -793,6 +808,8 @@ func chatError(err error) string {
 		return "у ключа закончились кредиты — пополните баланс у провайдера"
 	case errors.Is(err, llm.ErrModelNotFound):
 		return "такой модели нет — проверьте имя модели в настройках чата"
+	case errors.Is(err, llm.ErrReasoningRequest):
+		return "сервер отклонил запрос с выбранной глубиной рассуждения — проверьте настройку или выберите «По умолчанию»"
 	case errors.Is(err, llm.ErrInsecureURL):
 		return "ключ уходит только по https или на этот Мак — поправьте адрес модели"
 	case errors.Is(err, context.DeadlineExceeded):

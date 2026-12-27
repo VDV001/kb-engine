@@ -737,6 +737,11 @@
           </figure>
         </template>
         <form class="chat-ask" id="chat-ask">
+          <div id="chat-reasoning" hidden>
+            <label hidden>Рассуждение <select id="chat-effort" aria-describedby="chat-effort-status"></select></label>
+            <span id="chat-effort-status" role="status"></span>
+            <button type="button" class="lnk" hidden>Повторить</button>
+          </div>
           <div class="chat-srcs" id="chat-srcs" role="group" aria-label="Источники этого чата" hidden></div>
           <div class="chat-box">
             <div class="chat-attached" id="chat-attached" hidden></div>

@@ -23,12 +23,13 @@ import (
 
 // Отказы модели: окно называет их словами человека.
 var (
-	ErrUnauthorized  = errors.New("model refused the key")
-	ErrNoCredit      = errors.New("no credit left for the model")
-	ErrModelNotFound = errors.New("model not found")
-	ErrServer        = errors.New("model server error")
-	ErrBadReply      = errors.New("model reply is not understood")
-	ErrInsecureURL   = errors.New("key only goes over https or to this Mac")
+	ErrUnauthorized     = errors.New("model refused the key")
+	ErrNoCredit         = errors.New("no credit left for the model")
+	ErrModelNotFound    = errors.New("model not found")
+	ErrReasoningRequest = errors.New("model rejected the request with reasoning configured")
+	ErrServer           = errors.New("model server error")
+	ErrBadReply         = errors.New("model reply is not understood")
+	ErrInsecureURL      = errors.New("key only goes over https or to this Mac")
 )
 
 // maxReply caps the reply body: ответ модели — текст, а не мегабайты.
@@ -41,6 +42,7 @@ type Client struct {
 	HTTP                *http.Client // nil — http.DefaultClient; срок задает ctx
 	Temperature         *float64     // nil leaves the provider default
 	MaxTokens           int          // zero leaves the provider default
+	ReasoningEffort     string       // empty leaves the provider default
 }
 
 type wireToolCall struct {
@@ -70,14 +72,19 @@ type wireTool struct {
 }
 
 type wireRequest struct {
-	Model       string        `json:"model"`
-	Messages    []wireMessage `json:"messages"`
-	Tools       []wireTool    `json:"tools,omitempty"`
-	Stream      bool          `json:"stream,omitempty"`
-	Temperature *float64      `json:"temperature,omitempty"`
-	MaxTokens   int           `json:"max_tokens,omitzero"`
+	Model       string         `json:"model"`
+	Messages    []wireMessage  `json:"messages"`
+	Tools       []wireTool     `json:"tools,omitempty"`
+	Stream      bool           `json:"stream,omitempty"`
+	Temperature *float64       `json:"temperature,omitempty"`
+	MaxTokens   int            `json:"max_tokens,omitzero"`
+	Reasoning   *wireReasoning `json:"reasoning,omitempty"`
 	// Счет токенов в потоке OpenAI-совместимые серверы шлют только по просьбе.
 	StreamOptions *wireStreamOptions `json:"stream_options,omitempty"`
+}
+
+type wireReasoning struct {
+	Effort string `json:"effort"`
 }
 
 type wireReply struct {
@@ -206,6 +213,9 @@ func (c Client) send(ctx context.Context, r wireRequest) (*http.Response, error)
 		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
 	if err := statusErr(res.StatusCode); err != nil {
+		if r.Reasoning != nil && (res.StatusCode == http.StatusBadRequest || res.StatusCode == http.StatusUnprocessableEntity) {
+			err = errors.Join(err, ErrReasoningRequest)
+		}
 		return nil, c.responseError(res.Body, err)
 	}
 	return res, nil
@@ -295,7 +305,7 @@ func (c Client) sendStream(ctx context.Context, r wireRequest) (*http.Response, 
 	accounting, hasAccounting := errors.AsType[billedHTTPError](err)
 	billed := hasAccounting && accounting.usage.CostPico != nil
 	switch {
-	case known || billed:
+	case known || billed || (r.Reasoning != nil && err != nil):
 	case errors.Is(err, errBadRequest):
 		// Строгий сервер не знает stream_options: поток без счета лучше отказа.
 		r.StreamOptions = nil
@@ -507,6 +517,9 @@ func (c Client) request(msgs []chat.ModelMessage, tools []chat.Tool) wireRequest
 	r := wireRequest{
 		Model: c.Model, Messages: make([]wireMessage, 0, len(msgs)),
 		Temperature: c.Temperature, MaxTokens: c.MaxTokens,
+	}
+	if c.ReasoningEffort != "" {
+		r.Reasoning = &wireReasoning{Effort: c.ReasoningEffort}
 	}
 	for _, m := range msgs {
 		w := wireMessage{Role: string(m.Role), ToolCallID: m.ToolCallID}

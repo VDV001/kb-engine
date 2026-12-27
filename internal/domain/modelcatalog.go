@@ -8,11 +8,12 @@ import (
 
 // ModelCatalog includes unpriced IDs because they can make a name ambiguous.
 type ModelCatalog struct {
-	ExactOnly    bool // старый кэш без полного списка ID и названий
-	Prices       map[string]ModelPrice
-	Tariffs      map[string]ModelTariff // presence takes precedence over Prices, even on estimation failure
-	Names        map[string]string
-	Capabilities map[string]ModelCapabilities
+	ExactOnly        bool // старый кэш без полного списка ID и названий
+	Prices           map[string]ModelPrice
+	Tariffs          map[string]ModelTariff // presence takes precedence over Prices, even on estimation failure
+	Names            map[string]string
+	Capabilities     map[string]ModelCapabilities
+	ReasoningEfforts map[string][]string // Explicitly supported levels by exact model ID.
 }
 
 // ModelCapabilities records only explicit support. A missing flag is unknown.

@@ -116,7 +116,8 @@ func (s *Service) answerWithTools(ctx context.Context, r Request) (Turn, error) 
 			if strings.TrimSpace(reply.Content) == "" {
 				return Turn{}, fmt.Errorf("%w: empty answer", ErrModel)
 			}
-			return Turn{Answer: reply.Content, Docs: run.docs(), PromptTokens: promptTokens(reply.Usage), Uses: run.uses}, nil
+			return Turn{Answer: reply.Content, Docs: run.docs(), PromptTokens: promptTokens(reply.Usage),
+				ReasoningTokens: reply.Usage.Details.Reasoning, Uses: run.uses}, nil
 		}
 		if r.Show != nil {
 			r.Show("") // «сейчас поищу» — не ответ

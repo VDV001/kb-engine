@@ -42,6 +42,7 @@ type modelMetadata struct {
 	Modalities          jsontext.Value `json:"modalities"`
 	Tags                jsontext.Value `json:"tags"`
 	SupportedParameters jsontext.Value `json:"supported_parameters"`
+	Reasoning           jsontext.Value `json:"reasoning"`
 	ReasoningOptions    jsontext.Value `json:"reasoning_options"`
 }
 
@@ -91,4 +92,100 @@ func reasoningControls(raw jsontext.Value) bool {
 		}
 	}
 	return false
+}
+
+var routerEfforts = []string{"none", "minimal", "low", "medium", "high", "xhigh"}
+var vercelEfforts = append(slices.Clone(routerEfforts), "max")
+
+const vercelCatalogURL = "https://ai-gateway.vercel.sh/v1"
+const openRouterCatalogURL = "https://openrouter.ai/api/v1"
+
+func confirmedEfforts(values, allowed []string) []string {
+	var efforts []string
+	for _, value := range values {
+		if slices.Contains(allowed, value) && !slices.Contains(efforts, value) {
+			efforts = append(efforts, value)
+		}
+	}
+	return efforts
+}
+
+func (m modelMetadata) efforts(baseURL string) []string {
+	switch baseURL {
+	case vercelCatalogURL:
+		var options []jsontext.Value
+		if json.Unmarshal(m.ReasoningOptions, &options) != nil {
+			return nil
+		}
+		var efforts []string
+		for _, option := range options {
+			var control struct {
+				Type   string   `json:"type"`
+				Values []string `json:"values"`
+			}
+			if json.Unmarshal(option, &control) == nil && control.Type == "effort" {
+				efforts = append(efforts, control.Values...)
+			}
+		}
+		return confirmedEfforts(efforts, vercelEfforts)
+	case openRouterCatalogURL:
+		var reasoning struct {
+			Supported jsontext.Value `json:"supported_efforts"`
+			Mandatory jsontext.Value `json:"mandatory"`
+		}
+		if json.Unmarshal(m.Reasoning, &reasoning) != nil {
+			return nil
+		}
+		allowed := routerEfforts
+		switch string(reasoning.Mandatory) {
+		case "true":
+			allowed = allowed[1:] // Mandatory reasoning excludes none.
+		case "", "false":
+		default:
+			return nil
+		}
+		// Only an explicit null advertises every allowed effort.
+		if reasoning.Supported.Kind() == 'n' {
+			return slices.Clone(allowed)
+		}
+		return confirmedEfforts(stringList(reasoning.Supported), allowed)
+	}
+	return nil
+}
+
+type cachedEfforts map[string][]string
+
+func (c cachedEfforts) forRoute(baseURL string) map[string][]string {
+	var allowed []string
+	switch baseURL {
+	case vercelCatalogURL:
+		allowed = vercelEfforts
+	case openRouterCatalogURL:
+		allowed = routerEfforts
+	default:
+		return nil
+	}
+	efforts := make(map[string][]string, len(c))
+	for id, stored := range c {
+		if values := confirmedEfforts(stored, allowed); len(values) > 0 {
+			efforts[id] = values
+		}
+	}
+	return efforts
+}
+
+// Isolate malformed optional entries from the rest of the offline catalog.
+func (c *cachedEfforts) UnmarshalJSON(raw []byte) error {
+	var entries map[string]jsontext.Value
+	if json.Unmarshal(raw, &entries) != nil {
+		*c = nil
+		return nil
+	}
+	*c = make(cachedEfforts)
+	for id, entry := range entries {
+		if values := stringList(entry); len(values) > 0 {
+			(*c)[id] = values
+		}
+	}
+	return nil
 }
