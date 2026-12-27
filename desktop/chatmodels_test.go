@@ -325,6 +325,11 @@ func TestMuseScopedRateSurvivesCatalogRecovery(t *testing.T) {
 	if err != nil || len(v.All) != 1 || v.All[0].Own || v.All[0].In != "0.07" {
 		t.Fatalf("cleared price: %+v, %v", v, err)
 	}
+	catalog = domain.ModelCatalog{}
+	money, err = d.StatsMoney()
+	if err != nil || len(money.Models) != 1 || money.Models[0].ID != label || money.Models[0].Priced || money.Unpriced != 1 {
+		t.Fatalf("fallback to cleared price while offline: %+v, %v", money, err)
+	}
 }
 
 func TestMuseAfterLocalRequest(t *testing.T) {

@@ -75,6 +75,13 @@ func (b ownFirst) rateKey(id string, route domain.ModelRoute) string {
 }
 
 func (b ownFirst) rate(id string, route domain.ModelRoute) (domain.ModelPrice, string, bool) {
+	// A short gateway label may stand for several models. Use an explicit
+	// price only after the catalog confirms that it is a request ID.
+	if route == domain.GatewayRoute && !strings.Contains(id, "/") {
+		if resolved, known := b.index.Resolve(id); !known || resolved != id {
+			return domain.ModelPrice{}, "", false
+		}
+	}
 	if p, ok := b.own[b.rateKey(id, route)]; ok {
 		return p, "своя", true
 	}
