@@ -6,12 +6,14 @@ it('поиск по названию отправляет ID, при колли�
   const model = { id: 'meta/muse-ember-1.1', name, catalog: true, in: '0.07', out: '0.35' }
   const all = [model]
   const SetChatModel = vi.fn()
-  const SetChatPhoneModel = vi.fn(async () => {})
+  let finishPhoneSave
+  const SetChatPhoneModel = vi.fn(() => new Promise(resolve => { finishPhoneSave = resolve }))
+  const SetChatSecondModel = vi.fn(async () => {})
   const win = openDesktopPage(async () => Response.json({ hits: [], indexed: 0, skipped: 0 }), {
     Ask: vi.fn(), Chats: async () => [], ChatDraft: async () => '', Portrait: async () => ({}),
     ChatSettings: async () => ({ url: 'https://text.test/v1', model: name }),
     ChatModels: async () => ({ gateway: true, current: name, recent: [model], all, phone: [name], second: name }),
-    SetChatModel, SetChatPhoneModel,
+    SetChatModel, SetChatPhoneModel, SetChatSecondModel,
   })
   await new Promise(resolve => win.setTimeout(resolve, 0))
   win.showModule('chat')
@@ -26,11 +28,35 @@ it('поиск по названию отправляет ID, при колли�
     return () => input.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
   }
   el('#chat-model-chip').click()
-  await vi.waitFor(() => expect(el('[data-mdl-phone="Muse Ember 1.1"]')).toBeTruthy())
-  el('[data-mdl-phone="Muse Ember 1.1"]').click()
+  const savedPhone = '#md-saved [data-mdl-phone="Muse Ember 1.1"]'
+  const savedSecond = '#md-saved [data-mdl-second="Muse Ember 1.1"]'
+  await vi.waitFor(() => expect(el(savedPhone)).toBeTruthy())
+  expect(el(savedPhone).dataset.tipB).toContain('Основная модель чата всегда доступна с телефона')
+  expect(el(savedSecond).textContent).toContain('Сбросить выбор второй модели')
+  expect(el(savedSecond).dataset.tipB).toContain('для коротких и простых вопросов')
+  for (const [selector, title] of [[savedPhone, 'Убрать доступ с телефона'], [savedSecond, 'Сбросить выбор второй модели']]) {
+    el(selector).dispatchEvent(new win.MouseEvent('mouseover', { bubbles: true }))
+    await vi.waitFor(() => {
+      expect(el('#tip').hidden).toBe(false)
+      expect(el('#tip .tip-t').textContent).toBe(title)
+      expect(el(selector).getAttribute('aria-describedby')).toBe('tip')
+    })
+  }
+  el(savedPhone).focus()
+  await vi.waitFor(() => expect(el('#tip .tip-t').textContent).toBe('Убрать доступ с телефона'))
+  el(savedPhone + ' span').click()
   await vi.waitFor(() => expect(SetChatPhoneModel).toHaveBeenCalledExactlyOnceWith(name, false))
+  el(savedSecond).focus()
+  finishPhoneSave()
+  await vi.waitFor(() => expect(el(savedPhone)).toBeNull())
+  await vi.waitFor(() => expect(win.document.activeElement).toBe(el(savedSecond)))
+  el(savedSecond + ' span').click()
+  await vi.waitFor(() => expect(SetChatSecondModel).toHaveBeenCalledExactlyOnceWith(''))
+  await vi.waitFor(() => expect(win.document.activeElement).toBe(el('#md-q')))
+  expect(SetChatModel).not.toHaveBeenCalled()
   el('#chat-model-chip').click()
   const enter = await search(name)
+  expect(el('#md-saved').hidden).toBe(true)
   expect(el('#md-list').querySelectorAll('[data-mdl]')).toHaveLength(1)
   expect(el('[data-mdl]').dataset.mdl).toBe(model.id)
   expect(el('.pr').textContent).toBe('$0.07 / $0.35')

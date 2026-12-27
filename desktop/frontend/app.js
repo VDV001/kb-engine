@@ -5904,7 +5904,7 @@ async function openModelPick() {
   pop.innerHTML = '<p class="md-note">Загружаю список моделей…</p>';
   try { mdl.v = await native().ChatModels(); } catch (e) { pop.innerHTML = `<p class="md-note">Список не прочитан: ${esc(errText(e))}</p>`; return; }
   mdl.q = ""; mdl.sel = 0;
-  pop.innerHTML = `<input id="md-q" type="search" placeholder="найти модель или вписать ID…" aria-label="Найти модель" autocomplete="off" spellcheck="false"><div class="md-list" id="md-list" role="listbox" aria-label="Модели"></div>` +
+  pop.innerHTML = `<input id="md-q" type="search" placeholder="найти модель или вписать ID…" aria-label="Найти модель" autocomplete="off" spellcheck="false"><div class="md-scroll"><div class="md-saved" id="md-saved" role="group" aria-label="Сохранённые настройки моделей" hidden></div><div id="md-list" role="listbox" aria-label="Модели"></div></div>` +
     (mdl.v.priceNote ? `<p class="md-note">${esc(mdl.v.priceNote)}</p>` : "") +
     (mdl.v.gateway ? "" : '<p class="md-note">Адрес чата — не шлюз Vercel: окно знает только модели, которыми Вы уже пользовались. Другую впишите в поиск и нажмите Enter.</p>') +
     '<button class="md-foot" type="button" id="md-set">Все настройки чата →</button>';
@@ -5953,20 +5953,23 @@ function renderModelPick() {
   const ph = (m) => {
     if (m.typed) return "";
     const on = (mdl.v.phone || []).includes(m.id);
-    return `<button class="md-ph" type="button" data-mdl-phone="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Телефону: разрешено" : "Телефону: разрешить", on ? "телефон может выбрать эту модель для своих ходов; нажмите, чтобы запретить" : "телефон сможет выбрать эту модель для своих ходов в чате; модель окна он видит всегда")}>телефону</button>`;
+    return `<button class="md-ph" type="button" data-mdl-phone="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Выбор с телефона разрешён" : "Разрешить выбор с телефона", on ? "Нажмите, чтобы убрать эту модель из списка выбора на телефоне. Основная модель чата всегда доступна с телефона." : "Телефон сможет выбирать эту модель для своих вопросов. Основная модель чата останется прежней.")}>Телефон</button>`;
   };
   // «второстепенная» (#678): вторая модель чата; подсказка при вводе советует, какой из двух отвечать.
   const sec = (m) => {
     if (m.typed) return "";
     const on = mdl.v.second === m.id;
-    return `<button class="md-ph" type="button" data-mdl-second="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Второстепенная модель" : "Сделать второстепенной", on ? "эта модель — вторая в чате: ей чат советует отвечать на короткие вопросы; нажмите, чтобы снять" : "вторая модель чата: быстрая или дешевая, для коротких вопросов; главная остается для сложных")}>вторая</button>`;
+    return `<button class="md-ph" type="button" data-mdl-second="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Сбросить выбор второй модели" : "Назначить второй моделью", on ? "Чат предлагает эту модель для коротких и простых вопросов. Нажмите, чтобы убрать это назначение. Основная модель останется прежней." : "Чат сможет предложить эту модель для коротких и простых вопросов. Основная модель останется прежней.")}>Вторая модель</button>`;
   };
   // Legacy permissions remain revocable by their literal ID. Never transfer a grant to a catalog match.
   const missing = (id) => id && !mdl.v.all.some((m) => m.id === id);
   const saved = (mdl.v.phone || []).filter(missing).map((id) =>
-    `<button type="button" class="md-ph" data-mdl-phone="${esc(id)}" aria-pressed="true">Запретить телефону · ${esc(id)}</button>`);
-  if (missing(mdl.v.second)) saved.push(`<button type="button" class="md-ph" data-mdl-second="${esc(mdl.v.second)}" aria-pressed="true">Снять вторую · ${esc(mdl.v.second)}</button>`);
-  $("#md-list").innerHTML = (mdl.q.trim() ? "" : saved.join("")) + (ambiguous ? '<p class="md-note">У нескольких моделей это название. Выберите полный ID поставщика.</p>' : "") + items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
+    `<button type="button" class="md-ph" data-mdl-phone="${esc(id)}" aria-pressed="true"${mkTip("Убрать доступ с телефона", "У этой модели есть сохранённое разрешение для телефона. Нажмите, чтобы убрать её из списка, где телефон сам выбирает модель. Основная модель чата всегда доступна с телефона.")}><span>Убрать доступ с телефона</span><span class="md-saved-id">${esc(id)}</span></button>`);
+  if (missing(mdl.v.second)) saved.push(`<button type="button" class="md-ph" data-mdl-second="${esc(mdl.v.second)}" aria-pressed="true"${mkTip("Сбросить выбор второй модели", "Чат предлагает эту модель для коротких и простых вопросов. После сброса чат перестанет её предлагать. Основная модель останется прежней.")}><span>Сбросить выбор второй модели</span><span class="md-saved-id">${esc(mdl.v.second)}</span></button>`);
+  const savedActions = $("#md-saved");
+  savedActions.hidden = !!mdl.q.trim() || saved.length === 0;
+  savedActions.innerHTML = savedActions.hidden ? "" : saved.join("");
+  $("#md-list").innerHTML = (ambiguous ? '<p class="md-note">У нескольких моделей это название. Выберите полный ID поставщика.</p>' : "") + items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
     `<div class="md-row"><button class="md-it" type="button" role="option" data-mdl="${esc(m.id)}" aria-selected="${i === mdl.sel}" data-tip="${esc(m.id)}" data-tip-b="${esc(tip(m))}">` +
     `<span class="dot">${m.id === cur ? "●" : ""}</span><span class="id">${esc(m.name && m.name !== m.id ? m.id + " · " + m.name : m.id)}</span><span class="pr">${price(m)}</span></button>${sec(m)}${ph(m)}</div>`).join("");
   const s = $("#md-list").querySelector('[aria-selected="true"]'); if (s) s.scrollIntoView({ block: "nearest" });
@@ -5979,6 +5982,18 @@ async function chooseModel(id) {
   await loadChatSettings();
   refreshHint();
   toast("Модель", " · " + id);
+}
+function renderModelAction() {
+  if (!$("#md-list")) return;
+  const pop = $("#chat-mdl-pop");
+  const focused = document.activeElement;
+  const attribute = pop.contains(focused) && ["data-mdl-phone", "data-mdl-second", "data-mdl"].find((name) => focused.hasAttribute(name));
+  renderModelPick();
+  dropStaleTip();
+  if (!attribute) return;
+  const id = focused.getAttribute(attribute);
+  const same = [...pop.querySelectorAll(`[${attribute}]`)].find((b) => b.getAttribute(attribute) === id);
+  (same || $("#md-saved button") || $("#md-q")).focus();
 }
 $("#chat-mdl-pop").addEventListener("input", (e) => { if (e.target.id === "md-q") { mdl.q = e.target.value; mdl.sel = -1; renderModelPick(); } });
 $("#chat-mdl-pop").addEventListener("keydown", (e) => {
@@ -5994,7 +6009,7 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
   if (sc) { // вторая модель чата (#678) — не выбор модели окна
     hideTip();
     const id = sc.dataset.mdlSecond, on = sc.getAttribute("aria-pressed") !== "true";
-    native().SetChatSecondModel(on ? id : "").then(async () => { mdl.v.second = on ? id : ""; renderModelPick(); await loadChatSettings(); refreshHint(); })
+    native().SetChatSecondModel(on ? id : "").then(async () => { mdl.v.second = on ? id : ""; renderModelAction(); await loadChatSettings(); refreshHint(); })
       .catch((err) => showChatNote("Вторая модель не сохранена: " + errText(err)));
     return;
   }
@@ -6004,7 +6019,7 @@ $("#chat-mdl-pop").addEventListener("click", (e) => {
     const id = p.dataset.mdlPhone, on = p.getAttribute("aria-pressed") !== "true";
     native().SetChatPhoneModel(id, on).then(() => {
       mdl.v.phone = on ? [...(mdl.v.phone || []), id] : (mdl.v.phone || []).filter((x) => x !== id);
-      renderModelPick();
+      renderModelAction();
     }).catch((err) => showChatNote("Разрешение телефону не сохранено: " + errText(err)));
     return;
   }
