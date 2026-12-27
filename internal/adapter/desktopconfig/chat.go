@@ -85,6 +85,8 @@ type Chat struct {
 	// показывает заполнение только числом. Сервер его не сообщает, поэтому
 	// человек вносит сам.
 	ContextWindow int `json:"contextWindow,omitempty"`
+	// MaxOutputTokens applies to answers in chat. Zero keeps the model default.
+	MaxOutputTokens int `json:"maxOutputTokens,omitzero"`
 	// MemoryQuiet — новое ждет в портрете, в чате не предлагается.
 	MemoryQuiet bool `json:"memoryQuiet,omitempty"`
 	// PhoneModels — модели, которые телефон может выбрать для своих ходов
@@ -130,6 +132,9 @@ func (c Chat) checkSecondModel() error {
 func (c Chat) checkModel() error {
 	if err := c.checkSecondModel(); err != nil {
 		return err
+	}
+	if c.MaxOutputTokens < 0 || c.MaxOutputTokens > MaxContextWindow {
+		return fmt.Errorf("%w: лимит ответа должен быть от 0 до %d токенов", ErrChatSettings, MaxContextWindow)
 	}
 	return c.checkContextWindow()
 }

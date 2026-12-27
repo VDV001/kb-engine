@@ -103,6 +103,7 @@ type askReq struct {
 	ID        string   `json:"id"`
 	Question  string   `json:"question"`
 	Refs      []string `json:"refs"`
+	QuoteID   string   `json:"quoteId,omitempty"`
 	Sources   []string `json:"sources"`
 	// Portrait — как портрет идет в чат, когда не помещается: "", full, relevant.
 	Portrait string `json:"portrait"`
@@ -123,8 +124,9 @@ type chatMessage struct {
 	// Model — какой моделью сделан ответ (#678).
 	Model string `json:"model,omitempty"`
 	// ReasoningTokens — usage from the provider for the final model call.
-	ReasoningEffort string `json:"reasoningEffort,omitempty"`
-	ReasoningTokens *int   `json:"reasoningTokens,omitempty"`
+	ReasoningEffort string        `json:"reasoningEffort,omitempty"`
+	ReasoningTokens *int          `json:"reasoningTokens,omitempty"`
+	Cost            *chatTurnCost `json:"cost,omitempty"`
 }
 
 type chatDoc struct {
@@ -212,6 +214,10 @@ type chatDesk struct {
 	prices           priceList
 	openRouterModels priceList
 	gatewayEndpoints providerEndpointList
+	costRates        func() (domain.ModelCatalog, error)
+	// Protected by settings.mu. Reading a quote never refreshes either catalog.
+	costEndpoints map[string]cachedCostEndpoints
+	costPreviews  chatCostPreviews
 }
 
 // everyAtMost passes text to show at most once per gap: кусков ответа сотни,
@@ -235,7 +241,7 @@ func newChatDesk(s *folderSettings, dir string) *chatDesk {
 			return llm.Client{BaseURL: strings.TrimRight(c.URL, "/"), Key: key, Model: c.Model}
 		},
 		calls: usagejsonl.Journal{Path: filepath.Join(filepath.Dir(dir), "usage.jsonl")}, prices: gateway.LoadCatalog,
-		openRouterModels: openRouterCatalog(dir).LoadCatalog, gatewayEndpoints: gateway.ProviderEndpoints}
+		openRouterModels: openRouterCatalog(dir).LoadCatalog, gatewayEndpoints: gateway.ProviderEndpoints, costRates: gateway.CachedCatalog}
 }
 
 // metered counts the calls of m for the window statistics: назначение, токены,
@@ -474,7 +480,8 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 		return chatRecord{}, err
 	}
 	r.Sources = sources
-	model, err := d.modelFor(c)
+	var costSettings costQuoteSettings
+	model, err := d.prepareChatModel(c, &costSettings)
 	if err != nil {
 		return chatRecord{}, err
 	}
@@ -489,6 +496,8 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	if err != nil {
 		return chatRecord{}, err
 	}
+	quote := d.quoteWithSettings(c, rec, r, effort, costSettings)
+	fact := d.costPreviews.forTurn(r, rec, quote, memoryOn(c) && !c.MemoryOff)
 	about, pnote := d.portraitFor(ctx, c, question, r.Portrait)
 	// id — до ответа: «запомнить» во время ответа и разбор после него
 	// называют странице свой чат, даже новый.
@@ -508,13 +517,14 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	}
 	web := webUses(read) // источник ответа — только прочитанная ссылка (ревью 14.11)
 	answerModel := model
-	if client, ok := model.(llm.Client); ok && effort != "" {
+	if client, ok := model.(llm.Client); ok {
 		client.ReasoningEffort = effort
+		client.MaxTokens = c.MaxOutputTokens
 		answerModel = client
 	}
 	svc := chat.NewService(searcherFunc(scoped(d.search, r.Sources)), d.metered(answerModel, c, usage.AnswerOrSearch, rec.ID), chat.WithReader(readerFunc(d.read)))
 	turn, err := svc.Respond(ctx, chat.Request{History: history(rec), Question: question, Mode: chatMode(c), Attached: attached, Show: show, About: about, Remember: d.rememberFor(c, rec.ID), Versions: d.versionsAccess(), ProposeVersion: d.proposeVersionFor(rec.ID),
-		Extras: slices.Concat(shopExtras(d.settings, ozon.DefaultURL, nil, time.Now, r.Sources), mpstatsExtras(d.settings, nil, time.Now, r.Sources), yandexExtras(d.settings, time.Now, r.Sources)), Step: step})
+		Extras: slices.Concat(shopExtras(d.settings, ozon.DefaultURL, nil, time.Now, r.Sources), mpstatsExtras(d.settings, nil, time.Now, r.Sources), yandexExtras(d.settings, time.Now, r.Sources)), Step: step, ObserveUsage: fact.observe})
 	if err != nil {
 		return chatRecord{}, errors.New(chatError(err))
 	}
@@ -528,7 +538,7 @@ func (d *chatDesk) ask(parent context.Context, r askReq, out askOut) (chatRecord
 	rec.Messages = append(rec.Messages,
 		chatMessage{Role: string(chat.RoleUser), Text: strings.TrimSpace(question), From: phoneFrom(out)},
 		chatMessage{Role: string(chat.RoleAssistant), Text: turn.Answer, Model: c.Model, Docs: used, Uses: append(web, turn.Uses...),
-			ReasoningEffort: effort, ReasoningTokens: turn.ReasoningTokens})
+			ReasoningEffort: effort, ReasoningTokens: turn.ReasoningTokens, Cost: fact.finish()})
 	rec.Updated, rec.Sources = d.now(), windowSources
 	// Ход телефона на другой модели не пишет ни модель чата, ни счет токенов: окно
 	// заполнения считается по модели окна. 0 — провайдер не прислал счет: старое число не показываем.

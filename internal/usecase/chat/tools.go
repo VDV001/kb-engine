@@ -105,7 +105,7 @@ func (s *Service) answerWithTools(ctx context.Context, r Request) (Turn, error) 
 			offer = nil
 			msgs = append(msgs, ModelMessage{Role: RoleUser, Content: lastStepPrompt})
 		}
-		reply, err := s.complete(ctx, msgs, offer, r.Show)
+		reply, err := s.complete(ctx, msgs, offer, r)
 		if err != nil {
 			return Turn{}, fmt.Errorf("%w: %w", ErrModel, err)
 		}
