@@ -5,12 +5,14 @@ package usagejsonl
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/adapter/filelock"
@@ -23,6 +25,7 @@ type Journal struct {
 }
 
 type line struct {
+	domain.CallDetails
 	Route   domain.ModelRoute `json:"route,omitempty"`
 	At      time.Time         `json:"at"`
 	Purpose string            `json:"purpose"`
@@ -31,7 +34,7 @@ type line struct {
 	Out     int               `json:"out"`
 	// Uncounted — сервер счет не прислал: in/out неизвестны, а не нули.
 	Uncounted bool `json:"uncounted,omitempty"`
-	// CostPico — цену вызова прислал провайдер (облачная речь у шлюза);
+	// CostPico — цену вызова прислал провайдер;
 	// указатель: бесплатный по счету вызов (0) — не то же, что без цены.
 	CostPico *int64 `json:"cost_pico,omitempty"`
 	FirstMS  int64  `json:"first_ms"`
@@ -39,6 +42,18 @@ type line struct {
 	Failed   bool   `json:"failed,omitempty"`
 	// Chat — чат окна, из которого вызов (расход по чатам, #541); нет — вне чата.
 	Chat string `json:"chat,omitempty"`
+}
+
+// The configured model can be a display label (including spaces). Keep the
+// legacy label unless it carries an endpoint or authorization data.
+func journalLabel(s string) string {
+	lower := strings.ToLower(strings.TrimSpace(s))
+	if strings.Contains(lower, "://") || strings.ContainsAny(s, "\r\n") ||
+		strings.Contains(lower, "authorization:") || strings.Contains(lower, "bearer ") ||
+		strings.Contains(lower, "x-api-key:") || strings.HasPrefix(lower, "sk-") || strings.HasPrefix(lower, "vck_") {
+		return ""
+	}
+	return s
 }
 
 // Record appends one call. Под файловым замком, как журнал прогонов: дозапись
@@ -53,11 +68,15 @@ func (j Journal) Record(c domain.ModelCall) error {
 	if err := os.MkdirAll(filepath.Dir(j.Path), 0o700); err != nil {
 		return fmt.Errorf("usage: не создать каталог журнала: %w", err)
 	}
-	l := line{At: c.At(), Purpose: string(c.Purpose()), Model: c.Model(), Route: c.Route(), In: c.In(), Out: c.Out(), Uncounted: !c.Counted(),
-		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(), Failed: c.Failed(), Chat: c.Chat()}
+	d := c.Details()
+	d.RequestModel = journalLabel(d.RequestModel)
+	d.ResponseModel = journalLabel(d.ResponseModel)
+	d.Provider = journalLabel(d.Provider)
+	l := line{CallDetails: d, At: c.At(), Purpose: string(c.Purpose()), Model: cmp.Or(journalLabel(c.Model()), "unknown"),
+		Route: c.Route(), In: c.In(), Out: c.Out(), Uncounted: !c.Counted(),
+		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(), Failed: c.Failed(), Chat: journalLabel(c.Chat())}
 	if c.Billed() {
-		cost := c.Cost()
-		l.CostPico = &cost
+		l.CostPico = new(c.Cost())
 	}
 	raw, err := json.Marshal(l)
 	if err != nil {
@@ -118,11 +137,10 @@ func parse(raw []byte) (domain.ModelCall, bool) {
 		return domain.ModelCall{}, false
 	}
 	took := time.Duration(l.TookMS) * time.Millisecond
-	if l.CostPico != nil {
-		c, err := domain.NewBilledModelCall(l.At, domain.CallPurpose(l.Purpose), l.Model, *l.CostPico, took, l.Failed)
-		return c.WithChat(l.Chat).WithRoute(l.Route), err == nil
-	}
 	c, err := domain.NewModelCall(l.At, domain.CallPurpose(l.Purpose), l.Model, l.In, l.Out, !l.Uncounted,
 		time.Duration(l.FirstMS)*time.Millisecond, took, l.Failed)
-	return c.WithChat(l.Chat).WithRoute(l.Route), err == nil
+	if err == nil && l.CostPico != nil {
+		c, err = c.WithCost(*l.CostPico)
+	}
+	return c.WithDetails(l.CallDetails).WithChat(l.Chat).WithRoute(l.Route), err == nil
 }

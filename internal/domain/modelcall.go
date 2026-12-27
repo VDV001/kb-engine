@@ -60,8 +60,9 @@ type ModelCall struct {
 	model      string
 	route      ModelRoute
 	in, out    int
-	counted    bool  // провайдер прислал счет; нет — in/out неизвестны, а не нули
-	billed     bool  // провайдер прислал цену вызова (облачная речь у шлюза)
+	counted    bool // провайдер прислал счет; нет — in/out неизвестны, а не нули
+	billed     bool // провайдер прислал цену вызова (текст, речь, изображения)
+	details    CallDetails
 	cost       int64 // пикодолларов; только при billed
 	firstToken time.Duration
 	took       time.Duration
@@ -96,12 +97,17 @@ func NewModelCall(at time.Time, purpose CallPurpose, model string, in, out int, 
 // токенах: шлюз за облачную речь присылает цену вызова (замер 07.11,
 // providerMetadata.gateway.cost). Ответ не потоком — первое слово в конце.
 func NewBilledModelCall(at time.Time, purpose CallPurpose, model string, cost int64, took time.Duration, failed bool) (ModelCall, error) {
-	if cost < 0 {
-		return ModelCall{}, fmt.Errorf("%w: cost %d", ErrInvalidModelCall, cost)
-	}
 	c, err := NewModelCall(at, purpose, model, 0, 0, false, took, took, failed)
 	if err != nil {
 		return ModelCall{}, err
+	}
+	return c.WithCost(cost)
+}
+
+// WithCost adds a provider price independently of token counts and timings.
+func (c ModelCall) WithCost(cost int64) (ModelCall, error) {
+	if cost < 0 {
+		return ModelCall{}, fmt.Errorf("%w: cost %d", ErrInvalidModelCall, cost)
 	}
 	c.billed, c.cost = true, cost
 	return c, nil
@@ -115,6 +121,41 @@ func (c ModelCall) WithRoute(route ModelRoute) ModelCall {
 
 // Route is empty for older journal records.
 func (c ModelCall) Route() ModelRoute { return c.route }
+
+// CallDetails contains only optional accounting metadata.
+// A nil count means unknown. Breakdown tokens are already part of the totals.
+type CallDetails struct {
+	RequestModel  string `json:"request_model,omitempty"`
+	ResponseModel string `json:"response_model,omitempty"`
+	Provider      string `json:"provider,omitempty"`
+	CostInvalid   bool   `json:"cost_invalid,omitempty"` // reported value could not be represented as a charge
+	Reasoning     *int   `json:"reasoning_tokens,omitzero"`
+	CacheRead     *int   `json:"cache_read_tokens,omitzero"`
+	CacheWrite    *int   `json:"cache_write_tokens,omitzero"`
+}
+
+// WithDetails keeps a snapshot of the provider's optional counters.
+func (c ModelCall) WithDetails(d CallDetails) ModelCall {
+	c.details = d.snapshot()
+	return c
+}
+
+// Details returns a copy of the reported metadata.
+func (c ModelCall) Details() CallDetails { return c.details.snapshot() }
+
+func (d CallDetails) snapshot() CallDetails {
+	d.Reasoning = copyCount(d.Reasoning)
+	d.CacheRead = copyCount(d.CacheRead)
+	d.CacheWrite = copyCount(d.CacheWrite)
+	return d
+}
+
+func copyCount(n *int) *int {
+	if n == nil || *n < 0 {
+		return nil
+	}
+	return new(*n)
+}
 
 // WithChat returns the call tied to chat id (расход по чатам, #541).
 func (c ModelCall) WithChat(id string) ModelCall {

@@ -147,3 +147,49 @@ func TestJournal_ChatRoundTrip(t *testing.T) {
 		t.Fatalf("строки журнала:\n%s", raw)
 	}
 }
+
+// Frozen pre-#990 lines: do not generate the input with the current writer.
+func TestJournalLegacyTextSpeechImage(t *testing.T) {
+	const old = `{"at":"2026-11-07T12:00:00Z","purpose":"answer","model":"text","in":11,"out":3,"first_ms":50,"took_ms":200}
+{"at":"2026-11-07T12:01:00Z","purpose":"speak","model":"speech","in":0,"out":0,"uncounted":true,"cost_pico":40,"first_ms":300,"took_ms":300}
+{"at":"2026-11-07T12:02:00Z","purpose":"image","model":"image","in":0,"out":0,"uncounted":true,"cost_pico":0,"first_ms":400,"took_ms":400,"failed":true}
+`
+	j := usagejsonl.Journal{Path: filepath.Join(t.TempDir(), "legacy.jsonl")}
+	if err := os.WriteFile(j.Path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls, bad, err := j.Load()
+	if err != nil || bad != 0 || len(calls) != 3 {
+		t.Fatalf("load: %d calls, %d bad, %v", len(calls), bad, err)
+	}
+	text, speech, image := calls[0], calls[1], calls[2]
+	if !text.Counted() || text.In() != 11 || text.Out() != 3 || text.Billed() || text.FirstToken() != 50*time.Millisecond {
+		t.Fatalf("text: %+v", text)
+	}
+	if speech.Counted() || !speech.Billed() || speech.Cost() != 40 || speech.FirstToken() != speech.Took() {
+		t.Fatalf("speech: %+v", speech)
+	}
+	if image.Counted() || !image.Billed() || image.Cost() != 0 || !image.Failed() {
+		t.Fatalf("image: %+v", image)
+	}
+	for _, c := range calls {
+		if c.Details() != (domain.CallDetails{}) {
+			t.Fatalf("invented details: %+v", c)
+		}
+	}
+}
+
+func TestJournalSensitiveSettings(t *testing.T) {
+	j := usagejsonl.Journal{Path: filepath.Join(t.TempDir(), "usage.jsonl")}
+	c, err := domain.NewModelCall(time.Now(), domain.CallAnswer, "https://private.example/v1", 0, 0, false, 0, 0, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Record(c.WithChat("Authorization: Bearer private-key")); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(j.Path)
+	if err != nil || strings.Contains(string(raw), "private") || strings.Contains(string(raw), "Authorization") || strings.Contains(string(raw), "https://") {
+		t.Fatalf("settings in journal: %s, %v", raw, err)
+	}
+}

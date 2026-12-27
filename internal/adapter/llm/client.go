@@ -53,10 +53,11 @@ type wireToolCall struct {
 }
 
 type wireMessage struct {
-	Role       string         `json:"role"`
-	Content    *string        `json:"content"`
-	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string         `json:"tool_call_id,omitempty"`
+	Role             string          `json:"role"`
+	Content          *string         `json:"content"`
+	ToolCalls        []wireToolCall  `json:"tool_calls,omitempty"`
+	ToolCallID       string          `json:"tool_call_id,omitempty"`
+	ProviderMetadata json.RawMessage `json:"provider_metadata,omitempty"`
 }
 
 type wireTool struct {
@@ -83,33 +84,85 @@ type wireReply struct {
 	Choices []struct {
 		Message wireMessage `json:"message"`
 	} `json:"choices"`
-	Usage *wireUsage `json:"usage"`
+	Error json.RawMessage `json:"error"`
+	wireAccounting
 }
 
 type wireStreamOptions struct {
 	IncludeUsage bool `json:"include_usage"`
 }
 
-// wireUsage is the provider's token count.
-type wireUsage struct {
-	PromptTokens     *int `json:"prompt_tokens"`
-	CompletionTokens *int `json:"completion_tokens"`
-}
-
-func (u *wireUsage) usage() chat.Usage {
-	if u == nil || u.PromptTokens == nil || u.CompletionTokens == nil || *u.PromptTokens < 0 || *u.CompletionTokens < 0 {
-		return chat.Usage{}
-	}
-	return chat.Usage{In: *u.PromptTokens, Out: *u.CompletionTokens, Counted: true}
-}
-
 // Complete implements chat.Model.
 func (c Client) Complete(ctx context.Context, msgs []chat.ModelMessage, tools []chat.Tool) (chat.ModelReply, error) {
 	raw, err := c.post(ctx, c.request(msgs, tools))
 	if err != nil {
-		return chat.ModelReply{}, err
+		return c.accountingReply(err, msgs), err
 	}
-	return parse(raw)
+	reply, err := parse(raw)
+	c.sanitizeAccounting(&reply, msgs)
+	return reply, err
+}
+
+// Error bodies are never exposed to callers. Only validated usage can survive
+// an HTTP error, since the provider may have billed work before returning it.
+type billedHTTPError struct {
+	err   error
+	usage chat.Usage
+}
+
+func (e billedHTTPError) Error() string { return e.err.Error() }
+func (e billedHTTPError) Unwrap() error { return e.err }
+
+func (c Client) accountingReply(err error, msgs []chat.ModelMessage) chat.ModelReply {
+	var reply chat.ModelReply
+	if billed, ok := errors.AsType[billedHTTPError](err); ok {
+		reply.Usage = billed.usage
+	}
+	c.sanitizeAccounting(&reply, msgs)
+	return reply
+}
+
+func (c Client) sanitizeAccounting(reply *chat.ModelReply, msgs []chat.ModelMessage) {
+	d := &reply.Usage.Details
+	d.RequestModel = identifier(c.Model)
+	removeReflectedText(&reply.Usage, reply.Content)
+	for _, id := range []*string{&d.RequestModel, &d.ResponseModel, &d.Provider} {
+		if *id == "" {
+			continue
+		}
+		if c.Key != "" && strings.Contains(*id, c.Key) {
+			*id = ""
+			continue
+		}
+		for _, msg := range msgs {
+			if *id == strings.TrimSpace(msg.Content) {
+				*id = ""
+				break
+			}
+		}
+	}
+}
+
+func removeReflectedText(u *chat.Usage, text string) {
+	text = strings.TrimSpace(text)
+	if u.Details.ResponseModel == text {
+		u.Details.ResponseModel = ""
+	}
+	if u.Details.Provider == text {
+		u.Details.Provider = ""
+	}
+}
+
+func removeReflectedError(u *chat.Usage, raw json.RawMessage) {
+	var text string
+	if json.Unmarshal(raw, &text) != nil {
+		var object struct {
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(raw, &object)
+		text = object.Message
+	}
+	removeReflectedText(u, text)
 }
 
 // post sends the request and returns the body of a 200 answer.
@@ -152,18 +205,31 @@ func (c Client) send(ctx context.Context, r wireRequest) (*http.Response, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
-	// Текст ответа с ошибкой не берется: провайдер мог повторить в нем ключ.
 	if err := statusErr(res.StatusCode); err != nil {
-		_ = res.Body.Close()
-		return nil, err
+		return nil, c.responseError(res.Body, err)
 	}
 	return res, nil
 }
 
+func (c Client) responseError(body io.ReadCloser, status error) error {
+	defer func() { _ = body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(body, maxReply))
+	if err != nil {
+		return status
+	}
+	reply, _ := parse(raw)
+	c.sanitizeAccounting(&reply, nil)
+	if u := reply.Usage; u.CostPico != nil || u.Details.CostInvalid || u.Counted {
+		return billedHTTPError{err: status, usage: u}
+	}
+	return status
+}
+
 // wireDelta is the piece of the reply in one streamed event.
 type wireDelta struct {
-	Content   *string `json:"content"`
-	ToolCalls []struct {
+	Content          *string         `json:"content"`
+	ProviderMetadata json.RawMessage `json:"provider_metadata"`
+	ToolCalls        []struct {
 		Index    int    `json:"index"`
 		ID       string `json:"id"`
 		Function struct {
@@ -180,7 +246,7 @@ type wireChunk struct {
 		FinishReason *string   `json:"finish_reason"`
 	} `json:"choices"`
 	Error json.RawMessage `json:"error"`
-	Usage *wireUsage      `json:"usage"`
+	wireAccounting
 }
 
 // maxToolCalls caps the tool calls of one streamed reply: index приходит от
@@ -195,22 +261,26 @@ func (c Client) Stream(ctx context.Context, msgs []chat.ModelMessage, tools []ch
 	r.Stream = true
 	res, err := c.sendStream(ctx, r)
 	if err != nil {
-		return chat.ModelReply{}, err
+		return c.accountingReply(err, msgs), err
 	}
 	defer func() { _ = res.Body.Close() }()
 	// Сервер, что не умеет поток, отвечает обычным JSON: это ответ целиком.
 	if ct := res.Header.Get("Content-Type"); strings.HasPrefix(ct, "application/json") {
 		raw, err := io.ReadAll(io.LimitReader(res.Body, maxReply))
 		if err != nil {
-			return chat.ModelReply{}, fmt.Errorf("%w: %w", ErrServer, err)
+			err = fmt.Errorf("%w: %w", ErrServer, err)
+			return c.accountingReply(err, msgs), err
 		}
 		reply, err := parse(raw)
+		c.sanitizeAccounting(&reply, msgs)
 		if err == nil && reply.Content != "" {
 			show(reply.Content)
 		}
 		return reply, err
 	}
-	return readStream(io.LimitReader(res.Body, maxReply), show)
+	reply, err := readStream(io.LimitReader(res.Body, maxReply), show)
+	c.sanitizeAccounting(&reply, msgs)
+	return reply, err
 }
 
 // sendStream sends a stream request asking for the token count, если сервер
@@ -222,8 +292,10 @@ func (c Client) sendStream(ctx context.Context, r wireRequest) (*http.Response, 
 		r.StreamOptions = &wireStreamOptions{IncludeUsage: true}
 	}
 	res, err := c.send(ctx, r)
+	accounting, hasAccounting := errors.AsType[billedHTTPError](err)
+	billed := hasAccounting && accounting.usage.CostPico != nil
 	switch {
-	case known:
+	case known || billed:
 	case errors.Is(err, errBadRequest):
 		// Строгий сервер не знает stream_options: поток без счета лучше отказа.
 		r.StreamOptions = nil
@@ -256,33 +328,34 @@ func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 			break
 		}
 		ch, err := decodeChunk(data)
+		acc.account(ch, err != nil)
 		if err != nil {
-			return chat.ModelReply{Usage: acc.use}, err // счет провайдер уже посчитал
+			return acc.failure(), err // счет провайдер уже посчитал
 		}
 		got = true
 		fin, err := acc.take(ch, show)
 		if err != nil {
-			return chat.ModelReply{Usage: acc.use}, err
+			return acc.failure(), err
 		}
 		done = done || fin
 	}
 	if err := sc.Err(); err != nil {
-		return chat.ModelReply{Usage: acc.use}, fmt.Errorf("%w: %w", ErrServer, err)
+		return acc.failure(), fmt.Errorf("%w: %w", ErrServer, err)
 	}
 	if !got {
 		return chat.ModelReply{}, ErrBadReply
 	}
 	if !done {
-		return chat.ModelReply{Usage: acc.use}, fmt.Errorf("%w: поток оборвался до конца ответа", ErrServer)
+		return acc.failure(), fmt.Errorf("%w: поток оборвался до конца ответа", ErrServer)
+	}
+	if !useful(acc.text.String(), acc.calls) {
+		return acc.failure(), ErrBadReply
 	}
 	return chat.ModelReply{Content: acc.text.String(), ToolCalls: acc.calls, Usage: acc.use}, nil
 }
 
 // take adds one event; true — поток кончился сам (finish_reason).
 func (a *streamed) take(ch wireChunk, show func(string)) (bool, error) {
-	if ch.Usage != nil {
-		a.use = ch.Usage.usage()
-	}
 	if len(ch.Choices) == 0 {
 		return false, nil // кусок со счетом токенов
 	}
@@ -296,7 +369,7 @@ func (a *streamed) take(ch wireChunk, show func(string)) (bool, error) {
 // decodeChunk reads one event; ошибка внутри потока — отказ без ее текста (см. send).
 func decodeChunk(data string) (wireChunk, error) {
 	var ch wireChunk
-	if json.Unmarshal([]byte(data), &ch) != nil {
+	if err := json.Unmarshal([]byte(data), &ch); err != nil {
 		return ch, ErrBadReply
 	}
 	if len(ch.Error) > 0 && string(ch.Error) != "null" {
@@ -307,10 +380,37 @@ func decodeChunk(data string) (wireChunk, error) {
 
 // streamed is the reply put together from the pieces so far.
 type streamed struct {
-	text  strings.Builder
-	calls []chat.ToolCall
-	slot  map[int]int // index потока → место в calls
-	use   chat.Usage  // счет токенов: в последнем событии без choices
+	text     strings.Builder
+	calls    []chat.ToolCall
+	slot     map[int]int // index потока → место в calls
+	use      chat.Usage  // счет токенов: в последнем событии без choices
+	costRank int         // более точная стоимость сохраняется при повторном usage
+}
+
+func (a *streamed) account(ch wireChunk, failed bool) {
+	if len(ch.Choices) == 0 {
+		ch.apply(&a.use, &a.costRank, nil)
+		if failed {
+			removeReflectedError(&a.use, ch.Error)
+		}
+		return
+	}
+	delta := ch.Choices[0].Delta
+	ch.apply(&a.use, &a.costRank, delta.ProviderMetadata)
+	if failed {
+		removeReflectedError(&a.use, ch.Error)
+	}
+	if delta.Content != nil {
+		removeReflectedText(&a.use, *delta.Content)
+		if failed {
+			removeReflectedText(&a.use, a.text.String()+*delta.Content)
+		}
+	}
+}
+
+func (a *streamed) failure() chat.ModelReply {
+	removeReflectedText(&a.use, a.text.String())
+	return chat.ModelReply{Usage: a.use}
 }
 
 // slotFor returns where the pieces of call index go: новый вызов — новый index
@@ -357,19 +457,48 @@ func (a *streamed) add(d wireDelta, show func(string)) error {
 	return nil
 }
 
+func useful(content string, calls []chat.ToolCall) bool {
+	if strings.TrimSpace(content) != "" {
+		return true
+	}
+	for _, call := range calls {
+		if strings.TrimSpace(call.Name) != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // parse reads the first choice of a reply.
 func parse(raw []byte) (chat.ModelReply, error) {
 	var w wireReply
-	if err := json.Unmarshal(raw, &w); err != nil || len(w.Choices) == 0 {
-		return chat.ModelReply{}, ErrBadReply
+	err := json.Unmarshal(raw, &w)
+	var out chat.ModelReply
+	var metadata json.RawMessage
+	if len(w.Choices) > 0 {
+		metadata = w.Choices[0].Message.ProviderMetadata
+	}
+	var costRank int
+	w.apply(&out.Usage, &costRank, metadata)
+	if len(w.Error) != 0 {
+		removeReflectedError(&out.Usage, w.Error)
+	}
+	if err != nil || len(w.Choices) == 0 || (len(w.Error) != 0 && string(w.Error) != "null") {
+		if len(w.Choices) > 0 && w.Choices[0].Message.Content != nil {
+			removeReflectedText(&out.Usage, *w.Choices[0].Message.Content)
+		}
+		return out, ErrBadReply
 	}
 	m := w.Choices[0].Message
-	out := chat.ModelReply{Usage: w.Usage.usage()}
 	if m.Content != nil {
 		out.Content = *m.Content
 	}
 	for _, tc := range m.ToolCalls {
 		out.ToolCalls = append(out.ToolCalls, chat.ToolCall{ID: tc.ID, Name: tc.Function.Name, Arguments: tc.Function.Arguments})
+	}
+	if !useful(out.Content, out.ToolCalls) {
+		removeReflectedText(&out.Usage, out.Content)
+		return chat.ModelReply{Usage: out.Usage}, ErrBadReply
 	}
 	return out, nil
 }

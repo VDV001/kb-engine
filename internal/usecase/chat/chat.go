@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/daniil/kb-engine/internal/domain"
 )
 
 // Ошибки хода: окно называет причину своими словами.
@@ -90,8 +92,10 @@ type ModelReply struct {
 // Usage is the tokens the provider counted for one reply; Counted — счет
 // пришел (сервер мог его не прислать, и нули тогда значат «неизвестно»).
 type Usage struct {
-	In, Out int
-	Counted bool
+	In, Out  int
+	Counted  bool
+	CostPico *int64 // nil — цена неизвестна; явный ноль — бесплатный вызов.
+	Details  domain.CallDetails
 }
 
 // Searcher finds documents for a query across the person's sources.

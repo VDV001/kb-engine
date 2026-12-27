@@ -7,21 +7,45 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/daniil/kb-engine/internal/adapter/llm"
+	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
 )
 
 const key = "not-a-real-key"
+
+// Each fixture needs its own origin for the stream_options capability cache.
+var fixtureID atomic.Uint64
+
+type fixtureServer struct {
+	URL     string
+	handler http.HandlerFunc
+}
+
+func stubServer(handler http.HandlerFunc) fixtureServer {
+	return fixtureServer{URL: "https://fixture-" + strconv.FormatUint(fixtureID.Add(1), 10) + ".invalid", handler: handler}
+}
+
+func (s fixtureServer) Client() *http.Client { return &http.Client{Transport: s} }
+
+func (s fixtureServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	defer func() { _ = r.Body.Close() }()
+	w := httptest.NewRecorder()
+	s.handler(w, r)
+	return w.Result(), nil
+}
 
 // Клиент говорит по OpenAI-совместимому /chat/completions — так отвечают и
 // Vercel AI Gateway, и Ollama: ключ в Authorization, модель и инструменты в
 // теле, вызовы инструментов разбираются из ответа.
 func TestComplete_RequestAndToolCalls(t *testing.T) {
 	var body map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/chat/completions" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Errorf("path %s, auth %q", r.URL.Path, r.Header.Get("Authorization"))
 		}
@@ -29,8 +53,7 @@ func TestComplete_RequestAndToolCalls(t *testing.T) {
 		_ = json.Unmarshal(b, &body)
 		_, _ = io.WriteString(w, `{"choices":[{"finish_reason":"tool_calls","message":{"role":"assistant","content":null,
 			"tool_calls":[{"id":"call_1","type":"function","function":{"name":"search","arguments":"{\"q\":\"договор\"}"}}]}}]}`)
-	}))
-	defer srv.Close()
+	})
 
 	c := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "anthropic/claude-sonnet-5.5", HTTP: srv.Client()}
 	tools := []chat.Tool{{Name: "search", Description: "поиск", Parameters: json.RawMessage(`{"type":"object"}`)}}
@@ -63,7 +86,7 @@ func TestComplete_RequestAndToolCalls(t *testing.T) {
 // Без инструментов поле tools не уходит: часть локальных моделей отвечает на
 // пустой список ошибкой.
 func TestComplete_TextAnswerNoTools(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(b), `"tools"`) {
 			t.Errorf("tools ушли без инструментов: %s", b)
@@ -72,8 +95,8 @@ func TestComplete_TextAnswerNoTools(t *testing.T) {
 			t.Errorf("без ключа Authorization не нужен (Ollama): %q", r.Header.Get("Authorization"))
 		}
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Ответ [1]"}}]}`)
-	}))
-	defer srv.Close()
+	})
+
 	got, err := llm.Client{BaseURL: srv.URL + "/v1", Model: "qwen3", HTTP: srv.Client()}.
 		Complete(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil)
 	if err != nil || got.Content != "Ответ [1]" {
@@ -98,13 +121,13 @@ func TestComplete_Errors(t *testing.T) {
 		{http.StatusOK, `{"choices":[]}`, llm.ErrBadReply},
 	}
 	for _, tc := range tests {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(tc.code)
 			_, _ = io.WriteString(w, tc.body)
-		}))
+		})
 		_, err := llm.Client{BaseURL: srv.URL, Key: key, Model: "m", HTTP: srv.Client()}.
 			Complete(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil)
-		srv.Close()
+
 		if !errors.Is(err, tc.want) {
 			t.Errorf("%d %s: err = %v, want %v", tc.code, tc.body, err, tc.want)
 		}
@@ -128,7 +151,7 @@ func TestComplete_KeyOnlyOverHTTPSOrLoopback(t *testing.T) {
 // растущий текст; вызов инструмента собирается из кусков по index.
 func TestStream_TextAndToolCalls(t *testing.T) {
 	var body map[string]any
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &body)
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -143,8 +166,8 @@ func TestStream_TextAndToolCalls(t *testing.T) {
 		} {
 			_, _ = io.WriteString(w, line+"\n\n")
 		}
-	}))
-	defer srv.Close()
+	})
+
 	var seen []string
 	got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}},
@@ -178,13 +201,13 @@ func TestStream_Errors(t *testing.T) {
 		{http.StatusOK, `data: {"error":{"message":"overloaded ` + key + `"}}` + "\n\n", llm.ErrServer},
 	}
 	for _, tc := range tests {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(tc.code)
 			_, _ = io.WriteString(w, tc.body)
-		}))
+		})
 		_, err := llm.Client{BaseURL: srv.URL, Key: key, Model: "m", HTTP: srv.Client()}.
 			Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
-		srv.Close()
+
 		if !errors.Is(err, tc.want) {
 			t.Errorf("%d %q: err = %v, want %v", tc.code, tc.body, err, tc.want)
 		}
@@ -202,22 +225,22 @@ func TestStream_Errors(t *testing.T) {
 // Поток, оборвавшийся до [DONE] и без finish_reason, — отказ: урезанный ответ
 // не сохраняется как целый (ревью #463).
 func TestStream_TruncatedIsAnError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Срок —\"}}]}\n\n")
-	}))
-	defer srv.Close()
+	})
+
 	_, err := llm.Client{BaseURL: srv.URL, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
 	if !errors.Is(err, llm.ErrServer) {
 		t.Fatalf("err = %v, want ErrServer", err)
 	}
 	// finish_reason без [DONE] — поток кончился честно.
-	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv2 := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"Срок 30\"},\"finish_reason\":\"stop\"}]}\n\n")
-	}))
-	defer srv2.Close()
+	})
+
 	got, err := llm.Client{BaseURL: srv2.URL, Model: "m", HTTP: srv2.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
 	if err != nil || got.Content != "Срок 30" {
@@ -227,11 +250,11 @@ func TestStream_TruncatedIsAnError(t *testing.T) {
 
 // Сервер, что на stream: true ответил обычным JSON, — ответ целиком, а не отказ.
 func TestStream_JSONAnswerFallsBack(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"Ответ целиком"}}]}`)
-	}))
-	defer srv.Close()
+	})
+
 	var seen []string
 	got, err := llm.Client{BaseURL: srv.URL, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(s string) { seen = append(seen, s) })
@@ -243,7 +266,7 @@ func TestStream_JSONAnswerFallsBack(t *testing.T) {
 // Параллельные вызовы без index (он читается как 0), но с разными id — два
 // вызова, а не склейка аргументов.
 func TestStream_ParallelCallsWithoutIndex(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, line := range []string{
 			`data: {"choices":[{"delta":{"tool_calls":[{"id":"a","function":{"name":"search","arguments":"{\"q\":\"x\"}"}}]}}]}`,
@@ -252,8 +275,8 @@ func TestStream_ParallelCallsWithoutIndex(t *testing.T) {
 		} {
 			_, _ = io.WriteString(w, line+"\n\n")
 		}
-	}))
-	defer srv.Close()
+	})
+
 	got, err := llm.Client{BaseURL: srv.URL, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
 	if err != nil || len(got.ToolCalls) != 2 || got.ToolCalls[0].Arguments != `{"q":"x"}` || got.ToolCalls[1].ID != "b" {
@@ -266,19 +289,19 @@ func TestStream_ParallelCallsWithoutIndex(t *testing.T) {
 // (stream_options.include_usage), иначе OpenAI-совместимые серверы счет не шлют.
 func TestUsage(t *testing.T) {
 	t.Run("ответ целиком", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ок"}}],"usage":{"prompt_tokens":5200,"completion_tokens":640,"total_tokens":5840}}`)
-		}))
-		defer srv.Close()
+		})
+
 		got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 			Complete(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil)
-		if err != nil || got.Usage != (chat.Usage{In: 5200, Out: 640, Counted: true}) {
+		if err != nil || got.Usage != (chat.Usage{Details: domain.CallDetails{RequestModel: "m"}, In: 5200, Out: 640, Counted: true}) {
 			t.Fatalf("usage = %+v, %v", got.Usage, err)
 		}
 	})
 	t.Run("поток", func(t *testing.T) {
 		var body map[string]any
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 			b, _ := io.ReadAll(r.Body)
 			_ = json.Unmarshal(b, &body)
 			w.Header().Set("Content-Type", "text/event-stream")
@@ -290,11 +313,11 @@ func TestUsage(t *testing.T) {
 			} {
 				_, _ = io.WriteString(w, line+"\n\n")
 			}
-		}))
-		defer srv.Close()
+		})
+
 		got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 			Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
-		if err != nil || got.Content != "ок" || got.Usage != (chat.Usage{In: 3100, Out: 180, Counted: true}) {
+		if err != nil || got.Content != "ок" || got.Usage != (chat.Usage{Details: domain.CallDetails{RequestModel: "m"}, In: 3100, Out: 180, Counted: true}) {
 			t.Fatalf("reply = %+v, %v", got, err)
 		}
 		so, _ := body["stream_options"].(map[string]any)
@@ -303,13 +326,13 @@ func TestUsage(t *testing.T) {
 		}
 	})
 	t.Run("сервер счета не прислал", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 			_, _ = io.WriteString(w, `{"choices":[{"message":{"role":"assistant","content":"ок"}}]}`)
-		}))
-		defer srv.Close()
+		})
+
 		got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 			Complete(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil)
-		if err != nil || got.Usage != (chat.Usage{}) || got.Content != "ок" {
+		if err != nil || got.Usage != (chat.Usage{Details: domain.CallDetails{RequestModel: "m"}}) || got.Content != "ок" {
 			t.Fatalf("reply = %+v, %v", got, err)
 		}
 	})
@@ -319,7 +342,7 @@ func TestUsage(t *testing.T) {
 // без поля, чат не ломается; счета тогда нет, и это видно (ревью #491).
 func TestStream_RetriesWithoutStreamOptions(t *testing.T) {
 	calls := 0
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 		calls++
 		b, _ := io.ReadAll(r.Body)
 		if strings.Contains(string(b), "stream_options") {
@@ -330,8 +353,8 @@ func TestStream_RetriesWithoutStreamOptions(t *testing.T) {
 		for _, line := range []string{`data: {"choices":[{"delta":{"content":"ок"},"finish_reason":"stop"}]}`, `data: [DONE]`} {
 			_, _ = io.WriteString(w, line+"\n\n")
 		}
-	}))
-	defer srv.Close()
+	})
+
 	got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
 	if err != nil || got.Content != "ок" || got.Usage.Counted || calls != 2 {
@@ -341,7 +364,7 @@ func TestStream_RetriesWithoutStreamOptions(t *testing.T) {
 
 // Счет, присланный до сбоя потока, не теряется: провайдер эти токены уже посчитал.
 func TestStream_UsageSurvivesBrokenStream(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		for _, line := range []string{
 			`data: {"choices":[{"delta":{"content":"ок"}}]}`,
@@ -350,11 +373,11 @@ func TestStream_UsageSurvivesBrokenStream(t *testing.T) {
 		} {
 			_, _ = io.WriteString(w, line+"\n\n")
 		}
-	}))
-	defer srv.Close()
+	})
+
 	got, err := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}.
 		Stream(context.Background(), []chat.ModelMessage{{Role: chat.RoleUser, Content: "q"}}, nil, func(string) {})
-	if err == nil || got.Usage != (chat.Usage{In: 3100, Out: 180, Counted: true}) {
+	if err == nil || got.Usage != (chat.Usage{Details: domain.CallDetails{RequestModel: "m"}, In: 3100, Out: 180, Counted: true}) {
 		t.Fatalf("reply %+v, err %v", got, err)
 	}
 }
@@ -375,15 +398,15 @@ func TestStream_RetryIsRemembered(t *testing.T) {
 	}
 	t.Run("строгий сервер", func(t *testing.T) {
 		calls := 0
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			if b, _ := io.ReadAll(r.Body); strings.Contains(string(b), "stream_options") {
 				http.Error(w, "unknown field", http.StatusBadRequest)
 				return
 			}
 			stream(w)
-		}))
-		defer srv.Close()
+		})
+
 		c := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}
 		if err := ask(c); err != nil {
 			t.Fatal(err)
@@ -394,15 +417,15 @@ func TestStream_RetryIsRemembered(t *testing.T) {
 	})
 	t.Run("настоящая 400", func(t *testing.T) {
 		calls, bad := 0, false
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		srv := stubServer(func(w http.ResponseWriter, r *http.Request) {
 			calls++
 			if bad {
 				http.Error(w, "context too long", http.StatusBadRequest)
 				return
 			}
 			stream(w)
-		}))
-		defer srv.Close()
+		})
+
 		c := llm.Client{BaseURL: srv.URL + "/v1", Key: key, Model: "m", HTTP: srv.Client()}
 		if err := ask(c); err != nil {
 			t.Fatal(err)
