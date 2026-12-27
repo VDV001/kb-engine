@@ -2,10 +2,38 @@ package domain_test
 
 import (
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
+
+func TestCheckedCost(t *testing.T) {
+	p, err := domain.ParseModelPricePerToken("0.000000000001", "0.000000000002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		in, out int
+		want    int64
+		ok      bool
+	}{
+		{0, 0, 0, true},
+		{1, 2, 5, true},
+		{-1, 0, 0, false},
+		{0, -1, 0, false},
+		{math.MaxInt, 0, math.MaxInt64, true},
+		{math.MaxInt, 1, 0, false},
+		{0, math.MaxInt, 0, false},
+	} {
+		if got, ok := p.CheckedCost(tc.in, tc.out); got != tc.want || ok != tc.ok {
+			t.Errorf("%+v: got %d, %t", tc, got, ok)
+		}
+	}
+	if got, ok := (domain.ModelPrice{}).CheckedCost(math.MaxInt, math.MaxInt); got != 0 || !ok {
+		t.Fatal(got, ok)
+	}
+}
 
 // Цена модели — долларов за токен строкой, как отдает шлюз, или за 1 млн
 // токенов, как вводит человек; внутри — пикодоллары, без плавающей точки:

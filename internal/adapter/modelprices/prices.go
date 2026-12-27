@@ -41,10 +41,9 @@ type Cache struct {
 	failedAt time.Time // последний отказ шлюза; до retryAfter после него в сеть не ходим
 }
 
-type price struct {
-	In  string `json:"input"`
-	Out string `json:"output"`
-}
+// Keep the wire values in the snapshot. A malformed tier must survive a
+// round trip without invalidating other models or becoming a flat price.
+type price map[string]json.RawMessage
 
 type file struct {
 	FetchedAt time.Time         `json:"fetchedAt"`
@@ -101,13 +100,20 @@ func (c *Cache) LoadCatalog(ctx context.Context) (domain.ModelCatalog, error) {
 
 // book parses the kept strings; модель с испорченной ценой остается без цены.
 func book(f file) domain.ModelCatalog {
-	b := make(map[string]domain.ModelPrice, len(f.Prices))
+	b := domain.ModelCatalog{
+		Names: f.Names, ExactOnly: f.Names == nil,
+		Prices:  make(map[string]domain.ModelPrice, len(f.Prices)),
+		Tariffs: make(map[string]domain.ModelTariff),
+	}
 	for id, p := range f.Prices {
-		if mp, err := domain.ParseModelPricePerToken(p.In, p.Out); err == nil {
-			b[id] = mp
+		if mp, err := domain.ParseModelPricePerToken(p.amount("input"), p.amount("output")); err == nil {
+			b.Prices[id] = mp
+		}
+		if p.hasTariff() {
+			b.Tariffs[id] = p.tariff()
 		}
 	}
-	return domain.ModelCatalog{Names: f.Names, Prices: b, ExactOnly: f.Names == nil}
+	return b
 }
 
 func (c *Cache) fetch(ctx context.Context) (file, error) {
@@ -131,7 +137,7 @@ func (c *Cache) fetch(ctx context.Context) (file, error) {
 		Data []struct {
 			ID      string `json:"id"`
 			Name    string `json:"name"`
-			Pricing *price `json:"pricing"`
+			Pricing price  `json:"pricing"`
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&list); err != nil {
@@ -143,8 +149,8 @@ func (c *Cache) fetch(ctx context.Context) (file, error) {
 			continue
 		}
 		f.Names[m.ID] = strings.TrimSpace(m.Name)
-		if m.Pricing != nil && m.Pricing.In != "" && m.Pricing.Out != "" {
-			f.Prices[m.ID] = *m.Pricing
+		if p := m.Pricing; p.hasTariff() || p.amount("input") != "" && p.amount("output") != "" {
+			f.Prices[m.ID] = p
 		}
 	}
 	if len(f.Prices) == 0 {

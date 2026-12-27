@@ -140,7 +140,7 @@ function showAdsTip(event) {
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, [data-sh-crop]:focus-visible')) return;
+  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #st-body [data-tip]:focus-visible')) return;
   hideTip();
   const el = e.target;
   tipFor = el;
@@ -6985,7 +6985,7 @@ paintThemeBtn();
 // --- Статистика (решение владельца 07.11) ----------------------------------------
 // Пульт и Журнал на журнале вызовов модели. Правило переходов одно: день или
 // назначение, модель, ошибки → Журнал с фильтром; сверху — откуда пришли.
-const st = { screen: "pulse", days: 30, data: null, seq: 0, f: {}, open: null, from: null, hist: [], modes: { tokens: "area", share: "donut", feed: "bars", heat: "calls" }, feedSel: null, cal: null, calDay: null, money: null };
+const st = { screen: "pulse", days: 30, data: null, seq: 0, f: {}, open: null, from: null, hist: [], modes: { tokens: "area", share: "donut", feed: "bars", heat: "calls" }, feedSel: null, cal: null, calDay: null, money: null, calRequest: null };
 const ST_MON = ["янв", "фев", "мар", "апр", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"];
 const ST_COLORS = { answer: "--z-sp4", search: "--z-sp5", extract: "--z-sp1", compress: "--z-sp2", listen: "--z-src-teal", speak: "--z-src-violet", describe: "--z-sp3", forecast: "--z-sp6" };
 const stCss = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
@@ -7008,8 +7008,17 @@ function stTip(x, y, html) {
 const stTipHide = () => { if (stTipEl) stTipEl.hidden = true; };
 const stRow = (c, n, v) => `<div class="r"><span>${stSw(c)}${esc(n)}</span><span>${v}</span></div>`;
 
+function stResetPrices() {
+  st.money = null;
+  st.cal = null;
+  st.calRequest = null;
+}
+
 async function openStats(fresh = true) {
-  if (fresh) { st.money = null; st.cal = null; } // при каждом открытии вкладки; от периода они не зависят
+  if (fresh) {
+    stResetPrices();
+    if (st.f.journal) Object.assign(st, { f: {}, open: null, from: null, hist: [] });
+  }
   $("#st-range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.d === st.days));
   await stLoad();
 }
@@ -7033,9 +7042,9 @@ function stGo(screen, f, why) {
 $("#st-back").addEventListener("click", () => { const h = st.hist.pop(); if (h) { Object.assign(st, h); stRender(); } });
 $("#st-reset").addEventListener("click", () => { Object.assign(st, { f: {}, open: null, from: null }); stRender(); });
 document.querySelectorAll("#stats-view [data-st]").forEach((b) => b.addEventListener("click", () => { st.hist = []; Object.assign(st, { screen: b.dataset.st, f: {}, open: null, from: null }); stRender(); }));
-$("#st-range").addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b) return; st.days = +b.dataset.d; st.open = null; st.hist = []; if (st.f.day || st.f.from) Object.assign(st, { f: { ...st.f, day: undefined, from: undefined, to: undefined }, from: null }); openStats(false); }); // «Назад» не вернет строку, день и отрезок прежнего периода
+$("#st-range").addEventListener("click", (e) => { const b = e.target.closest("[data-d]"); if (!b) return; st.days = +b.dataset.d; st.open = null; st.hist = []; if (st.f.day || st.f.from) Object.assign(st, { f: { ...st.f, day: undefined, from: undefined, to: undefined, journal: undefined, priceNote: undefined }, from: null }); openStats(false); }); // «Назад» не вернет строку, день и отрезок прежнего периода
 
-const stChatTitle = (id) => (st.data.chats && st.data.chats[id]) || "Удаленный чат";
+const stChatTitle = (id) => st.data.chats?.[id] || st.money?.chats?.find((c) => c.id === id)?.title || "Удаленный чат";
 function stDescribe() {
   const f = st.f, p = [];
   if (f.day) p.push(`день <b>${stDay(f.day)}</b>`);
@@ -7057,7 +7066,7 @@ function stRender() {
   $("#st-ctx").hidden = !(st.from || d);
   $("#st-ctx-text").innerHTML = (st.from ? `Вы пришли сюда, нажав ${esc(st.from)}. ` : "") + (d ? `Показано: ${d}.` : "");
   $("#st-back").hidden = !st.hist.length; $("#st-reset").hidden = !d;
-  if (!st.data.total.calls && st.screen !== "money") {
+  if (!st.data.total.calls && st.screen !== "money" && !f.journal?.length) {
     $("#st-body").innerHTML = `<div class="st-empty"><b>За ${st.days} дн вызовов модели нет.</b><span>Окно считает каждый вызов с этой версии: ответы в «Чате», поиск моделью, разбор портрета. Задайте вопрос в чате — он появится здесь.</span>${st.data.bad ? `<span>Нечитаемых строк в журнале: ${st.data.bad}.</span>` : ""}</div>`;
     return;
   }
@@ -7075,23 +7084,27 @@ const stSeg = (id, opts, cur) => `<div class="st-seg" id="${id}">${opts.map(([v,
 const stBindSeg = (id, key) => document.querySelectorAll(`#${id} button`).forEach((b) => b.addEventListener("click", () => { st.modes[key] = b.dataset.m; stRender(); }));
 
 function stPulse(host) {
-  const v = st.data, t = v.total, p = v.prev;
+  const v = st.data, t = v.total, p = v.prev || {};
   const delta = (a, b) => { if (!b) return "<em>&nbsp;</em>"; const x = Math.round((a - b) / b * 100); return `<em class="${x >= 0 ? "st-up" : "st-down"}">${x >= 0 ? "+" : ""}${x}% к прошлым ${st.days} дн</em>`; };
   const k = (key, name, val, f, dl, to) => `<button data-k="${key}"><span>${name}</span><b data-n="${val}" data-f="${f}">${f === "tok" ? stTok(val) : stNum(val)}</b>${dl}<span class="to">${to} →</span></button>`;
   host.innerHTML = `<div class="st-kpis">${k("in", "Токены на вход", t.in, "tok", delta(t.in, p.in), "Журнал")}${k("out", "Токены на выход", t.out, "tok", delta(t.out, p.out), "Журнал")}${k("calls", "Вызовов модели", t.calls, "n", delta(t.calls, p.calls), "Журнал")}${k("failed", "С ошибкой", t.failed, "n", "<em>&nbsp;</em>", "Журнал")}${t.uncounted ? k("uncounted", "Токены неизвестны", t.uncounted, "n", "<em>сервер не прислал токены</em>", "Журнал") : ""}</div>
+    ${stSpendSummary(t.spend, p.spend)}
+    ${v.priceNote ? `<div class="st-sub">${esc(v.priceNote)}</div>` : ""}
     <div class="st-grid">
       <div class="st-panel"><div class="st-hd"><div><h3>Токены по дням</h3><div class="st-sub">нажмите на день — Журнал этого дня</div></div>${stSeg("st-m1", [["area", "площадь"], ["line", "линии"], ["bars", "столбцы"]], st.modes.tokens)}</div><div id="st-c1"></div>
         <div class="st-legend"><span>${stSw("--z-accent")}Вход</span><span>${stSw("--z-src-teal")}Выход</span></div></div>
       <div class="st-panel"><div class="st-hd"><div><h3>На что ушли токены</h3><div class="st-sub">нажмите — Журнал с этим назначением</div></div>${stSeg("st-m2", [["donut", "кольцо"], ["bars", "полоски"]], st.modes.share)}</div><div id="st-c2"></div></div>
     </div>
     <div class="st-panel"><h3>Модели</h3><div class="st-sub">нажмите на строку — Журнал по этой модели</div>
-      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">С ошибкой</th><th class="n">Токены неизвестны</th></tr></thead><tbody>${v.models.map((m) => `<tr class="row" tabindex="0" data-model="${esc(m.id)}"><td>${esc(m.title)}</td><td class="n">${stNum(m.calls)}</td><td class="n">${stTok(m.in)}</td><td class="n">${stTok(m.out)}</td><td class="n">${m.failed}</td><td class="n">${m.uncounted}</td></tr>`).join("")}</tbody></table></div></div>
+      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">С ошибкой</th><th class="n">Токены неизвестны</th></tr></thead><tbody>${v.models.map((m) => `<tr class="row" tabindex="0" data-model="${esc(m.id)}"><td>${esc(m.title)}${stSpend(m.spend)}</td><td class="n">${stNum(m.calls)}</td><td class="n">${stTok(m.in)}</td><td class="n">${stTok(m.out)}</td><td class="n">${m.failed}</td><td class="n">${m.uncounted}</td></tr>`).join("")}</tbody></table></div></div>
+    ${stPurposeSpend(v.purposes)}
     ${v.bad ? `<div class="st-sub">Нечитаемых строк в журнале: ${v.bad} — они пропущены.</div>` : ""}`;
   host.querySelectorAll(".st-kpis button").forEach((b) => b.addEventListener("click", () => {
     const key = b.dataset.k, name = b.querySelector("span").textContent;
     stGo("log", key === "failed" ? { failed: true } : key === "uncounted" ? { uncounted: true } : {}, `«${name}» на Пульте`);
   }));
   host.querySelectorAll("tr[data-model]").forEach((tr) => { const go = () => stGo("log", { model: tr.dataset.model }, `модель ${tr.dataset.model} на Пульте`); tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
+  stBindPurposeSpend(host, {}, "на Пульте");
   stBindSeg("st-m1", "tokens"); stBindSeg("st-m2", "share");
   stTimeChart($("#st-c1"), v.days, [{ name: "Вход", color: "--z-accent", get: (x) => x.in }, { name: "Выход", color: "--z-src-teal", get: (x) => x.out }], st.modes.tokens,
     (x) => stGo("log", { day: x.date }, `день ${stDay(x.date)} на графике токенов`));
@@ -7136,7 +7149,7 @@ function stTimeChart(host, days, series, mode, onPick) {
   svg.addEventListener("pointermove", (e) => {
     const i = at(e), d = days[i];
     cross.setAttribute("x1", x(i)); cross.setAttribute("x2", x(i)); cross.setAttribute("visibility", "visible");
-    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + series.map((s) => stRow(s.color, s.name, stTok(s.get(d)))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + (d.uncounted ? stRow("--z-lvl-warn", "Токены неизвестны", d.uncounted) : "") + `<div class="st-hint">Нажмите — Журнал этого дня</div>`);
+    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + series.map((s) => stRow(s.color, s.name, stTok(s.get(d)))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + stSpend(d.spend) + (d.uncounted ? stRow("--z-lvl-warn", "Токены неизвестны", d.uncounted) : "") + `<div class="st-hint">Нажмите — Журнал этого дня</div>`);
   });
   svg.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); stTipHide(); });
   svg.addEventListener("click", (e) => onPick(days[at(e)]));
@@ -7173,38 +7186,102 @@ function stDayCalls(count) {
   return stNum(count) + " " + plural(count, "вызов", "вызова", "вызовов") + " за день";
 }
 
-function stCallPrice(c) {
-  if (Number.isFinite(c.billedUSD)) {
-    return "$" + c.billedUSD.toLocaleString("ru-RU", { minimumFractionDigits: 2, maximumFractionDigits: 12 });
+// Доллары форматируем только после сложения. Даже целая часть в пико может
+// выйти за предел точности Number. Нулевую цену отличаем по числу вызовов.
+function stPicoUsd(pico) {
+  const digits = BigInt(pico).toString().padStart(13, "0");
+  const fraction = digits.slice(-12).replace(/0+$/, "").padEnd(2, "0");
+  return "$" + BigInt(digits.slice(0, -12)).toLocaleString("ru-RU") + "," + fraction;
+}
+
+function stPrice(c) {
+  if (!c.price && Number.isFinite(c.billedUSD) && c.billedUSD >= 0) {
+    return { source: "actual", pico: BigInt(Math.round(c.billedUSD * 1e12)) };
   }
-  return c.purpose === "image" ? "Цена неизвестна" : "";
+  const { source, pico } = c.price || {};
+  if (["actual", "own", "catalog"].includes(source) && typeof pico === "string" && /^\d+$/.test(pico)) {
+    return { source, pico: BigInt(pico) };
+  }
+  return { source: "unknown" };
+}
+
+function stCallPrice(c) {
+  const { source, pico } = stPrice(c);
+  if (source === "unknown") return "Цена неизвестна";
+  const label = { actual: "Факт", own: "Оценка · свой тариф", catalog: "Оценка · каталог" };
+  return label[source] + " · " + stPicoUsd(pico);
+}
+
+function stSumSpend(calls) {
+  const sum = { actualPico: 0n, estimatedPico: 0n, actualCalls: 0, estimatedCalls: 0, unknownCalls: 0 };
+  for (const c of calls) {
+    const { source, pico } = stPrice(c);
+    if (source === "unknown") sum.unknownCalls++;
+    else if (source === "actual") {
+      sum.actualPico += pico;
+      sum.actualCalls++;
+    } else {
+      sum.estimatedPico += pico;
+      sum.estimatedCalls++;
+    }
+  }
+  return sum;
+}
+
+function stSpendTotal(s) {
+  if (!s.actualCalls && !s.estimatedCalls && s.unknownCalls) return "—";
+  return stPicoUsd(BigInt(s.actualPico || 0) + BigInt(s.estimatedPico || 0));
+}
+
+function stSpend(s) {
+  if (!s) return "";
+  const amount = (n, pico) => n && pico != null && pico !== "" ? stPicoUsd(pico) + " (" + stNum(n) + ")" : "—";
+  return `<span class="st-spend">
+    <span>Факт <b>${amount(s.actualCalls, s.actualPico)}</b></span>
+    <span>Оценка <b>${amount(s.estimatedCalls, s.estimatedPico)}</b></span>
+    <span>Без цены <b>${stNum(s.unknownCalls || 0)}</b></span>
+  </span>`;
+}
+
+function stSpendSummary(s, prev) {
+  return s ? `<div class="st-spend-summary" tabindex="0"${mkTip("Как читать расход", "Факт передал провайдер. Оценка рассчитана по токенам и вашему тарифу или каталогу. В скобках — число вызовов. Вызовы без цены в суммы не входят.")}>
+    ${stSpend(s)}
+    ${prev ? `<details><summary>Предыдущие ${st.days} дн</summary>${stSpend(prev)}</details>` : ""}
+  </div>` : "";
 }
 
 function stLog(host) {
   const v = st.data, f = st.f;
-  const rows = v.calls.filter((c) => (!f.day || c.at.slice(0, 10) === f.day) && stInRange(c.at, f) && (f.wd == null || (stWd(c.at) === f.wd && +c.at.slice(11, 13) === f.hour)) && (!f.purpose || c.purpose === f.purpose) && (!f.model || (f.logIDs ? f.logIDs.includes(c.model) : c.model === f.model)) && (f.route == null || (c.route ?? "") === f.route) && (!f.chat || c.chat === f.chat) && (!f.failed || c.failed) && (!f.uncounted || !c.counted));
+  const calls = f.journal ?? v.calls;
+  const purposes = f.journal ? [...new Map(calls.map((c) => [c.purpose, { id: c.purpose, title: c.title }])).values()] : v.purposes;
+  const models = f.journal ? [...new Set(calls.map((c) => c.model))].sort().map((id) => ({ id, title: id })) : v.models;
+  const note = f.priceNote ?? v.priceNote;
+  const rows = calls.filter((c) => (!f.day || c.at.slice(0, 10) === f.day) && stInRange(c.at, f) && (f.wd == null || (stWd(c.at) === f.wd && +c.at.slice(11, 13) === f.hour)) && (!f.purpose || c.purpose === f.purpose) && (!f.model || (f.logIDs ? f.logIDs.includes(c.model) : c.model === f.model)) && (!f.reportingModel || !c.reportingModel || c.reportingModel === f.reportingModel) && (f.route == null || (c.route ?? "") === f.route) && (!f.chat || c.chat === f.chat) && (!f.failed || c.failed) && (!f.uncounted || !c.counted));
+  const spend = stSumSpend(rows);
   const shown = rows.slice(0, 200);
   const prices = shown.map(stCallPrice);
   const counted = rows.filter(c => c.counted);
   const tokens = counted.length ? ` · ${counted.length < rows.length ? "известные токены, " : ""}вход ${stTok(counted.reduce((a, c) => a + c.in, 0))}, выход ${stTok(counted.reduce((a, c) => a + c.out, 0))}` : "";
   const time = (iso) => stDay(iso.slice(0, 10)) + " " + iso.slice(11, 16);
-  host.innerHTML = `<div class="st-hd"><div class="st-chips">${v.purposes.map((p) => `<button class="st-chip" data-p="${p.id}" aria-pressed="${f.purpose === p.id}">${esc(p.title)}</button>`).join("")}</div>
-      <div class="st-chips">${v.models.map((m) => `<button class="st-chip" data-m="${esc(m.id)}" aria-pressed="${f.model === m.id}">${esc(m.title)}</button>`).join("")}</div></div>
+  host.innerHTML = `<div class="st-hd"><div class="st-chips">${purposes.map((p) => `<button class="st-chip" data-p="${p.id}" aria-pressed="${f.purpose === p.id}">${esc(p.title)}</button>`).join("")}</div>
+      <div class="st-chips">${models.map((m) => `<button class="st-chip" data-m="${esc(m.id)}" aria-pressed="${f.model === m.id}">${esc(m.title)}</button>`).join("")}</div></div>
     <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> ${plural(rows.length, "вызов", "вызова", "вызовов")}${tokens}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
-    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}${prices[i] ? `<div class="st-sub">${prices[i]}</div>` : ""}${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
+    ${rows.length ? stSpendSummary(spend) : ""}
+    ${note ? `<div class="st-sub">${esc(note)}</div>` : ""}
+    <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение и цена вызова</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}<div class="st-sub st-call-cost">${prices[i]}</div>${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}${c.responseModel && c.responseModel !== c.model ? `<div class="st-sub">Ответила ${esc(c.responseModel)}</div>` : ""}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
   host.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, purpose: st.f.purpose === b.dataset.p ? undefined : b.dataset.p }; st.open = null; stRender(); }));
-  host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, logIDs: undefined, route: undefined, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
+  host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, logIDs: undefined, route: undefined, reportingModel: undefined, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
   host.querySelectorAll("tr.row").forEach((tr) => { const go = () => { st.open = st.open === +tr.dataset.i ? null : +tr.dataset.i; stRender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
   if (st.open != null && shown[st.open]) {
-    const c = shown[st.open], day = c.at.slice(0, 10), same = v.calls.filter((x) => x.at.slice(0, 10) === day), h0 = +c.at.slice(11, 13);
+    const c = shown[st.open], day = c.at.slice(0, 10), same = calls.filter((x) => x.at.slice(0, 10) === day), h0 = +c.at.slice(11, 13);
     const byH = Array.from({ length: 24 }, (_, h) => same.filter((x) => +x.at.slice(11, 13) === h).length), mx = Math.max(1, ...byH);
     $("#st-card").innerHTML = `<div class="st-card">
       <div><b>${esc(c.title)}</b> · ${esc(c.model)} · ${time(c.at)}</div>
-      <div class="st-sub">${prices[st.open] || (c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны")} · ${c.purpose === "image" ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
+      <div class="st-sub">${prices[st.open]} · ${c.counted ? `Токенов: ${stNum(c.in)} на вход, ${stNum(c.out)} на выход` : "Токены неизвестны"} · ${c.purpose === "image" ? "" : `До первого слова ${stSec(c.firstMs)}, `}всего ${stSec(c.tookMs)}.${c.failed ? " Вызов закончился ошибкой." : ""} Текст вопроса в журнал не пишется.</div>
       <div class="st-sub">${stDay(day)}: вызовы по часам · синим отмечен выбранный час</div>
       <div class="st-hrs">${byH.map((n, h) => `<i class="${h === h0 ? "me" : ""}" style="height:${Math.max(4, (n / mx) * 100)}%" title="${h}:00 — ${n}"></i>`).join("")}</div>
       <div><button class="st-go" id="st-card-day">${stDayCalls(same.length)}</button></div></div>`;
-    $("#st-card-day").addEventListener("click", (e) => { e.stopPropagation(); stGo("log", { day }, `вызов ${time(c.at)} в Журнале`); });
+    $("#st-card-day").addEventListener("click", (e) => { e.stopPropagation(); stGo("log", { day, journal: f.journal, priceNote: f.priceNote }, `вызов ${time(c.at)} в Журнале`); });
   }
 }
 
@@ -7228,7 +7305,22 @@ async function stEnsure(day) {
   if (st.data.days.some((d) => d.date === day)) return;
   st.days = 90;
   $("#st-range").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", +b.dataset.d === st.days));
-  st.data = await native().Stats(st.days);
+  const data = await stCalendarData();
+  if (data && st.days === 90) st.data = data;
+}
+
+function stPurposeSpend(groups) {
+  const priced = groups.filter((p) => p.spend);
+  if (!priced.length) return "";
+  return `<div class="st-panel"><h3>Расход по назначениям</h3>
+    ${priced.map((p) => `<button class="st-purpose" data-purpose="${esc(p.id)}">${esc(p.title)}${stSpend(p.spend)}</button>`).join("")}
+  </div>`;
+}
+
+function stBindPurposeSpend(host, range, why) {
+  host.querySelectorAll("[data-purpose]").forEach((b) => b.addEventListener("click", () => {
+    stGo("log", { ...range, purpose: b.dataset.purpose }, `расход по назначению ${why}`);
+  }));
 }
 
 function stFeed(host) {
@@ -7242,16 +7334,30 @@ function stFeed(host) {
   const whole = sel.a === 0 && sel.b === n - 1, from = days[sel.a].date, to = days[sel.b].date;
   const calls = v.calls.filter((c) => stInRange(c.at, { from, to }));
   const sum = (k) => calls.reduce((a, c) => a + c[k], 0), failed = calls.filter((c) => c.failed).length;
-  const parts = ids.map((id) => ({ id, name: stTitle(id), color: ST_COLORS[id] || "--z-faint", v: calls.filter((c) => c.purpose === id).reduce((a, c) => a + c.in + c.out, 0) })).filter((p) => p.v > 0);
-  const models = Object.entries(calls.reduce((a, c) => ((a[c.model] = (a[c.model] || 0) + 1), a), {})).sort((a, b) => b[1] - a[1]);
+  const purposes = v.purposes.map((p) => {
+    const group = calls.filter((c) => c.purpose === p.id);
+    return { ...p, tokens: group.reduce((a, c) => a + c.in + c.out, 0), spend: whole ? p.spend : group.length && stSumSpend(group) };
+  });
+  const parts = purposes.filter((p) => p.tokens > 0).map((p) => ({
+    id: p.id, name: p.title, color: ST_COLORS[p.id] || "--z-faint", v: p.tokens,
+  }));
+  const byModel = new Map();
+  for (const c of calls) {
+    if (!byModel.has(c.model)) byModel.set(c.model, []);
+    byModel.get(c.model).push(c);
+  }
+  const models = [...byModel].sort((a, b) => b[1].length - a[1].length);
   const range = { from, to }, why = whole ? `Ленту за ${n} дн` : `период ${stDay(from)} — ${stDay(to)} на Ленте`;
   host.innerHTML = `<div class="st-panel"><div class="st-hd"><div><h3>Лента токенов по назначениям</h3><div class="st-sub">протяните по графику — цифры ниже пересчитаются под период; нажмите — один день</div></div>${stSeg("st-m3", [["bars", "столбцы"], ["area", "площадь"]], st.modes.feed)}</div><div id="st-c3"></div>
       <div class="st-legend">${ids.map((id) => `<span>${stSw(ST_COLORS[id] || "--z-faint")}${esc(stTitle(id))}</span>`).join("")}</div></div>
     <div class="st-line"><b>${whole ? `Весь период, ${n} дн` : `${stDay(from)} — ${stDay(to)}, ${sel.b - sel.a + 1} дн`}</b>${whole ? "" : ` <button class="st-chip" id="st-feed-all">весь период</button>`}
       <span class="st-gap"></span><button class="st-go" id="st-feed-log"${calls.length ? "" : " disabled"}>Открыть ${stNum(calls.length)} ${plural(calls.length, "вызов", "вызова", "вызовов")} периода в Журнале</button></div>
+    ${stSpendSummary(whole && v.total.spend ? v.total.spend : stSumSpend(calls))}
     <div class="st-kpis"><button data-fk="in"><span>Вход</span><b data-n="${sum("in")}" data-f="tok">${stTok(sum("in"))}</b><span class="to">Журнал →</span></button><button data-fk="out"><span>Выход</span><b data-n="${sum("out")}" data-f="tok">${stTok(sum("out"))}</b><span class="to">Журнал →</span></button><button data-fk="calls"><span>Вызовов</span><b data-n="${calls.length}">${stNum(calls.length)}</b><span class="to">Журнал →</span></button><button data-fk="failed"><span>С ошибкой</span><b data-n="${failed}">${stNum(failed)}</b><span class="to">Журнал →</span></button></div>
     <div class="st-grid"><div class="st-panel"><h3>Доли за период</h3><div class="st-sub">нажмите — Журнал периода с этим назначением</div><div id="st-c4"></div></div>
-      <div class="st-panel"><h3>Модели за период</h3><div class="st-sub">нажмите — Журнал периода по модели</div>${models.length ? `<div class="st-hbars">${models.map(([m, k]) => `<button data-fm="${esc(m)}"><span>${esc(m)}</span><i style="width:${Math.max(2, (k / models[0][1]) * 100)}%;background:${stCss("--z-accent")}"></i><span>${stNum(k)}</span></button>`).join("")}</div>` : `<div class="st-sub">Вызовов нет.</div>`}</div></div>`;
+      <div class="st-panel"><h3>Модели за период</h3><div class="st-sub">нажмите — Журнал периода по модели</div>${models.length ? `<div class="st-hbars">${models.map(([m, group]) => `<button data-fm="${esc(m)}"><span>${esc(m)}</span><i style="width:${Math.max(2, (group.length / models[0][1].length) * 100)}%;background:${stCss("--z-accent")}"></i><span>${stNum(group.length)}</span>${stSpend(stSumSpend(group))}</button>`).join("")}</div>` : `<div class="st-sub">Вызовов нет.</div>`}</div></div>`;
+  host.insertAdjacentHTML("beforeend", stPurposeSpend(purposes));
+  stBindPurposeSpend(host, whole ? {} : range, why);
   stBindSeg("st-m3", "feed");
   stFeedChart($("#st-c3"), days, ids, grid, st.modes.feed, whole ? null : sel, (a, b) => { st.feedSel = { from: days[a].date, to: days[b].date }; stRender(); });
   if ($("#st-feed-all")) $("#st-feed-all").addEventListener("click", () => { st.feedSel = null; stRender(); });
@@ -7294,7 +7400,7 @@ function stFeedChart(host, days, ids, grid, mode, sel, onSel) {
     const i = pos(e);
     if (drag != null) return showSel(drag, i);
     const d = days[i];
-    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + ids.filter((id) => grid[i][id]).map((id) => stRow(ST_COLORS[id] || "--z-faint", stTitle(id), stTok(grid[i][id]))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + `<div class="st-hint">Протяните — период, нажмите — день</div>`);
+    stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}</div>` + ids.filter((id) => grid[i][id]).map((id) => stRow(ST_COLORS[id] || "--z-faint", stTitle(id), stTok(grid[i][id]))).join("") + stRow("--z-faint", "Вызовов", stNum(d.calls)) + stSpend(d.spend) + `<div class="st-hint">Протяните — период, нажмите — день</div>`);
   });
   svg.addEventListener("pointerleave", () => { if (drag == null) stTipHide(); });
   svg.addEventListener("pointerup", (e) => { if (drag == null) return; const a = drag, b = pos(e); drag = null; onSel(Math.min(a, b), Math.max(a, b)); });
@@ -7317,15 +7423,34 @@ function stHeat(host) {
     b.addEventListener("pointerleave", stTipHide);
     b.addEventListener("click", () => stGo("log", { wd, hour: h }, `клетку «${ST_WD[wd]}, ${h}:00» на Карте`));
   });
+  if (st.days === 90) st.cal = v;
   if (st.cal) stCalendar();
-  else native().Stats(90).then((d) => { st.cal = d; if (st.screen === "heat") stCalendar(); }).catch((e) => { $("#st-cal").innerHTML = `<div class="st-sub">Календарь не прочитан: ${esc(errText(e))}</div>`; });
+  else stCalendarData().then((data) => {
+    if (data && st.screen === "heat") stCalendar();
+  }).catch((e) => {
+    if ($("#st-cal")) $("#st-cal").innerHTML = `<div class="st-sub">Календарь не прочитан: ${esc(errText(e))}</div>`;
+  });
 }
+
+// Карта и переход из Денег могут одновременно запросить те же 90 дней.
+async function stCalendarData() {
+  if (st.cal) return st.cal;
+  const request = st.calRequest ||= native().Stats(90);
+  try {
+    const data = await request;
+    if (request === st.calRequest) st.cal = data;
+    return st.cal;
+  } finally {
+    if (request === st.calRequest) st.calRequest = null;
+  }
+}
+
 function stCalendar() {
   const days = st.cal.days, pad = stWd(days[0].date), shade = stShade(Math.max(1, ...days.map((d) => d.calls)));
   $("#st-cal").innerHTML = `<div class="st-cal">${ST_WD.map((w) => `<span class="wd">${w}</span>`).join("")}${'<span></span>'.repeat(pad)}${days.map((d) => `<button data-day="${d.date}" aria-pressed="${st.calDay === d.date}" style="background:${shade(d.calls)}" aria-label="${stDay(d.date)}: ${d.calls} ${plural(d.calls, "вызов", "вызова", "вызовов")}"></button>`).join("")}</div>`;
   $("#st-cal").querySelectorAll("button").forEach((b) => {
     const d = days.find((x) => x.date === b.dataset.day);
-    b.addEventListener("pointermove", (e) => stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}, ${ST_WD[stWd(d.date)]}</div>` + stRow("--z-accent", "Вызовов", stNum(d.calls)) + stRow("--z-faint", "Токенов", stTok(d.in + d.out)) + `<div class="st-hint">Нажмите — карточка дня</div>`));
+    b.addEventListener("pointermove", (e) => stTip(e.clientX, e.clientY, `<div class="t">${stDay(d.date)}, ${ST_WD[stWd(d.date)]}</div>` + stRow("--z-accent", "Вызовов", stNum(d.calls)) + stRow("--z-faint", "Токенов", stTok(d.in + d.out)) + stSpend(d.spend) + `<div class="st-hint">Нажмите — карточка дня</div>`));
     b.addEventListener("pointerleave", stTipHide);
     b.addEventListener("click", () => { st.calDay = d.date; stCalendar(); });
   });
@@ -7339,8 +7464,9 @@ function stCalDay() {
   host.innerHTML = `<div class="st-card"><div><b>${stDay(d.date)}, ${ST_WD_FULL[stWd(d.date)]}</b></div>
     <div class="st-sub">${d.calls ? `${stNum(d.calls)} ${plural(d.calls, "вызов", "вызова", "вызовов")}: вход ${stTok(d.in)}, выход ${stTok(d.out)}${d.failed ? `, с ошибкой ${d.failed}` : ""}${d.uncounted ? `, без счета ${d.uncounted}` : ""}.` : "В этот день модель не звали."}</div>
     ${by.length ? `<div class="st-sub">${by.map(([t, k]) => `${esc(t)} — ${k}`).join(" · ")}</div>` : ""}
+    ${stSpend(d.spend)}
     ${d.calls ? `<div><button class="st-go" id="st-calday-log">${stDayCalls(d.calls)} в журнале</button></div>` : ""}</div>`;
-  if ($("#st-calday-log")) $("#st-calday-log").addEventListener("click", async () => { await stEnsure(d.date); stGo("log", { day: d.date }, `день ${stDay(d.date)} в календаре Карты`); });
+  if ($("#st-calday-log")) $("#st-calday-log").addEventListener("click", () => { stGo("log", { day: d.date, journal: st.cal.calls, priceNote: st.cal.priceNote }, `день ${stDay(d.date)} в календаре Карты`); });
 }
 
 async function stMoney(host) {
@@ -7350,10 +7476,13 @@ async function stMoney(host) {
     try { st.money = await native().StatsMoney(); } catch (e) { host.innerHTML = `<div class="st-empty">Не посчитать: ${esc(errText(e))}</div>`; return; }
     if (st.screen !== "money") return;
   }
-  const m = st.money, hasLim = m.limit !== "", lim = hasLim ? +m.limit.replace(",", ".") : 0, mon = ST_MON_FULL[+m.month.slice(5, 7) - 1];
+  const m = st.money, hasLim = !!m.limit, lim = hasLim ? +m.limit.replace(",", ".") : 0, mon = ST_MON_FULL[+m.month.slice(5, 7) - 1];
   // Журнал из Денег — за этот месяц, а не за период Статистики: числа сходятся с долларами.
   const monthF = { from: m.month + "-01", to: m.month + "-" + String(m.daysPassed).padStart(2, "0") };
-  const toLog = async (f, why) => { await stEnsure(monthF.from); stGo("log", { ...monthF, ...f }, why); };
+  const toLog = async (f, why) => {
+    if (!m.journal) await stEnsure(monthF.from);
+    stGo("log", { ...monthF, ...f, journal: m.journal, priceNote: m.priceNote }, why);
+  };
   const share = (x) => (m.spent ? Math.round((x / m.spent) * 100) : 0);
   const warn = hasLim && m.spent >= lim && m.spent > 0 ? `Лимит месяца превышен: ${stUsd(m.spent)} из ${stUsd(lim)}.` : hasLim && lim > 0 && m.spent >= lim * 0.8 ? `Потрачено ${Math.round((m.spent / lim) * 100)}% лимита месяца.` : lim && m.forecast > lim ? `По прогнозу месяц выйдет за лимит на ${stUsd(m.forecast - lim)}.` : "";
   const tips = [];
@@ -7362,26 +7491,28 @@ async function stMoney(host) {
   const search = m.purposes.find((p) => p.id === "search" && p.cost > 0);
   if (search) tips.push({ text: `Шаги поиска моделью стоили ${stUsd(search.cost)}: в режиме «Кто ищет документы → окно» этих шагов нет`, f: { purpose: "search" }, why: "совет про поиск моделью в Деньгах" });
   const topM = m.models.find((x) => x.cost > 0);
-  if (topM && m.models.filter((x) => x.cost > 0).length > 1) tips.push({ text: `${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} — ${share(topM.cost)}% расхода месяца (${stUsd(topM.cost)}); модель меняется в «Чат и модель»`, f: { model: topM.id, logIDs: topM.logIDs, route: topM.route }, why: `совет про ${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} в Деньгах` });
+  if (topM && m.models.filter((x) => x.cost > 0).length > 1) tips.push({ text: `${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} — ${share(topM.cost)}% расхода месяца (${stUsd(topM.cost)}); модель меняется в «Чат и модель»`, f: { model: topM.id, logIDs: topM.logIDs, route: topM.route, reportingModel: topM.id }, why: `совет про ${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} в Деньгах` });
   // Дорогой чат (#541): длинный разговор дорожает с каждым вопросом — сжатие (#539) режет его.
-  const topC = (m.chats || []).find((c) => c.cost > 0 && c.id);
+  const chats = (m.chats || []).filter((c) => c.cost > 0 || c.spend);
+  const topC = chats.find((c) => c.cost > 0 && c.id);
   if (topC && topC.share >= 0.4 && topC.calls >= 4 && topC.title !== "Удаленный чат") tips.push({ text: `Чат «${topC.title}» — ${Math.round(topC.share * 100)}% расхода месяца (${stUsd(topC.cost)}): длинный разговор дорожает с каждым вопросом, сжатие старой части в конспект это снимает`, f: { chat: topC.id }, why: `совет про чат «${topC.title}» в Деньгах`, act: "Открыть и сжать", run: () => openCostlyChat(topC.id) });
-  if (m.unpriced) tips.push({ text: `${m.unpriced} ${plural(m.unpriced, "вызов", "вызова", "вызовов")} без цены модели — не вошли в расход; задайте цену в таблице ниже` });
-  host.innerHTML = `<div class="st-kpis"><button data-mk="spent"><span>Потрачено в ${mon}</span><b data-n="${m.spent}" data-f="usd">${stUsd(m.spent)}</b><em>за ${m.daysPassed} ${plural(m.daysPassed, "день", "дня", "дней")}</em><span class="to">Журнал →</span></button>
+  if (!m.spend && m.unpriced) tips.push({ text: `${m.unpriced} ${plural(m.unpriced, "вызов", "вызова", "вызовов")} без цены модели — не вошли в расход; задайте цену в таблице ниже` });
+  host.innerHTML = `<div class="st-kpis"><button data-mk="spent"><span>${m.spend ? "Факт + оценка" : "Потрачено"} в ${mon}</span>${m.spend ? `<b>${stSpendTotal(m.spend)}</b>` : `<b data-n="${m.spent}" data-f="usd">${stUsd(m.spent)}</b>`}<em>за ${m.daysPassed} ${plural(m.daysPassed, "день", "дня", "дней")}</em><span class="to">Журнал →</span></button>
       <button data-mk="forecast"><span>Прогноз на месяц</span><b data-n="${m.forecast}" data-f="usd">${stUsd(m.forecast)}</b><em>по среднему прошедших дней</em></button>
       <button data-mk="limit"><span>Лимит месяца</span><b>${hasLim ? stUsd(lim) : "не задан"}</b><em>${hasLim ? `осталось ${stUsd(Math.max(0, lim - m.spent))}` : "потяните шкалу ниже"}</em></button>
-      ${m.unpriced || m.uncounted ? `<button data-mk="unknown"><span>Не вошло в расход</span><b>${stNum(m.unpriced + m.uncounted)}</b><em>${m.unpriced ? `без цены ${m.unpriced}` : ""}${m.unpriced && m.uncounted ? " · " : ""}${m.uncounted ? `без счета ${m.uncounted}` : ""}</em></button>` : ""}</div>
+      ${!m.spend && (m.unpriced || m.uncounted) ? `<button data-mk="unknown"><span>Не вошло в расход</span><b>${stNum(m.unpriced + m.uncounted)}</b><em>${m.unpriced ? `без цены ${m.unpriced}` : ""}${m.unpriced && m.uncounted ? " · " : ""}${m.uncounted ? `без счета ${m.uncounted}` : ""}</em></button>` : ""}</div>
+    ${stSpendSummary(m.spend)}
     ${warn ? `<div class="st-warn" role="status">${esc(warn)}</div>` : ""}
     <div class="st-panel"><div class="st-hd"><div><h3>Расход против лимита</h3><div class="st-sub">потяните метку лимита по шкале или впишите число; метка 80% — порог предупреждения</div></div>
       <div class="st-limit-in"><label>лимит, $ <input id="st-lim" inputmode="decimal" value="${esc(m.limit || "")}" placeholder="нет"></label><button class="st-chip" id="st-lim-save">Сохранить</button>${hasLim ? '<button class="st-chip" id="st-lim-off">Снять</button>' : ""}</div></div>
       <div class="st-scale" id="st-scale"></div><div id="st-c6"></div></div>
-    <div class="st-grid"><div class="st-panel"><h3>Расход по назначениям</h3><div class="st-sub">нажмите — Журнал с этим назначением</div>${m.purposes.length ? `<div class="st-hbars">${m.purposes.map((p, i) => `<button data-mp="${i}"><span>${stSw(ST_COLORS[p.id] || "--z-faint")}${esc(p.title)}</span><i style="width:${Math.max(2, m.spent ? (p.cost / m.spent) * 100 : 0)}%;background:${stCss(ST_COLORS[p.id] || "--z-faint")}"></i><span>${stUsd(p.cost)}</span></button>`).join("")}</div>` : `<div class="st-sub">В ${mon} вызовов нет.</div>`}</div>
+    <div class="st-grid"><div class="st-panel"><h3>Расход по назначениям</h3><div class="st-sub">нажмите — Журнал с этим назначением</div>${m.purposes.length ? `<div class="st-hbars">${m.purposes.map((p, i) => `<button data-mp="${i}"><span>${stSw(ST_COLORS[p.id] || "--z-faint")}${esc(p.title)}</span><i style="width:${m.spent && p.cost ? Math.max(2, (p.cost / m.spent) * 100) : 0}%;background:${stCss(ST_COLORS[p.id] || "--z-faint")}"></i><span>${p.spend ? stSpendTotal(p.spend) : stUsd(p.cost)}</span>${stSpend(p.spend)}</button>`).join("")}</div>` : `<div class="st-sub">В ${mon} вызовов нет.</div>`}</div>
       <div class="st-panel"><h3>Где сэкономить</h3>${tips.length ? `<div class="st-tips">${tips.map((x, i) => `<div>${esc(x.text)}${x.act ? ` <button class="st-chip" data-tip-a="${i}">${esc(x.act)}</button>` : ""}${x.f ? ` <button class="st-chip" data-tip-i="${i}">Журнал →</button>` : ""}</div>`).join("")}</div>` : `<div class="st-sub">Подсказок нет: расход ровный.</div>`}</div></div>
-    <div class="st-panel"><h3>Расход по чатам</h3><div class="st-sub">самые дорогие чаты за ${esc(mon)}; доля — от всего расхода месяца, остальное — вызовы вне чатов (разбор, портрет); нажмите — Журнал этого чата</div>${(m.chats || []).filter((c) => c.cost > 0).length ? `<div class="st-hbars chats">${m.chats.filter((c) => c.cost > 0).slice(0, 5).map((c, i) => `<button data-mc="${i}" title="${esc(c.title)}: ${stUsd(c.cost)}, ${c.calls} ${plural(c.calls, "вызов", "вызова", "вызовов")}"><span>${esc(c.title)}</span><i style="width:${Math.max(2, c.share * 100)}%;background:${stCss("--z-accent")}"></i><span>${stUsd(c.cost)} · ${Math.round(c.share * 100)}%</span></button>`).join("")}</div>` : `<div class="st-sub">В ${mon} расхода по чатам нет.</div>`}</div>
-    <div class="st-panel"><h3>Цены моделей</h3><div class="st-sub">долларов за 1 млн токенов; «шлюз» — из списка моделей Vercel AI Gateway, раз в сутки; своя цена главнее, пустые поля — снова цена шлюза${m.priceNote ? `. <b>${esc(m.priceNote)}</b>` : ""}</div>
-      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Расход</th><th class="n">Вход, $</th><th class="n">Выход, $</th><th>Цена</th><th></th></tr></thead><tbody>${m.models.map((x, i) => `<tr data-mi="${i}"><td>${esc(x.id)}${x.priceScope ? ` <small class="st-sub">· ${esc(x.priceScope)}</small>` : ""}</td><td class="n">${stNum(x.calls)}</td><td class="n">${x.priced ? stUsd(x.cost) : "—"}</td>
-        ${x.priceable ? `<td class="n"><input class="st-price" data-pin="${i}" value="${esc(x.source === "своя" ? x.in : "")}" placeholder="${esc(x.in || "нет")}" inputmode="decimal"></td><td class="n"><input class="st-price" data-pout="${i}" value="${esc(x.source === "своя" ? x.out : "")}" placeholder="${esc(x.out || "нет")}" inputmode="decimal"></td>
-        <td>${x.source || '<span class="st-pill bad">нет цены</span>'}</td><td><button class="st-chip" data-psave="${i}">Сохранить</button></td>` : `<td colspan="4" class="st-sub">шлюз не присылает счет — цена не нужна</td>`}</tr>`).join("")}</tbody></table></div></div>`;
+    <div class="st-panel"><h3>Расход по чатам</h3><div class="st-sub">чаты за ${esc(mon)} в порядке убывания расхода; доля — от всего расхода месяца, остальное — вызовы вне чатов (разбор, портрет); нажмите — Журнал этого чата</div>${chats.length ? `<div class="st-hbars chats">${chats.map((c, i) => `<button data-mc="${i}" title="${esc(c.title)}: ${c.spend ? stSpendTotal(c.spend) : stUsd(c.cost)}, ${c.calls} ${plural(c.calls, "вызов", "вызова", "вызовов")}"><span>${esc(c.title)}</span><i style="width:${c.cost ? Math.max(2, c.share * 100) : 0}%;background:${stCss("--z-accent")}"></i><span>${c.spend ? stSpendTotal(c.spend) : stUsd(c.cost)}${c.cost > 0 ? ` · ${Math.round(c.share * 100)}%` : ""}</span>${stSpend(c.spend)}</button>`).join("")}</div>` : `<div class="st-sub">В ${mon} расхода по чатам нет.</div>`}</div>
+    <div class="st-panel"><h3>Тарифы моделей</h3><div class="st-sub">Вход и выход — базовые тарифы за миллион токенов. У каталога бывают отдельные ставки за кеш и длинный контекст. Ваша ставка заменяет тариф каталога для оценок. Чтобы вернуть тариф каталога, очистите оба поля и сохраните. Факт останется прежним.${m.priceNote ? ` <b>${esc(m.priceNote)}</b>` : ""}</div>
+      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Расход</th><th class="n"${mkTip("Входной тариф", "Сколько стоит миллион токенов вопроса и контекста. Сумма за один вызов видна в Журнале.")}>Вход, $/млн</th><th class="n"${mkTip("Выходной тариф", "Сколько стоит миллион токенов ответа. Оценка учитывает обе ставки.")}>Выход, $/млн</th><th>Тариф</th><th></th></tr></thead><tbody>${m.models.map((x, i) => `<tr data-mi="${i}"><td><button class="st-go st-model-log" type="button" data-model-spend="${i}"${mkTip("Открыть журнал модели", "Показать вызовы этой модели за месяц по тому же маршруту.")}>${esc(x.id)}</button>${x.priceScope ? ` <small class="st-sub">· ${esc(x.priceScope)}</small>` : ""}</td><td class="n">${stNum(x.calls)}</td><td class="n">${x.spend ? stSpendTotal(x.spend) : x.priced ? stUsd(x.cost) : "—"}${stSpend(x.spend)}</td>
+        ${x.priceable ? `<td class="n"><input class="st-price" data-pin="${i}"${mkTip("Тариф на вход", "Доллары за миллион входных токенов. Пустое поле подставит текущую ставку, если заполнен выход.")} aria-label="Вход, $ за миллион токенов · ${esc(x.id)}" value="${esc(x.source === "своя" ? x.in : "")}" placeholder="${esc(x.in || "нет")}" inputmode="decimal"></td><td class="n"><input class="st-price" data-pout="${i}"${mkTip("Тариф на выход", "Доллары за миллион токенов ответа. Очистите оба поля, чтобы вернуться к каталогу.")} aria-label="Выход, $ за миллион токенов · ${esc(x.id)}" value="${esc(x.source === "своя" ? x.out : "")}" placeholder="${esc(x.out || "нет")}" inputmode="decimal"></td>
+        <td>${stTariffLabel(x)}</td><td><button class="st-chip" data-psave="${i}">Сохранить</button></td>` : `<td colspan="4" class="st-sub">тариф по токенам неприменим</td>`}</tr>`).join("")}</tbody></table></div></div>`;
   const reload = async () => { st.money = null; await stMoney(host); if (!stReduce()) stCount(host); };
   const setLimit = async (v) => { try { await native().SetSpendLimit(v); showError(""); } catch (e) { showError("Лимит не сохранен: " + errText(e)); } await reload(); };
   $("#st-lim-save").addEventListener("click", () => setLimit($("#st-lim").value.trim()));
@@ -7389,21 +7520,35 @@ async function stMoney(host) {
   if ($("#st-lim-off")) $("#st-lim-off").addEventListener("click", () => setLimit(""));
   host.querySelectorAll('[data-mk="forecast"], [data-mk="limit"]').forEach((b) => b.addEventListener("click", () => $("#st-lim").focus()));
   host.querySelector('[data-mk="spent"]').addEventListener("click", () => toLog({}, `«Потрачено в ${mon}» в Деньгах`));
-  host.querySelectorAll("[data-mc]").forEach((b) => b.addEventListener("click", () => { const c = m.chats.filter((x) => x.cost > 0)[+b.dataset.mc]; toLog({ chat: c.id }, `чат «${c.title}» в Деньгах`); }));
+  host.querySelectorAll("[data-mc]").forEach((b) => b.addEventListener("click", () => { const c = chats[+b.dataset.mc]; toLog({ chat: c.id }, `чат «${c.title}» в Деньгах`); }));
   host.querySelectorAll("[data-mp]").forEach((b) => b.addEventListener("click", () => { const p = m.purposes[+b.dataset.mp]; toLog({ purpose: p.id }, `«${p.title}» в Деньгах`); }));
   host.querySelectorAll("[data-tip-i]").forEach((b) => b.addEventListener("click", () => { const x = tips[+b.dataset.tipI]; toLog(x.f, x.why); }));
   host.querySelectorAll("[data-tip-a]").forEach((b) => b.addEventListener("click", () => tips[+b.dataset.tipA].run()));
+  host.querySelectorAll("[data-model-spend]").forEach((b) => b.addEventListener("click", () => {
+    const x = m.models[+b.dataset.modelSpend];
+    toLog({ model: x.id, logIDs: x.logIDs, route: x.route, reportingModel: x.id }, `модель ${x.id} в Деньгах`);
+  }));
   host.querySelectorAll("[data-psave]").forEach((b) => b.addEventListener("click", async () => {
     const i = +b.dataset.psave, x = m.models[i];
     let pin = host.querySelector(`[data-pin="${i}"]`).value.trim(), pout = host.querySelector(`[data-pout="${i}"]`).value.trim();
     // Заполнена одна сторона — другая берется из нынешней цены (ее и показывает подсказка поля).
     if (pin || pout) { pin = pin || x.in; pout = pout || x.out; }
-    try { await native().SetModelPrice(x.priceKey || x.id, pin, pout); showError(""); toast("Сохранено", ` · цена ${x.id}`); }
-    catch (e) { showError("Цена не сохранена: " + errText(e)); return; }
-    await reload();
+    b.disabled = true;
+    try { await native().SetModelPrice(x.priceKey || x.id, pin, pout); showError(""); toast("Сохранено", ` · тариф ${x.id}`); }
+    catch (e) { b.disabled = false; showError("Тариф не сохранён: " + errText(e)); return; }
+    // stLoad обновит вызовы и сам вызовет stMoney, если вкладка еще открыта.
+    stResetPrices();
+    await stLoad();
   }));
   stScale($("#st-scale"), m, lim, setLimit);
   stMonthChart($("#st-c6"), m, lim);
+}
+
+function stTariffLabel(x) {
+  if (x.catalogPricing === "tiered") return `<span${mkTip("Ступенчатый тариф", "Каталог выбирает тариф по входным токенам одного вызова. Оценка в журнале учитывает подходящую ступень.")}>Каталог · ступени</span>`;
+  if (x.catalogPricing === "cache") return `<span${mkTip("Тариф с кешем", "Каталог задаёт отдельные цены чтения и записи кеша. Для оценки нужны счётчики этих токенов.")}>Каталог · кеш</span>`;
+  if (x.catalogPricing === "incomplete") return `<span${mkTip("Неполный тариф", "Каталог не передал все ставки для расчёта. В журнале цена останется неизвестной, пока её не пришлёт провайдер или вы не зададите свой тариф.")}>Каталог · неполный тариф</span>`;
+  return esc(x.source || "") || '<span class="st-pill bad">нет тарифа</span>';
 }
 
 // stScale is the month's spend against the limit; метку лимита тянут мышью.
@@ -7412,7 +7557,7 @@ function stScale(host, m, lim, setLimit) {
   const round = (v) => (top > 20 ? String(Math.round(v)) : (Math.round(v * 10) / 10).toString());
   host.innerHTML = `<div class="st-track"><i class="fill${lim && m.spent >= lim * 0.8 ? " hot" : ""}" style="width:${pct(m.spent)}%"></i><i class="fc" style="left:${pct(m.forecast)}%" title="прогноз ${stUsd(m.forecast)}"></i>
       ${lim ? `<i class="p80" style="left:${pct(lim * 0.8)}%"></i>` : ""}<button class="lim" id="st-lim-h" style="left:${pct(lim)}%" aria-label="Лимит месяца ${lim ? stUsd(lim) : "не задан"}; потяните"><span>${lim ? stUsd(lim) : "лимит"}</span></button></div>
-    <div class="st-legend"><span>${stSw("--z-accent")}потрачено ${stUsd(m.spent)}</span><span><i class="st-sw st-fc"></i>прогноз ${stUsd(m.forecast)}</span>${lim ? `<span><i class="st-sw st-p80"></i>80% лимита — ${stUsd(lim * 0.8)}</span>` : ""}<span>шкала до ${stUsd(top)}</span></div>`;
+    <div class="st-legend"><span>${stSw("--z-accent")}${m.spend ? "факт + оценка " + stSpendTotal(m.spend) : "потрачено " + stUsd(m.spent)}</span><span><i class="st-sw st-fc"></i>прогноз ${stUsd(m.forecast)}</span>${lim ? `<span><i class="st-sw st-p80"></i>80% лимита — ${stUsd(lim * 0.8)}</span>` : ""}<span>шкала до ${stUsd(top)}</span></div>`;
   const h = $("#st-lim-h"), track = host.querySelector(".st-track");
   let val = lim, moved = false;
   h.addEventListener("pointerdown", (e) => { h.setPointerCapture(e.pointerId); h.dataset.drag = "1"; moved = false; });
@@ -7446,7 +7591,7 @@ function stMonthChart(host, m, lim) {
   requestAnimationFrame(() => requestAnimationFrame(() => g.classList.add("in")));
   svg.addEventListener("pointermove", (e) => {
     const r = svg.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((((e.clientX - r.left) / r.width) * W - L) / ((W - L - R) / Math.max(1, n - 1)))));
-    stTip(e.clientX, e.clientY, `<div class="t">${i + 1} число</div>` + (i < cum.length ? stRow("--z-accent", "За день", stUsd(m.days[i])) + stRow("--z-accent", "С начала месяца", stUsd(cum[i])) : stRow("--z-faint", "Прогноз к этому дню", stUsd(a + ((m.forecast - a) * (i + 1 - cum.length)) / Math.max(1, n - cum.length)))));
+    stTip(e.clientX, e.clientY, `<div class="t">${i + 1} число</div>` + (i < cum.length ? stRow("--z-accent", "За день", m.daySpend?.[i] ? stSpendTotal(m.daySpend[i]) : stUsd(m.days[i])) + stSpend(m.daySpend?.[i]) + stRow("--z-accent", "С начала месяца", stUsd(cum[i])) : stRow("--z-faint", "Прогноз к этому дню", stUsd(a + ((m.forecast - a) * (i + 1 - cum.length)) / Math.max(1, n - cum.length)))));
   });
   svg.addEventListener("pointerleave", stTipHide);
 }

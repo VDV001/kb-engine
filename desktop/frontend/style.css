@@ -1218,6 +1218,25 @@ body:not(.no-chat-thinking) .msg.thinking::after { content: ""; position: absolu
 .st-panel h3 { margin: 0; font-size: 13px; font-weight: 700; }
 .st-hd { display: flex; justify-content: space-between; align-items: start; gap: 8px; flex-wrap: wrap; }
 .st-sub { color: var(--z-muted); font-size: 12px; }
+.st-spend-summary { padding: 10px 14px; background: var(--z-bg-2); border: 1px solid var(--z-rule); border-radius: var(--z-radius); }
+.st-spend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--z-muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: left; white-space: normal; }
+.st-spend > span { text-align: left; overflow-wrap: anywhere; }
+.st-spend b { color: var(--z-ink); font-weight: 500; }
+.st-spend-summary .st-spend { font-size: 14px; gap: 6px 24px; }
+.st-spend-summary details { margin-top: 8px; color: var(--z-muted); font-size: 12px; }
+.st-spend-summary summary { width: fit-content; cursor: pointer; }
+.st-spend-summary details[open] summary { margin-bottom: 6px; }
+.st-table .st-spend, .st-tip .st-spend { flex-direction: column; margin-top: 4px; }
+.st-table .st-spend { min-width: 160px; }
+.st-body > *, .st-hbars, .st-hbars button, .st-purpose > .st-spend { min-width: 0; }
+.st-kpis [data-mk="spent"] { overflow-wrap: anywhere; }
+.st-tip .st-spend { border-top: 1px solid var(--z-rule); padding-top: 4px; }
+.st-hbars button:has(.st-spend) { grid-template-columns: minmax(0, 140px) minmax(0, 1fr) auto; gap: 4px 8px; padding-block: 6px; }
+.st-hbars .st-spend { grid-column: 1 / -1; }
+.st-purpose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; width: 100%; padding: 6px 4px; border: 0; border-radius: var(--z-radius); background: none; color: var(--z-ink); cursor: pointer; font: inherit; text-align: left; }
+.st-purpose:hover { background: var(--z-bg-3); }
+.st-spend-summary:focus-visible, .st-spend-summary summary:focus-visible, .st-purpose:focus-visible, .st-hbars button:focus-visible, .st-price:focus-visible { outline: 2px solid var(--z-accent); outline-offset: 2px; }
+.st-table tr.row:focus-visible { outline: 2px solid var(--z-accent); outline-offset: -2px; }
 .st-panel svg { display: block; width: 100%; height: auto; overflow: visible; }
 .st-panel svg text { fill: var(--z-faint); font: 10px var(--z-font); }
 .st-draw { clip-path: inset(0 100% 0 0); transition: clip-path 1.1s cubic-bezier(.16,1,.3,1); }
@@ -1238,6 +1257,7 @@ rect.st-bar-r { transform-box: fill-box; transform-origin: bottom; animation: st
 .st-table th, .st-table td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--z-rule); white-space: nowrap; }
 .st-table th { color: var(--z-muted); font-weight: 500; position: sticky; top: 0; background: var(--z-bg-2); }
 .st-table .n { text-align: right; font-variant-numeric: tabular-nums; }
+.st-table .st-call-cost { max-width: 18em; white-space: normal; overflow-wrap: anywhere; }
 .st-table tr.row { cursor: pointer; }
 .st-table tr.row:hover td { background: var(--z-bg-3); }
 /* Лента, Карта, Деньги (#493) */

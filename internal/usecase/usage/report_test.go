@@ -36,7 +36,7 @@ func TestReport(t *testing.T) {
 		mk(t, day(4, 12), domain.CallAnswer, "sonnet", 4000, 500, true, false), // прошлый период
 		mk(t, day(1, 12), domain.CallAnswer, "sonnet", 1, 1, true, false),      // раньше обоих
 	}
-	r := usage.NewReport(calls, now, 3)
+	r := usage.NewReport(calls, now, 3, nil)
 	if len(r.Days) != 3 || r.Days[0].Date != "2026-11-05" || r.Days[2].Date != "2026-11-07" {
 		t.Fatalf("дни = %+v", r.Days)
 	}
@@ -77,7 +77,7 @@ func TestReport_uncountedTokensAreNotSummed(t *testing.T) {
 		mk(t, at, domain.CallAnswer, "sonnet", 7000, 700, false, false),
 		mk(t, now.AddDate(0, 0, -1), domain.CallAnswer, "sonnet", 9000, 900, false, false), // прошлый период при days=1
 	}
-	r := usage.NewReport(calls, now, 1)
+	r := usage.NewReport(calls, now, 1, nil)
 	for name, x := range map[string]usage.Totals{"день": r.Days[0].Totals, "итог": r.Total, "назначение": r.Purposes[0].Totals, "модель": r.Models[0].Totals} {
 		if x.In != 100 || x.Out != 10 || x.Calls != 2 || x.Uncounted != 1 {
 			t.Errorf("%s = %+v", name, x)
@@ -101,7 +101,7 @@ func TestReport_purposeOrderIsStable(t *testing.T) {
 	}
 	want := []domain.CallPurpose{domain.CallCompress, domain.CallAnswer, domain.CallExtract, domain.CallSearch}
 	for range 50 {
-		r := usage.NewReport(calls, now, 1)
+		r := usage.NewReport(calls, now, 1, nil)
 		var got []domain.CallPurpose
 		for _, p := range r.Purposes {
 			got = append(got, p.Purpose)

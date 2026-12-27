@@ -10,6 +10,7 @@ import (
 type ModelCatalog struct {
 	ExactOnly bool // старый кэш без полного списка ID и названий
 	Prices    map[string]ModelPrice
+	Tariffs   map[string]ModelTariff // presence takes precedence over Prices, even on estimation failure
 	Names     map[string]string
 }
 
@@ -32,9 +33,10 @@ func (c ModelCatalog) Index() ModelIndex {
 		idx.ids = map[string]string{}
 	}
 	for id := range c.Prices {
-		if _, ok := idx.ids[id]; !ok {
-			idx.ids[id] = ""
-		}
+		idx.ids[id] = c.Names[id]
+	}
+	for id := range c.Tariffs {
+		idx.ids[id] = c.Names[id]
 	}
 	if c.ExactOnly {
 		return idx

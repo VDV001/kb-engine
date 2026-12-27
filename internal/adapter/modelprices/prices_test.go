@@ -130,8 +130,11 @@ func TestPriceOnlyCacheKeepsExactIDs(t *testing.T) {
 	hits := 0
 	c := modelprices.Cache{Path: path, HTTP: client(t, &hits, http.StatusOK), BaseURL: "https://example.test/v1", Now: func() time.Time { return now }}
 	catalog, err := c.LoadCatalog(t.Context())
-	if err != nil || hits != 0 || len(catalog.Prices) != 1 {
+	if err != nil || hits != 0 || len(catalog.Prices) != 1 || len(catalog.Tariffs) != 0 {
 		t.Fatal(catalog, hits, err)
+	}
+	if got, ok := catalog.Prices["test/silver-cloud"].CheckedCost(2, 3); !ok || got != 8_000_000 {
+		t.Fatal("legacy flat price", got, ok)
 	}
 	if _, ok := catalog.Index().Resolve("Silver Cloud"); ok {
 		t.Fatal("legacy cache cannot rule out a collision with an unpriced ID")
