@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math/big"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -41,13 +42,45 @@ type ownFirst struct {
 	unscoped     map[string]bool
 }
 
-func (b ownFirst) ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool) {
+func (b ownFirst) ReportingModel(c domain.ModelCall) string {
 	id := c.Model()
 	if c.Route() == domain.GatewayRoute {
+		// The returned model is the rate editor's identity after a gateway fallback.
+		if returned := c.Details().ResponseModel; returned != "" {
+			id = returned
+		}
 		id, _ = b.index.Resolve(id)
 	}
-	p, _, ok := b.rate(id, c.Route())
-	return id, p, ok
+	return id
+}
+
+func (b ownFirst) Estimate(c domain.ModelCall) usage.CallCost {
+	id := b.ReportingModel(c)
+	details := c.Details()
+	p, source, known := b.rate(id, c.Route())
+	if source == "своя" {
+		if pico, ok := p.CheckedCost(c.In(), c.Out()); ok {
+			return usage.CallCost{Pico: pico, Source: usage.CostOwn}
+		}
+		return usage.CallCost{Source: usage.CostUnknown}
+	}
+	if tariff, hasTariff := b.gateway.Tariffs[id]; hasTariff && c.Route() == domain.GatewayRoute {
+		if pico, ok := tariff.Estimate(c); ok {
+			return usage.CallCost{Pico: pico, Source: usage.CostCatalog}
+		}
+		return usage.CallCost{Source: usage.CostUnknown}
+	}
+	// A legacy flat catalog has no cache rates. A call that used the cache
+	// needs a richer tariff or an explicit user rate.
+	if c.Route() == domain.GatewayRoute && (details.CacheRead != nil && *details.CacheRead > 0 || details.CacheWrite != nil && *details.CacheWrite > 0) {
+		return usage.CallCost{Source: usage.CostUnknown}
+	}
+	if known {
+		if pico, ok := p.CheckedCost(c.In(), c.Out()); ok {
+			return usage.CallCost{Pico: pico, Source: usage.CostCatalog}
+		}
+	}
+	return usage.CallCost{Source: usage.CostUnknown}
 }
 
 // ponytail: the journal distinguishes custom from gateway, but cannot
@@ -159,21 +192,36 @@ func newModelBook(gw domain.ModelCatalog, own map[string]domain.ModelPrice) ownF
 const unscopedPriceNote = "У прежней цены не указан маршрут. Чтобы назначить цену для шлюза или своего сервера, сохраните её в соответствующей строке раздела «Деньги»."
 const missingRoutePriceNote = "Для старых вызовов без маршрута цена каталога не применяется. При необходимости задайте цену в строке «маршрут неизвестен»."
 
+type spendBreakdownView struct {
+	ActualPico     string `json:"actualPico"`
+	EstimatedPico  string `json:"estimatedPico"`
+	ActualCalls    int    `json:"actualCalls"`
+	EstimatedCalls int    `json:"estimatedCalls"`
+	UnknownCalls   int    `json:"unknownCalls"`
+}
+
+func spendView(s usage.SpendBreakdown) spendBreakdownView {
+	actual, estimated := s.PicoStrings()
+	return spendBreakdownView{actual, estimated, s.ActualCalls, s.EstimatedCalls, s.UnknownCalls}
+}
+
 type moneyGroup struct {
-	ID    string  `json:"id"`
-	Title string  `json:"title"`
-	Cost  float64 `json:"cost"` // долларов
-	Calls int     `json:"calls"`
+	ID    string             `json:"id"`
+	Title string             `json:"title"`
+	Cost  float64            `json:"cost"` // долларов
+	Calls int                `json:"calls"`
+	Spend spendBreakdownView `json:"spend"`
 }
 
 // moneyChat is one chat in the month's spend (#541): Share — доля общего
 // расхода месяца (0..1).
 type moneyChat struct {
-	ID    string  `json:"id"`
-	Title string  `json:"title"`
-	Cost  float64 `json:"cost"`
-	Calls int     `json:"calls"`
-	Share float64 `json:"share"`
+	ID    string             `json:"id"`
+	Title string             `json:"title"`
+	Cost  float64            `json:"cost"`
+	Calls int                `json:"calls"`
+	Share float64            `json:"share"`
+	Spend spendBreakdownView `json:"spend"`
 }
 
 type moneyModel struct {
@@ -188,33 +236,50 @@ type moneyModel struct {
 	// Priceable — у модели есть вызовы со счетом токенов; облачной речи (без
 	// счета или с ценой от шлюза) своя цена ничего бы не поменяла — окно не
 	// дает ее вводить.
-	Priceable bool   `json:"priceable"`
-	Source    string `json:"source"` // «своя», «шлюз» или пусто — цены нет
-	In        string `json:"in"`     // долларов за 1 млн токенов
-	Out       string `json:"out"`
+	Priceable      bool               `json:"priceable"`
+	Source         string             `json:"source"` // «своя», «шлюз» или пусто — цены нет
+	In             string             `json:"in"`     // долларов за 1 млн токенов
+	Out            string             `json:"out"`
+	Spend          spendBreakdownView `json:"spend"`
+	CatalogPricing string             `json:"catalogPricing,omitempty"`
 }
 
 // moneyView is the month's spend for the page; доллары — только для показа,
 // считается все в пикодолларах.
 type moneyView struct {
-	Month       string       `json:"month"`
-	DaysPassed  int          `json:"daysPassed"`
-	DaysInMonth int          `json:"daysInMonth"`
-	Spent       float64      `json:"spent"`
-	Forecast    float64      `json:"forecast"`
-	Days        []float64    `json:"days"`
-	Purposes    []moneyGroup `json:"purposes"`
-	Models      []moneyModel `json:"models"`
-	Chats       []moneyChat  `json:"chats"`
-	Uncounted   int          `json:"uncounted"`
-	Unpriced    int          `json:"unpriced"`
-	Limit       string       `json:"limit"`
-	PriceNote   string       `json:"priceNote"` // почему цены шлюза не свежие
+	Month        string               `json:"month"`
+	DaysPassed   int                  `json:"daysPassed"`
+	DaysInMonth  int                  `json:"daysInMonth"`
+	Spent        float64              `json:"spent"`
+	Forecast     float64              `json:"forecast"`
+	ForecastPico string               `json:"forecastPico"`
+	Days         []float64            `json:"days"`
+	Purposes     []moneyGroup         `json:"purposes"`
+	Models       []moneyModel         `json:"models"`
+	Chats        []moneyChat          `json:"chats"`
+	Uncounted    int                  `json:"uncounted"`
+	Unpriced     int                  `json:"unpriced"`
+	Limit        string               `json:"limit"`
+	PriceNote    string               `json:"priceNote"` // почему цены шлюза не свежие
+	Spend        spendBreakdownView   `json:"spend"`
+	DaySpend     []spendBreakdownView `json:"daySpend"`
+	Journal      []statsCall          `json:"journal"`
 }
 
 const picoPerDollar = 1e12
 
 func dollars(pico int64) float64 { return float64(pico) / picoPerDollar }
+
+func exactDollars(pico *big.Int) float64 {
+	v, _ := pico.Float64()
+	return v / picoPerDollar
+}
+
+func (d *chatDesk) spendConfig() (desktopconfig.Spend, string) {
+	d.settings.mu.Lock()
+	defer d.settings.mu.Unlock()
+	return d.settings.cfg.Spend, d.settings.cfg.Chat.WithDefaults().URL
+}
 
 // StatsMoney returns the spend of the current month.
 func (d *chatDesk) StatsMoney() (moneyView, error) {
@@ -225,27 +290,34 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 	if err != nil {
 		return moneyView{}, err
 	}
-	d.settings.mu.Lock()
-	spend, chatURL := d.settings.cfg.Spend, d.settings.cfg.Chat.WithDefaults().URL
-	d.settings.mu.Unlock()
+	spend, chatURL := d.spendConfig()
 	v := moneyView{Limit: spend.Limit, Purposes: []moneyGroup{}, Models: []moneyModel{}, Chats: []moneyChat{}}
 	history := slices.ContainsFunc(calls, func(c domain.ModelCall) bool {
 		return c.Route() == domain.GatewayRoute
 	})
 	book, note := d.modelBook(chatURL, spend, history)
 	v.PriceNote = note
-	m := usage.NewMoney(calls, d.now(), book)
+	now := d.now()
+	m := usage.NewMoney(calls, now, book)
+	v.Journal = make([]statsCall, 0, len(m.Journal))
+	for _, c := range m.Journal {
+		v.Journal = append(v.Journal, statsCallView(c, now.Location()))
+	}
 	v.Month, v.DaysPassed, v.DaysInMonth = m.Month, m.DaysPassed, m.DaysInMonth
-	v.Spent, v.Forecast, v.Uncounted, v.Unpriced = dollars(m.Spent), dollars(m.Forecast), m.Uncounted, m.Unpriced
-	for _, x := range m.Days {
-		v.Days = append(v.Days, dollars(x))
+	forecast := m.ForecastPico()
+	v.Spent, v.Forecast, v.Uncounted, v.Unpriced = exactDollars(m.Spend.TotalPico()), exactDollars(forecast), m.Uncounted, m.Unpriced
+	v.ForecastPico = forecast.String()
+	v.Spend = spendView(m.Spend)
+	for _, s := range m.DaySpend {
+		v.Days = append(v.Days, exactDollars(s.TotalPico()))
+		v.DaySpend = append(v.DaySpend, spendView(s))
 	}
 	for _, p := range m.Purposes {
-		v.Purposes = append(v.Purposes, moneyGroup{string(p.Purpose), purposeTitles[p.Purpose], dollars(p.Cost), p.Calls})
+		v.Purposes = append(v.Purposes, moneyGroup{ID: string(p.Purpose), Title: purposeTitles[p.Purpose], Cost: exactDollars(p.Spend.TotalPico()), Calls: p.Calls, Spend: spendView(p.Spend)})
 	}
 	v.Chats = d.chatsView(m)
 	for _, x := range m.Models {
-		mm := moneyModel{ID: x.Model, Route: x.Route, LogIDs: x.LogIDs, Cost: dollars(x.Cost), Calls: x.Calls, Priced: x.Priced, Priceable: x.Counted > 0}
+		mm := moneyModel{ID: x.Model, Route: x.Route, LogIDs: x.LogIDs, Cost: exactDollars(x.Spend.TotalPico()), Calls: x.Calls, Priced: x.Priced, Priceable: x.Counted > 0, Spend: spendView(x.Spend)}
 		switch x.Route {
 		case domain.GatewayRoute:
 			mm.PriceScope = "шлюз"
@@ -261,6 +333,9 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 				mm.In, mm.Out = p.PerMillion()
 				mm.Source = source
 			}
+			if tariff, ok := book.gateway.Tariffs[x.Model]; ok && x.Route == domain.GatewayRoute && source != "своя" {
+				mm.CatalogPricing, mm.Source = catalogPricing(tariff), "шлюз"
+			}
 			if source != "своя" && book.unscoped[x.Model] && !strings.Contains(v.PriceNote, unscopedPriceNote) {
 				v.PriceNote = strings.TrimSpace(v.PriceNote + " " + unscopedPriceNote)
 			}
@@ -271,6 +346,19 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 		v.Models = append(v.Models, mm)
 	}
 	return v, nil
+}
+
+func catalogPricing(t domain.ModelTariff) string {
+	if len(t.Input) == 0 || len(t.Output) == 0 {
+		return "incomplete"
+	}
+	if len(t.Input) > 1 || len(t.Output) > 1 || len(t.CacheRead) > 1 || len(t.CacheWrite) > 1 {
+		return "tiered"
+	}
+	if len(t.CacheRead) > 0 || len(t.CacheWrite) > 0 {
+		return "cache"
+	}
+	return "tiered"
 }
 
 // SetModelPrice sets a model's own price per million tokens; пустые вход и
@@ -335,10 +423,12 @@ func (d *chatDesk) chatTitle(id string) string {
 // of the whole spend.
 func (d *chatDesk) chatsView(m usage.Money) []moneyChat {
 	out := make([]moneyChat, 0, len(m.Chats))
+	total := m.Spend.TotalPico()
 	for _, x := range m.Chats {
-		c := moneyChat{ID: x.Chat, Title: d.chatTitle(x.Chat), Cost: dollars(x.Cost), Calls: x.Calls}
-		if m.Spent > 0 {
-			c.Share = float64(x.Cost) / float64(m.Spent)
+		pico := x.Spend.TotalPico()
+		c := moneyChat{ID: x.Chat, Title: d.chatTitle(x.Chat), Cost: exactDollars(pico), Calls: x.Calls, Spend: spendView(x.Spend)}
+		if total.Sign() > 0 {
+			c.Share, _ = new(big.Rat).SetFrac(pico, total).Float64()
 		}
 		out = append(out, c)
 	}

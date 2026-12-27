@@ -2,29 +2,25 @@ package usage
 
 import (
 	"cmp"
+	"math/big"
 	"slices"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/domain"
 )
 
-// PriceBook returns the reporting ID and the rate applicable to the original call.
-type PriceBook interface {
-	ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool)
-}
-
 // PurposeCost is the month's spend of one purpose.
 type PurposeCost struct {
 	Purpose domain.CallPurpose
-	Cost    int64 // пикодолларов
 	Calls   int
+	Spend   SpendBreakdown
 }
 
 // ChatCost is the month's spend of one chat (#541).
 type ChatCost struct {
 	Chat  string
-	Cost  int64 // пикодолларов
 	Calls int
+	Spend SpendBreakdown
 }
 
 // ModelCost is the month's spend of one model; Priced — цена модели известна.
@@ -32,23 +28,24 @@ type ModelCost struct {
 	LogIDs  []string // исходные имена для перехода в журнал
 	Model   string
 	Route   domain.ModelRoute
-	Cost    int64
 	Calls   int
 	Counted int  // вызовов со счетом токенов: только у них цена модели что-то меняет
 	Billed  int  // вызовов с ценой от провайдера: цена модели им не нужна
-	Priced  bool // расход известен: есть цена модели или счет провайдера
+	Priced  bool // расход известен хотя бы для одного вызова
+	Spend   SpendBreakdown
 }
 
-// add counts one call of the model; от порядка вызовов в журнале не зависит.
-func (mc *ModelCost) add(st costState, priced bool) {
+// add counts one call, независимо от порядка строк журнала.
+func (mc *ModelCost) add(c domain.ModelCall, cost CallCost) {
 	mc.Calls++
-	mc.Priced = mc.Priced || priced
-	switch st {
-	case costBilled:
+	mc.Spend.add(cost)
+	switch {
+	case c.Billed():
 		mc.Billed++
-	case costKnown, costUnpriced:
-		mc.Counted++
+	case c.Counted():
+		mc.Counted++ // only estimates can change when a rate is edited
 	}
+	mc.Priced = mc.Priced || cost.Source != CostUnknown
 }
 
 // Money is the spend of the current month in the person's time zone (экран
@@ -58,37 +55,20 @@ func (mc *ModelCost) add(st costState, priced bool) {
 type Money struct {
 	Month                   string // ГГГГ-ММ
 	DaysPassed, DaysInMonth int
-	Spent, Forecast         int64   // пикодолларов
-	Days                    []int64 // расход по дням с 1-го по сегодня
+	Spend                   SpendBreakdown
+	DaySpend                []SpendBreakdown
+	Journal                 []PricedCall // rows priced under the same snapshot as the monthly totals
 	Purposes                []PurposeCost
 	Models                  []ModelCost
 	Chats                   []ChatCost // от дорогих к дешевым; вызовы вне чата сюда не входят
 	Uncounted, Unpriced     int
 }
 
-// costState says whether the price of a call is known.
-type costState int
-
-const (
-	costKnown     costState = iota
-	costBilled              // цену прислал провайдер
-	costUncounted           // счета нет: токены неизвестны
-	costUnpriced            // счет есть, цены модели нет
-)
-
-// callCost returns the price of a call: цену прислал провайдер — она, иначе
-// токены по цене модели; priced — у модели есть цена либо вызов с ценой.
-func callCost(c domain.ModelCall, p domain.ModelPrice, ok bool) (cost int64, priced bool, st costState) {
-	if c.Billed() { // цена модели не нужна
-		return c.Cost(), true, costBilled
-	}
-	switch {
-	case !c.Counted():
-		return 0, ok, costUncounted
-	case !ok:
-		return 0, false, costUnpriced
-	}
-	return p.Cost(c.In(), c.Out()), true, costKnown
+// ForecastPico extrapolates the known expense to the end of the month.
+func (m Money) ForecastPico() *big.Int {
+	pico := m.Spend.TotalPico()
+	pico.Mul(pico, big.NewInt(int64(m.DaysInMonth)))
+	return pico.Quo(pico, big.NewInt(int64(m.DaysPassed)))
 }
 
 // NewMoney builds the month's spend up to now. Прогноз — средний расход
@@ -97,7 +77,7 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 	loc := now.Location()
 	y, mo, d := now.Date()
 	start := time.Date(y, mo, 1, 0, 0, 0, 0, loc)
-	m := Money{Month: start.Format("2006-01"), DaysPassed: d, DaysInMonth: start.AddDate(0, 1, -1).Day(), Days: make([]int64, d)}
+	m := Money{Month: start.Format("2006-01"), DaysPassed: d, DaysInMonth: start.AddDate(0, 1, -1).Day(), DaySpend: make([]SpendBreakdown, d)}
 	byPurpose := map[domain.CallPurpose]*PurposeCost{}
 	type modelKey struct {
 		id    string
@@ -111,7 +91,7 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 			continue // прошлый месяц или из будущего: часы Мака сбились
 		}
 		pc := entry(byPurpose, c.Purpose(), PurposeCost{Purpose: c.Purpose()})
-		id, p, ok := prices.ResolvePrice(c)
+		id := prices.ReportingModel(c)
 		mc := entry(byModel, modelKey{id, c.Route()}, ModelCost{Model: id, Route: c.Route()})
 		if !slices.Contains(mc.LogIDs, c.Model()) {
 			mc.LogIDs = append(mc.LogIDs, c.Model())
@@ -122,42 +102,41 @@ func NewMoney(calls []domain.ModelCall, now time.Time, prices PriceBook) Money {
 			cc = entry(byChat, c.Chat(), ChatCost{Chat: c.Chat()})
 			cc.Calls++
 		}
-		cost, priced, st := callCost(c, p, ok)
-		mc.add(st, priced)
-		switch st {
-		case costUncounted:
-			m.Uncounted++
-			continue
-		case costUnpriced:
-			m.Unpriced++
-			continue
-		}
-		m.Spent += cost
-		m.Days[at.Day()-1] += cost
-		pc.Cost += cost
-		mc.Cost += cost
+		cost := PriceCall(c, prices)
+		m.Journal = append(m.Journal, PricedCall{ModelCall: c, Price: cost, ReportingModel: id})
+		mc.add(c, cost)
+		m.Spend.add(cost)
+		m.DaySpend[at.Day()-1].add(cost)
+		pc.Spend.add(cost)
 		if cc != nil {
-			cc.Cost += cost
+			cc.Spend.add(cost)
+		}
+		if cost.Source == CostUnknown {
+			if c.Counted() {
+				m.Unpriced++
+			} else {
+				m.Uncounted++
+			}
 		}
 	}
-	m.Forecast = m.Spent * int64(m.DaysInMonth) / int64(m.DaysPassed)
+	sortJournal(m.Journal)
 	for _, p := range byPurpose {
 		m.Purposes = append(m.Purposes, *p)
 	}
 	slices.SortFunc(m.Purposes, func(a, b PurposeCost) int {
-		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Purpose, b.Purpose))
+		return cmp.Or(b.Spend.TotalPico().Cmp(a.Spend.TotalPico()), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Purpose, b.Purpose))
 	})
 	for _, x := range byChat {
 		m.Chats = append(m.Chats, *x)
 	}
 	slices.SortFunc(m.Chats, func(a, b ChatCost) int {
-		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Chat, b.Chat))
+		return cmp.Or(b.Spend.TotalPico().Cmp(a.Spend.TotalPico()), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Chat, b.Chat))
 	})
 	for _, x := range byModel {
 		m.Models = append(m.Models, *x)
 	}
 	slices.SortFunc(m.Models, func(a, b ModelCost) int {
-		return cmp.Or(cmp.Compare(b.Cost, a.Cost), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Route, b.Route))
+		return cmp.Or(b.Spend.TotalPico().Cmp(a.Spend.TotalPico()), cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Model, b.Model), cmp.Compare(a.Route, b.Route))
 	})
 	return m
 }

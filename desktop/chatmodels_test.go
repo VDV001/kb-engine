@@ -11,6 +11,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
+	"github.com/daniil/kb-engine/internal/usecase/usage"
 )
 
 func call(t *testing.T, at time.Time, model string) domain.ModelCall {
@@ -370,7 +371,7 @@ func TestMuseCatalogNameAndUnpricedCollision(t *testing.T) {
 	if v.Recent[0].ID != label || v.Recent[0].In != "" || len(v.All) != 3 {
 		t.Fatal(v)
 	}
-	if _, _, ok := newModelBook(gw, nil).ResolvePrice(call(t, time.Now(), label)); ok {
+	if cost := newModelBook(gw, nil).Estimate(call(t, time.Now(), label).WithRoute(domain.GatewayRoute)); cost.Source != usage.CostUnknown {
 		t.Fatal("ambiguous name received price")
 	}
 }
@@ -383,7 +384,7 @@ func TestMoneyHistoryDoesNotResolveUnattributedLabel(t *testing.T) {
 	if len(view.Recent) != 1 || len(view.All) != 2 || view.PriceNote == "" {
 		t.Fatalf("legacy alias linked to current route: %+v", view)
 	}
-	if _, _, ok := book.ResolvePrice(past); ok {
+	if cost := book.Estimate(past); cost.Source != usage.CostUnknown {
 		t.Fatal("unattributed call priced")
 	}
 	view = modelChoices("other/current", pricesURL, []domain.ModelCall{past.WithRoute(domain.GatewayRoute)}, book)

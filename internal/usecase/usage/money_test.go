@@ -10,9 +10,13 @@ import (
 
 type priceBook map[string]domain.ModelPrice
 
-func (b priceBook) ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool) {
-	p, ok := b[c.Model()]
-	return c.Model(), p, ok
+func (priceBook) ReportingModel(c domain.ModelCall) string { return c.Model() }
+
+func (b priceBook) Estimate(c domain.ModelCall) usage.CallCost {
+	if p, known := b[c.Model()]; known {
+		return usage.CallCost{Pico: p.Cost(c.In(), c.Out()), Source: usage.CostOwn}
+	}
+	return usage.CallCost{Source: usage.CostUnknown}
 }
 
 func mustPrice(t *testing.T, in, out string) domain.ModelPrice {
@@ -52,22 +56,22 @@ func TestMoney(t *testing.T) {
 	if m.Month != "2026-11" || m.DaysPassed != 7 || m.DaysInMonth != 30 {
 		t.Fatalf("месяц %q, дней %d из %d", m.Month, m.DaysPassed, m.DaysInMonth)
 	}
-	if m.Spent != 35*usd/10 {
-		t.Fatalf("Spent = %d", m.Spent)
+	if m.Spend.TotalPico().Int64() != 35*usd/10 {
+		t.Fatalf("Spent = %d", m.Spend.TotalPico().Int64())
 	}
-	if m.Forecast != 35*usd/10*30/7 {
-		t.Fatalf("Forecast = %d", m.Forecast)
+	if m.ForecastPico().Int64() != 35*usd/10*30/7 {
+		t.Fatalf("Forecast = %d", m.ForecastPico().Int64())
 	}
 	if m.Uncounted != 1 || m.Unpriced != 1 {
 		t.Fatalf("без счета %d, без цены %d", m.Uncounted, m.Unpriced)
 	}
-	if len(m.Days) != 7 || m.Days[0] != 15*usd/10 || m.Days[6] != 2*usd {
-		t.Fatalf("по дням %v", m.Days)
+	if len(m.DaySpend) != 7 || m.DaySpend[0].TotalPico().Int64() != 15*usd/10 || m.DaySpend[6].TotalPico().Int64() != 2*usd {
+		t.Fatalf("по дням %v", m.DaySpend)
 	}
-	if len(m.Purposes) != 3 || m.Purposes[0].Purpose != domain.CallSearch || m.Purposes[0].Cost != 2*usd || m.Purposes[1].Purpose != domain.CallAnswer {
+	if len(m.Purposes) != 3 || m.Purposes[0].Purpose != domain.CallSearch || m.Purposes[0].Spend.TotalPico().Int64() != 2*usd || m.Purposes[1].Purpose != domain.CallAnswer {
 		t.Fatalf("назначения %+v", m.Purposes)
 	}
-	if len(m.Models) != 3 || m.Models[0].Model != "sonnet" || m.Models[0].Cost != 2*usd || m.Models[0].Calls != 2 || m.Models[2].Model != "local" || m.Models[2].Priced {
+	if len(m.Models) != 3 || m.Models[0].Model != "sonnet" || m.Models[0].Spend.TotalPico().Int64() != 2*usd || m.Models[0].Calls != 2 || m.Models[2].Model != "local" || m.Models[2].Priced {
 		t.Fatalf("модели %+v", m.Models)
 	}
 }
@@ -76,7 +80,7 @@ func TestMoney(t *testing.T) {
 func TestMoney_firstDayAndEmpty(t *testing.T) {
 	now := time.Date(2026, 2, 1, 8, 0, 0, 0, time.UTC)
 	m := usage.NewMoney(nil, now, priceBook{})
-	if m.Spent != 0 || m.Forecast != 0 || m.DaysPassed != 1 || m.DaysInMonth != 28 || len(m.Days) != 1 {
+	if m.Spend.TotalPico().Int64() != 0 || m.ForecastPico().Int64() != 0 || m.DaysPassed != 1 || m.DaysInMonth != 28 || len(m.DaySpend) != 1 {
 		t.Fatalf("%+v", m)
 	}
 }
@@ -94,13 +98,13 @@ func TestMoney_billedCalls(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := usage.NewMoney([]domain.ModelCall{listen, speak}, now, priceBook{})
-	if m.Spent != 431_250_000 || m.Uncounted != 0 || m.Unpriced != 0 {
-		t.Fatalf("Spent %d, без счета %d, без цены %d", m.Spent, m.Uncounted, m.Unpriced)
+	if m.Spend.TotalPico().Int64() != 431_250_000 || m.Uncounted != 0 || m.Unpriced != 0 {
+		t.Fatalf("Spent %d, без счета %d, без цены %d", m.Spend.TotalPico().Int64(), m.Uncounted, m.Unpriced)
 	}
-	if m.Days[6] != 96_250_000 || m.Days[5] != 335_000_000 {
-		t.Fatalf("по дням %v", m.Days)
+	if m.DaySpend[6].TotalPico().Int64() != 96_250_000 || m.DaySpend[5].TotalPico().Int64() != 335_000_000 {
+		t.Fatalf("по дням %v", m.DaySpend)
 	}
-	if len(m.Models) != 2 || m.Models[0].Model != "google/gemini-3.8-flash-tts" || m.Models[0].Cost != 335_000_000 || !m.Models[0].Priced || m.Models[0].Counted != 0 || m.Models[0].Billed != 1 {
+	if len(m.Models) != 2 || m.Models[0].Model != "google/gemini-3.8-flash-tts" || m.Models[0].Spend.TotalPico().Int64() != 335_000_000 || !m.Models[0].Priced || m.Models[0].Counted != 0 || m.Models[0].Billed != 1 {
 		t.Fatalf("модели %+v", m.Models)
 	}
 	if len(m.Purposes) != 2 || m.Purposes[0].Purpose != domain.CallSpeak {
@@ -119,7 +123,7 @@ func TestMoney_billedPricedRegardlessOfOrder(t *testing.T) {
 	failed := call(t, time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC), domain.CallSpeak, "tts", 0, 0, false)
 	for _, calls := range [][]domain.ModelCall{{billed, failed}, {failed, billed}} {
 		m := usage.NewMoney(calls, now, priceBook{})
-		if len(m.Models) != 1 || !m.Models[0].Priced || m.Models[0].Billed != 1 || m.Models[0].Cost != 335_000_000 || m.Uncounted != 1 {
+		if len(m.Models) != 1 || !m.Models[0].Priced || m.Models[0].Billed != 1 || m.Models[0].Spend.TotalPico().Int64() != 335_000_000 || m.Uncounted != 1 {
 			t.Fatalf("модели %+v, без счета %d", m.Models, m.Uncounted)
 		}
 	}
@@ -146,17 +150,17 @@ func TestMoney_Chats(t *testing.T) {
 	if len(m.Chats) != 4 {
 		t.Fatalf("чатов %d: %+v", len(m.Chats), m.Chats)
 	}
-	if got := m.Chats[0]; got.Chat != "bbbbbbbbbbbbbbbb" || got.Cost != 3*usd || got.Calls != 1 {
+	if got := m.Chats[0]; got.Chat != "bbbbbbbbbbbbbbbb" || got.Spend.TotalPico().Int64() != 3*usd || got.Calls != 1 {
 		t.Errorf("первый = %+v", got)
 	}
-	if got := m.Chats[1]; got.Chat != "aaaaaaaaaaaaaaaa" || got.Cost != 2*usd || got.Calls != 2 {
+	if got := m.Chats[1]; got.Chat != "aaaaaaaaaaaaaaaa" || got.Spend.TotalPico().Int64() != 2*usd || got.Calls != 2 {
 		t.Errorf("второй = %+v", got)
 	}
 	var sum int64
 	for _, c := range m.Chats {
-		sum += c.Cost
+		sum += c.Spend.TotalPico().Int64()
 	}
-	if sum+usd/2 != m.Spent {
-		t.Errorf("сумма чатов %d + вне чатов %d != расход %d", sum, usd/2, m.Spent)
+	if sum+usd/2 != m.Spend.TotalPico().Int64() {
+		t.Errorf("сумма чатов %d + вне чатов %d != расход %d", sum, usd/2, m.Spend.TotalPico().Int64())
 	}
 }

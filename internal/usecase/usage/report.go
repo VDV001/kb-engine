@@ -13,10 +13,12 @@ import (
 type Totals struct {
 	Calls, Failed, Uncounted int
 	In, Out                  int
+	Spend                    SpendBreakdown
 }
 
-func (t *Totals) add(c domain.ModelCall) {
+func (t *Totals) add(c domain.ModelCall, cost CallCost) {
 	t.Calls++
+	t.Spend.add(cost)
 	if c.Failed() {
 		t.Failed++
 	}
@@ -46,6 +48,13 @@ type ModelStat struct {
 	Totals
 }
 
+// PricedCall holds the price used by both report totals and the journal row.
+type PricedCall struct {
+	domain.ModelCall
+	Price          CallCost
+	ReportingModel string
+}
+
 // Report is the statistics of the last days: по дням (пустые тоже),
 // назначениям и моделям, итоги периода и такого же прошлого, вызовы периода
 // свежими первыми.
@@ -55,11 +64,11 @@ type Report struct {
 	Models   []ModelStat
 	Total    Totals
 	Prev     Totals
-	Calls    []domain.ModelCall
+	Calls    []PricedCall
 }
 
 // NewReport builds the report for days days ending today in now's time zone.
-func NewReport(calls []domain.ModelCall, now time.Time, days int) Report {
+func NewReport(calls []domain.ModelCall, now time.Time, days int, prices PriceBook) Report {
 	loc := now.Location()
 	y, m, d := now.Date()
 	from := time.Date(y, m, d-days+1, 0, 0, 0, 0, loc)
@@ -80,19 +89,24 @@ func NewReport(calls []domain.ModelCall, now time.Time, days int) Report {
 			if !ok {
 				continue // из будущего: часы Мака сбились
 			}
-			r.Days[i].add(c)
-			r.Total.add(c)
+			cost := PriceCall(c, prices)
+			r.Days[i].add(c, cost)
+			r.Total.add(c, cost)
 			if byPurpose[c.Purpose()] == nil {
 				byPurpose[c.Purpose()] = &Totals{}
 			}
-			byPurpose[c.Purpose()].add(c)
+			byPurpose[c.Purpose()].add(c, cost)
 			if byModel[c.Model()] == nil {
 				byModel[c.Model()] = &Totals{}
 			}
-			byModel[c.Model()].add(c)
-			r.Calls = append(r.Calls, c)
+			byModel[c.Model()].add(c, cost)
+			model := c.Model()
+			if prices != nil {
+				model = prices.ReportingModel(c)
+			}
+			r.Calls = append(r.Calls, PricedCall{ModelCall: c, Price: cost, ReportingModel: model})
 		case !at.Before(prevFrom):
-			r.Prev.add(c)
+			r.Prev.add(c, PriceCall(c, prices))
 		}
 	}
 	for p, t := range byPurpose {
@@ -105,6 +119,10 @@ func NewReport(calls []domain.ModelCall, now time.Time, days int) Report {
 		r.Models = append(r.Models, ModelStat{m, *t})
 	}
 	slices.SortFunc(r.Models, func(a, b ModelStat) int { return cmp.Or(cmp.Compare(b.Calls, a.Calls), cmp.Compare(a.Model, b.Model)) })
-	slices.SortStableFunc(r.Calls, func(a, b domain.ModelCall) int { return b.At().Compare(a.At()) })
+	sortJournal(r.Calls)
 	return r
+}
+
+func sortJournal(calls []PricedCall) {
+	slices.SortStableFunc(calls, func(a, b PricedCall) int { return b.At().Compare(a.At()) })
 }

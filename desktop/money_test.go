@@ -12,6 +12,7 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
 	"github.com/daniil/kb-engine/internal/domain"
 	"github.com/daniil/kb-engine/internal/usecase/chat"
+	"github.com/daniil/kb-engine/internal/usecase/usage"
 )
 
 func gatewayPrices(t *testing.T) func(context.Context) (domain.ModelCatalog, error) {
@@ -205,15 +206,16 @@ func TestMoneyLegacyRoute(t *testing.T) {
 	now := time.Now()
 	for _, route := range []domain.ModelRoute{"", "unknown"} {
 		for _, model := range []string{short, id} {
-			raw, p, ok := book.ResolvePrice(call(t, now, model).WithRoute(route))
-			if raw != model || ok {
-				t.Errorf("route %q model %q: %q %v %v", route, model, raw, p, ok)
+			c := call(t, now, model).WithRoute(route)
+			if raw, cost := book.ReportingModel(c), book.Estimate(c); raw != model || cost.Source != usage.CostUnknown {
+				t.Errorf("route %q model %q: %q %+v", route, model, raw, cost)
 			}
 		}
 	}
 	book = newModelBook(book.gateway, map[string]domain.ModelPrice{short: own})
-	if raw, p, ok := book.ResolvePrice(call(t, now, short)); raw != short || !ok || p != own {
-		t.Errorf("legacy own price: %q %v %v", raw, p, ok)
+	c := call(t, now, short)
+	if id, cost := book.ReportingModel(c), book.Estimate(c); id != short || cost.Source != usage.CostOwn || cost.Pico != own.Cost(c.In(), c.Out()) {
+		t.Errorf("legacy own price: %q %+v", id, cost)
 	}
 }
 

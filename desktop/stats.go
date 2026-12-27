@@ -3,6 +3,8 @@ package main
 import (
 	"errors"
 	"fmt"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/daniil/kb-engine/internal/domain"
@@ -32,11 +34,12 @@ const maxStatsDays = 366
 
 // statsTotals is usage.Totals for the page.
 type statsTotals struct {
-	Calls     int `json:"calls"`
-	Failed    int `json:"failed"`
-	Uncounted int `json:"uncounted"` // без счета от провайдера: токены неизвестны
-	In        int `json:"in"`
-	Out       int `json:"out"`
+	Calls     int                `json:"calls"`
+	Failed    int                `json:"failed"`
+	Uncounted int                `json:"uncounted"` // без счета от провайдера: токены неизвестны
+	In        int                `json:"in"`
+	Out       int                `json:"out"`
+	Spend     spendBreakdownView `json:"spend"`
 }
 
 type statsDay struct {
@@ -52,35 +55,44 @@ type statsGroup struct {
 
 // statsCall is one call for the journal screen; текста вопроса нет и в журнале.
 type statsCall struct {
-	BilledUSD *float64          `json:"billedUSD,omitempty"` // nil when the provider did not report a price
-	At        string            `json:"at"`                  // RFC 3339 в поясе Мака
-	Purpose   string            `json:"purpose"`
-	Title     string            `json:"title"`
-	Model     string            `json:"model"`
-	Route     domain.ModelRoute `json:"route"`
-	In        int               `json:"in"`
-	Out       int               `json:"out"`
-	Counted   bool              `json:"counted"`
-	FirstMS   int64             `json:"firstMs"`
-	TookMS    int64             `json:"tookMs"`
-	Failed    bool              `json:"failed"`
-	Chat      string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
+	BilledUSD      *float64          `json:"billedUSD,omitempty"` // nil when the provider did not report a price
+	At             string            `json:"at"`                  // RFC 3339 в поясе Мака
+	Purpose        string            `json:"purpose"`
+	Title          string            `json:"title"`
+	Model          string            `json:"model"`
+	ReportingModel string            `json:"reportingModel"`
+	ResponseModel  string            `json:"responseModel,omitempty"`
+	Route          domain.ModelRoute `json:"route"`
+	In             int               `json:"in"`
+	Out            int               `json:"out"`
+	Counted        bool              `json:"counted"`
+	FirstMS        int64             `json:"firstMs"`
+	TookMS         int64             `json:"tookMs"`
+	Failed         bool              `json:"failed"`
+	Chat           string            `json:"chat,omitempty"` // чат окна (#541); пусто — вызов вне чата
+	Price          statsCallPrice    `json:"price"`
+}
+
+type statsCallPrice struct {
+	Source usage.CostSource `json:"source"`
+	Pico   string           `json:"pico,omitempty"`
 }
 
 // statsView is the statistics of the last days for the page.
 type statsView struct {
-	Days     []statsDay        `json:"days"`
-	Purposes []statsGroup      `json:"purposes"`
-	Models   []statsGroup      `json:"models"`
-	Total    statsTotals       `json:"total"`
-	Prev     statsTotals       `json:"prev"`
-	Calls    []statsCall       `json:"calls"`
-	Chats    map[string]string `json:"chats"` // названия чатов из Calls: Журнал фильтрует по чату (#541)
-	Bad      int               `json:"bad"`   // нечитаемых строк журнала
+	Days      []statsDay        `json:"days"`
+	Purposes  []statsGroup      `json:"purposes"`
+	Models    []statsGroup      `json:"models"`
+	Total     statsTotals       `json:"total"`
+	Prev      statsTotals       `json:"prev"`
+	Calls     []statsCall       `json:"calls"`
+	Chats     map[string]string `json:"chats"` // названия чатов из Calls: Журнал фильтрует по чату (#541)
+	Bad       int               `json:"bad"`   // нечитаемых строк журнала
+	PriceNote string            `json:"priceNote,omitempty"`
 }
 
 func totalsView(t usage.Totals) statsTotals {
-	return statsTotals{t.Calls, t.Failed, t.Uncounted, t.In, t.Out}
+	return statsTotals{Calls: t.Calls, Failed: t.Failed, Uncounted: t.Uncounted, In: t.In, Out: t.Out, Spend: spendView(t.Spend)}
 }
 
 // Stats returns the statistics of the last days days.
@@ -95,9 +107,21 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 	if err != nil {
 		return statsView{}, err
 	}
-	r := usage.NewReport(calls, d.now(), days)
+	now := d.now()
+	spend, chatURL := d.spendConfig()
+	start := time.Date(now.Year(), now.Month(), now.Day()-2*days+1, 0, 0, 0, 0, now.Location())
+	end := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
+	needsCatalog := slices.ContainsFunc(calls, func(c domain.ModelCall) bool {
+		return c.Route() == domain.GatewayRoute && c.Counted() && !c.Billed() && !c.At().Before(start) && c.At().Before(end)
+	})
+	if !needsCatalog {
+		chatURL = ""
+	}
+	book, note := d.modelBook(chatURL, spend, needsCatalog)
+	r := usage.NewReport(calls, now, days, book)
 	v := statsView{Total: totalsView(r.Total), Prev: totalsView(r.Prev), Bad: bad,
-		Days: make([]statsDay, 0, len(r.Days)), Purposes: []statsGroup{}, Models: []statsGroup{}, Calls: make([]statsCall, 0, len(r.Calls)), Chats: map[string]string{}}
+		PriceNote: note,
+		Days:      make([]statsDay, 0, len(r.Days)), Purposes: []statsGroup{}, Models: []statsGroup{}, Calls: make([]statsCall, 0, len(r.Calls)), Chats: map[string]string{}}
 	for _, x := range r.Days {
 		v.Days = append(v.Days, statsDay{x.Date, totalsView(x.Totals)})
 	}
@@ -108,17 +132,7 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 		v.Models = append(v.Models, statsGroup{x.Model, x.Model, totalsView(x.Totals)})
 	}
 	for _, c := range r.Calls {
-		row := statsCall{
-			At:      c.At().In(d.now().Location()).Format(time.RFC3339),
-			Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(), Route: c.Route(),
-			In: c.In(), Out: c.Out(), Counted: c.Counted(),
-			FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
-			Failed: c.Failed(), Chat: c.Chat(),
-		}
-		if c.Billed() {
-			row.BilledUSD = new(dollars(c.Cost()))
-		}
-		v.Calls = append(v.Calls, row)
+		v.Calls = append(v.Calls, statsCallView(c, now.Location()))
 		if id := c.Chat(); id != "" {
 			if _, ok := v.Chats[id]; !ok {
 				v.Chats[id] = d.chatTitle(id)
@@ -126,4 +140,23 @@ func (d *chatDesk) Stats(days int) (statsView, error) {
 		}
 	}
 	return v, nil
+}
+
+func statsCallView(c usage.PricedCall, loc *time.Location) statsCall {
+	row := statsCall{
+		At:      c.At().In(loc).Format(time.RFC3339),
+		Purpose: string(c.Purpose()), Title: purposeTitles[c.Purpose()], Model: c.Model(), Route: c.Route(),
+		ReportingModel: c.ReportingModel, ResponseModel: c.Details().ResponseModel,
+		In: c.In(), Out: c.Out(), Counted: c.Counted(),
+		FirstMS: c.FirstToken().Milliseconds(), TookMS: c.Took().Milliseconds(),
+		Failed: c.Failed(), Chat: c.Chat(),
+		Price: statsCallPrice{Source: c.Price.Source},
+	}
+	if c.Price.Source != usage.CostUnknown {
+		row.Price.Pico = strconv.FormatInt(c.Price.Pico, 10)
+	}
+	if c.Billed() {
+		row.BilledUSD = new(dollars(c.Cost()))
+	}
+	return row
 }

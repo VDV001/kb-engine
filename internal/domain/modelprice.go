@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -82,6 +83,22 @@ func parseDecimal(s string, scale int) (int64, error) {
 
 // Cost returns the price of a call in picodollars.
 func (p ModelPrice) Cost(in, out int) int64 { return int64(in)*p.in + int64(out)*p.out }
+
+// CheckedCost returns false for negative counts or a total outside int64.
+func (p ModelPrice) CheckedCost(in, out int) (int64, bool) {
+	total, ok := addTokens(0, in, p.in)
+	if !ok {
+		return 0, false
+	}
+	return addTokens(total, out, p.out)
+}
+
+func addTokens(total int64, tokens int, rate int64) (int64, bool) {
+	if tokens < 0 || rate < 0 || rate > 0 && int64(tokens) > (math.MaxInt64-total)/rate {
+		return 0, false
+	}
+	return total + int64(tokens)*rate, true
+}
 
 // PerMillion returns dollars per million input and output tokens, as the settings show them.
 func (p ModelPrice) PerMillion() (in, out string) { return dollars6(p.in), dollars6(p.out) }
