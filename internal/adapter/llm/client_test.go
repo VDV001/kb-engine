@@ -34,7 +34,7 @@ func stubServer(handler http.HandlerFunc) fixtureServer {
 func (s fixtureServer) Client() *http.Client { return &http.Client{Transport: s} }
 
 func (s fixtureServer) RoundTrip(r *http.Request) (*http.Response, error) {
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	w := httptest.NewRecorder()
 	s.handler(w, r)
 	return w.Result(), nil

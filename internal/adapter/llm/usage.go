@@ -101,28 +101,35 @@ func picodollars(raw jsontext.Value) *int64 {
 	default:
 		return nil
 	}
-	// JSON numbers may use scientific notation for small prices. Convert
-	// exactly, with the same precision limit as the existing decimal parser.
-	if i := strings.IndexAny(dollars, "eE"); i >= 0 {
-		exponent, err := strconv.Atoi(dollars[i+1:])
-		if err != nil || len(dollars) > 128 || exponent < -128 || exponent > 128 || strings.Trim(dollars[:i], "0123456789.") != "" {
-			return nil
-		}
-		exact, ok := new(big.Rat).SetString(dollars)
-		if !ok {
-			return nil
-		}
-		dollars = exact.FloatString(12)
-		rounded, _ := new(big.Rat).SetString(dollars)
-		if exact.Cmp(rounded) != 0 {
-			return nil
-		}
+	dollars, ok := decimalCost(dollars)
+	if !ok {
+		return nil
 	}
 	cost, err := domain.ParseDollars(dollars)
 	if err != nil {
 		return nil
 	}
 	return new(cost)
+}
+
+func decimalCost(dollars string) (string, bool) {
+	// JSON numbers may use scientific notation for small prices. Convert
+	// exactly, with the same precision limit as the existing decimal parser.
+	i := strings.IndexAny(dollars, "eE")
+	if i < 0 {
+		return dollars, true
+	}
+	exponent, err := strconv.Atoi(dollars[i+1:])
+	if err != nil || len(dollars) > 128 || exponent < -128 || exponent > 128 || strings.Trim(dollars[:i], "0123456789.") != "" {
+		return "", false
+	}
+	exact, ok := new(big.Rat).SetString(dollars)
+	if !ok {
+		return "", false
+	}
+	decimal := exact.FloatString(12)
+	rounded, _ := new(big.Rat).SetString(decimal)
+	return decimal, exact.Cmp(rounded) == 0
 }
 
 func tokens(raw jsontext.Value) *int {

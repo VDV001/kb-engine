@@ -47,6 +47,7 @@ var callPurposes = []CallPurpose{CallAnswer, CallSearch, CallExtract, CallCompre
 // ModelRoute distinguishes gateway IDs from another server's private namespace.
 type ModelRoute string
 
+// Routes identify whether a text call used the gateway or a custom endpoint.
 const (
 	GatewayRoute ModelRoute = "gateway"
 	CustomRoute  ModelRoute = "custom"

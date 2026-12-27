@@ -192,20 +192,24 @@ func (c Client) send(ctx context.Context, r wireRequest) (*http.Response, error)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrServer, err)
 	}
-	// Текст ответа с ошибкой не берется: провайдер мог повторить в нем ключ.
 	if err := statusErr(res.StatusCode); err != nil {
-		raw, readErr := io.ReadAll(io.LimitReader(res.Body, maxReply))
-		_ = res.Body.Close()
-		if readErr == nil {
-			reply, _ := parse(raw)
-			c.sanitizeAccounting(&reply, nil)
-			if u := reply.Usage; u.CostPico != nil || u.Details.CostInvalid || u.Counted {
-				return nil, billedHTTPError{err: err, usage: u}
-			}
-		}
-		return nil, err
+		return nil, c.responseError(res.Body, err)
 	}
 	return res, nil
+}
+
+func (c Client) responseError(body io.ReadCloser, status error) error {
+	defer func() { _ = body.Close() }()
+	raw, err := io.ReadAll(io.LimitReader(body, maxReply))
+	if err != nil {
+		return status
+	}
+	reply, _ := parse(raw)
+	c.sanitizeAccounting(&reply, nil)
+	if u := reply.Usage; u.CostPico != nil || u.Details.CostInvalid || u.Counted {
+		return billedHTTPError{err: status, usage: u}
+	}
+	return status
 }
 
 // wireDelta is the piece of the reply in one streamed event.
@@ -311,11 +315,7 @@ func readStream(body io.Reader, show func(string)) (chat.ModelReply, error) {
 			break
 		}
 		ch, err := decodeChunk(data)
-		var metadata json.RawMessage
-		if len(ch.Choices) > 0 {
-			metadata = ch.Choices[0].Delta.ProviderMetadata
-		}
-		ch.apply(&acc.use, &acc.costRank, metadata)
+		acc.account(ch)
 		if err != nil {
 			return acc.failure(), err // счет провайдер уже посчитал
 		}
@@ -372,6 +372,18 @@ type streamed struct {
 	slot     map[int]int // index потока → место в calls
 	use      chat.Usage  // счет токенов: в последнем событии без choices
 	costRank int         // более точная стоимость сохраняется при повторном usage
+}
+
+func (a *streamed) account(ch wireChunk) {
+	if len(ch.Choices) == 0 {
+		ch.apply(&a.use, &a.costRank, nil)
+		return
+	}
+	delta := ch.Choices[0].Delta
+	ch.apply(&a.use, &a.costRank, delta.ProviderMetadata)
+	if delta.Content != nil {
+		removeReflectedText(&a.use, *delta.Content)
+	}
 }
 
 func (a *streamed) failure() chat.ModelReply {

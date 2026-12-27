@@ -142,6 +142,7 @@ func TestTextUsageFailure(t *testing.T) {
 		{"break before usage", `data: {"choices":[{"delta":{"content":"private-answer"}}]}`, true, false},
 		{"break with reflected answer", `data: {"choices":[{"delta":{"content":"private-answer"}}],"model":"private-answer"}`, true, false},
 		{"error after usage", "data: " + price + "\ndata: " + `{"error":{"message":"private-answer"}}`, true, true},
+		{"error, reflected text and usage together", `data: {"choices":[{"delta":{"content":"private-answer"}}],"model":"private-answer","provider":"private-answer","error":{"message":"failed"},"usage":{"cost":0.00021497}}`, true, true},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c := recorded(t, tt.stream, tt.body, true)
