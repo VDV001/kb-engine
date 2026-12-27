@@ -106,8 +106,11 @@ func (m *streamMeter) Stream(ctx context.Context, msgs []chat.ModelMessage, tool
 
 func (m *Meter) record(at time.Time, tools []chat.Tool, r chat.ModelReply, first, took time.Duration, err error) {
 	c, cerr := domain.NewModelCall(at, m.purpose(tools, r, err != nil), m.model, r.Usage.In, r.Usage.Out, r.Usage.Counted, first, took, err != nil)
+	if cerr == nil && r.Usage.CostPico != nil {
+		c, cerr = c.WithCost(*r.Usage.CostPico)
+	}
 	if cerr == nil {
-		cerr = m.rec.Record(c.WithChat(m.chat).WithRoute(m.route))
+		cerr = m.rec.Record(c.WithDetails(r.Usage.Details).WithChat(m.chat).WithRoute(m.route))
 	}
 	if cerr != nil && m.report != nil {
 		m.report(cerr)
