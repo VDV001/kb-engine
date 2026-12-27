@@ -1588,7 +1588,14 @@ body:not(.no-mm-meter) .mm-meter i { background: var(--sp-all); }
 .chat-mdl-pop .md-list { overflow: auto; padding: 0 4px 4px; }
 .chat-mdl-pop .md-cap { padding: 6px 8px 2px; font-size: 11px; color: var(--z-faint); }
 .chat-mdl-pop .md-it { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr) max-content; gap: 8px; align-items: center; width: 100%; padding: 6px 8px; border-radius: var(--z-radius); cursor: pointer; color: var(--z-ink); }
-.chat-mdl-pop .md-it .id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-mdl-pop .md-it .id { white-space: normal; overflow-wrap: anywhere; }
+.chat-mdl-pop { container-type: inline-size; }
+/* On small windows keep both supplier IDs readable, even when names match. */
+@container (max-width: 410px) {
+  .chat-mdl-pop .md-row { flex-wrap: wrap; gap: 2px 6px; padding-bottom: 6px; }
+  .chat-mdl-pop .md-it { flex: 0 0 100%; }
+  .chat-mdl-pop .md-ph { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+}
 .chat-mdl-pop .md-it .pr { color: var(--z-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .chat-mdl-pop .md-it .dot { color: var(--z-accent); }
 .chat-mdl-pop .md-it[aria-selected="true"], .chat-mdl-pop .md-it:hover { background: var(--z-bg-2); }

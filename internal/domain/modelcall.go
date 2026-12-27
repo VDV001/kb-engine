@@ -44,11 +44,20 @@ const (
 
 var callPurposes = []CallPurpose{CallAnswer, CallSearch, CallExtract, CallCompress, CallListen, CallSpeak, CallDescribe, CallForecast, CallCardText, CallReviews, CallImage}
 
+// ModelRoute distinguishes gateway IDs from another server's private namespace.
+type ModelRoute string
+
+const (
+	GatewayRoute ModelRoute = "gateway"
+	CustomRoute  ModelRoute = "custom"
+)
+
 // ModelCall is one request to a model.
 type ModelCall struct {
 	at         time.Time
 	purpose    CallPurpose
 	model      string
+	route      ModelRoute
 	in, out    int
 	counted    bool  // провайдер прислал счет; нет — in/out неизвестны, а не нули
 	billed     bool  // провайдер прислал цену вызова (облачная речь у шлюза)
@@ -96,6 +105,15 @@ func NewBilledModelCall(at time.Time, purpose CallPurpose, model string, cost in
 	c.billed, c.cost = true, cost
 	return c, nil
 }
+
+// WithRoute marks the pricing scope without recording the server URL or key.
+func (c ModelCall) WithRoute(route ModelRoute) ModelCall {
+	c.route = route
+	return c
+}
+
+// Route is empty for older journal records.
+func (c ModelCall) Route() ModelRoute { return c.route }
 
 // WithChat returns the call tied to chat id (расход по чатам, #541).
 func (c ModelCall) WithChat(id string) ModelCall {

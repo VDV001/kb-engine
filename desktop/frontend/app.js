@@ -5904,8 +5904,8 @@ async function openModelPick() {
   pop.innerHTML = '<p class="md-note">Загружаю список моделей…</p>';
   try { mdl.v = await native().ChatModels(); } catch (e) { pop.innerHTML = `<p class="md-note">Список не прочитан: ${esc(errText(e))}</p>`; return; }
   mdl.q = ""; mdl.sel = 0;
-  pop.innerHTML = `<input id="md-q" type="search" placeholder="найти модель${mdl.v.gateway ? "" : " или вписать имя"}…" aria-label="Найти модель" autocomplete="off" spellcheck="false"><div class="md-list" id="md-list" role="listbox" aria-label="Модели"></div>` +
-    (mdl.v.priceNote ? `<p class="md-note">Цены шлюза не загружены: ${esc(mdl.v.priceNote)}</p>` : "") +
+  pop.innerHTML = `<input id="md-q" type="search" placeholder="найти модель или вписать ID…" aria-label="Найти модель" autocomplete="off" spellcheck="false"><div class="md-list" id="md-list" role="listbox" aria-label="Модели"></div>` +
+    (mdl.v.priceNote ? `<p class="md-note">${esc(mdl.v.priceNote)}</p>` : "") +
     (mdl.v.gateway ? "" : '<p class="md-note">Адрес чата — не шлюз Vercel: окно знает только модели, которыми Вы уже пользовались. Другую впишите в поиск и нажмите Enter.</p>') +
     '<button class="md-foot" type="button" id="md-set">Все настройки чата →</button>';
   renderModelPick();
@@ -5915,22 +5915,37 @@ function closeModelPick() {
   $("#chat-mdl-pop").hidden = true;
   $("#chat-model-chip").setAttribute("aria-expanded", "false");
 }
-// mdlItems — строки списка: без поиска «Последние» и «Все», с поиском — найденные; вписанное имя — последней строкой.
+// The whole token sequence suggests a catalog entry. Only the row's ID is saved.
+function mdlKey(text) {
+  return text.toLowerCase().split(/[-_\p{White_Space}]+/u).filter(Boolean).join(" ");
+}
 function mdlItems() {
-  const q = mdl.q.trim().toLowerCase(), v = mdl.v, out = [];
+  const typed = mdl.q.trim(), q = typed.toLowerCase(), v = mdl.v, out = [];
   if (!q) {
     v.recent.forEach((m) => out.push({ cap: out.length ? "" : "Последние", m }));
     const rest = v.all.filter((m) => !v.recent.some((r) => r.id === m.id));
     rest.forEach((m, i) => out.push({ cap: i ? "" : v.gateway ? "Все модели шлюза" : "Модели", m }));
-  } else {
-    v.all.filter((m) => m.id.toLowerCase().includes(q)).forEach((m) => out.push({ cap: "", m }));
-    if (!v.all.some((m) => m.id.toLowerCase() === q)) out.push({ cap: "", m: { id: mdl.q.trim(), in: "", out: "", typed: true } });
+    return { out, ambiguous: false };
   }
-  return out;
+  const key = mdlKey(typed);
+  const keys = (m) => [mdlKey(m.name || ""), mdlKey(m.id.replace(/^[^/]+\//, ""))];
+  const literal = v.all.find((m) => m.id === typed);
+  const qualified = typed.includes("/");
+  const aliases = v.gateway && !qualified && key && !literal?.catalog ?
+    v.all.filter((m) => m.catalog && keys(m).includes(key)) : [];
+  const matches = aliases.length ? aliases : literal ? [literal] : [];
+  const selected = new Set(matches);
+  const found = v.all.filter((m) => !selected.has(m) &&
+    (m.id.toLowerCase().includes(q) || (key && keys(m).some((k) => k.includes(key)))));
+  for (const m of [...matches, ...found]) out.push({ cap: "", m });
+  if (!matches.length) {
+    out.unshift({ cap: "", m: { id: typed, in: "", out: "", typed: true } });
+  }
+  return { out, ambiguous: aliases.length > 1 };
 }
 function renderModelPick() {
-  const items = mdlItems(), cur = mdl.v.current;
-  mdl.sel = Math.max(0, Math.min(mdl.sel, items.length - 1));
+  const { out: items, ambiguous } = mdlItems(), cur = mdl.v.current;
+  mdl.sel = Math.max(ambiguous ? -1 : 0, Math.min(mdl.sel, items.length - 1));
   const price = (m) => (m.typed ? "вписать" : m.in ? `$${m.in} / $${m.out}` : "цена неизвестна");
   const tip = (m) => (m.typed ? "модель с таким именем у адреса чата; окно его не проверяет — проверит первый ответ"
     : m.in ? `за миллион токенов: $${m.in} на входе, $${m.out} на выходе${m.own ? " · своя цена из «Статистики»" : " · цена шлюза"}` : "цены нет ни у шлюза, ни своей в «Статистике»");
@@ -5946,9 +5961,14 @@ function renderModelPick() {
     const on = mdl.v.second === m.id;
     return `<button class="md-ph" type="button" data-mdl-second="${esc(m.id)}" aria-pressed="${on}"${mkTip(on ? "Второстепенная модель" : "Сделать второстепенной", on ? "эта модель — вторая в чате: ей чат советует отвечать на короткие вопросы; нажмите, чтобы снять" : "вторая модель чата: быстрая или дешевая, для коротких вопросов; главная остается для сложных")}>вторая</button>`;
   };
-  $("#md-list").innerHTML = items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
+  // Legacy permissions remain revocable by their literal ID. Never transfer a grant to a catalog match.
+  const missing = (id) => id && !mdl.v.all.some((m) => m.id === id);
+  const saved = (mdl.v.phone || []).filter(missing).map((id) =>
+    `<button type="button" class="md-ph" data-mdl-phone="${esc(id)}" aria-pressed="true">Запретить телефону · ${esc(id)}</button>`);
+  if (missing(mdl.v.second)) saved.push(`<button type="button" class="md-ph" data-mdl-second="${esc(mdl.v.second)}" aria-pressed="true">Снять вторую · ${esc(mdl.v.second)}</button>`);
+  $("#md-list").innerHTML = (mdl.q.trim() ? "" : saved.join("")) + (ambiguous ? '<p class="md-note">У нескольких моделей это название. Выберите полный ID поставщика.</p>' : "") + items.map(({ cap, m }, i) => (cap ? `<div class="md-cap">${cap}</div>` : "") +
     `<div class="md-row"><button class="md-it" type="button" role="option" data-mdl="${esc(m.id)}" aria-selected="${i === mdl.sel}" data-tip="${esc(m.id)}" data-tip-b="${esc(tip(m))}">` +
-    `<span class="dot">${m.id === cur ? "●" : ""}</span><span class="id">${esc(m.id)}</span><span class="pr">${price(m)}</span></button>${sec(m)}${ph(m)}</div>`).join("");
+    `<span class="dot">${m.id === cur ? "●" : ""}</span><span class="id">${esc(m.name && m.name !== m.id ? m.id + " · " + m.name : m.id)}</span><span class="pr">${price(m)}</span></button>${sec(m)}${ph(m)}</div>`).join("");
   const s = $("#md-list").querySelector('[aria-selected="true"]'); if (s) s.scrollIntoView({ block: "nearest" });
 }
 async function chooseModel(id) {
@@ -5960,13 +5980,13 @@ async function chooseModel(id) {
   refreshHint();
   toast("Модель", " · " + id);
 }
-$("#chat-mdl-pop").addEventListener("input", (e) => { if (e.target.id === "md-q") { mdl.q = e.target.value; mdl.sel = 0; renderModelPick(); } });
+$("#chat-mdl-pop").addEventListener("input", (e) => { if (e.target.id === "md-q") { mdl.q = e.target.value; mdl.sel = -1; renderModelPick(); } });
 $("#chat-mdl-pop").addEventListener("keydown", (e) => {
   if (e.target.id !== "md-q") return;
-  const n = mdlItems().length;
+  const { out: items } = mdlItems(), n = items.length;
   if (e.key === "ArrowDown" && n) { e.preventDefault(); mdl.sel = (mdl.sel + 1) % n; renderModelPick(); }
-  else if (e.key === "ArrowUp" && n) { e.preventDefault(); mdl.sel = (mdl.sel - 1 + n) % n; renderModelPick(); }
-  else if (e.key === "Enter") { e.preventDefault(); const it = mdlItems()[mdl.sel]; if (it) chooseModel(it.m.id); }
+  else if (e.key === "ArrowUp" && n) { e.preventDefault(); mdl.sel = (Math.max(0, mdl.sel) - 1 + n) % n; renderModelPick(); }
+  else if (e.key === "Enter") { e.preventDefault(); const it = items[mdl.sel]; if (it) chooseModel(it.m.id); }
 });
 $("#chat-mdl-pop").addEventListener("click", (e) => {
   if (e.target.closest("#md-set")) { closeModelPick(); openSettings("chat"); return; }
@@ -7147,7 +7167,7 @@ function stCallPrice(c) {
 
 function stLog(host) {
   const v = st.data, f = st.f;
-  const rows = v.calls.filter((c) => (!f.day || c.at.slice(0, 10) === f.day) && stInRange(c.at, f) && (f.wd == null || (stWd(c.at) === f.wd && +c.at.slice(11, 13) === f.hour)) && (!f.purpose || c.purpose === f.purpose) && (!f.model || c.model === f.model) && (!f.chat || c.chat === f.chat) && (!f.failed || c.failed) && (!f.uncounted || !c.counted));
+  const rows = v.calls.filter((c) => (!f.day || c.at.slice(0, 10) === f.day) && stInRange(c.at, f) && (f.wd == null || (stWd(c.at) === f.wd && +c.at.slice(11, 13) === f.hour)) && (!f.purpose || c.purpose === f.purpose) && (!f.model || (f.logIDs ? f.logIDs.includes(c.model) : c.model === f.model)) && (f.route == null || (c.route ?? "") === f.route) && (!f.chat || c.chat === f.chat) && (!f.failed || c.failed) && (!f.uncounted || !c.counted));
   const shown = rows.slice(0, 200);
   const prices = shown.map(stCallPrice);
   const counted = rows.filter(c => c.counted);
@@ -7158,7 +7178,7 @@ function stLog(host) {
     <div class="st-sub">${rows.length ? `<b>${stNum(rows.length)}</b> ${plural(rows.length, "вызов", "вызова", "вызовов")}${tokens}. Нажмите строку — подробности.${rows.length > shown.length ? ` Показаны последние ${shown.length}.` : ""}` : "Под этот фильтр вызовов нет."}</div>
     <div class="st-scroll"><table class="st-table"><thead><tr><th>Когда</th><th>Назначение</th><th>Модель</th><th class="n">Вход</th><th class="n">Выход</th><th class="n">До слова</th><th class="n">Всего</th></tr></thead><tbody>${shown.map((c, i) => `<tr class="row" tabindex="0" data-i="${i}" aria-expanded="${st.open === i}"><td>${time(c.at)}</td><td>${stSw(ST_COLORS[c.purpose] || "--z-faint")}${esc(c.title)}${prices[i] ? `<div class="st-sub">${prices[i]}</div>` : ""}${c.failed ? ' <span class="st-pill bad">ошибка</span>' : ""}</td><td>${esc(c.model)}</td><td class="n">${c.counted ? stNum(c.in) : "—"}</td><td class="n">${c.counted ? stNum(c.out) : "—"}</td><td class="n">${c.purpose === "image" ? "—" : stSec(c.firstMs)}</td><td class="n">${stSec(c.tookMs)}</td></tr>` + (st.open === i ? `<tr class="det"><td colspan="7" id="st-card"></td></tr>` : "")).join("")}</tbody></table></div>`;
   host.querySelectorAll("[data-p]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, purpose: st.f.purpose === b.dataset.p ? undefined : b.dataset.p }; st.open = null; stRender(); }));
-  host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
+  host.querySelectorAll("[data-m]").forEach((b) => b.addEventListener("click", () => { st.f = { ...st.f, logIDs: undefined, route: undefined, model: st.f.model === b.dataset.m ? undefined : b.dataset.m }; st.open = null; stRender(); }));
   host.querySelectorAll("tr.row").forEach((tr) => { const go = () => { st.open = st.open === +tr.dataset.i ? null : +tr.dataset.i; stRender(); }; tr.addEventListener("click", go); tr.addEventListener("keydown", (e) => e.key === "Enter" && go()); });
   if (st.open != null && shown[st.open]) {
     const c = shown[st.open], day = c.at.slice(0, 10), same = v.calls.filter((x) => x.at.slice(0, 10) === day), h0 = +c.at.slice(11, 13);
@@ -7327,7 +7347,7 @@ async function stMoney(host) {
   const search = m.purposes.find((p) => p.id === "search" && p.cost > 0);
   if (search) tips.push({ text: `Шаги поиска моделью стоили ${stUsd(search.cost)}: в режиме «Кто ищет документы → окно» этих шагов нет`, f: { purpose: "search" }, why: "совет про поиск моделью в Деньгах" });
   const topM = m.models.find((x) => x.cost > 0);
-  if (topM && m.models.filter((x) => x.cost > 0).length > 1) tips.push({ text: `${topM.id} — ${share(topM.cost)}% расхода месяца (${stUsd(topM.cost)}); модель меняется в «Чат и модель»`, f: { model: topM.id }, why: `совет про ${topM.id} в Деньгах` });
+  if (topM && m.models.filter((x) => x.cost > 0).length > 1) tips.push({ text: `${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} — ${share(topM.cost)}% расхода месяца (${stUsd(topM.cost)}); модель меняется в «Чат и модель»`, f: { model: topM.id, logIDs: topM.logIDs, route: topM.route }, why: `совет про ${topM.id}${topM.priceScope ? ` · ${topM.priceScope}` : ""} в Деньгах` });
   // Дорогой чат (#541): длинный разговор дорожает с каждым вопросом — сжатие (#539) режет его.
   const topC = (m.chats || []).find((c) => c.cost > 0 && c.id);
   if (topC && topC.share >= 0.4 && topC.calls >= 4 && topC.title !== "Удаленный чат") tips.push({ text: `Чат «${topC.title}» — ${Math.round(topC.share * 100)}% расхода месяца (${stUsd(topC.cost)}): длинный разговор дорожает с каждым вопросом, сжатие старой части в конспект это снимает`, f: { chat: topC.id }, why: `совет про чат «${topC.title}» в Деньгах`, act: "Открыть и сжать", run: () => openCostlyChat(topC.id) });
@@ -7344,7 +7364,7 @@ async function stMoney(host) {
       <div class="st-panel"><h3>Где сэкономить</h3>${tips.length ? `<div class="st-tips">${tips.map((x, i) => `<div>${esc(x.text)}${x.act ? ` <button class="st-chip" data-tip-a="${i}">${esc(x.act)}</button>` : ""}${x.f ? ` <button class="st-chip" data-tip-i="${i}">Журнал →</button>` : ""}</div>`).join("")}</div>` : `<div class="st-sub">Подсказок нет: расход ровный.</div>`}</div></div>
     <div class="st-panel"><h3>Расход по чатам</h3><div class="st-sub">самые дорогие чаты за ${esc(mon)}; доля — от всего расхода месяца, остальное — вызовы вне чатов (разбор, портрет); нажмите — Журнал этого чата</div>${(m.chats || []).filter((c) => c.cost > 0).length ? `<div class="st-hbars chats">${m.chats.filter((c) => c.cost > 0).slice(0, 5).map((c, i) => `<button data-mc="${i}" title="${esc(c.title)}: ${stUsd(c.cost)}, ${c.calls} ${plural(c.calls, "вызов", "вызова", "вызовов")}"><span>${esc(c.title)}</span><i style="width:${Math.max(2, c.share * 100)}%;background:${stCss("--z-accent")}"></i><span>${stUsd(c.cost)} · ${Math.round(c.share * 100)}%</span></button>`).join("")}</div>` : `<div class="st-sub">В ${mon} расхода по чатам нет.</div>`}</div>
     <div class="st-panel"><h3>Цены моделей</h3><div class="st-sub">долларов за 1 млн токенов; «шлюз» — из списка моделей Vercel AI Gateway, раз в сутки; своя цена главнее, пустые поля — снова цена шлюза${m.priceNote ? `. <b>${esc(m.priceNote)}</b>` : ""}</div>
-      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Расход</th><th class="n">Вход, $</th><th class="n">Выход, $</th><th>Цена</th><th></th></tr></thead><tbody>${m.models.map((x, i) => `<tr data-mi="${i}"><td>${esc(x.id)}</td><td class="n">${stNum(x.calls)}</td><td class="n">${x.priced ? stUsd(x.cost) : "—"}</td>
+      <div style="overflow-x:auto"><table class="st-table"><thead><tr><th>Модель</th><th class="n">Вызовов</th><th class="n">Расход</th><th class="n">Вход, $</th><th class="n">Выход, $</th><th>Цена</th><th></th></tr></thead><tbody>${m.models.map((x, i) => `<tr data-mi="${i}"><td>${esc(x.id)}${x.priceScope ? ` <small class="st-sub">· ${esc(x.priceScope)}</small>` : ""}</td><td class="n">${stNum(x.calls)}</td><td class="n">${x.priced ? stUsd(x.cost) : "—"}</td>
         ${x.priceable ? `<td class="n"><input class="st-price" data-pin="${i}" value="${esc(x.source === "своя" ? x.in : "")}" placeholder="${esc(x.in || "нет")}" inputmode="decimal"></td><td class="n"><input class="st-price" data-pout="${i}" value="${esc(x.source === "своя" ? x.out : "")}" placeholder="${esc(x.out || "нет")}" inputmode="decimal"></td>
         <td>${x.source || '<span class="st-pill bad">нет цены</span>'}</td><td><button class="st-chip" data-psave="${i}">Сохранить</button></td>` : `<td colspan="4" class="st-sub">шлюз не присылает счет — цена не нужна</td>`}</tr>`).join("")}</tbody></table></div></div>`;
   const reload = async () => { st.money = null; await stMoney(host); if (!stReduce()) stCount(host); };
@@ -7363,7 +7383,7 @@ async function stMoney(host) {
     let pin = host.querySelector(`[data-pin="${i}"]`).value.trim(), pout = host.querySelector(`[data-pout="${i}"]`).value.trim();
     // Заполнена одна сторона — другая берется из нынешней цены (ее и показывает подсказка поля).
     if (pin || pout) { pin = pin || x.in; pout = pout || x.out; }
-    try { await native().SetModelPrice(x.id, pin, pout); showError(""); toast("Сохранено", ` · цена ${x.id}`); }
+    try { await native().SetModelPrice(x.priceKey || x.id, pin, pout); showError(""); toast("Сохранено", ` · цена ${x.id}`); }
     catch (e) { showError("Цена не сохранена: " + errText(e)); return; }
     await reload();
   }));

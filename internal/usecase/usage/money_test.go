@@ -10,7 +10,10 @@ import (
 
 type priceBook map[string]domain.ModelPrice
 
-func (b priceBook) Price(model string) (domain.ModelPrice, bool) { p, ok := b[model]; return p, ok }
+func (b priceBook) ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool) {
+	p, ok := b[c.Model()]
+	return c.Model(), p, ok
+}
 
 func mustPrice(t *testing.T, in, out string) domain.ModelPrice {
 	t.Helper()

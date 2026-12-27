@@ -38,6 +38,7 @@ func Fixed(p domain.CallPurpose) Purpose {
 
 // Meter is a chat.Model that records every call it passes on.
 type Meter struct {
+	route   domain.ModelRoute
 	next    chat.Model
 	model   string
 	purpose Purpose
@@ -49,6 +50,9 @@ type Meter struct {
 
 // MeterOption tunes a Meter.
 type MeterOption func(*Meter)
+
+// WithRoute records the pricing scope of the request.
+func WithRoute(route domain.ModelRoute) MeterOption { return func(m *Meter) { m.route = route } }
 
 // WithChat ties every recorded call to chat id (расход по чатам, #541).
 func WithChat(id string) MeterOption { return func(m *Meter) { m.chat = id } }
@@ -103,7 +107,7 @@ func (m *streamMeter) Stream(ctx context.Context, msgs []chat.ModelMessage, tool
 func (m *Meter) record(at time.Time, tools []chat.Tool, r chat.ModelReply, first, took time.Duration, err error) {
 	c, cerr := domain.NewModelCall(at, m.purpose(tools, r, err != nil), m.model, r.Usage.In, r.Usage.Out, r.Usage.Counted, first, took, err != nil)
 	if cerr == nil {
-		cerr = m.rec.Record(c.WithChat(m.chat))
+		cerr = m.rec.Record(c.WithChat(m.chat).WithRoute(m.route))
 	}
 	if cerr != nil && m.report != nil {
 		m.report(cerr)

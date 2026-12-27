@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,31 +19,109 @@ import (
 
 // pricesURL — список моделей шлюза, откуда «Деньги» берут цены (решение
 // владельца 07.11: цены шлюза, своя правка в настройках).
-// ponytail: цены всегда из Vercel AI Gateway, даже если чат идет к другому
-// провайдеру; цена прямого провайдера может отличаться — тогда своя правка.
-// Путь выше — брать /models у адреса чата, когда тот отдает pricing.
 const pricesURL = "https://ai-gateway.vercel.sh/v1"
 
 // pricesTimeout — сколько ждать шлюз: «Деньги» не висят на сети.
 const pricesTimeout = 10 * time.Second
 
 // priceList gives model prices by id; ошибка — почему цены не свежие (могут быть и вчерашние).
-type priceList func(context.Context) (map[string]domain.ModelPrice, error)
+type priceList func(context.Context) (domain.ModelCatalog, error)
 
-func gatewayPriceList(dir string) priceList {
-	c := &modelprices.Cache{Path: filepath.Join(filepath.Dir(dir), "prices.json"), BaseURL: pricesURL, Now: time.Now}
-	return c.Load
+func gatewayPriceCache(dir string) *modelprices.Cache {
+	return &modelprices.Cache{Path: filepath.Join(filepath.Dir(dir), "prices.json"), BaseURL: pricesURL, Now: time.Now}
 }
 
 // ownFirst is the price book: своя цена главнее шлюза.
-type ownFirst struct{ own, gateway map[string]domain.ModelPrice }
+type ownFirst struct {
+	own           map[string]domain.ModelPrice
+	gateway       domain.ModelCatalog
+	index         domain.ModelIndex
+	legacyGateway bool
+	conflicts     map[string]bool
+}
 
-func (b ownFirst) Price(model string) (domain.ModelPrice, bool) {
-	if p, ok := b.own[model]; ok {
-		return p, true
+func (b ownFirst) ResolvePrice(c domain.ModelCall) (string, domain.ModelPrice, bool) {
+	id := c.Model()
+	if c.Route() == domain.GatewayRoute {
+		id, _ = b.index.Resolve(id)
 	}
-	p, ok := b.gateway[model]
-	return p, ok
+	p, _, ok := b.rate(id, c.Route())
+	return id, p, ok
+}
+
+// ponytail: the journal distinguishes custom from gateway, but cannot
+// split two custom servers until it records a stable provider ID.
+func priceKey(id string, route domain.ModelRoute) string {
+	if route != domain.GatewayRoute && route != domain.CustomRoute {
+		return "@unknown:" + id
+	}
+	return "@" + string(route) + ":" + id
+}
+
+func legacyPriceRoute(id string) domain.ModelRoute {
+	if strings.Contains(id, "/") {
+		return domain.GatewayRoute
+	}
+	return domain.CustomRoute
+}
+
+func (b ownFirst) rate(id string, route domain.ModelRoute) (domain.ModelPrice, string, bool) {
+	if p, ok := b.own[priceKey(id, route)]; ok {
+		return p, "своя", true
+	}
+	if route == legacyPriceRoute(id) || (route != domain.GatewayRoute && route != domain.CustomRoute) {
+		if p, ok := b.own[id]; ok {
+			return p, "своя", true
+		}
+	}
+	if route == domain.GatewayRoute || (route != domain.CustomRoute && b.legacyGateway && strings.Contains(id, "/")) {
+		if p, ok := b.gateway.Prices[id]; ok {
+			return p, "шлюз", true
+		}
+	}
+	return domain.ModelPrice{}, "", false
+}
+
+// modelBook shares a single catalog snapshot between the picker and reporting.
+func (d *chatDesk) modelBook(chatURL string, spend desktopconfig.Spend, history bool) (ownFirst, string) {
+	own := make(map[string]domain.ModelPrice, len(spend.Prices))
+	for m, p := range spend.Prices {
+		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
+			own[m] = mp
+		}
+	}
+	var gw domain.ModelCatalog
+	var err error
+	activeGateway := isGateway(chatURL)
+	switch {
+	case activeGateway && d.prices != nil:
+		ctx, cancel := context.WithTimeout(context.Background(), pricesTimeout)
+		defer cancel()
+		gw, err = d.prices(ctx)
+	case !activeGateway && history:
+		gw, err = gatewayPriceCache(d.dir).CachedCatalog()
+		if errors.Is(err, fs.ErrNotExist) {
+			err = nil
+		}
+	}
+	book := newModelBook(gw, own)
+	book.legacyGateway = activeGateway
+	if err != nil {
+		return book, err.Error()
+	}
+	return book, ""
+}
+
+func newModelBook(gw domain.ModelCatalog, own map[string]domain.ModelPrice) ownFirst {
+	index := gw.Index()
+	conflicts := map[string]bool{}
+	for key := range own {
+		if !strings.Contains(key, "/") {
+			id, _ := index.Resolve(key)
+			conflicts[id] = true
+		}
+	}
+	return ownFirst{own: own, gateway: gw, index: index, legacyGateway: true, conflicts: conflicts}
 }
 
 type moneyGroup struct {
@@ -63,10 +142,14 @@ type moneyChat struct {
 }
 
 type moneyModel struct {
-	ID     string  `json:"id"`
-	Cost   float64 `json:"cost"`
-	Calls  int     `json:"calls"`
-	Priced bool    `json:"priced"`
+	Route      domain.ModelRoute `json:"route"`
+	PriceKey   string            `json:"priceKey,omitempty"`
+	PriceScope string            `json:"priceScope,omitempty"`
+	LogIDs     []string          `json:"logIDs"`
+	ID         string            `json:"id"`
+	Cost       float64           `json:"cost"`
+	Calls      int               `json:"calls"`
+	Priced     bool              `json:"priced"`
 	// Priceable — у модели есть вызовы со счетом токенов; облачной речи (без
 	// счета или с ценой от шлюза) своя цена ничего бы не поменяла — окно не
 	// дает ее вводить.
@@ -108,25 +191,14 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 		return moneyView{}, err
 	}
 	d.settings.mu.Lock()
-	spend := d.settings.cfg.Spend
+	spend, chatURL := d.settings.cfg.Spend, d.settings.cfg.Chat.WithDefaults().URL
 	d.settings.mu.Unlock()
-	own := make(map[string]domain.ModelPrice, len(spend.Prices))
-	for m, p := range spend.Prices {
-		if mp, err := domain.ParseModelPricePerMillion(p.In, p.Out); err == nil {
-			own[m] = mp
-		}
-	}
 	v := moneyView{Limit: spend.Limit, Purposes: []moneyGroup{}, Models: []moneyModel{}, Chats: []moneyChat{}}
-	gw := map[string]domain.ModelPrice{}
-	if d.prices != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), pricesTimeout)
-		gw, err = d.prices(ctx)
-		cancel()
-		if err != nil {
-			v.PriceNote = err.Error()
-		}
-	}
-	book := ownFirst{own, gw}
+	history := slices.ContainsFunc(calls, func(c domain.ModelCall) bool {
+		return c.Route() == domain.GatewayRoute
+	})
+	book, note := d.modelBook(chatURL, spend, history)
+	v.PriceNote = note
 	m := usage.NewMoney(calls, d.now(), book)
 	v.Month, v.DaysPassed, v.DaysInMonth = m.Month, m.DaysPassed, m.DaysInMonth
 	v.Spent, v.Forecast, v.Uncounted, v.Unpriced = dollars(m.Spent), dollars(m.Forecast), m.Uncounted, m.Unpriced
@@ -138,12 +210,24 @@ func (d *chatDesk) StatsMoney() (moneyView, error) {
 	}
 	v.Chats = d.chatsView(m)
 	for _, x := range m.Models {
-		mm := moneyModel{ID: x.Model, Cost: dollars(x.Cost), Calls: x.Calls, Priced: x.Priced, Priceable: x.Counted > 0}
-		if p, ok := book.Price(x.Model); ok {
-			mm.In, mm.Out = p.PerMillion()
-			mm.Source = "шлюз"
-			if _, mine := own[x.Model]; mine {
-				mm.Source = "своя"
+		mm := moneyModel{ID: x.Model, Route: x.Route, LogIDs: x.LogIDs, Cost: dollars(x.Cost), Calls: x.Calls, Priced: x.Priced, Priceable: x.Counted > 0}
+		switch x.Route {
+		case domain.GatewayRoute:
+			mm.PriceScope = "шлюз"
+		case domain.CustomRoute:
+			mm.PriceScope = "свой сервер"
+		default:
+			mm.PriceScope = "маршрут неизвестен"
+		}
+		if mm.Priceable {
+			mm.PriceKey = priceKey(x.Model, x.Route)
+			p, source, ok := book.rate(x.Model, x.Route)
+			if ok {
+				mm.In, mm.Out = p.PerMillion()
+				mm.Source = source
+			}
+			if x.Route == domain.GatewayRoute && source != "своя" && v.PriceNote == note && book.conflicts[x.Model] {
+				v.PriceNote = strings.TrimSpace(note + " Своя цена по короткому имени может относиться к другому серверу. Чтобы задать цену шлюза, заполните поля в строке шлюза и нажмите «Сохранить».")
 			}
 		}
 		v.Models = append(v.Models, mm)
@@ -166,6 +250,16 @@ func (d *chatDesk) SetModelPrice(model, in, out string) error {
 	}
 	return d.settings.updateConfig(func(c *desktopconfig.Config) {
 		c.Spend.Prices = maps.Clone(c.Spend.Prices) // карта общая с текущим конфигом: правка — на копии
+		prefix, id, _ := strings.Cut(model, ":")
+		if p, ok := c.Spend.Prices[id]; ok && (prefix == "@gateway" || prefix == "@custom" || prefix == "@unknown") {
+			// Preserve the old rate in every previously eligible scope except the one being edited.
+			for _, key := range []string{priceKey(id, legacyPriceRoute(id)), priceKey(id, "")} {
+				if _, exists := c.Spend.Prices[key]; key != model && !exists {
+					c.Spend.Prices[key] = p
+				}
+			}
+			delete(c.Spend.Prices, id)
+		}
 		if in == "" && out == "" {
 			delete(c.Spend.Prices, model)
 			return
