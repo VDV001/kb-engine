@@ -27,6 +27,7 @@ const DefaultURL = "https://mpstats.io"
 // Ошибки API.
 var (
 	ErrUnauthorized = errors.New("ключ MPStats не принят")
+	ErrForbidden    = errors.New("MPStats запретил доступ (403) — проверьте права API и сетевые ограничения")
 	ErrInsecureURL  = errors.New("ключ MPStats уходит только по https")
 	ErrQuota        = errors.New("лимит запросов тарифа MPStats исчерпан")
 	ErrRedirect     = errors.New("перенаправление: ключ на другой адрес не уходит")
@@ -259,8 +260,10 @@ func statusErr(status int) error {
 	switch status {
 	case http.StatusOK:
 		return nil
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusForbidden:
+		return ErrForbidden
 	case http.StatusTooManyRequests:
 		return ErrQuota
 	}

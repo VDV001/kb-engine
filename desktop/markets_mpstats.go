@@ -505,9 +505,9 @@ func realCause(cause, err error) error {
 	return cause
 }
 
-// stopsAll: исчерпанный лимит и отказ ключа — остальные запросы бесполезны.
+// stopsAll: исчерпанный лимит и отказ в доступе — остальные запросы бесполезны.
 func stopsAll(err error) bool {
-	return errors.Is(err, mpstats.ErrQuota) || errors.Is(err, mpstats.ErrUnauthorized)
+	return errors.Is(err, mpstats.ErrQuota) || errors.Is(err, mpstats.ErrUnauthorized) || errors.Is(err, mpstats.ErrForbidden)
 }
 
 // seasons fills each niche's sales by months: 12 полных месяцев до текущего,

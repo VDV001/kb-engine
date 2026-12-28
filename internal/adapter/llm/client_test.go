@@ -178,7 +178,7 @@ func TestComplete_Errors(t *testing.T) {
 		want error
 	}{
 		{http.StatusUnauthorized, `{"error":{"message":"bad key ` + key + `"}}`, llm.ErrUnauthorized},
-		{http.StatusForbidden, `{"error":{"message":"Free tier users do not have access"}}`, llm.ErrUnauthorized},
+		{http.StatusForbidden, `{"error":{"message":"Free tier users do not have access"}}`, llm.ErrForbidden},
 		{http.StatusPaymentRequired, `{"error":{"message":"no credits"}}`, llm.ErrNoCredit},
 		{http.StatusNotFound, `{"error":{"message":"model not found"}}`, llm.ErrModelNotFound},
 		{http.StatusTooManyRequests, `{}`, llm.ErrServer},
@@ -261,6 +261,7 @@ func TestStream_Errors(t *testing.T) {
 		want error
 	}{
 		{http.StatusUnauthorized, `{"error":{"message":"bad key ` + key + `"}}`, llm.ErrUnauthorized},
+		{http.StatusForbidden, `{"error":{"message":"denied ` + key + `"}}`, llm.ErrForbidden},
 		{http.StatusPaymentRequired, `{}`, llm.ErrNoCredit},
 		{http.StatusOK, "data: [DONE]\n\n", llm.ErrBadReply},
 		{http.StatusOK, "", llm.ErrBadReply},

@@ -143,6 +143,8 @@ documents, chat, file copies, finance and Ozon reports. The
 [KB reference by surface](docs/kb-surface-guide.md) lists desktop modules, web
 tabs, phone screens, CLI commands and MCP tools with their settings and recovery steps.
 
+Если сервис недоступен при включенном VPN, откройте [проверку сети и настройку маршрутов DVK Desktop](docs/dvk-desktop-network.md).
+
 ## Status
 
 Каждая возможность помечена честным статусом. Источник таблицы один — срез

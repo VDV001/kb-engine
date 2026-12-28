@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"errors"
@@ -473,8 +474,10 @@ func comparisonFailure(code int, err error) string {
 		return "отмена во время запроса"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "истекло время ожидания ответа"
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return "ключ или маршрут отклонен"
+	case code == http.StatusUnauthorized:
+		return "сервер не принял ключ"
+	case code == http.StatusForbidden:
+		return modelForbidden
 	case code == http.StatusTooManyRequests:
 		return "сервер ограничил частоту запросов"
 	case code != 0 && code != http.StatusOK:
@@ -482,7 +485,7 @@ func comparisonFailure(code int, err error) string {
 	case errors.Is(err, llm.ErrBadReply):
 		return "пустой или неполный ответ"
 	default:
-		return "ответ не получен полностью"
+		return cmp.Or(networkNote(err), "ответ не получен полностью")
 	}
 }
 

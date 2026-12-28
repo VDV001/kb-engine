@@ -218,10 +218,15 @@ type shopLoad struct {
 func transitWarning(requested, received int, err error) string {
 	switch {
 	case errors.Is(err, ozon.ErrUnauthorized):
-		return "Ozon ограничил доступ к данным в пути. Проверьте права аналитики Seller API."
+		return ozon.ErrUnauthorized.Error()
+	case errors.Is(err, ozon.ErrForbidden):
+		return "Ozon запретил доступ к данным в пути (403) — проверьте права аналитики Seller API."
 	case errors.Is(err, ozon.ErrTooMany):
 		return "Данные в пути получены частично. Повторите загрузку через минуту."
 	case err != nil:
+		if note := networkNote(err); note != "" {
+			return note
+		}
 		return "Ozon не вернул все данные о товарах в пути. Проверьте подключение и повторите загрузку."
 	case requested > 0 && received == 0:
 		return "Ozon не вернул данные о товарах в пути для выбранных SKU. Прочерк не означает ноль."
@@ -547,8 +552,8 @@ func startFinance(ctx context.Context, cl ozon.Client, from, to time.Time, done 
 // returnsErr names a refusal of the returns list (ревью #595: не словами начислений).
 func returnsErr(name string, err error) string {
 	switch {
-	case errors.Is(err, ozon.ErrUnauthorized):
-		return fmt.Sprintf("кабинет «%s»: Ozon не дает этому ключу список возвратов — нужен ключ с доступом к возвратам (Ozon Seller → Настройки → Seller API)", name)
+	case errors.Is(err, ozon.ErrForbidden):
+		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к возвратам (403) — проверьте права на чтение возвратов (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
 		return fmt.Sprintf("кабинет «%s»: возвратов за 90 дней слишком много страниц — такой кабинет окно пока не читает", name)
 	}
@@ -568,12 +573,11 @@ func lossesOf(ls []markets.ShopLoss) *lossesView {
 	return v
 }
 
-// economyErr names a refusal of the accruals: тот же ключ только что прочитал
-// товары, поэтому 401/403 здесь — нет роли, а не неверный ключ (ревью #594).
+// economyErr adds the finance role to the access hint for accruals (review #594).
 func economyErr(name string, err error) string {
 	switch {
-	case errors.Is(err, ozon.ErrUnauthorized):
-		return fmt.Sprintf("кабинет «%s»: Ozon не дает этому ключу начисления — нужен ключ с ролью «Финансы» (Ozon Seller → Настройки → Seller API)", name)
+	case errors.Is(err, ozon.ErrForbidden):
+		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к начислениям (403) — проверьте роль «Финансы» (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
 		return fmt.Sprintf("кабинет «%s»: начислений за один день слишком много страниц — такой кабинет окно пока не читает", name)
 	}
@@ -590,16 +594,25 @@ func economyOf(e markets.ShopEconomy) *economyView {
 // ozonErr names an Ozon refusal in words.
 func ozonErr(name string, err error) error {
 	switch {
+	case errors.Is(err, ozon.ErrRedirect):
+		return ozon.ErrRedirect
+	case errors.Is(err, ozon.ErrInsecureURL):
+		return ozon.ErrInsecureURL
+	case errors.Is(err, ozon.ErrCurrency):
+		return ozon.ErrCurrency
+	case errors.Is(err, ozon.ErrForbidden):
+		return ozon.ErrForbidden
 	case errors.Is(err, ozon.ErrUnauthorized):
 		return fmt.Errorf("кабинет «%s»: Ozon не принял Client-Id или ключ — проверьте их или выпустите ключ заново", name)
 	case errors.Is(err, ozon.ErrTooMany):
 		return errors.New("запросы слишком частые, Ozon просит подождать — загрузите снова через минуту")
 	case errors.Is(err, ozon.ErrTooBig):
 		return fmt.Errorf("кабинет «%s» слишком большой для одного чтения (больше 50 000 отправлений одной схемы за 90 дней или 500 000 карточек) — такой окно пока не читает", name)
-	case errors.Is(err, context.DeadlineExceeded):
-		return errors.New("сервер Ozon не ответил за пять минут — загрузите снова")
 	}
-	return fmt.Errorf("кабинет «%s»: %w", name, err)
+	if note := networkNote(err); note != "" {
+		return fmt.Errorf("кабинет «%s»: %s", name, note)
+	}
+	return fmt.Errorf("кабинет «%s»: не удалось получить корректный ответ Ozon", name)
 }
 
 // adviceOf turns the domain's advice into the window's rows.

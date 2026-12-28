@@ -171,6 +171,7 @@ func TestChat_ModelErrorsInWords(t *testing.T) {
 		says string
 	}{
 		{llm.ErrUnauthorized, "ключ"},
+		{llm.ErrForbidden, "403"},
 		{llm.ErrNoCredit, "кредит"},
 		{llm.ErrModelNotFound, "имя модели"},
 		{llm.ErrServer, "адрес"},

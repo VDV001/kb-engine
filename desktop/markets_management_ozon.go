@@ -67,9 +67,14 @@ func managementOzonLoadError(err error) error {
 	switch {
 	case errors.Is(err, ozon.ErrUnauthorized):
 		return errors.New("Ozon не принял Client-Id или ключ. Проверьте подключение Seller API")
+	case errors.Is(err, ozon.ErrForbidden):
+		return ozon.ErrForbidden
 	case errors.Is(err, ozon.ErrCurrency):
 		return ozon.ErrCurrency
 	default:
+		if note := networkNote(err); note != "" {
+			return errors.New(note)
+		}
 		return errors.New("Не удалось прочитать начисления Ozon. Последняя сверенная версия сохранена")
 	}
 }

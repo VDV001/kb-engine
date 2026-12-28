@@ -820,9 +820,11 @@ func title(q string) string {
 
 // chatError says in a person's words why there is no answer.
 func chatError(err error) string {
-	switch {
+	switch note := networkNote(err); {
 	case errors.Is(err, chat.ErrEmptyQuestion):
 		return "пустой вопрос — напишите, что найти"
+	case errors.Is(err, llm.ErrForbidden):
+		return modelForbidden
 	case errors.Is(err, llm.ErrProviderRoute):
 		return "шлюз не смог выполнить запрос по выбранному маршруту — проверьте поставщика в настройках чата"
 	case errors.Is(err, llm.ErrUnauthorized):
@@ -836,11 +838,13 @@ func chatError(err error) string {
 	case errors.Is(err, llm.ErrInsecureURL):
 		return "ключ уходит только по https или на этот Мак — поправьте адрес модели"
 	case errors.Is(err, context.DeadlineExceeded):
-		return "модель не ответила за 3 минуты — спросите короче или выберите модель быстрее"
+		return "модель не ответила вовремя — проверьте сеть или попробуйте снова"
 	case errors.Is(err, chat.ErrOutOfSteps):
 		return fmt.Sprintf("модель сделала %d шагов поиска и не сформулировала ответ — уточните вопрос или назовите документ точнее", chat.MaxSteps)
 	case errors.Is(err, chat.ErrSearch):
 		return "поиск по источникам не удался — посмотрите панель «Проблемы»"
+	case note != "":
+		return note
 	case errors.Is(err, llm.ErrServer):
 		return "сервер модели не ответил — проверьте адрес модели (запущен ли Ollama) и сеть"
 	default:

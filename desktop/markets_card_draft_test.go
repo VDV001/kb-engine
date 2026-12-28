@@ -76,7 +76,7 @@ func TestDraftResearchUsesMPStatsCardWithoutANiche(t *testing.T) {
 
 func TestDraftResearchFailureBoundaries(t *testing.T) {
 	for _, tc := range []struct{ mode, note string }{
-		{"delay", ""}, {"timeout", "время"}, {"dropped", "соединение"}, {"body", "время"}, {"refused", "ключ"}, {"unknown", "ответ"},
+		{"delay", ""}, {"timeout", "время"}, {"dropped", "соединение"}, {"body", "время"}, {"refused", "403"}, {"unknown", "ответ"},
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {

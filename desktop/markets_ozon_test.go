@@ -30,7 +30,7 @@ func fakeOzon(t *testing.T) *httptest.Server {
 func fakeOzonHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Client-Id") != "42" || r.Header.Get("Api-Key") != "k-1" {
-			w.WriteHeader(http.StatusForbidden)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		item := `{"sku":11,"offer_id":"100_46","name":"Брюки тестовые","quantity":1,"price":{"amount":"1000","currency":"RUB"}}`

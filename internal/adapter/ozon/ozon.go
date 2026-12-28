@@ -28,6 +28,7 @@ const DefaultURL = "https://api-seller.ozon.ru"
 // Ошибки API.
 var (
 	ErrUnauthorized = errors.New("Client-Id или ключ не приняты")
+	ErrForbidden    = errors.New("нет доступа к Ozon (403) — проверьте права Seller API и сетевые ограничения")
 	ErrInsecureURL  = errors.New("ключ Ozon уходит только по https")
 	ErrTooMany      = errors.New("слишком частые запросы")
 	ErrTooBig       = errors.New("слишком много страниц ответа")
@@ -503,7 +504,7 @@ func safeForKey(base string) bool {
 }
 
 // call posts body to path and decodes the answer into out; 429 — ждет и
-// повторяет, 401 и 403 — ErrUnauthorized, другой отказ — с текстом Ozon.
+// повторяет, 401 — ErrUnauthorized, 403 — ErrForbidden, другой отказ — с текстом Ozon.
 func (c Client) call(ctx context.Context, path string, body, out any) error {
 	base := strings.TrimRight(c.BaseURL, "/")
 	if !safeForKey(base) {
@@ -548,8 +549,10 @@ func statusErr(status int, data []byte) error {
 		return nil
 	case http.StatusTooManyRequests:
 		return ErrTooMany
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusForbidden:
+		return ErrForbidden
 	}
 	return fmt.Errorf("ответ %d: %s", status, apiMessage(data))
 }

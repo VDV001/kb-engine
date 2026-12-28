@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json/v2"
 	"net/http"
@@ -107,11 +108,16 @@ func validKeyResponse(path string, data []byte) bool {
 	}
 	return false
 }
+
+const modelForbidden = "Сервис запретил доступ (403) — проверьте права доступа к модели и сетевые ограничения."
+
 func probeFailure(status int, err error) string {
 	switch {
 	case err != nil:
-		return "Нет ответа от сервера. Проверьте адрес и подключение к сети."
-	case status == 401 || status == 403:
+		return cmp.Or(networkNote(err), "Нет ответа от сервера. Проверьте адрес и подключение к сети.")
+	case status == http.StatusForbidden:
+		return modelForbidden
+	case status == http.StatusUnauthorized:
 		return "Сервис не принял ключ. Проверьте ключ и его права."
 	case status == 429:
 		return "Слишком много запросов. Повторите проверку через минуту."
