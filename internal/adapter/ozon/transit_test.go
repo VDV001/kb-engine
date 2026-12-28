@@ -114,6 +114,11 @@ func TestStockPageCompletion(t *testing.T) {
 	}{
 		{"normal", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","total":2,"items":[{"product_id":2,"stocks":[]}]}`}, true},
 		{"complete with cursor", []string{`{"cursor":"A","total":1,"items":[` + item + `]}`}, true},
+		{"total_items completes with cursor", []string{`{"cursor":"A","total_items":1,"items":[` + item + `]}`}, true},
+		{"total_items remains known on later pages", []string{`{"cursor":"A","total_items":2,"items":[` + item + `]}`, `{"cursor":"B","items":[{"product_id":2,"stocks":[]}]}`}, true},
+		{"total_items overrides legacy total on short page", []string{`{"cursor":"","total":1,"total_items":2,"items":[` + item + `]}`}, false},
+		{"total_items zero conflicts with items", []string{`{"cursor":"","total_items":0,"items":[` + item + `]}`}, false},
+		{"total_items is negative", []string{`{"cursor":"","total_items":-1,"items":[]}`}, false},
 		{"short final page", []string{`{"cursor":"","total":2,"items":[` + item + `]}`}, false},
 		{"short without repeated total", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","items":[]}`}, false},
 		{"duplicate product", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"B","total":2,"items":[` + item + `]}`}, false},

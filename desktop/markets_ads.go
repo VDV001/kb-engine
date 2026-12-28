@@ -209,8 +209,8 @@ func (f *folderSettings) replaceOzonAdsSecret(ctx context.Context, ep checkEndpo
 		return connRow{}, err
 	}
 	account := connKeyAccount(id)
-	previous, err := f.tokens.Get(account)
-	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
+	previous, err := f.ozonStoredKey(account)
+	if err != nil {
 		return connRow{}, errOzonAdsKeychain
 	}
 	if _, err := adsClient(ep, conn.Account, secret).Campaigns(ctx); err != nil {
@@ -253,17 +253,14 @@ func (f *folderSettings) storeOzonAdsReplacementLocked(ctx context.Context, conn
 		return err
 	}
 	account := connKeyAccount(conn.ID)
-	latest, err := f.tokens.Get(account)
-	if err != nil && !errors.Is(err, keychain.ErrNotFound) {
+	latest, err := f.ozonStoredKey(account)
+	if err != nil {
 		return errOzonAdsKeychain
 	}
 	if current.Account != conn.Account || latest != previous {
 		return errors.New("подключение изменилось при проверке. Откройте замену ключа заново")
 	}
-	if err := f.tokens.Set(account, secret); err != nil {
-		return errors.New("не удалось сохранить ключ в Связке ключей")
-	}
-	return nil
+	return f.writeOzonKey(account, previous, secret)
 }
 
 func (f *folderSettings) ozonAdsConn(conn desktopconfig.Connection) connRow {

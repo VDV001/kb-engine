@@ -2028,9 +2028,11 @@ async function renderConnections(fresh) {
       ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
+    const sellerReplace = r.kind === "ozon" && native()?.ReplaceOzonSellerKey
+      ? `<button class="btn" type="button" data-conn-ozon-replace="${esc(r.id)}" aria-haspopup="dialog" aria-controls="conn-ozon-key-dialog"${mkTip("Заменить ключ", "Проверим новый ключ того же кабинета. Если Ozon его примет, сохраним ключ, а история и настройки кабинета останутся на месте.")}>Заменить ключ</button>` : "";
     const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-expanded="${adsCredentialEdit?.id === r.id}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
     const acts = r.own
-      ? `${chk}${share}${go}${adsReplace}`
+      ? `${chk}${share}${go}${sellerReplace}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
     const status = server
       ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
@@ -2246,6 +2248,11 @@ $("#conn-list").addEventListener("click", async (e) => {
   const cab = e.target.closest("[data-conn-shop]");
   if (cab) { hideTip(); return connShop(cab.dataset.connShop); }
   if (e.target.closest("[data-conn-file]")) { hideTip(); connMarkets("niche"); return void $("#mk-open").click(); }
+  const sellerReplace = e.target.closest("[data-conn-ozon-replace]");
+  if (sellerReplace) {
+    hideTip();
+    return openOzonSellerKey(sellerReplace.dataset.connOzonReplace, name);
+  }
   const adsReplace = e.target.closest("[data-conn-ads-replace]");
   if (adsReplace) {
     hideTip();
@@ -2566,6 +2573,56 @@ ozonForm.addEventListener("submit", async (e) => {
     setOzonBusy(false);
     maskConnKeys();
     renderConnections();
+  }
+});
+const sellerKeyDialog = $("#conn-ozon-key-dialog"), sellerKeyForm = $("#conn-ozon-key-form");
+const sellerKeyInput = $("#conn-ozon-new-key"), sellerKeyCancel = $("#conn-ozon-key-cancel");
+const sellerKeySubmit = sellerKeyForm.querySelector("[type=submit]");
+let sellerKeyTarget = null;
+function openOzonSellerKey(id, name) {
+  if (!id || sellerKeyDialog.open || !native()?.ReplaceOzonSellerKey) return;
+  sellerKeyTarget = id;
+  sellerKeyForm.reset();
+  draftStatus(sellerKeyForm, "");
+  $("#conn-ozon-key-intro").textContent = `Ключ для кабинета «${name}». DVK сначала проверит доступ к остаткам. История и настройки кабинета сохранятся.`;
+  sellerKeyDialog.showModal();
+}
+sellerKeyCancel.addEventListener("click", () => sellerKeyDialog.close());
+sellerKeyDialog.addEventListener("cancel", e => {
+  if (sellerKeySubmit.disabled) e.preventDefault();
+});
+sellerKeyDialog.addEventListener("close", () => {
+  const id = sellerKeyTarget;
+  sellerKeyTarget = null;
+  sellerKeyForm.reset();
+  draftStatus(sellerKeyForm, "");
+  if (id && settingsOpen() && panel.dataset.view === "conn") {
+    ($(`[data-conn-ozon-replace="${CSS.escape(id)}"]`) || $("#conn-add-ozon"))?.focus({ preventScroll: true });
+  }
+});
+sellerKeyForm.addEventListener("submit", async e => {
+  e.preventDefault();
+  const id = sellerKeyTarget, key = sellerKeyInput.value.trim(), app = native();
+  if (!id || sellerKeySubmit.disabled || !app?.ReplaceOzonSellerKey) return;
+  if (!key) return draftStatus(sellerKeyForm, "Введите новый API-ключ.", "bad");
+  sellerKeyInput.readOnly = sellerKeySubmit.disabled = sellerKeyCancel.disabled = true;
+  draftStatus(sellerKeyForm, "Проверяю доступ к Ozon…");
+  sellerKeyForm.setAttribute("aria-busy", "true");
+  try {
+    let row;
+    try { row = await app.ReplaceOzonSellerKey(id, key); }
+    catch (err) { return draftStatus(sellerKeyForm, errText(err).replaceAll(key, "[скрыто]"), "bad"); }
+
+    delete connChecks[id];
+    sellerKeyInput.value = "";
+    try { await renderConnections(); }
+    finally {
+      sellerKeyDialog.close();
+      toast("Ключ заменен", ` · «${row.name}»`, null, "info", "settings");
+    }
+  } finally {
+    sellerKeyForm.removeAttribute("aria-busy");
+    sellerKeyInput.readOnly = sellerKeySubmit.disabled = sellerKeyCancel.disabled = false;
   }
 });
 let adsCredentialEdit = null;
