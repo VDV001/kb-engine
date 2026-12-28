@@ -87,6 +87,12 @@ func run() error {
 		return err
 	}
 	cfgPath := desktopconfig.Path(home)
+	if err := installNetworkRoutes(filepath.Join(filepath.Dir(cfgPath), networkRoutesFile)); err != nil {
+		log.Printf("DVK: не удалось применить сетевые маршруты: %v", err)
+	}
+	if len(os.Args) == 2 && os.Args[1] == "--check-network" {
+		return runNetworkProbe(context.Background(), os.Stdout, http.DefaultTransport)
+	}
 	cfg, firstRun, err := desktopconfig.LoadProfile(cfgPath, home)
 	if err != nil {
 		return err

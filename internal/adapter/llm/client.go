@@ -24,6 +24,7 @@ import (
 // Отказы модели: окно называет их словами человека.
 var (
 	ErrUnauthorized     = errors.New("model refused the key")
+	ErrForbidden        = errors.New("model access denied (403)")
 	ErrNoCredit         = errors.New("no credit left for the model")
 	ErrModelNotFound    = errors.New("model not found")
 	ErrReasoningRequest = errors.New("model rejected the request with reasoning configured")
@@ -630,8 +631,10 @@ func statusErr(code int) error {
 	switch code {
 	case http.StatusOK:
 		return nil
-	case http.StatusUnauthorized, http.StatusForbidden:
+	case http.StatusUnauthorized:
 		return ErrUnauthorized
+	case http.StatusForbidden:
+		return ErrForbidden
 	case http.StatusPaymentRequired:
 		return ErrNoCredit
 	case http.StatusNotFound:

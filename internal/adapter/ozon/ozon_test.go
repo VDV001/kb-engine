@@ -19,7 +19,7 @@ func fake(t *testing.T, pages map[string][]string) *httptest.Server {
 	t.Helper()
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Client-Id") != "42" || r.Header.Get("Api-Key") != "secret" {
-			w.WriteHeader(http.StatusForbidden)
+			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = w.Write([]byte(`{"code":7,"message":"Invalid Api-Key"}`))
 			return
 		}

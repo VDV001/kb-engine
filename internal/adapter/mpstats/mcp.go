@@ -347,16 +347,20 @@ type toolAnswer struct {
 	IsError bool `json:"isError"`
 }
 
-// decode puts the tool's JSON text into out; пусто — ErrNotFound, ошибка инструмента — ее текст.
+// decode puts the tool's JSON text into out and recognizes known tool refusals.
 func (a toolAnswer) decode(out any) error {
 	if len(a.Content) == 0 || strings.TrimSpace(a.Content[0].Text) == "" {
 		return ErrNotFound
 	}
 	text := a.Content[0].Text
-	if a.IsError && strings.Contains(text, "not_found") { // так MPStats называет незнакомый товар (описание ozon_sku)
-		return ErrNotFound
-	}
 	if a.IsError {
+		switch {
+		case strings.Contains(text, "not_found"): // ответ ozon_sku для незнакомого товара
+			return ErrNotFound
+		case strings.Contains(strings.ToLower(text), "лимит тарифа исчерпан"):
+			// ponytail: распознаем известную формулировку. Используем код ошибки, когда MPStats добавит его в ответ инструмента.
+			return ErrQuota
+		}
 		return fmt.Errorf("MPStats: %s", clip(text, 200))
 	}
 	if err := json.Unmarshal([]byte(text), out); err != nil {

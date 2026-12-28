@@ -61,6 +61,8 @@ for (const [id, q, text] of [
   ["first-document", "отключен диск", "настройки папки"],
   ["first-document", "пустая папка", "Выбрать другую папку"],
   ["first-document", "ошибка проверки", "Повторить проверку"],
+  ["chat-stats", "ошибка 403", "сверяйте адрес API"],
+  ["chat-stats", "dns tls", "компьютер не нашел адрес сервера"],
   ["chat-stats", "полный id", "Скопировать ID"],
   ["chat-stats", "избранное", "текущего подключения"],
   ["chat-stats", "сортировка по цене", "начальную ставку"],
@@ -110,6 +112,7 @@ for (const [id, q, text] of [
 for (const [id, q, text] of [
   ["kb", "windows каталог", "повторит замену файла"],
   ["markets", "отказ при получении", "Низкая доля отказов и отмен"],
+  ["markets", "не загружаются данные ozon", "проверяет чтение остатков"],
 ]) {
   const section = HELP.find((s) => s.id === id);
   if (!section || !helpHits(section, helpTerms(q)).some((item) => item.d.includes(text))) {

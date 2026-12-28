@@ -1048,8 +1048,8 @@
             <label data-tip="API-ключ" data-tip-b="Ozon Seller → Настройки → Seller API → создать ключ; роли: только чтение (аналитика, финансы, товары)">API-ключ<span class="key-row"><input id="conn-o-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-o-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
             <label class="conn-check"><input id="conn-o-share" type="checkbox"> Давать цифры этого магазина модели чата: названия товаров, заказы и продажи уйдут провайдеру модели, когда Вы спросите о магазине</label>
             <div class="mk-cn-acts conn-draft-actions">
-              <button class="btn" id="conn-o-check" type="button">Проверить</button>
-              <button class="btn primary" id="conn-o-add" type="submit">Добавить</button>
+              <button class="btn" id="conn-o-check" type="button" data-tip="Проверить Ozon" data-tip-b="Прочитаем остатки через Seller API, чтобы проверить, отвечает ли Ozon и дает ли ключ доступ к кабинету. Подключение не сохранится.">Проверить</button>
+              <button class="btn primary" id="conn-o-add" type="submit" data-tip="Добавить Ozon" data-tip-b="Сначала проверим доступ к кабинету. Если Ozon ответит, сохраним подключение, чтобы загружать его данные в Маркетах.">Добавить</button>
             </div>
             <p class="conn-check" id="conn-o-note" role="status"></p>
           </form>
@@ -1088,7 +1088,7 @@
             <label data-tip="Название" data-tip-b="как подключение будет называться в списке; можно оставить пустым — будет «MPStats»">Название<input id="conn-m-name" placeholder="MPStats" autocomplete="off" spellcheck="false"></label>
             <label>Ключ API<span class="key-row"><input id="conn-m-key" type="password" autocomplete="off" spellcheck="false" data-tip="Ключ API MPStats" data-tip-b="MPStats → Профиль → API → скопировать ключ; меняется, если сменить пароль или нажать «Сменить ключ»"><button type="button" class="reveal" data-eye="conn-m-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
             <label class="conn-check"><input id="conn-m-share" type="checkbox"> Давать данные MPStats модели чата: категории, продажи и выручка ниш, число продавцов и рост к году уйдут провайдеру модели, когда Вы спросите о рынке</label>
-            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check>Проверить</button><button class="btn primary" type="submit" id="conn-m-go" data-tip="Проверить и добавить" data-tip-b="окно спросит MPStats, принят ли ключ, и только тогда сохранит его">Добавить</button></div>
+            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check data-tip="Проверить MPStats" data-tip-b="Запросим у MPStats сведения о лимите, чтобы проверить связь и доступ по ключу. Подключение не сохранится.">Проверить</button><button class="btn primary" type="submit" id="conn-m-go" data-tip="Проверить и добавить" data-tip-b="окно спросит MPStats, принят ли ключ, и только тогда сохранит его">Добавить</button></div>
             <p class="conn-check" id="conn-m-note" role="status"></p>
           </form>
         </section>
@@ -1196,7 +1196,7 @@
           <label>Лимит ответа, токенов<input id="chat-max-output" data-tip="Лимит ответа" data-tip-b="Модель может остановиться раньше. Пустое поле оставляет лимит модели. Длинный ответ и дополнительные вызовы могут увеличить расход." type="number" min="1" max="2000000" step="1" placeholder="по умолчанию" inputmode="numeric"></label>
             <span class="key-row"><input id="chat-key" data-tip="API-ключ" data-tip-b="Введите ключ выбранного сервиса. Для замены введите новый ключ и сохраните настройки." type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="chat-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></div>
           <div class="model-actions" id="chat-actions">
-            <button type="button" class="btn model-check" id="chat-check" data-tip="Проверить подключение" data-tip-b="Проверить доступ к серверу и наличие модели в каталоге. Настройки не изменятся, платного вызова не будет.">Проверить подключение</button>
+            <button type="button" class="btn model-check" id="chat-check" data-tip="Проверить подключение" data-tip-b="Проверим, отвечает ли сервер и есть ли модель в каталоге. Настройки не изменятся, платный запрос к модели не отправится.">Проверить подключение</button>
             <span class="key-saved" id="chat-key-saved" hidden>Ключ сохранен</span>
             <button type="button" class="btn model-off" id="chat-off" data-tip="Отключить" data-tip-b="Сначала появится подтверждение. Сохраненный ключ будет удален только с этого компьютера." hidden aria-label="Отключить модель чата">Отключить</button>
           </div>

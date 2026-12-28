@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -136,12 +137,12 @@ func draftLookupError(stage string, err error) error {
 		reason = "соединение с MPStats прервалось. Проверьте расход квоты перед повтором."
 	case errors.Is(err, mpstats.ErrNotFound):
 		reason = "MPStats не нашел данные."
-	case errors.Is(err, mpstats.ErrUnauthorized), errors.Is(err, mpstats.ErrQuota):
+	case errors.Is(err, mpstats.ErrUnauthorized), errors.Is(err, mpstats.ErrForbidden), errors.Is(err, mpstats.ErrQuota):
 		reason = mpstatsMessage(err)
 	case errors.Is(err, context.Canceled):
 		reason = "поиск отменен."
 	default:
-		reason = "не удалось получить корректный ответ MPStats. Проверьте подключение и квоту."
+		reason = cmp.Or(networkNote(err), "не удалось получить корректный ответ MPStats. Проверьте подключение и квоту.")
 	}
 	return errors.New(stage + " · " + reason)
 }

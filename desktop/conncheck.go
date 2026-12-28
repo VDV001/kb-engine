@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -243,6 +244,12 @@ func mpstatsMessage(err error) string {
 	switch {
 	case errors.Is(err, mpstats.ErrUnauthorized):
 		return "ключ MPStats не принят: скопируйте его заново в MPStats → Профиль → API"
+	case errors.Is(err, mpstats.ErrForbidden):
+		return mpstats.ErrForbidden.Error()
+	case errors.Is(err, mpstats.ErrRedirect):
+		return mpstats.ErrRedirect.Error()
+	case errors.Is(err, mpstats.ErrInsecureURL):
+		return mpstats.ErrInsecureURL.Error()
 	case errors.Is(err, mpstats.ErrQuota):
 		return "лимит запросов тарифа MPStats исчерпан — дождитесь нового периода тарифа"
 	case errors.Is(err, mpstats.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
@@ -250,7 +257,7 @@ func mpstatsMessage(err error) string {
 	case errors.Is(err, mpstats.ErrDropped):
 		return "MPStats оборвал соединение и после повторов — он перегружен, попробуйте через минуту"
 	}
-	return "MPStats не ответил: " + err.Error()
+	return cmp.Or(networkNote(err), "MPStats не ответил — проверьте подключение и доступность сервиса")
 }
 
 // checkConn checks connection id (all kinds but Google, у него свой вход).
@@ -315,20 +322,20 @@ func checkOzon(ctx context.Context, cl ozon.Client, name string) connCheck {
 		switch {
 		case errors.Is(err, ozon.ErrUnauthorized):
 			return failed("ключ кабинета «" + name + "» не принят: проверьте Client-Id и ключ в Ozon Seller → Настройки → Seller API")
-		case errors.Is(err, ozon.ErrTooMany), errors.Is(err, ozon.ErrTooBig):
+		case errors.Is(err, ozon.ErrForbidden), errors.Is(err, ozon.ErrTooMany), errors.Is(err, ozon.ErrTooBig):
 			return failed(ozonErr(name, err).Error())
 		case errors.Is(err, context.DeadlineExceeded):
 			return failed("Ozon не ответил вовремя — попробуйте проверить еще раз")
 		default:
 			// Ответ API может содержать переданный ключ; наружу его не передаем.
-			return failed("Ozon не удалось проверить — попробуйте еще раз")
+			return failed(cmp.Or(networkNote(err), "Ozon не удалось проверить — попробуйте еще раз"))
 		}
 	}
 	return checked(fmt.Sprintf("ключ принят · товаров в кабинете %d", len(st)))
 }
 
 // checkOpenAI asks an OpenAI-compatible server for /models: зеленое — только
-// 2xx; 401 и 403 — ключ, 429 — занят, 404 и перенаправление — не тот путь (ревью #605).
+// 2xx; 401 — ключ, 403 — доступ, 429 — занят, 404 и перенаправление — не тот путь (ревью #605).
 func checkOpenAI(ctx context.Context, base, key string, hc *http.Client, what string) connCheck {
 	status, body, err := getWithKey(ctx, strings.TrimRight(base, "/")+"/models", key, hc)
 	return checkOpenAIResponse(status, body, err, what)
@@ -337,8 +344,10 @@ func checkOpenAI(ctx context.Context, base, key string, hc *http.Client, what st
 func checkOpenAIResponse(status int, body []byte, err error, what string) connCheck {
 	switch {
 	case err != nil:
-		return failed(what + " не отвечает: " + err.Error())
-	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return failed(what + ": " + cmp.Or(networkNote(err), "не удалось получить ответ"))
+	case status == http.StatusForbidden:
+		return failed(what + ": " + modelForbidden)
+	case status == http.StatusUnauthorized:
 		return failed("ключ не принят: " + what + " ответил " + fmt.Sprint(status))
 	case status == http.StatusTooManyRequests:
 		return failed(what + " занят (429) — попробуйте через минуту")
@@ -373,7 +382,10 @@ func (f *folderSettings) checkModel(ctx context.Context, c desktopconfig.Chat, h
 		if err == nil && status == http.StatusOK && json.Unmarshal(body, &cr) == nil && cr.Balance != "" {
 			return checked("ключ принят · баланс шлюза $" + cr.Balance)
 		}
-		if err == nil && (status == http.StatusUnauthorized || status == http.StatusForbidden) {
+		if err == nil && status == http.StatusForbidden {
+			return failed(modelForbidden)
+		}
+		if err == nil && status == http.StatusUnauthorized {
 			return failed("ключ шлюза не принят: впишите его заново в «Чат и модель»")
 		}
 	}
