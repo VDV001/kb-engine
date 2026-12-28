@@ -173,6 +173,8 @@ type stockAcc struct {
 	at       map[string]int
 }
 
+var errOzonStockPageCount = errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+
 // The total counts products, not stock positions. Ozon may omit it on later pages.
 func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
 	total := res.Total
@@ -181,8 +183,8 @@ func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
 		if total < 0 {
 			return false, errors.New("остатки: Ozon вернул неверное количество товаров")
 		}
+		a.hasTotal = true
 	}
-	a.hasTotal = a.hasTotal || res.TotalItems != nil || total > 0
 	a.total = max(a.total, total)
 	for _, it := range res.Items {
 		if a.products[it.ProductID] {
@@ -191,14 +193,18 @@ func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
 		a.products[it.ProductID] = true
 	}
 	a.add(res)
-	if a.hasTotal && len(a.ids) == a.total {
+	if a.hasTotal || a.total > 0 {
+		switch {
+		case len(a.ids) == a.total:
+			return true, nil
+		case len(a.ids) > a.total:
+			return false, errOzonStockPageCount
+		}
+	} else if res.Cursor == "" {
 		return true, nil
 	}
-	if res.Cursor == "" && !a.hasTotal {
-		return true, nil
-	}
-	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" || (a.hasTotal && len(a.ids) > a.total) {
-		return false, errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" {
+		return false, errOzonStockPageCount
 	}
 	return false, nil
 }
