@@ -28,7 +28,7 @@ const DefaultURL = "https://api-seller.ozon.ru"
 // Ошибки API.
 var (
 	ErrUnauthorized = errors.New("Client-Id или ключ не приняты")
-	ErrForbidden    = errors.New("Ozon запретил доступ (403) — проверьте права Seller API и сетевые ограничения")
+	ErrForbidden    = errors.New("нет доступа к Ozon (403) — проверьте права Seller API и сетевые ограничения")
 	ErrInsecureURL  = errors.New("ключ Ozon уходит только по https")
 	ErrTooMany      = errors.New("слишком частые запросы")
 	ErrTooBig       = errors.New("слишком много страниц ответа")
