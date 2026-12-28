@@ -2,6 +2,7 @@ package ozon_test
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -15,6 +16,30 @@ import (
 type transitTransport func(*http.Request) (*http.Response, error)
 
 func (f transitTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSellerKeyForbidden(t *testing.T) {
+	for _, tc := range []struct {
+		name, body  string
+		deactivated bool
+	}{
+		{"deactivated", `{"message":"Api-Key is deactivated, use another one or generate a new one","detail":"private-detail"}`, true},
+		{"role", `{"message":"Api-Key is missing a required role for a method","detail":"private-detail"}`, false},
+		{"unknown", `{"message":"private-detail"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}}
+			_, err := client.Stocks(t.Context())
+			if !errors.Is(err, ozon.ErrForbidden) || errors.Is(err, ozon.ErrKeyDeactivated) != tc.deactivated {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+			if strings.Contains(err.Error(), "private-detail") || strings.Contains(err.Error(), "Api-Key") {
+				t.Fatal("provider response was exposed")
+			}
+		})
+	}
+}
 
 func TestStockTransitBatchesAndSumsBySKU(t *testing.T) {
 	var skus []string

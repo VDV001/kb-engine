@@ -320,6 +320,8 @@ func transitWarning(requested, received int, err error) string {
 	switch {
 	case errors.Is(err, ozon.ErrUnauthorized):
 		return ozon.ErrUnauthorized.Error()
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return "Ozon запретил доступ к данным в пути (403) — проверьте права аналитики Seller API."
 	case errors.Is(err, ozon.ErrTooMany):
@@ -653,6 +655,8 @@ func startFinance(ctx context.Context, cl ozon.Client, from, to time.Time, done 
 // returnsErr names a refusal of the returns list (ревью #595: не словами начислений).
 func returnsErr(name string, err error) string {
 	switch {
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к возвратам (403) — проверьте права на чтение возвратов (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
@@ -677,6 +681,8 @@ func lossesOf(ls []markets.ShopLoss) *lossesView {
 // economyErr adds the finance role to the access hint for accruals (review #594).
 func economyErr(name string, err error) string {
 	switch {
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к начислениям (403) — проверьте роль «Финансы» (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
@@ -692,6 +698,8 @@ func economyOf(e markets.ShopEconomy) *economyView {
 		Partners: rub(e.Partners), Other: rub(e.Other), Total: rub(e.Total)}
 }
 
+var errOzonSellerKeyDeactivated = errors.New("ключ Ozon Seller деактивирован (403) — создайте новый ключ в кабинете Ozon и нажмите «Заменить ключ» в «Настройки → Подключения»")
+
 // ozonErr names an Ozon refusal in words.
 func ozonErr(name string, err error) error {
 	switch {
@@ -701,6 +709,8 @@ func ozonErr(name string, err error) error {
 		return ozon.ErrInsecureURL
 	case errors.Is(err, ozon.ErrCurrency):
 		return ozon.ErrCurrency
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated
 	case errors.Is(err, ozon.ErrForbidden):
 		return ozon.ErrForbidden
 	case errors.Is(err, ozon.ErrUnauthorized):

@@ -11,6 +11,34 @@ import (
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
 )
 
+func TestCheckOzonDeactivatedKey(t *testing.T) {
+	client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		const body = `{"message":"Api-Key is deactivated, use another one or generate a new one","detail":"private-detail"}`
+		return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}}
+	check := checkOzon(t.Context(), client, "Магазин", errOzonSellerKeyDeactivated.Error())
+	if check.OK || check.Unavailable {
+		t.Fatalf("deactivated key treated as accepted or offline: %+v", check)
+	}
+	draft := (&App{}).checkOzonCredentials(t.Context(), checkEndpoints{Ozon: client.BaseURL, HTTP: client.HTTP}, "42", "test-key")
+	if draft.OK || draft.Unavailable || !strings.Contains(draft.Note, "введите его в эту форму") || strings.Contains(draft.Note, "Заменить ключ") {
+		t.Fatalf("incorrect guidance for a draft key: %+v", draft)
+	}
+	for _, note := range []string{
+		check.Note,
+		ozonErr("Магазин", ozon.ErrKeyDeactivated).Error(),
+		returnsErr("Магазин", ozon.ErrKeyDeactivated),
+		economyErr("Магазин", ozon.ErrKeyDeactivated),
+		transitWarning(1, 0, ozon.ErrKeyDeactivated),
+		managementOzonLoadError(ozon.ErrKeyDeactivated).Error(),
+	} {
+		if !strings.Contains(note, "деактивирован (403)") || !strings.Contains(note, "Заменить ключ") ||
+			strings.Contains(note, "private-detail") || strings.Contains(note, "Api-Key") {
+			t.Errorf("incorrect access guidance: %q", note)
+		}
+	}
+}
+
 func sellerKeyProbe(t *testing.T, status int, during func()) checkEndpoints {
 	t.Helper()
 	ep := liveEndpoints()

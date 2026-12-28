@@ -35,6 +35,9 @@ var (
 	ErrRedirect     = errors.New("перенаправление: ключ на другой адрес не уходит")
 )
 
+// ErrKeyDeactivated identifies Ozon's refusal for a disabled Seller API key.
+var ErrKeyDeactivated = fmt.Errorf("%w: ключ деактивирован на стороне Ozon", ErrForbidden)
+
 // pageLimit — страница отправлений: больше 100 Ozon не отдает.
 const pageLimit = 100
 
@@ -568,6 +571,10 @@ func statusErr(status int, data []byte) error {
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
 	case http.StatusForbidden:
+		reason, _, _ := strings.Cut(apiMessage(data), ",")
+		if strings.EqualFold(strings.TrimSpace(reason), "Api-Key is deactivated") {
+			return ErrKeyDeactivated
+		}
 		return ErrForbidden
 	}
 	return fmt.Errorf("ответ %d: %s", status, apiMessage(data))
