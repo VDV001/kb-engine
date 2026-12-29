@@ -91,7 +91,7 @@ const mkTip = (title, body) => ` data-tip="${esc(title)}" data-tip-b="${esc(body
 const tip = Object.assign(document.createElement("div"), { id: "tip", className: "tip", hidden: true });
 tip.setAttribute("role", "tooltip");
 document.body.append(tip);
-let tipFor = null, tipDescriptionFor = null, tipTimer = 0;
+let tipFor = null, tipFocusFor = null, tipDescriptionFor = null, tipTimer = 0;
 function showTip(el, control = el) {
   const d = el.dataset;
   // Native dialogs are above the document layer, including its fixed tooltip.
@@ -128,6 +128,7 @@ function hideTip() {
     tipDescriptionFor = null;
   }
   tipFor = null;
+  tipFocusFor = null;
   tip.hidden = true;
 }
 // Перерисовка строки источников или панели заменила элемент под подсказкой:
@@ -160,17 +161,17 @@ document.addEventListener("focusin", e => {
   hideTip();
   const el = anchor || control;
   tipFor = el;
+  tipFocusFor = control;
   tipTimer = setTimeout(() => { if (el.isConnected && document.activeElement === control) showTip(el, control); }, 400);
 });
-document.addEventListener("focusout", e => { if (e.target === tipFor || e.target === tipDescriptionFor) hideTip(); });
+document.addEventListener("focusout", e => { if (e.target === tipFocusFor || e.target === tipDescriptionFor) hideTip(); });
 document.addEventListener("close", e => { if (e.target === tip.parentElement) hideTip(); }, true);
 // Клик, клавиша, прокрутка и смена размера прячут: после них строка могла
 // перерисоваться или уехать, а место подсказки считается один раз.
 for (const ev of ["mousedown", "keydown", "wheel"]) document.addEventListener(ev, hideTip, true);
 document.addEventListener("scroll", () => {
-  const active = document.activeElement;
   // Tab scrolls the focused control into view before its delayed tip appears.
-  if (tip.hidden && active?.matches(":focus-visible") && tipFor?.contains(active)) return;
+  if (tip.hidden && tipFocusFor === document.activeElement) return;
   hideTip();
 }, true);
 addEventListener("resize", hideTip);
@@ -2793,11 +2794,11 @@ function closeSettings() {
 const settingsOpen = () => panel.classList.contains("open");
 
 function stateOf(s) {
-  if (!s.enabled) return `<span class="state off" data-tip="Источник выключен" data-tip-b="Для поиска в этом источнике включите его и сохраните список.">выключен</span>`;
+  if (!s.enabled) return `<span class="state off" data-tip="Источник выключен" data-tip-b="Включите источник и сохраните список, чтобы искать в нем.">выключен</span>`;
   // Новый, перенацеленный или только что включенный: состояние узнается после сохранения.
   if (!s._orig || s._orig !== target(s) || !s._was) return `<span class="state new" data-tip="Ожидает сохранения" data-tip-b="Сохраните список, чтобы проверить источник и обновить данные для поиска.">после сохранения</span>`;
   const statusHelp = {
-    ok: "Сервер отвечает. Счетчик показывает, сколько записей в базе.",
+    ok: s.kind === "server" ? "Сервер отвечает. Счетчик показывает, сколько записей в базе." : "Столько объектов из этого источника попало в индекс.",
     indexing: "DVK обновляет индекс. После завершения новые файлы появятся в поиске.",
     missing: "Проверьте адрес или доступ к папке, затем обновите состояние источников.",
   };
@@ -2807,8 +2808,8 @@ function stateOf(s) {
       if (s.kind === "server")
         return `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
       return s.kind === "folder"
-        ? `<span class="state ok" data-tip="Доступно для поиска" data-tip-b="Столько объектов из этого источника попало в индекс."><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "файл", "файла", "файлов")}</span>`
-        : `<span class="state ok" data-tip="Доступно для поиска" data-tip-b="Столько объектов из этого источника попало в индекс."><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
+        ? `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "файл", "файла", "файлов")}</span>`
+        : `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
     case "indexing":
       return `<span class="state pending"${note}><span class="sdot"></span>индексируется</span>`;
     case "pending":
@@ -2838,10 +2839,10 @@ function formOf(s, i) {
       <div class="field"><label for="en-${s._key}">имя</label><input id="en-${s._key}" data-tip="Имя источника" data-tip-b="Меняет подпись в DVK. Имя папки на диске сохранится." value="${esc(s.name || "")}" placeholder="${esc(label(s))}"></div>
       <div class="field"><label for="ea-${s._key}">${what}</label><input id="ea-${s._key}" data-tip="Адрес источника" data-tip-b="Укажите, где искать данные. После сохранения DVK будет обращаться по этому пути или адресу." value="${esc(target(s))}" spellcheck="false">${pick}</div>
       ${connField}${s.kind === "server" ? tokenField(`et-${s._key}`, s.hasToken || draft.tokens[s.id]) + checkBar(s._key) : ""}
-      <div class="formbar"><button class="btn primary" data-save="${s._key}" data-tip="Готово" data-tip-b="Применить правки к строке. Сохраните список, чтобы обновить индекс." aria-keyshortcuts="Enter">Готово ${confirmIcon}</button><button class="btn" data-cancel data-tip="Отмена" data-tip-b="Закрыть форму и отменить правки этой строки.">Отмена</button></div></div>`;
+      <div class="formbar"><button class="btn primary" data-save="${s._key}" data-tip="Готово" data-tip-b="Если вы изменили только имя и список уже сохранен, новое имя сохранится сразу. Для остальных правок нажмите «Сохранить и переиндексировать»." aria-keyshortcuts="Enter">Готово ${confirmIcon}</button><button class="btn" data-cancel data-tip="Отмена" data-tip-b="Закрыть форму и отменить правки этой строки.">Отмена</button></div></div>`;
   if (ui.replacing === s._key)
     return `<div class="form">
-      <div class="field"><label for="ra-${s._key}">новый ${what}</label><input id="ra-${s._key}" data-tip="Новое расположение" data-tip-b="Введите новый путь или адрес. Имя, приоритет и состояние источника сохранятся." placeholder="${s.kind === "server" ? "https://…" : "/Volumes/…"}" spellcheck="false">${pick}</div>
+      <div class="field"><label for="ra-${s._key}">новый ${what}</label><input id="ra-${s._key}"${mkTip("Новое расположение", s.kind === "server" ? "Если новый сервер требует вход, задайте его адрес и токен через «изменить» перед сохранением списка." : "Введите новый путь. Поиск будет использовать его после сохранения списка.")} placeholder="${s.kind === "server" ? "https://…" : "/Volumes/…"}" spellcheck="false">${pick}</div>
       <div class="formbar"><button class="btn primary" data-doreplace="${s._key}" data-tip="Заменить источник" data-tip-b="Подставить новое расположение на то же место в списке. Файлы останутся на месте." aria-keyshortcuts="Enter">Заменить ${confirmIcon}</button><button class="btn" data-cancel data-tip="Отмена" data-tip-b="Закрыть форму и отменить правки этой строки.">Отмена</button>
       <span class="muted">место ${i + 1}, имя и включенность сохранятся · было <s>${esc(tilde(target(s)))}</s></span></div></div>`;
   if (ui.confirmDel === s._key)
@@ -2858,8 +2859,8 @@ const EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 
 // глаз ключей модели и подключений — та же иконка, что у токенов
 for (const b of document.querySelectorAll("button[data-eye]")) b.innerHTML = EYE;
 const tokenField = (id, saved) =>
-  `<div class="field"><label for="${id}">токен</label><input id="${id}"${mkTip("Токен сервера", saved ? "Оставьте поле пустым, чтобы сохранить прежний токен. Введите новый для замены." : "Для доступа к серверу DVK сохранит токен в Связке ключей.")} type="password" autocomplete="off" spellcheck="false"
-    placeholder="${saved ? "сохранен в Связке ключей — пусто, чтобы оставить" : "токен kbengine serve --token-file"}">
+  `<div class="field"><label for="${id}">токен</label><input id="${id}"${mkTip("Токен сервера", saved ? "При прежнем адресе пустое поле оставит сохраненный токен. При смене адреса введите токен нового сервера. Без него DVK удалит старый токен при сохранении." : "Для доступа к серверу DVK сохранит токен в Связке ключей.")} type="password" autocomplete="off" spellcheck="false"
+    placeholder="${saved ? "оставьте пустым, если адрес прежний" : "токен kbengine serve --token-file"}">
     <button type="button" class="reveal" data-eye="${id}" aria-pressed="false" aria-label="Показать набранный токен" data-tip="Показать токен" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке">${EYE}</button></div>`;
 const checkBar = (key) => {
   const v = ui.verdict && ui.verdict.key === key ? ui.verdict : null;
@@ -2919,7 +2920,7 @@ function renderSources() {
         <span class="hint">ищет сам Google Диск, файлы на Мак не скачиваются; только файлы прямо в этой папке</span>`
       : `<div class="row"><span class="muted">Сначала подключите Google — вход один на все папки Диска.</span><button class="btn" data-go-sec="conn" data-tip="Подключения" data-tip-b="Перейти к входу в Google, чтобы добавить папку Диска.">Подключения</button></div>`;
   dropStaleTip();
-  $("#add").innerHTML = `<div class="row"><span class="muted">+ источник</span><span class="seg" role="group" aria-label="Вид источника">${kinds}</span></div>${form}`;
+  $("#add").innerHTML = `<div class="row"><span class="muted" data-tip="Добавить источник" data-tip-b="Выберите вид источника, заполните поля и сохраните список для обновления поиска.">+ источник</span><span class="seg" role="group" aria-label="Вид источника">${kinds}</span></div>${form}`;
 
   renderTabSettings();
   $("#excludes").innerHTML = draft.exclude.map((r, i) =>

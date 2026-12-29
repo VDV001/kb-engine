@@ -176,13 +176,13 @@ async function loadFileActionsPage(after) {
     let retry = $("#copy-history-retry");
     if (!retry) {
       fileActionsBody.insertAdjacentHTML("beforeend", `<div class="file-action-buttons">
-        <button class="btn" type="button" id="copy-history-retry">Повторить загрузку истории</button>
+        <button class="btn" type="button" id="copy-history-retry" data-tip="Повторить загрузку истории" data-tip-b="Снова запросить ту же страницу истории действий с файлами.">Повторить загрузку истории</button>
       </div>`);
       retry = $("#copy-history-retry");
     }
     retry.onclick = () => loadFileActionsPage(after);
     if (after && !$("#copy-history-reset")) {
-      retry.insertAdjacentHTML("afterend", '<button class="btn" type="button" id="copy-history-reset">В начало истории</button>');
+      retry.insertAdjacentHTML("afterend", '<button class="btn" type="button" id="copy-history-reset" data-tip="В начало истории" data-tip-b="Вернуться к последним операциям.">В начало истории</button>');
       $("#copy-history-reset").onclick = () => loadFileActionsPage("");
     }
     focusAfterLoad = retry;
