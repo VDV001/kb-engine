@@ -1144,6 +1144,19 @@
       </div>
     </div>
 
+    <dialog class="more-card chat-note-dialog" id="conn-ozon-key-dialog" aria-labelledby="conn-ozon-key-title" aria-describedby="conn-ozon-key-intro" data-esc-own>
+      <h2 id="conn-ozon-key-title">Новый ключ Ozon Seller</h2>
+      <p class="muted" id="conn-ozon-key-intro">Используйте ключ того же кабинета. DVK сначала проверит доступ к остаткам. История и настройки кабинета сохранятся.</p>
+      <form class="conn-google" id="conn-ozon-key-form">
+        <label>Новый API-ключ<input id="conn-ozon-new-key" type="password" autocomplete="off" spellcheck="false" required autofocus data-tip="Новый API-ключ" data-tip-b="Введите ключ Seller API для того же кабинета Ozon. Для проверки нужен доступ к остаткам."></label>
+        <p class="conn-check" role="status"></p>
+        <div class="mk-cn-acts">
+          <button class="btn" type="button" id="conn-ozon-key-cancel" data-tip="Отмена" data-tip-b="Закрыть окно замены без сохранения введенного ключа.">Отмена</button>
+          <button class="btn primary" type="submit" data-tip="Проверить и заменить" data-tip-b="Проверить доступ к остаткам и сохранить новый ключ после успешного запроса.">Проверить и заменить</button>
+        </div>
+      </form>
+    </dialog>
+
     <p class="muted" data-view="chat">Модель, которая отвечает в чате. Ключ хранится в Связке ключей этого Мака и в файлы не попадает.</p>
     <!-- Разделы чата аккордеоном, как в english-hub (#478): в заголовке —
          выбранное, чтобы видеть все, не раскрывая. details/summary — родной

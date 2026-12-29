@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/daniil/kb-engine/internal/adapter/desktopconfig"
+	"github.com/daniil/kb-engine/internal/adapter/filelock"
 	"github.com/daniil/kb-engine/internal/adapter/keychain"
 	"github.com/daniil/kb-engine/internal/adapter/ozon"
 	"github.com/daniil/kb-engine/internal/domain"
@@ -67,6 +68,106 @@ func validateOzonCredentials(clientID, key string) error {
 	return nil
 }
 
+// ReplaceOzonSellerKey checks a new Seller key against the saved Client-Id.
+func (a *App) ReplaceOzonSellerKey(id, key string) (connRow, error) {
+	ctx, cancel := context.WithTimeout(a.ctx, checkTimeout)
+	defer cancel()
+	return a.replaceOzonSellerKey(ctx, liveEndpoints(), id, key)
+}
+
+func (a *App) replaceOzonSellerKey(ctx context.Context, ep checkEndpoints, id, key string) (connRow, error) {
+	f := a.settings
+	conn, err := f.ozonCabinetConn(id)
+	if err != nil {
+		return connRow{}, err
+	}
+	key = strings.TrimSpace(key)
+	if err := validateOzonCredentials(conn.Account, key); err != nil {
+		return connRow{}, err
+	}
+	account := connKeyAccount(id)
+	previous, err := f.ozonStoredKey(account)
+	if err != nil {
+		return connRow{}, err
+	}
+	if result := a.checkOzonCredentials(ctx, ep, conn.Account, key); !result.OK {
+		return connRow{}, errors.New(result.Note)
+	}
+	if err := f.storeOzonSellerKey(ctx, conn, previous, key); err != nil {
+		return connRow{}, err
+	}
+	return f.ozonConn(conn), nil
+}
+
+// Compare against the actual Keychain even if another window populated the cache.
+func (f *folderSettings) ozonStoredKey(account string) (string, error) {
+	store := f.tokens
+	if cache, ok := store.(*cachedTokens); ok {
+		store = cache.inner
+	}
+	key, err := store.Get(account)
+	if errors.Is(err, keychain.ErrNotFound) {
+		return "", nil
+	}
+	if err != nil {
+		return "", errors.New("не удалось прочитать ключ Ozon в Связке ключей")
+	}
+	return key, nil
+}
+
+func (f *folderSettings) storeOzonSellerKey(ctx context.Context, conn desktopconfig.Connection, previous, key string) error {
+	// Match updateConfigChecked's lock order. The Seller probe runs outside both locks.
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	changed := errors.New("во время проверки изменились данные подключения. Повторите замену ключа")
+	locked := false
+	err := filelock.WithContext(ctx, f.path, func() error {
+		locked = true
+		cfg, err := desktopconfig.Read(f.path)
+		if err != nil {
+			return errors.New("не удалось прочитать настройки подключений")
+		}
+		current, ok := cfg.Connection(conn.ID)
+		local, _ := f.cfg.Connection(conn.ID)
+		if !ok || current != conn || local != conn {
+			return changed
+		}
+		account := connKeyAccount(conn.ID)
+		latest, err := f.ozonStoredKey(account)
+		if err != nil {
+			return err
+		}
+		if latest != previous {
+			return changed
+		}
+		if ctx.Err() != nil {
+			return errors.New("проверка ключа прервана. Повторите замену")
+		}
+		return f.writeOzonKey(account, previous, key)
+	})
+	if !locked {
+		return errors.New("не удалось заблокировать настройки подключений. Повторите замену ключа")
+	}
+	return err
+}
+
+// Called under the lock after the new key passed the provider check.
+func (f *folderSettings) writeOzonKey(account, previous, key string) error {
+	if err := f.tokens.Set(account, key); err == nil {
+		return nil
+	}
+	// On macOS the write can succeed before the verification read fails.
+	stored, readErr := f.ozonStoredKey(account)
+	switch {
+	case readErr == nil && stored == key:
+		return nil
+	case readErr == nil && stored == previous:
+		return errors.New("не удалось сохранить ключ Ozon в Связке ключей")
+	default:
+		return errors.New("не удалось подтвердить сохранение ключа Ozon. Проверьте подключение")
+	}
+}
+
 func (f *folderSettings) ozonConn(c desktopconfig.Connection) connRow {
 	r := connRow{ID: c.ID, Kind: "ozon", Name: c.Name, Detail: "Ozon Seller API, только чтение · Client-Id " + c.Account,
 		UsedBy: []string{"Маркеты → Магазин", "Маркеты → Прогноз"}, Section: "conn", Own: true, Enabled: c.Enabled, Share: c.Share}
@@ -82,7 +183,7 @@ func (f *folderSettings) ozonConn(c desktopconfig.Connection) connRow {
 	case !errors.Is(err, keychain.ErrNotFound):
 		r.Status = keychainNote
 	default:
-		r.Status = "нет ключа — добавьте кабинет заново"
+		r.Status = "нет ключа — замените ключ"
 	}
 	return r
 }
@@ -115,7 +216,7 @@ func (f *folderSettings) ozonCabinet(id, base string, hc *http.Client) (ozon.Cli
 	key, err := f.tokens.Get(connKeyAccount(id))
 	if err != nil {
 		if errors.Is(err, keychain.ErrNotFound) {
-			return ozon.Client{}, c, fmt.Errorf("ключа кабинета «%s» нет в Связке ключей — добавьте кабинет заново", c.Name)
+			return ozon.Client{}, c, fmt.Errorf("ключа кабинета «%s» нет в Связке ключей — замените ключ в «Подключениях»", c.Name)
 		}
 		return ozon.Client{}, c, keychainNote2(err)
 	}
@@ -219,6 +320,8 @@ func transitWarning(requested, received int, err error) string {
 	switch {
 	case errors.Is(err, ozon.ErrUnauthorized):
 		return ozon.ErrUnauthorized.Error()
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return "Ozon запретил доступ к данным в пути (403) — проверьте права аналитики Seller API."
 	case errors.Is(err, ozon.ErrTooMany):
@@ -552,6 +655,8 @@ func startFinance(ctx context.Context, cl ozon.Client, from, to time.Time, done 
 // returnsErr names a refusal of the returns list (ревью #595: не словами начислений).
 func returnsErr(name string, err error) string {
 	switch {
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к возвратам (403) — проверьте права на чтение возвратов (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
@@ -576,6 +681,8 @@ func lossesOf(ls []markets.ShopLoss) *lossesView {
 // economyErr adds the finance role to the access hint for accruals (review #594).
 func economyErr(name string, err error) string {
 	switch {
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated.Error()
 	case errors.Is(err, ozon.ErrForbidden):
 		return fmt.Sprintf("кабинет «%s»: Ozon запретил доступ к начислениям (403) — проверьте роль «Финансы» (Ozon Seller → Настройки → Seller API)", name)
 	case errors.Is(err, ozon.ErrTooBig):
@@ -591,6 +698,8 @@ func economyOf(e markets.ShopEconomy) *economyView {
 		Partners: rub(e.Partners), Other: rub(e.Other), Total: rub(e.Total)}
 }
 
+var errOzonSellerKeyDeactivated = errors.New("ключ Ozon Seller деактивирован (403) — создайте новый ключ в кабинете Ozon и нажмите «Заменить ключ» в «Настройки → Подключения»")
+
 // ozonErr names an Ozon refusal in words.
 func ozonErr(name string, err error) error {
 	switch {
@@ -600,6 +709,8 @@ func ozonErr(name string, err error) error {
 		return ozon.ErrInsecureURL
 	case errors.Is(err, ozon.ErrCurrency):
 		return ozon.ErrCurrency
+	case errors.Is(err, ozon.ErrKeyDeactivated):
+		return errOzonSellerKeyDeactivated
 	case errors.Is(err, ozon.ErrForbidden):
 		return ozon.ErrForbidden
 	case errors.Is(err, ozon.ErrUnauthorized):
