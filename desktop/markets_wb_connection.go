@@ -89,6 +89,8 @@ func wbConnectionError(err error) string {
 	switch {
 	case errors.Is(err, wildberries.ErrUnauthorized):
 		return "Токен не принят Wildberries — проверьте срок действия и категорию «Аналитика»"
+	case errors.Is(err, wildberries.ErrOrderFeedBase):
+		return "Базовый токен дает один запрос ленты заказов раз в 3 часа. Для загрузки заказов подключите персональный токен «Аналитика» с доступом только на чтение. Базовый токен можно использовать в «Прогнозе»."
 	case errors.Is(err, wildberries.ErrFunnelBaseRate):
 		return "Базовый токен допускает запрос воронки раз в 30 минут. Попробуйте позже или используйте персональный токен категории «Аналитика»."
 	case errors.Is(err, wildberries.ErrFunnelBaseLimit):

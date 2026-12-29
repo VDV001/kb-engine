@@ -40,6 +40,28 @@ func decodeRequest(t *testing.T, r *http.Request, dst any) {
 	}
 }
 
+func TestOrdersBaseTokenGuidesWithoutConsumingQuota(t *testing.T) {
+	calls := 0
+	client := &Client{
+		Token: testAnalyticsToken("", 1, "first"),
+		HTTP: &http.Client{Transport: transportFunc(func(r *http.Request) (*http.Response, error) {
+			calls++
+			var req orderRequest
+			decodeRequest(t, r, &req)
+			if r.URL.String() != DefaultAnalyticsURL || req.Pagination.Limit != 1 {
+				t.Fatal("expected the one-position connection probe")
+			}
+			return response(http.StatusOK, `{"data":{"snapshotTime":"2026-12-10T00:00:00Z","currency":"RUB","orders":[]}}`), nil
+		})},
+	}
+	if report, err := client.Orders(t.Context(), from, to); !errors.Is(err, ErrOrderFeedBase) || len(report.Rows) != 0 || calls != 0 {
+		t.Fatalf("base token started a full load: calls=%d, error=%v", calls, err)
+	}
+	if err := client.ProbeOrders(t.Context(), from, to); err != nil || calls != 1 {
+		t.Fatalf("initial probe: calls=%d, error=%v", calls, err)
+	}
+}
+
 func TestOrders(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		calls := 0

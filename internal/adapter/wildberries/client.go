@@ -199,6 +199,11 @@ func (c *Client) Orders(ctx context.Context, from, to time.Time) (OrderReport, e
 	if err != nil {
 		return OrderReport{}, err
 	}
+	// A complete snapshot requires reading pages to the empty terminator.
+	// One request per three hours does not fit the Desktop report window.
+	if c.tokenClaims().Access == 1 {
+		return OrderReport{}, ErrOrderFeedBase
+	}
 	out := OrderReport{Rows: []OrderRow{}}
 	seen := make(map[string]struct{})
 	for range maxPages {
