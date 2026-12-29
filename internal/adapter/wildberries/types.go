@@ -68,6 +68,9 @@ var (
 	ErrTooManyPages = errors.New("wildberries: page limit exceeded")
 )
 
+// ErrOrderFeedBase marks a base token whose rate limit prevents a complete order snapshot.
+var ErrOrderFeedBase = errors.New("wildberries: base token cannot load the complete order feed")
+
 // OrderReport is a coherent order-feed snapshot. Currency applies to every row.
 type OrderReport struct {
 	SnapshotTime string
