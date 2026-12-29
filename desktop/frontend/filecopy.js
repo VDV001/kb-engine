@@ -41,7 +41,7 @@ function fileActionDescription(op) {
   return `<dl class="file-action-paths">
     <dt>Исходный файл</dt><dd>${esc(op.source.path)}</dd>
     <dt>Новый файл</dt><dd>${esc(op.destination)}</dd>
-  </dl><details class="file-card-details"${fileActionDetailsMode() === "expanded" ? " open" : ""}><summary>Подробнее об операции</summary>
+  </dl><details class="file-card-details"${fileActionDetailsMode() === "expanded" ? " open" : ""}><summary data-tip="Подробнее об операции" data-tip-b="Показать номер операции, версию исходного файла, автора и состояние подтверждения.">Подробнее об операции</summary>
     <dl class="file-action-paths">
       <dt>ID</dt><dd>${esc(op.id)}</dd>
       <dt>Версия исходного файла</dt><dd>${esc(op.source.revision)}</dd>
@@ -64,11 +64,11 @@ async function openCopyFile(card, trigger) {
       return;
     }
     fileActionsBody.insertAdjacentHTML("beforeend", `<form id="copy-file-draft">
-      <label>Папка для копии <select required name="folder">
+      <label>Папка для копии <select required name="folder" data-tip="Папка для копии" data-tip-b="Выберите подключенную папку, куда DVK запишет копию после подтверждения.">
         <option value="">Выберите папку</option>
         ${folders.map(folder => `<option value="${esc(folder.id)}">${esc(folder.name || folder.path)}${folder.name ? ` · ${esc(folder.path)}` : ""}</option>`).join("")}
       </select></label>
-      <button class="btn primary" type="submit">Проверить назначение</button>
+      <button class="btn primary" type="submit" data-tip="Проверить назначение" data-tip-b="Проверить доступ к папке и показать план копирования перед созданием файла.">Проверить назначение</button>
     </form>`);
     $("#copy-file-draft").addEventListener("submit", event => {
       event.preventDefault();
@@ -101,8 +101,8 @@ function showCopyPlan(op) {
   fileActionPlan = op;
   fileActionsBody.innerHTML = `${fileActionDescription(op)}
     <div class="file-action-buttons">
-      <button class="btn" id="copy-file-cancel" type="button">Отменить</button>
-      <button class="btn primary" id="copy-file-confirm" type="button">Подтвердить копирование</button>
+      <button class="btn" id="copy-file-cancel" type="button" data-tip="Отменить копирование" data-tip-b="Отменить этот план. Файл не будет записан.">Отменить</button>
+      <button class="btn primary" id="copy-file-confirm" type="button" data-tip="Подтвердить копирование" data-tip-b="Создать копию по указанному пути. Если там уже есть файл с таким именем, DVK остановится.">Подтвердить копирование</button>
     </div>`;
   $("#copy-file-cancel").onclick = () => fileActionDecision("cancel");
   $("#copy-file-confirm").onclick = () => fileActionDecision("confirm");
@@ -122,7 +122,7 @@ async function fileActionDecision(action) {
     }
     fileActionsBody.innerHTML = fileActionDescription(op);
     if (op.state === "completed") {
-      fileActionsBody.insertAdjacentHTML("beforeend", '<button class="btn" id="copy-file-result" type="button">Открыть копию</button>');
+      fileActionsBody.insertAdjacentHTML("beforeend", '<button class="btn" id="copy-file-result" type="button" data-tip="Открыть копию" data-tip-b="Открыть скопированный файл в приложении для этого типа файла.">Открыть копию</button>');
       $("#copy-file-result").onclick = () => openFile(op.destination);
     }
     fileActionsStatus.textContent = [fileActionLabels[op.state], fileActionReasons[op.reason]].filter(Boolean).join(" ");
@@ -151,8 +151,8 @@ async function loadFileActionsPage(after) {
       <p>${esc(exactFileDate.format(new Date(op.at)))}</p>
       ${fileActionDescription(op)}
       ${op.reason ? `<p>${esc(fileActionReasons[op.reason] || "")}</p>` : ""}
-      ${op.state === "pending" ? `<button class="btn" type="button" data-review-copy="${i}">Посмотреть план</button>` : ""}
-      ${op.canOpen ? `<button class="btn" type="button" data-open-copy="${i}">Открыть копию</button>` : ""}
+      ${op.state === "pending" ? `<button class="btn" type="button" data-review-copy="${i}" data-tip="Посмотреть план" data-tip-b="Сверить исходный файл и назначение перед подтверждением или отменой.">Посмотреть план</button>` : ""}
+      ${op.canOpen ? `<button class="btn" type="button" data-open-copy="${i}" data-tip="Открыть копию" data-tip-b="Открыть сохраненный файл по пути назначения.">Открыть копию</button>` : ""}
     </section>`).join("");
     for (const button of fileActionsBody.querySelectorAll("[data-review-copy]")) {
       button.onclick = () => showCopyPlan(history[Number(button.dataset.reviewCopy)]);
@@ -162,8 +162,8 @@ async function loadFileActionsPage(after) {
     }
     if (page.next || after) {
       fileActionsBody.insertAdjacentHTML("beforeend", `<div class="file-action-buttons">
-        ${after ? '<button class="btn" type="button" id="copy-history-reset">В начало истории</button>' : ""}
-        ${page.next ? '<button class="btn" type="button" id="copy-history-next">Следующие действия</button>' : ""}
+        ${after ? '<button class="btn" type="button" id="copy-history-reset" data-tip="В начало истории" data-tip-b="Вернуться к последним операциям.">В начало истории</button>' : ""}
+        ${page.next ? '<button class="btn" type="button" id="copy-history-next" data-tip="Следующие действия" data-tip-b="Показать более ранние операции.">Следующие действия</button>' : ""}
       </div>`);
       const reset = $("#copy-history-reset");
       const next = $("#copy-history-next");

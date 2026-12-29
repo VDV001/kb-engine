@@ -805,38 +805,38 @@
   <!-- Обновление окна (#651): подтверждение, шаги и ход скачивания, итог; без молчаливого закрытия окна. -->
   <div class="upd-dlg" id="update-dlg" role="dialog" aria-modal="true" aria-labelledby="upd-title" hidden>
     <div class="upd-card">
-      <h3 id="upd-title">Обновление DVK Desktop</h3>
+      <h3 id="upd-title" data-tip="Обновление DVK Desktop" data-tip-b="Здесь можно посмотреть версию, прочитать список изменений и запустить установку.">Обновление DVK Desktop</h3>
       <p class="upd-ver" id="upd-ver"></p>
       <p class="upd-intro" id="upd-intro"></p>
       <ol class="upd-steps" id="upd-steps" hidden></ol>
       <div class="upd-bar" id="upd-bar" hidden><i id="upd-fill"></i></div>
       <p class="upd-note" id="upd-note" role="status"></p>
       <div class="upd-acts">
-        <button class="upd-run" id="upd-go" type="button">Обновить</button>
-        <button class="btn" id="upd-later" type="button">Позже</button>
-        <a class="lnk" id="upd-news" href="#">Что нового</a>
+        <button class="upd-run" id="upd-go" type="button" data-tip="Обновить" data-tip-b="DVK скачает и проверит сборку. Окно покажет шаги установки.">Обновить</button>
+        <button class="btn" id="upd-later" type="button" data-tip="Позже" data-tip-b="Закрыть окно обновления. Снова открыть его можно из настроек.">Позже</button>
+        <a class="lnk" id="upd-news" href="#" data-tip="Что нового" data-tip-b="Посмотреть изменения в предлагаемой версии.">Что нового</a>
       </div>
     </div>
   </div>
   <aside class="settings" id="settings" data-view="sources" aria-hidden="true" aria-labelledby="settings-title">
     <nav class="settings-nav" aria-label="Разделы настроек">
       <div class="settings-grp">Настройки</div>
-      <button data-go="sources">Источники</button>
-      <button data-go="conn">Подключения</button>
-      <button data-go="chat">Чат и модель</button>
-      <button data-go="prefs">Окно</button>
-      <button data-go="look">Оформление</button>
+      <button data-go="sources" data-tip="Источники" data-tip-b="Выберите папки, файлы и серверы, по которым DVK ищет. Здесь же можно исключить папки из поиска.">Источники</button>
+      <button data-go="conn" data-tip="Подключения" data-tip-b="Добавьте сервис по ключу или через вход в аккаунт. У каждого подключения можно проверить доступ.">Подключения</button>
+      <button data-go="chat" data-tip="Чат и модель" data-tip-b="Настройте провайдера чата, модели изображений, голос, диктовку и память.">Чат и модель</button>
+      <button data-go="prefs" data-tip="Окно" data-tip-b="Включите нужные модули, соберите вкладки поиска и выберите источник финансов.">Окно</button>
+      <button data-go="look" data-tip="Оформление" data-tip-b="Настройте цветовые акценты и вид отдельных разделов. Изменения видны сразу.">Оформление</button>
       <div class="settings-grp">Состояние</div>
-      <button data-go="problems">Проблемы <span class="settings-dot" id="settings-dot" hidden></span></button>
-      <button data-go="storage">Хранилище</button>
+      <button data-go="problems" data-tip="Проблемы" data-tip-b="Посмотрите, где требуется внимание, и откройте пояснение с дальнейшими действиями.">Проблемы <span class="settings-dot" id="settings-dot" hidden></span></button>
+      <button data-go="storage" data-tip="Хранилище" data-tip-b="Посмотрите, сколько места заняли журналы и временные данные DVK, и очистите нужный пункт.">Хранилище</button>
       <!-- Версия окна (#651); яркая кнопка появляется, только когда вышла новее. -->
-      <div class="settings-ver" id="settings-ver">
-        <button class="upd-run" id="settings-update" type="button" hidden>
+      <div class="settings-ver" id="settings-ver" data-tip="Версия DVK" data-tip-b="Здесь видна версия на этом компьютере. Нажмите «Проверить», чтобы узнать, есть ли новая сборка.">
+        <button class="upd-run" id="settings-update" type="button" hidden data-tip="Обновить DVK" data-tip-b="Открыть список изменений и шаги установки новой версии.">
           <span class="upd-run-t"><b>Обновить</b><small>до <span id="settings-update-v"></span></small></span>
         </button>
         <div class="sv-row"><span>Версия</span><b id="ver-current">—</b></div>
         <div class="sv-build" id="ver-build" hidden></div>
-        <button id="settings-update-check" type="button" aria-label="Проверить обновления" title="Проверить обновления">
+        <button id="settings-update-check" type="button" aria-label="Проверить обновления" data-tip="Проверить обновления" data-tip-b="DVK проверит наличие новой версии. Установка начнется после вашего подтверждения.">
           <span id="settings-update-check-label">Проверить</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6"/></svg>
         </button>
@@ -848,119 +848,119 @@
         <div class="prompt"><span class="dollar">$</span> kb <span id="settings-cmd">config sources</span></div>
         <h2 id="settings-title">Источники</h2>
       </div>
-      <button class="close" id="close-settings" aria-label="Закрыть">✕</button>
+      <button class="close" id="close-settings" aria-label="Закрыть" data-tip="Закрыть настройки" data-tip-b="Вернуться в предыдущий раздел DVK. Это действие само по себе ничего не сохраняет.">✕</button>
     </div>
     <p class="muted" data-view="sources">Откуда искать. Порядок — приоритет: при равной релевантности выше в выдаче тот, кто выше в списке. Перетащите <b>⠿</b> или нажмите ↑↓. Секреты (.env, ключи) и служебные папки пропускаются всегда.</p>
 
     <ol class="sources" id="sources" data-view="sources"></ol>
     <div class="add" id="add" data-view="sources"></div>
 
-    <h3 data-view="sources">Не заходить в папки — во всех источниках</h3>
+    <h3 data-view="sources" data-tip="Исключенные папки" data-tip-b="Папки с этими именами пропускаются при поиске во всех источниках." tabindex="0">Не заходить в папки — во всех источниках</h3>
     <ul class="folders chips" id="excludes" data-view="sources"></ul>
     <div class="add-row" data-view="sources">
-      <input id="exclude-input" placeholder="имя папки, например finances" spellcheck="false" autocomplete="off">
-      <button class="btn" id="add-exclude" aria-keyshortcuts="Enter">Добавить <svg class="confirm-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v6h12M10 5l4 4-4 4"/></svg></button>
+      <input id="exclude-input" placeholder="имя папки, например finances" spellcheck="false" autocomplete="off" data-tip="Имя папки" data-tip-b="Введите одно имя без полного пути. Любая папка с этим именем будет пропущена во всех источниках.">
+      <button class="btn" id="add-exclude" aria-keyshortcuts="Enter" data-tip="Исключить папку" data-tip-b="Добавить имя в список исключений. Изменения вступят в силу после сохранения и переиндексации.">Добавить <svg class="confirm-icon" aria-hidden="true" viewBox="0 0 16 16"><path d="M2 3v6h12M10 5l4 4-4 4"/></svg></button>
     </div>
 
-    <div class="tour-setting" data-view="prefs">
+    <div class="tour-setting" data-view="prefs" data-tip="Обучение" data-tip-b="Пройдите первый урок или найдите в списке отдельный сценарий работы с DVK.">
       <div><h3>Обучение</h3><p class="muted">Поиск, документы и другие возможности DVK.</p></div>
       <div class="tour-actions">
-        <button class="btn" id="tour-repeat" type="button">Пройти первый урок</button>
-        <button class="btn" id="tour-library" type="button">Все уроки</button>
+        <button class="btn" id="tour-repeat" type="button" data-tip="Пройти первый урок" data-tip-b="Открыть вводный урок и начать его сначала.">Пройти первый урок</button>
+        <button class="btn" id="tour-library" type="button" data-tip="Все уроки" data-tip-b="Открыть список уроков и выбрать нужную тему.">Все уроки</button>
       </div>
     </div>
-    <h3 data-view="prefs">Вкладки поиска</h3>
+    <h3 data-view="prefs" data-tip="Вкладки поиска" data-tip-b="Вкладка заранее ограничивает выдачу источником или типом файла. Порядок можно изменить." tabindex="0">Вкладки поиска</h3>
     <p class="muted" data-view="prefs">«Все» показывает результаты из всех источников. Добавьте вкладку для отдельного типа файлов или папки. Менять порядок можно стрелками ↑↓.</p>
     <ol class="tab-list" id="tab-list" data-view="prefs"></ol>
     <div class="add-row" id="tab-add" data-view="prefs">
       <span class="muted">+ вкладка</span>
-      <select id="tab-add-type" aria-label="Вкладка по типу"><option value="">по типу…</option></select>
-      <select id="tab-add-source" aria-label="Вкладка по источнику"><option value="">по источнику…</option></select>
+      <select id="tab-add-type" aria-label="Вкладка по типу" data-tip="Вкладка по типу" data-tip-b="Выберите тип файлов. DVK добавит вкладку, в которой поиск ограничен этим типом."><option value="">по типу…</option></select>
+      <select id="tab-add-source" aria-label="Вкладка по источнику" data-tip="Вкладка по источнику" data-tip-b="Выберите источник из настроенного списка. Новая вкладка будет искать только в нем."><option value="">по источнику…</option></select>
       <button class="btn reset" id="tab-reset" data-tip="Вкладки по умолчанию" data-tip-b="База знаний, Документы, Код, Картинки и Артефакты">Вернуть стандартные</button>
     </div>
 
     <p id="tab-status" tabindex="-1" class="muted" role="status" data-view="prefs"></p>
 
-    <h3 data-view="prefs">Модули</h3>
+    <h3 data-view="prefs" data-tip="Модули окна" data-tip-b="Выберите, какие разделы видны в шапке рядом с поиском." tabindex="0">Модули</h3>
     <p class="muted" data-view="prefs">Включенные модули видны рядом с поиском.</p>
-    <div class="fin-local-settings" id="fin-local-settings" data-view="prefs" hidden>
+    <div class="fin-local-settings" id="fin-local-settings" data-view="prefs" hidden data-tip="Локальные финансы" data-tip-b="Можно начать вести журнал расходов и доходов в папке на этом компьютере.">
       <h3>Финансы на этом компьютере</h3>
       <p class="muted">Начните записывать расходы и доходы. Журнал хранится на этом устройстве.</p>
-      <button class="btn primary" id="fin-local-settings-start" type="button">Начать учет на этом компьютере</button>
+      <button class="btn primary" id="fin-local-settings-start" type="button" data-tip="Финансы на этом компьютере" data-tip-b="Открыть локальный журнал или создать его, если учет еще не начат.">Начать учет на этом компьютере</button>
       <p id="fin-local-settings-status" role="status" aria-atomic="true"></p>
     </div>
     <ul class="accent-list" id="module-list" data-view="prefs"></ul>
     <details id="fin-advanced" data-view="prefs">
-      <summary>Расширенные настройки финансов</summary>
+      <summary data-tip="Расширенные настройки финансов" data-tip-b="Открыть выбор источника журнала, адрес локального сервера и расположение файлов.">Расширенные настройки финансов</summary>
       <div class="add-row" id="fin-server">
         <span class="muted">Финансы берут данные из</span>
-        <select id="fin-server-pick" aria-label="Откуда финансы берут данные"></select>
-        <input id="fin-server-url" type="url" spellcheck="false" autocomplete="off" aria-label="Адрес локального kbengine serve" placeholder="http://127.0.0.1:8097" hidden>
-        <button class="btn" id="fin-server-save" hidden>Сохранить</button>
+        <select id="fin-server-pick" aria-label="Откуда финансы берут данные" data-tip="Источник финансов" data-tip-b="Выберите, откуда окно читает журнал и куда записывает новые операции."></select>
+        <input id="fin-server-url" type="url" spellcheck="false" autocomplete="off" aria-label="Адрес локального kbengine serve" placeholder="http://127.0.0.1:8097" hidden data-tip="Адрес локального сервера" data-tip-b="Введите адрес запущенного kbengine serve, например http://127.0.0.1:8097.">
+        <button class="btn" id="fin-server-save" hidden data-tip="Сохранить адрес" data-tip-b="Применить указанный адрес как источник для раздела «Финансы».">Сохранить</button>
       </div>
       <div class="fin-folder" id="fin-server-folder" hidden>
         <span class="muted">Папка журнала</span>
         <code id="fin-server-folder-path"></code>
-        <button class="btn" type="button" id="fin-server-folder-open" disabled>Открыть папку</button>
+        <button class="btn" type="button" id="fin-server-folder-open" disabled data-tip="Открыть папку журнала" data-tip-b="Показать папку с локальным финансовым журналом в файловом менеджере.">Открыть папку</button>
         <p id="fin-server-folder-status" role="status"></p>
       </div>
     </details>
 
     <p class="muted" data-view="look">Где в окне цвета спектра. Меняется сразу; «Все» и «Ничего» не стирают твой выбор.</p>
     <div class="accent-presets" id="accent-presets" data-view="look">
-      <button class="btn" data-preset="mine" aria-pressed="false">Твой выбор (<span id="accent-mine-n">31</span>)</button>
-      <button class="btn" data-preset="all" aria-pressed="false">Все <span id="accent-all-n">31</span></button>
-      <button class="btn" data-preset="none" aria-pressed="false">Ничего</button>
+      <button class="btn" data-preset="mine" aria-pressed="false" data-tip="Твой выбор" data-tip-b="Вернуть набор акцентов, которые вы включили вручную.">Твой выбор (<span id="accent-mine-n">31</span>)</button>
+      <button class="btn" data-preset="all" aria-pressed="false" data-tip="Все акценты" data-tip-b="Включить все цветовые акценты. Сохраненный ручной выбор доступен через «Твой выбор».">Все <span id="accent-all-n">31</span></button>
+      <button class="btn" data-preset="none" aria-pressed="false" data-tip="Без акцентов" data-tip-b="Временно отключить цвета спектра. Сохраненный ручной выбор доступен через «Твой выбор».">Ничего</button>
     </div>
     <div class="accent-filter" data-view="look">
       <label for="accent-filter">Найти акцент</label>
-      <input id="accent-filter" type="search" placeholder="Например, кнопки или справка" aria-controls="accent-list">
+      <input id="accent-filter" type="search" placeholder="Например, кнопки или справка" aria-controls="accent-list" data-tip="Поиск акцента" data-tip-b="Введите название элемента, например «кнопки», чтобы сократить список.">
       <span class="muted accent-filter-status" id="accent-filter-status" role="status"></span>
     </div>
     <ul class="accent-list" id="accent-list" data-view="look"></ul>
-    <h3 class="look-h" data-view="look">Шапка</h3>
+    <h3 class="look-h" data-view="look" data-tip="Шапка" data-tip-b="Настройте навигацию и вид элементов в верхней панели окна." tabindex="0">Шапка</h3>
     <div class="look-access" id="look-header" data-view="look"></div>
-    <h3 class="look-h" data-view="look">Поиск</h3>
+    <h3 class="look-h" data-view="look" data-tip="Поиск" data-tip-b="Настройте палитру, которой DVK показывает состояния поиска и переиндексации." tabindex="0">Поиск</h3>
     <div class="look-access" id="look-search" data-view="look">
       <div class="row">
         <label for="search-feedback-palette">Акцент статусов</label>
         <div class="opts">
           <span class="gs ink-ice search-feedback-swatch" aria-hidden="true"></span>
-          <select id="search-feedback-palette"></select>
+          <select id="search-feedback-palette" data-tip="Акцент статусов поиска" data-tip-b="Выберите готовую палитру или задайте две границы своего градиента."></select>
           <div class="opts" id="search-feedback-colors" hidden>
-            <label>От <input type="color" data-search-color="search-c1" aria-label="Первый цвет акцента поиска"></label>
-            <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска"></label>
+            <label>От <input type="color" data-search-color="search-c1" aria-label="Первый цвет акцента поиска" data-tip="Начальный цвет" data-tip-b="Выберите первый цвет градиента для статусов поиска."></label>
+            <label>До <input type="color" data-search-color="search-c2" aria-label="Второй цвет акцента поиска" data-tip="Конечный цвет" data-tip-b="Выберите второй цвет градиента для статусов поиска."></label>
           </div>
         </div>
       </div>
     </div>
-    <h3 class="look-h" data-view="look">Справка</h3>
+    <h3 class="look-h" data-view="look" data-tip="Справка" data-tip-b="Настройте размер текста и вид списка тем в справке." tabindex="0">Справка</h3>
     <div class="look-access" data-view="look">
       <div class="row">
         <label for="help-text-size">Размер текста справки</label>
-        <div class="opts"><select id="help-text-size">
+        <div class="opts"><select id="help-text-size" data-tip="Размер текста справки" data-tip-b="Увеличьте текст пояснений, если обычный размер неудобно читать.">
           <option value="normal">Обычный</option>
           <option value="large">Крупный</option>
         </select></div>
       </div>
       <div class="row">
         <label for="help-navigation">Навигация справки</label>
-        <div class="opts"><select id="help-navigation">
+        <div class="opts"><select id="help-navigation" data-tip="Навигация справки" data-tip-b="Пусть DVK меняет вид по ширине окна или всегда показывает компактный список.">
           <option value="auto">По ширине окна</option>
           <option value="compact">Компактный список</option>
         </select></div>
       </div>
     </div>
-    <h3 class="look-h" data-view="look">Здоровье памяти</h3>
+    <h3 class="look-h" data-view="look" data-tip="Здоровье памяти" data-tip-b="Настройте отображение обзора состояния портрета и связанных проверок." tabindex="0">Здоровье памяти</h3>
     <div class="look-access" id="look-health" data-view="look"></div>
-    <h3 class="look-h" data-view="look">Артефакты</h3>
+    <h3 class="look-h" data-view="look" data-tip="Артефакты" data-tip-b="Настройте вид списка сохраненных версий и рабочих материалов." tabindex="0">Артефакты</h3>
     <div class="look-access" id="look-artifacts" data-view="look"></div>
-    <h3 class="look-h" data-view="look">Действия с файлами</h3>
+    <h3 class="look-h" data-view="look" data-tip="Действия с файлами" data-tip-b="Выберите, как показывать технические сведения в плане и истории операций с файлами." tabindex="0">Действия с файлами</h3>
     <div class="look-access" data-view="look">
       <div class="row">
         <label for="file-action-details">Подробности операции</label>
         <div class="opts">
-          <select id="file-action-details" aria-describedby="file-action-details-hint">
+          <select id="file-action-details" aria-describedby="file-action-details-hint" data-tip="Подробности операции" data-tip-b="Показывать идентификатор и ревизию сразу или раскрывать их по нажатию.">
             <option value="collapsed">По нажатию</option>
             <option value="expanded">Сразу</option>
           </select>
@@ -968,68 +968,68 @@
         </div>
       </div>
     </div>
-    <h3 class="look-h" data-view="look">Маркеты</h3>
+    <h3 class="look-h" data-view="look" data-tip="Маркеты" data-tip-b="Выберите цвета площадок и акценты отчетов о магазине и рекламе." tabindex="0">Маркеты</h3>
     <div class="look-access" id="look-markets" data-view="look"></div>
-    <h3 class="look-h" data-view="look">Telegram</h3>
+    <h3 class="look-h" data-view="look" data-tip="Telegram" data-tip-b="Выберите цвета карточки подключения и окна подписок Telegram." tabindex="0">Telegram</h3>
     <div class="look-access" id="look-telegram" data-view="look">
-      <label>Палитра градиента <select id="telegram-palette" aria-label="Палитра Telegram">
+      <label>Палитра градиента <select id="telegram-palette" aria-label="Палитра Telegram" data-tip="Палитра Telegram" data-tip-b="Выберите готовый градиент, отключите цвет или задайте свою пару цветов.">
         <option value="cool">Холодная DVK</option><option value="spectrum">Спектр DVK</option>
         <option value="emerald">Изумруд</option><option value="gold">Золото</option><option value="mono">Без цвета</option><option value="custom">Свои цвета</option>
       </select></label>
       <div id="telegram-palette-colors" hidden>
-        <label>Начальный цвет <input type="color" id="telegram-c1" value="#5e8fd0"></label>
-        <label>Конечный цвет <input type="color" id="telegram-c2" value="#8fc79a"></label>
+        <label>Начальный цвет <input type="color" id="telegram-c1" value="#5e8fd0" data-tip="Начальный цвет Telegram" data-tip-b="Первый цвет градиента для включенных акцентов Telegram."></label>
+        <label>Конечный цвет <input type="color" id="telegram-c2" value="#8fc79a" data-tip="Конечный цвет Telegram" data-tip-b="Второй цвет градиента для включенных акцентов Telegram."></label>
       </div>
       <span class="muted">Карточка подключения, окно подписок и кнопки. Отдельные акценты можно отключать выше.</span>
     </div>
-    <h3 class="look-h" data-view="look">Доступы</h3>
+    <h3 class="look-h" data-view="look" data-tip="Доступы" data-tip-b="Настройте внешний вид экрана доступов и его элементов управления." tabindex="0">Доступы</h3>
     <div class="look-access" id="look-access" data-view="look"></div>
 
     <div class="problems-view" id="problems-view" data-view="problems"></div>
 
     <p class="muted" data-view="storage">Сколько места занимает то, что окно копит на диске. Каждый пункт очищается отдельно и называет, что пропадет. Настройки, источники, ключи и «Доступы» здесь не затрагиваются.</p>
     <div class="storage-actions" data-view="storage">
-      <button class="btn task-help" type="button" data-task-help="storage">Как открыть расположение</button>
-      <button class="btn" type="button" id="open-file-actions" hidden>История действий с файлами</button>
+      <button class="btn task-help" type="button" data-task-help="storage" data-tip="Как открыть расположение" data-tip-b="Открыть инструкцию о том, как найти файл или папку хранилища на этом компьютере.">Как открыть расположение</button>
+      <button class="btn" type="button" id="open-file-actions" hidden data-tip="История действий с файлами" data-tip-b="Посмотреть выполненные и отмененные операции с файлами и их подтверждения.">История действий с файлами</button>
     </div>
     <ul class="conn-list storage-list" id="storage-list" data-view="storage"></ul>
 
 
     <p class="mk-cn-intro" data-view="conn"><b>Куда и с каким доступом ходит окно.</b> Через API кабинетов маркетплейсов приходят только Ваши данные: продажи, заказы, остатки, деньги; продажи рынка и конкурентов дает MPStats по своему ключу или выгрузка файлом. Ключи и токены лежат в Связке ключей этого Мака, здесь не показываются и уходят только в свой сервис.</p>
     <div class="mk-cn-grid conn-grid" id="conn-telegram-grid" data-view="conn" hidden>
-      <div class="mk-cn-card" id="conn-telegram-card">
+      <div class="mk-cn-card" id="conn-telegram-card" data-tip="Telegram" data-tip-b="Подключите своего бота, чтобы DVK мог доставлять уведомления в выбранный чат." tabindex="0">
         <h4><i class="dot"></i>Telegram <span class="mk-cn-st" data-telegram-badge>не подключен</span></h4>
         <p class="d">Подключите бота один раз и выберите нужные уведомления. При смене токена или чата автоотправка выключается.</p>
-        <details class="telegram-guide"><summary>Как создать своего бота</summary>
-          <ol><li>Откройте <button type="button" class="lnk" data-open-url="https://t.me/BotFather">@BotFather</button> и отправьте /newbot.</li><li>Задайте имя и уникальное имя пользователя бота.</li><li>Скопируйте токен в поле ниже, откройте чат бота и нажмите «Начать».</li><li>Нажмите «Найти чат», выберите нужный чат, отправьте тест и сохраните подключение.</li></ol>
+        <details class="telegram-guide"><summary data-tip="Создание бота" data-tip-b="Открыть шаги получения токена у BotFather и выбора чата для отправки.">Как создать своего бота</summary>
+          <ol><li>Откройте <button type="button" class="lnk" data-open-url="https://t.me/BotFather" data-tip="Открыть BotFather" data-tip-b="Открыть официальный чат для создания бота. Команду создания бота вводите в Telegram.">@BotFather</button> и отправьте /newbot.</li><li>Задайте имя и уникальное имя пользователя бота.</li><li>Скопируйте токен в поле ниже, откройте чат бота и нажмите «Начать».</li><li>Нажмите «Найти чат», выберите нужный чат, отправьте тест и сохраните подключение.</li></ol>
         </details>
         <form class="conn-google" id="conn-telegram-form">
-          <label>Токен бота<input name="token" type="password" autocomplete="off" spellcheck="false"></label>
-          <label>ID чата<input name="chatId" type="text" maxlength="20" autocomplete="off" required></label>
-          <button class="btn" type="button" data-telegram-find>Найти чат</button>
-          <label data-telegram-destinations hidden>Найденные чаты<select class="mk-sel" data-telegram-chat-choice></select></label>
+          <label>Токен бота<input name="token" type="password" autocomplete="off" spellcheck="false" data-tip="Токен бота" data-tip-b="Вставьте токен, выданный BotFather. DVK использует его для отправки сообщений от имени бота."></label>
+          <label>ID чата<input name="chatId" type="text" maxlength="20" autocomplete="off" required data-tip="ID чата" data-tip-b="Укажите числовой идентификатор получателя или выберите чат через «Найти чат»."></label>
+          <button class="btn" type="button" data-telegram-find data-tip="Найти чат" data-tip-b="Запросить у Telegram список чатов, где бот уже получил сообщение. Запустите его в нужном чате заранее.">Найти чат</button>
+          <label data-telegram-destinations hidden>Найденные чаты<select class="mk-sel" data-telegram-chat-choice data-tip="Найденные чаты" data-tip-b="Выберите получателя из списка. DVK подставит его ID в форму."></select></label>
           <p class="d">Запустите бота в личном чате или добавьте его в группу с правом отправки сообщений.</p>
-          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-test>Отправить тест</button><button class="btn primary" type="submit" disabled>Сохранить</button></div>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-test data-tip="Отправить тест" data-tip-b="Отправить одно проверочное сообщение бота на указанный ID чата.">Отправить тест</button><button class="btn primary" type="submit" disabled data-tip="Сохранить Telegram" data-tip-b="Сохранить проверенные токен и ID чата для выбранных подписок.">Сохранить</button></div>
           <p class="conn-check" data-telegram-status role="status"></p>
         </form>
-        <button class="btn" type="button" data-telegram-subscriptions-open>Настроить уведомления</button>
+        <button class="btn" type="button" data-telegram-subscriptions-open data-tip="Настроить уведомления" data-tip-b="Выбрать, какие события DVK будет отправлять в настроенный чат и когда.">Настроить уведомления</button>
       </div>
       <dialog class="telegram-subscriptions" id="telegram-subscriptions-dialog" aria-labelledby="telegram-subscriptions-title" data-esc-own>
-        <header class="telegram-dialog-head"><h3 id="telegram-subscriptions-title">Подписки Telegram</h3><button class="btn" type="button" data-telegram-subscriptions-close aria-label="Закрыть">Закрыть</button></header>
-        <p class="d">Укажите, какие уведомления получать и когда.</p>
+        <header class="telegram-dialog-head"><h3 id="telegram-subscriptions-title">Подписки Telegram</h3><button class="btn" type="button" data-telegram-subscriptions-close aria-label="Закрыть" data-tip="Закрыть подписки" data-tip-b="Вернуться к карточке Telegram.">Закрыть</button></header>
+        <p class="d" data-tip="Подписки Telegram" data-tip-b="Каждый тип уведомлений включается отдельно. Для него можно выбрать время отправки.">Укажите, какие уведомления получать и когда.</p>
         <div class="telegram-sub-row" data-telegram-sub="problems">
           <div><strong>Проблемы DVK</strong><p class="d">Количество проблем и их уровни</p><p class="d" data-telegram-problems-status role="status"></p><p class="d" data-telegram-problems-last></p></div>
-          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-problems aria-pressed="false" disabled>Выключено</button><button class="btn" type="button" data-telegram-problems-settings aria-expanded="false" aria-controls="telegram-problems-form" disabled>Настроить</button></div>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-problems aria-pressed="false" disabled data-tip="Уведомления о проблемах" data-tip-b="Включить или выключить отправку числа проблем и их уровней в Telegram.">Выключено</button><button class="btn" type="button" data-telegram-problems-settings aria-expanded="false" aria-controls="telegram-problems-form" disabled data-tip="Расписание проблем" data-tip-b="Открыть выбор немедленной отправки или ежедневной сводки.">Настроить</button></div>
         </div>
         <form class="conn-google" id="telegram-problems-form" hidden>
           <p class="d">Уведомления содержат только количество проблем и уровни. Они отправляются, пока DVK запущен.</p>
-          <label>Расписание <select name="mode" class="mk-sel"><option value="instant">При появлении</option><option value="daily">Дневная сводка</option></select></label>
-          <label data-problems-time hidden>Местное время <input name="dailyTime" type="time" value="09:00" required><span data-problems-zone></span></label>
-          <div class="mk-cn-acts"><button class="btn" type="button" data-problems-cancel>Отмена</button><button class="btn primary" type="submit">Сохранить</button></div>
+          <label>Расписание <select name="mode" class="mk-sel" data-tip="Расписание" data-tip-b="Выберите отправку при появлении проблемы или одну сводку в заданное время."><option value="instant">При появлении</option><option value="daily">Дневная сводка</option></select></label>
+          <label data-problems-time hidden>Местное время <input name="dailyTime" type="time" value="09:00" required data-tip="Местное время" data-tip-b="Укажите время ежедневной сводки по часовому поясу этого компьютера."><span data-problems-zone></span></label>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-problems-cancel data-tip="Отмена" data-tip-b="Закрыть расписание без применения текущих изменений.">Отмена</button><button class="btn primary" type="submit" data-tip="Сохранить расписание" data-tip-b="Применить частоту и местное время для уведомлений о проблемах.">Сохранить</button></div>
         </form>
         <div class="telegram-sub-row" data-telegram-sub="ozon">
           <div><strong>Ozon</strong><p class="d">Отклонения по магазину и рекламе</p></div>
-          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-ozon aria-pressed="false">Выключено</button><button class="btn" type="button" data-telegram-ozon-settings>Настроить</button></div>
+          <div class="mk-cn-acts"><button class="btn" type="button" data-telegram-ozon aria-pressed="false" data-tip="Уведомления Ozon" data-tip-b="Включить или выключить отправку сигналов о магазине и рекламе.">Выключено</button><button class="btn" type="button" data-telegram-ozon-settings data-tip="Настроить сигналы Ozon" data-tip-b="Открыть настройки отчета, условий сигналов и доставки в Telegram.">Настроить</button></div>
         </div>
         <div data-telegram-more-subscriptions></div>
       </dialog>
@@ -1037,16 +1037,16 @@
     <div class="mk-cn-grid conn-grid" id="conn-list" data-view="conn">
       <div id="conn-saved" class="conn-card-group"></div>
       <div class="conn-add conn-card-group">
-        <section class="mk-cn-card conn-service" data-conn-service="ozon">
+        <section class="mk-cn-card conn-service" data-conn-service="ozon" data-tip="Ozon Seller" data-tip-b="Подключение читает заказы, товары, остатки и начисления вашего магазина. Используется в «Маркеты → Ozon»." tabindex="0">
           <h4><i class="dot"></i>Ozon <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">Seller API · заказы, остатки и начисления</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-ozon" aria-controls="conn-ozon" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-ozon" aria-controls="conn-ozon" aria-expanded="false" data-tip="Добавить кабинет Ozon" data-tip-b="Открыть форму для Client-Id и ключа Seller API с правами на чтение.">Подключить</button></div>
           <form class="conn-google" id="conn-ozon" hidden>
             <p class="muted">Кабинет Ozon для «Маркеты → Магазин». Ключ — в кабинете Ozon Seller → Настройки → Seller API; окну хватает прав на чтение, ничего в кабинете оно не меняет. Окно хранит ключ в Связке ключей и отправляет его только в Ozon.</p>
             <label data-tip="Название" data-tip-b="как кабинет будет называться в «Маркетах» и в списке">Название<input id="conn-o-name" placeholder="Мой магазин" autocomplete="off" spellcheck="false"></label>
             <label data-tip="Client-Id" data-tip-b="номер кабинета из цифр: Ozon Seller → Настройки → Seller API, рядом с ключом">Client-Id<input id="conn-o-id" inputmode="numeric" placeholder="номер кабинета, только цифры" autocomplete="off" spellcheck="false"></label>
             <label data-tip="API-ключ" data-tip-b="Ozon Seller → Настройки → Seller API → создать ключ; роли: только чтение (аналитика, финансы, товары)">API-ключ<span class="key-row"><input id="conn-o-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-o-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
-            <label class="conn-check"><input id="conn-o-share" type="checkbox"> Давать цифры этого магазина модели чата: названия товаров, заказы и продажи уйдут провайдеру модели, когда Вы спросите о магазине</label>
+            <label class="conn-check"><input id="conn-o-share" type="checkbox" data-tip="Данные Ozon для чата" data-tip-b="Если включить, провайдер модели получит сведения о товарах, заказах и продажах, когда чат запросит эти данные."> Давать цифры этого магазина модели чата: названия товаров, заказы и продажи уйдут провайдеру модели, когда Вы спросите о магазине</label>
             <div class="mk-cn-acts conn-draft-actions">
               <button class="btn" id="conn-o-check" type="button" data-tip="Проверить Ozon" data-tip-b="Прочитаем остатки через Seller API, чтобы проверить, отвечает ли Ozon и дает ли ключ доступ к кабинету. Подключение не сохранится.">Проверить</button>
               <button class="btn primary" id="conn-o-add" type="submit" data-tip="Добавить Ozon" data-tip-b="Сначала проверим доступ к кабинету. Если Ozon ответит, сохраним подключение, чтобы загружать его данные в Маркетах.">Добавить</button>
@@ -1054,90 +1054,90 @@
             <p class="conn-check" id="conn-o-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="wb">
+        <section class="mk-cn-card conn-service" data-conn-service="wb" data-tip="Wildberries" data-tip-b="В «Маркетах» доступны заказы, выкупы, остатки и прогноз. Для финансовых отчетов нужна отдельная категория токена." tabindex="0">
           <h4><i class="dot"></i>Wildberries <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">API · заказы и финансы</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-wb" aria-controls="conn-wb" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-wb" aria-controls="conn-wb" aria-expanded="false" data-tip="Добавить кабинет Wildberries" data-tip-b="Открыть форму для подключения магазина персональным токеном с доступом на чтение.">Подключить</button></div>
           <form class="conn-google" id="conn-wb" hidden>
             <p class="muted">Создайте токен API Wildberries с категорией «Аналитика», только чтение. Для финансового отчета нужна также категория «Финансы». Токен хранится в Связке ключей. Данные доступны в «Маркеты → Wildberries».</p>
-            <label>Название магазина<input id="conn-wb-name" autocomplete="off" maxlength="80" placeholder="Мой магазин"></label>
-            <label>Токен API<input id="conn-wb-key" type="password" required autocomplete="off" spellcheck="false"></label>
-            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check>Проверить</button><button class="btn primary" type="submit">Добавить</button></div>
+            <label>Название магазина<input id="conn-wb-name" autocomplete="off" maxlength="80" placeholder="Мой магазин" data-tip="Название магазина" data-tip-b="Задайте понятное название, чтобы выбрать этот кабинет в «Маркетах»."></label>
+            <label>Токен API<input id="conn-wb-key" type="password" required autocomplete="off" spellcheck="false" data-tip="Токен Wildberries" data-tip-b="Вставьте персональный токен с категорией «Аналитика» и доступом «Только чтение». Для финансовых отчетов добавьте категорию «Финансы»."></label>
+            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check data-tip="Проверить Wildberries" data-tip-b="Запросить одну позицию из ленты заказов. Это подтвердит доступ к аналитике и не сохранит токен.">Проверить</button><button class="btn primary" type="submit" data-tip="Добавить Wildberries" data-tip-b="Проверить чтение заказов и сохранить токен в системном хранилище ключей.">Добавить</button></div>
             <p class="conn-check" id="conn-wb-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="yandex">
+        <section class="mk-cn-card conn-service" data-conn-service="yandex" data-tip="Яндекс Маркет" data-tip-b="Подключение читает заказы и остатки одного магазина. Данные появляются в «Маркеты → Яндекс Маркет»." tabindex="0">
           <h4><i class="dot"></i>Яндекс Маркет <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">API · заказы и остатки</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-yandex" aria-controls="conn-yandex" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-yandex" aria-controls="conn-yandex" aria-expanded="false" data-tip="Добавить магазин Яндекс Маркета" data-tip-b="Открыть форму с номером кампании и ключом API для чтения данных.">Подключить</button></div>
           <form class="conn-google" id="conn-yandex" hidden>
             <p class="muted">Заказы и остатки доступны в «Маркеты → Яндекс Маркет». Создайте ключ с правами на чтение в кабинете продавца.</p>
-            <label>Название магазина<input name="name" autocomplete="off" placeholder="Можно не заполнять"></label>
-            <label>ID кампании<input name="campaign" inputmode="numeric" pattern="[0-9]+" required autocomplete="off"></label>
-            <label>API-ключ<input id="conn-yandex-key" name="key" type="password" required autocomplete="off" spellcheck="false"></label>
-            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check>Проверить</button><button class="btn primary" type="submit">Добавить</button></div>
+            <label>Название магазина<input name="name" autocomplete="off" placeholder="Можно не заполнять" data-tip="Название магазина" data-tip-b="Название этой записи в настройках и «Маркетах». Можно оставить пустым."></label>
+            <label>ID кампании<input name="campaign" inputmode="numeric" pattern="[0-9]+" required autocomplete="off" data-tip="ID кампании" data-tip-b="Укажите числовой ID магазина из кабинета продавца. Проверка пройдет для этой кампании."></label>
+            <label>API-ключ<input id="conn-yandex-key" name="key" type="password" required autocomplete="off" spellcheck="false" data-tip="Ключ Яндекс Маркета" data-tip-b="Вставьте ключ API из кабинета продавца с правами на чтение заказов и остатков."></label>
+            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check data-tip="Проверить Яндекс Маркет" data-tip-b="Проверить, отвечает ли API по введенному ключу для выбранной кампании, без сохранения записи.">Проверить</button><button class="btn primary" type="submit" data-tip="Добавить Яндекс Маркет" data-tip-b="Проверить доступ и сохранить магазин для загрузки данных в «Маркетах».">Добавить</button></div>
             <p class="conn-check" id="conn-yandex-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="mpstats">
+        <section class="mk-cn-card conn-service" data-conn-service="mpstats" data-tip="MPStats" data-tip-b="Источник данных о нишах и конкурентах. Используется для анализа рынка и прогноза продаж в «Маркетах»." tabindex="0">
           <h4><i class="dot"></i>MPStats <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">API · аналитика ниш и прогноз</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-mpstats" aria-controls="conn-mpstats" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-mpstats" aria-controls="conn-mpstats" aria-expanded="false" data-tip="Добавить MPStats" data-tip-b="Открыть форму для API-ключа из профиля MPStats. Тариф должен давать доступ к API.">Подключить</button></div>
           <form class="conn-google" id="conn-mpstats" hidden>
             <p class="muted">Аналитика ниш MPStats для «Маркеты → Прогноз»: продажи ниши Ozon по дням за прошлый год и сейчас — без выгрузки файлом. Ключ — на сайте MPStats: Профиль → API (тариф с доступом к API). Окно проверит ключ, сохранит его в Связке ключей и отправит только в MPStats; каждый запрос тратит лимит тарифа.</p>
             <label data-tip="Название" data-tip-b="как подключение будет называться в списке; можно оставить пустым — будет «MPStats»">Название<input id="conn-m-name" placeholder="MPStats" autocomplete="off" spellcheck="false"></label>
             <label>Ключ API<span class="key-row"><input id="conn-m-key" type="password" autocomplete="off" spellcheck="false" data-tip="Ключ API MPStats" data-tip-b="MPStats → Профиль → API → скопировать ключ; меняется, если сменить пароль или нажать «Сменить ключ»"><button type="button" class="reveal" data-eye="conn-m-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
-            <label class="conn-check"><input id="conn-m-share" type="checkbox"> Давать данные MPStats модели чата: категории, продажи и выручка ниш, число продавцов и рост к году уйдут провайдеру модели, когда Вы спросите о рынке</label>
+            <label class="conn-check"><input id="conn-m-share" type="checkbox" data-tip="Данные MPStats для чата" data-tip-b="При вопросе о рынке чат сможет запросить категории и показатели ниш. Их получит провайдер модели."> Давать данные MPStats модели чата: категории, продажи и выручка ниш, число продавцов и рост к году уйдут провайдеру модели, когда Вы спросите о рынке</label>
             <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check data-tip="Проверить MPStats" data-tip-b="Запросим у MPStats сведения о лимите, чтобы проверить связь и доступ по ключу. Подключение не сохранится.">Проверить</button><button class="btn primary" type="submit" id="conn-m-go" data-tip="Проверить и добавить" data-tip-b="окно спросит MPStats, принят ли ключ, и только тогда сохранит его">Добавить</button></div>
             <p class="conn-check" id="conn-m-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="ozon-ads">
+        <section class="mk-cn-card conn-service" data-conn-service="ozon-ads" data-tip="Ozon Реклама" data-tip-b="Читает кампании и расходы через отдельный рекламный API. Данные открываются в «Маркеты → Реклама»." tabindex="0">
           <h4><i class="dot"></i>Ozon Реклама <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">Performance API · кампании и отчеты</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-ozon-ads" aria-controls="conn-ozon-ads" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-ozon-ads" aria-controls="conn-ozon-ads" aria-expanded="false" data-tip="Добавить Ozon Рекламу" data-tip-b="Открыть форму для Client ID и секрета Performance API из рекламного кабинета.">Подключить</button></div>
           <form class="conn-google" id="conn-ozon-ads" hidden>
             <p class="muted" data-conn-ads-add>Ключ Performance API для «Маркеты → Реклама». Создайте его в Ozon Seller → Настройки → API-ключи. DVK читает кампании и отчеты. Секрет хранится в Связке ключей.</p>
             <p class="muted" id="conn-ads-replace-note" hidden></p>
-            <label data-conn-ads-add>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false"></label>
-            <label data-conn-ads-add>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false"></label>
-            <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет"></button></span></label>
+            <label data-conn-ads-add>Название<input name="name" placeholder="Рекламный кабинет" autocomplete="off" spellcheck="false" data-tip="Название рекламного кабинета" data-tip-b="Имя, по которому вы выберете это подключение в разделе «Реклама»."></label>
+            <label data-conn-ads-add>Client ID<input name="clientID" id="conn-ads-id" required autocomplete="off" spellcheck="false" data-tip="Client ID рекламы" data-tip-b="Вставьте идентификатор клиента Performance API из рекламного кабинета Ozon."></label>
+            <label>Client secret<span class="key-row"><input name="secret" id="conn-ads-secret" type="password" required autocomplete="off" spellcheck="false" data-tip="Секрет рекламы" data-tip-b="Вставьте секрет от того же Client ID. DVK сохранит его в системном хранилище ключей."><button type="button" class="reveal" data-eye="conn-ads-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет" data-tip="Показать секрет" data-tip-b="Показать или снова скрыть только значение, набранное в этом поле."></button></span></label>
             <div class="mk-cn-acts conn-draft-actions">
-              <button class="btn" type="button" data-draft-check>Проверить</button>
-              <button class="btn primary" type="submit">Добавить</button>
+              <button class="btn" type="button" data-draft-check data-tip="Проверить Ozon Рекламу" data-tip-b="Получить токен и запросить список кампаний. Изменения в рекламный кабинет не отправляются.">Проверить</button>
+              <button class="btn primary" type="submit" data-tip="Сохранить Ozon Рекламу" data-tip-b="Проверить кампании и сохранить подтвержденное подключение или новый секрет текущего кабинета.">Добавить</button>
             </div>
-            <button class="btn" id="conn-ads-cancel" type="button">Отмена</button>
+            <button class="btn" id="conn-ads-cancel" type="button" data-tip="Отмена" data-tip-b="Закрыть форму рекламы без сохранения введенных данных.">Отмена</button>
             <p class="conn-check" id="conn-ads-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="speech">
+        <section class="mk-cn-card conn-service" data-conn-service="speech" data-tip="Распознавание речи" data-tip-b="Подключение переводит запись диктовки в текст. Поддерживается свой сервер на компьютере или совместимый облачный сервис." tabindex="0">
           <h4><i class="dot"></i>Распознавание речи <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">OpenAI-совместимый сервер диктовки</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-speech" aria-controls="conn-speech" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-speech" aria-controls="conn-speech" aria-expanded="false" data-tip="Добавить распознавание" data-tip-b="Открыть форму для адреса сервера, модели и ключа, если он требуется.">Подключить</button></div>
           <form class="conn-google" id="conn-speech" hidden>
             <p class="muted">Свой сервер распознавания вместо Apple Speech: whisper.cpp (<code>whisper-server</code>), faster-whisper или OpenAI — любой с OpenAI-совместимым <code>/audio/transcriptions</code>. Окно отдает ему запись диктовки. Проверка запрашивает /models. Для серверов диктовки без этого маршрута проверка необязательна. <code>whisper-server</code> запускайте с <code>--inference-path /v1/audio/transcriptions</code>.</p>
             <label data-tip="Название" data-tip-b="как сервер будет называться в списке">Название<input id="conn-s-name" placeholder="whisper.cpp на этом Маке" autocomplete="off" spellcheck="false"></label>
             <label data-tip="Адрес сервера" data-tip-b="OpenAI-совместимый адрес до /v1: для whisper.cpp на этом Маке — http://127.0.0.1:8080/v1">Адрес<input id="conn-s-url" placeholder="http://127.0.0.1:8080/v1" autocomplete="off" spellcheck="false"></label>
             <label data-tip="Модель" data-tip-b="имя модели на сервере; для OpenAI — whisper-1, для whisper.cpp можно оставить пустым">Модель<input id="conn-s-model" placeholder="whisper-1" autocomplete="off" spellcheck="false"></label>
             <label data-tip="Ключ" data-tip-b="нужен облаку (OpenAI); свой сервер на этом Маке обычно без ключа">Ключ, если нужен<span class="key-row"><input id="conn-s-key" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-s-key" data-what="ключ" aria-pressed="false" aria-label="Показать набранный ключ" data-tip="Показать ключ" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
-            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check>Проверить</button><button class="btn primary" type="submit">Добавить</button></div>
+            <div class="mk-cn-acts conn-draft-actions"><button class="btn" type="button" data-draft-check data-tip="Проверить распознавание" data-tip-b="Проверить ответ сервера распознавания до сохранения подключения.">Проверить</button><button class="btn primary" type="submit" data-tip="Добавить распознавание" data-tip-b="Сохранить сервер, чтобы выбрать его в «Чат и модель → Распознавание».">Добавить</button></div>
             <p class="conn-check" id="conn-s-note" role="status"></p>
           </form>
         </section>
-        <section class="mk-cn-card conn-service" data-conn-service="google">
+        <section class="mk-cn-card conn-service" data-conn-service="google" data-tip="Google Диск" data-tip-b="Подключите чтение файлов с Google Диска. Google покажет разрешения в браузере." tabindex="0">
           <h4><i class="dot"></i>Google Диск <span class="mk-cn-st" data-draft-status>не подключен</span></h4>
           <p class="d">OAuth · чтение документов</p>
-          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-google" aria-controls="conn-google" aria-expanded="false">Подключить</button></div>
+          <div class="mk-cn-acts"><button class="btn primary" type="button" id="conn-add-google" aria-controls="conn-google" aria-expanded="false" data-tip="Добавить Google Диск" data-tip-b="Открыть инструкцию и форму для OAuth-клиента типа Desktop app.">Подключить</button></div>
           <form class="conn-google" id="conn-google" hidden>
             <p class="muted">Окно попросит у Google только чтение Диска. Проверка входа происходит в браузере при согласии Google. Нужен свой клиент OAuth — один раз, около трех минут:</p>
             <ol class="muted conn-steps">
-              <li>Откройте <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/library/drive.googleapis.com">Google Drive API</button> и включите его в своем проекте.</li>
-              <li>На <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/credentials/consent">экране согласия</button> оставьте режим «Testing» и добавьте свой адрес в тестовые пользователи.</li>
-              <li>В <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/credentials">Credentials</button> создайте OAuth client ID вида «Desktop app» и вставьте сюда его Client ID и Client secret.</li>
+              <li>Откройте <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/library/drive.googleapis.com" data-tip="Google Drive API" data-tip-b="Открыть страницу API в Google Cloud и включить его в своем проекте.">Google Drive API</button> и включите его в своем проекте.</li>
+              <li>На <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/credentials/consent" data-tip="Экран согласия Google" data-tip-b="Открыть настройки согласия OAuth и добавить свой Google-аккаунт в тестовые пользователи.">экране согласия</button> оставьте режим «Testing» и добавьте свой адрес в тестовые пользователи.</li>
+              <li>В <button type="button" class="lnk" data-open-url="https://console.cloud.google.com/apis/credentials" data-tip="Данные клиента OAuth" data-tip-b="Открыть раздел Credentials для создания OAuth-клиента типа Desktop app.">Credentials</button> создайте OAuth client ID вида «Desktop app» и вставьте сюда его Client ID и Client secret.</li>
             </ol>
             <label data-tip="Client ID" data-tip-b="из Google Cloud → Credentials → OAuth client ID вида «Desktop app»">Client ID<input id="conn-g-id" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false"></label>
             <label data-tip="Client secret" data-tip-b="там же, рядом с Client ID; хранится в Связке ключей">Client secret<span class="key-row"><input id="conn-g-secret" type="password" autocomplete="off" spellcheck="false"><button type="button" class="reveal" data-eye="conn-g-secret" data-what="секрет" aria-pressed="false" aria-label="Показать набранный секрет" data-tip="Показать секрет" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке"></button></span></label>
-            <button class="btn primary" type="submit" id="conn-g-go">Подключить — откроется браузер</button>
+            <button class="btn primary" type="submit" id="conn-g-go" data-tip="Подключить Google Диск" data-tip-b="Открыть Google в браузере и запросить разрешение на чтение Диска.">Подключить — откроется браузер</button>
             <p class="conn-check" id="conn-g-note" role="status"></p>
           </form>
         </section>
@@ -1150,10 +1150,10 @@
          элемент: клавиатура и чтение экраном без своего кода. -->
     <form class="chat-model" id="chat-model" data-view="chat">
       <details class="acc" open>
-        <summary><span class="n">01</span><span class="t">Модель чата</span><span class="v" id="acc-v-model"></span></summary>
+        <summary data-tip="Модель чата" data-tip-b="Настройте API провайдера, модель, доступ и лимиты запросов."><span class="n">01</span><span class="t">Модель чата</span><span class="v" id="acc-v-model"></span></summary>
         <div class="acc-b">
           <p class="muted">Эта модель отвечает в чате. При облачной обработке сервис получает вопрос, выбранные материалы и подключенные данные памяти.</p>
-          <details class="model-help"><summary>Как подключить модель чата</summary>
+          <details class="model-help"><summary data-tip="Как подключить модель" data-tip-b="Открыть пошаговую инструкцию для адреса API, имени модели, проверки и сохранения ключа.">Как подключить модель чата</summary>
             <ol><li>Скопируйте адрес API и точное имя модели из кабинета провайдера. Для Vercel укажите https://ai-gateway.vercel.sh/v1.</li>
             <li>Введите ключ этого сервиса. Чтобы оставить сохраненный ключ, оставьте поле пустым. При смене сервиса укажите его собственный ключ.</li>
             <li>Нажмите «Проверить подключение». DVK запросит список моделей без отправки вопросов и документов. Проверка не гарантирует доступ к платному вызову.</li>
@@ -1163,8 +1163,8 @@
           <label>Модель<input id="chat-name" data-tip="Имя модели" data-tip-b="Укажите точное имя из каталога, включая название провайдера." placeholder="anthropic/claude-sonnet-5.5" autocomplete="off" spellcheck="false"></label>
           <div id="chat-routing" hidden>
             <div class="routing-fields" hidden>
-              <label>Поставщик<select id="routing-provider" aria-describedby="routing-status"></select></label>
-              <label>Маршрут<select id="chat-route" aria-describedby="routing-hint">
+              <label>Поставщик<select id="routing-provider" aria-describedby="routing-status" data-tip="Поставщик модели" data-tip-b="Выберите поставщика, к которому шлюз может направлять запросы этой модели."></select></label>
+              <label>Маршрут<select id="chat-route" aria-describedby="routing-hint" data-tip="Маршрут запроса" data-tip-b="В автоматическом режиме шлюз выбирает сам. «Предпочесть» разрешает резервный путь. «Только выбранный» требует выбранного поставщика.">
                 <option value="">Автоматически</option>
                 <option value="prefer">Предпочесть</option>
                 <option value="strict">Только выбранный</option>
@@ -1172,13 +1172,13 @@
             </div>
             <div id="routing-hint" class="muted"></div>
             <div class="model-actions">
-              <button type="button" class="btn" id="routing-save" hidden>Сохранить маршрут</button>
-              <button type="button" class="btn" id="routing-reset" hidden>Вернуть автовыбор</button>
-              <button type="button" class="btn" id="routing-retry" hidden>Повторить загрузку</button>
+              <button type="button" class="btn" id="routing-save" hidden data-tip="Сохранить маршрут" data-tip-b="Применить выбранного поставщика и режим маршрута для этой модели.">Сохранить маршрут</button>
+              <button type="button" class="btn" id="routing-reset" hidden data-tip="Вернуть автовыбор" data-tip-b="Убрать закрепленный маршрут и снова поручить шлюзу выбирать поставщика.">Вернуть автовыбор</button>
+              <button type="button" class="btn" id="routing-retry" hidden data-tip="Повторить загрузку" data-tip-b="Снова запросить список поставщиков и тарифы для этой модели.">Повторить загрузку</button>
               <span class="muted" id="routing-status" role="status"></span>
             </div>
             <details id="routing-rates" class="model-help" hidden>
-              <summary>Тарифы поставщиков <small class="muted">$ за млн токенов</small></summary>
+              <summary data-tip="Тарифы поставщиков" data-tip-b="Сравнить цену миллиона входных и выходных токенов у доступных поставщиков модели.">Тарифы поставщиков <small class="muted">$ за млн токенов</small></summary>
               <div id="routing-price-list"></div>
             </details>
           </div>
@@ -1200,14 +1200,14 @@
             <span class="key-saved" id="chat-key-saved" hidden>Ключ сохранен</span>
             <button type="button" class="btn model-off" id="chat-off" data-tip="Отключить" data-tip-b="Сначала появится подтверждение. Сохраненный ключ будет удален только с этого компьютера." hidden aria-label="Отключить модель чата">Отключить</button>
           </div>
-          <div class="model-result" id="chat-result" hidden><span role="status"></span><button class="btn" type="button">Скрыть</button></div>
+          <div class="model-result" id="chat-result" hidden><span role="status"></span><button class="btn" type="button" data-tip="Скрыть результат проверки" data-tip-b="Убрать из формы сообщение последней проверки модели чата.">Скрыть</button></div>
         </div>
       </details>
       <details class="acc" id="img-model" aria-labelledby="img-title">
-        <summary><span class="n">02</span><span class="t" id="img-title">Модель изображений</span><span class="v" id="acc-v-image"></span></summary>
+        <summary data-tip="Модель изображений" data-tip-b="Выберите шлюз и модель для инфографики в «Маркетах», затем настройте формат сохранения."><span class="n">02</span><span class="t" id="img-title">Модель изображений</span><span class="v" id="acc-v-image"></span></summary>
         <div class="acc-b">
           <p class="muted">Эта модель создает инфографику в «Маркетах». У нее отдельный ключ. Изменения здесь не меняют модель чата.</p>
-          <details class="model-help"><summary>Как настроить и где рисовать</summary><ol>
+          <details class="model-help"><summary data-tip="Настройка инфографики" data-tip-b="Открыть шаги от выбора шлюза до генерации изображения в карточке товара.">Как настроить и где рисовать</summary><ol>
           <li>Выберите модель и шлюз. Например, для Seedream 4.5 выберите Vercel. Адрес и имя заполнятся сами.</li>
           <li>Вставьте ключ этого шлюза, нажмите «Проверить подключение», затем «Сохранить». Проверка не отправляет фото и не создает изображение.</li>
           <li>Откройте «Маркеты → Ozon → Магазин», выберите товар и раздел «Инфографика». Введите задание.</li>
@@ -1229,7 +1229,7 @@
             <span class="key-saved" id="img-key-saved" hidden>Ключ сохранен</span>
             <button type="button" class="btn model-off" id="img-off" data-tip="Отключить" data-tip-b="Сначала появится подтверждение. Сохраненный ключ будет удален только с этого компьютера." hidden aria-label="Отключить модель изображений">Отключить</button>
           </div>
-          <div class="model-result" id="img-result" hidden><span role="status"></span><button class="btn" type="button">Скрыть</button></div>
+          <div class="model-result" id="img-result" hidden><span role="status"></span><button class="btn" type="button" data-tip="Скрыть результат проверки" data-tip-b="Убрать из формы результат последней проверки модели изображений.">Скрыть</button></div>
           <p class="note" id="img-note" role="status"></p>
           <label>Предпочтительный формат инфографики<select id="img-export-format" data-tip="Формат файла" data-tip-b="Выбор применяется сразу. Без полей края обрезаются, с полями весь кадр остается виден." aria-describedby="img-export-format-note">
             <option value="original">Оригинал</option>
@@ -1241,7 +1241,7 @@
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">03</span><span class="t">Голос</span><span class="v" id="acc-v-voice"></span></summary>
+        <summary data-tip="Голос" data-tip-b="Выберите, кто читает ответы вслух, и настройте голос и акцент. Облачная проба платная."><span class="n">03</span><span class="t">Голос</span><span class="v" id="acc-v-voice"></span></summary>
         <div class="acc-b">
           <p class="muted">В чате кнопка с волной запускает «Разговор голосом». Модель чата пишет ответ, а выбранный голос читает его вслух.</p>
           <p class="muted">При смене голоса или способа озвучки DVK сразу сохраняет выбор и произносит пример. Облачная проба платная.</p>
@@ -1255,7 +1255,7 @@
           <p class="muted" id="chat-voice-note"></p>
           <div class="voice-add" id="voice-add-row">
             <p class="muted">Голоса Premium и Enhanced звучат живее обычных, их скачивают в Настройках macOS.</p>
-            <button type="button" class="btn" id="voice-add">Добавить голоса в macOS…</button>
+            <button type="button" class="btn" id="voice-add" data-tip="Добавить голоса в macOS" data-tip-b="Открыть системные настройки, где можно скачать дополнительные голоса.">Добавить голоса в macOS…</button>
           </div>
           <p class="label-sm">Акцент голоса</p>
           <input type="hidden" id="chat-accent">
@@ -1268,21 +1268,21 @@
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">04</span><span class="t">Микрофон</span><span class="v" id="acc-v-mic"></span></summary>
+        <summary data-tip="Микрофон" data-tip-b="Выберите, как начинается и заканчивается диктовка вопроса в текстовый чат."><span class="n">04</span><span class="t">Микрофон</span><span class="v" id="acc-v-mic"></span></summary>
         <div class="acc-b">
           <p class="muted">Откройте «Чат». Справа в поле вопроса нажмите значок микрофона «Диктовка». Этот режим определяет, когда вопрос уйдет в чат. Выбор сохраняется сразу.</p>
           <input type="hidden" id="chat-mic-mode">
           <div class="choices" id="chat-mics" role="group" aria-label="Режим микрофона">
-            <button type="button" class="btn" data-mic="hold">Удерживать</button>
-            <button type="button" class="btn" data-mic="">Два нажатия</button>
-            <button type="button" class="btn" data-mic="auto">Слушает сам</button>
+            <button type="button" class="btn" data-mic="hold" data-tip="Удерживать" data-tip-b="Удерживайте микрофон, пока говорите. Отпустите, чтобы отправить вопрос.">Удерживать</button>
+            <button type="button" class="btn" data-mic="" data-tip="Два нажатия" data-tip-b="Нажмите, чтобы начать запись, и еще раз, чтобы отправить вопрос.">Два нажатия</button>
+            <button type="button" class="btn" data-mic="auto" data-tip="Слушает сам" data-tip-b="После паузы в речи вопрос отправится. DVK продолжит слушать после ответа, пока вы не выключите режим.">Слушает сам</button>
           </div>
           <p class="mode-info" id="chat-mic-note" aria-live="polite"></p>
-          <details class="model-help"><summary>Чем отличается кнопка с волной?</summary><p>Волна запускает разговор вслух. Микрофон отправляет вопрос в текстовый чат. Если запись не идет, проверьте устройство ввода и разрешение DVK на доступ к микрофону в настройках системы.</p></details>
+          <details class="model-help"><summary data-tip="Диктовка и разговор" data-tip-b="Узнать, чем микрофон для текстового вопроса отличается от голосового разговора.">Чем отличается кнопка с волной?</summary><p>Волна запускает разговор вслух. Микрофон отправляет вопрос в текстовый чат. Если запись не идет, проверьте устройство ввода и разрешение DVK на доступ к микрофону в настройках системы.</p></details>
         </div>
       </details>
       <details class="acc">
-        <summary><span class="n">05</span><span class="t">Распознавание</span><span class="v" id="acc-v-listen"></span></summary>
+        <summary data-tip="Распознавание речи" data-tip-b="Выберите сервис, который переводит запись микрофона в текст."><span class="n">05</span><span class="t">Распознавание</span><span class="v" id="acc-v-listen"></span></summary>
         <div class="acc-b">
           <p class="muted">Во время диктовки и разговора этот сервис переводит речь в текст. Для чтения ответов вслух откройте «Голос». Выбор сохраняется сразу.</p>
           <input type="hidden" id="chat-listen">
@@ -1291,16 +1291,16 @@
         </div>
       </details>
       <details class="acc" id="acc-mem">
-        <summary><span class="n">06</span><span class="t">Что DVK помнит обо мне</span><span class="v" id="acc-v-mem"></span></summary>
+        <summary data-tip="Память DVK" data-tip-b="Управляйте местом хранения портрета, предложениями запомнить факт и использованием памяти в чате."><span class="n">06</span><span class="t">Что DVK помнит обо мне</span><span class="v" id="acc-v-mem"></span></summary>
         <div class="acc-b">
           <p class="muted">Портрет хранит сведения о вас для следующих разговоров. Новые факты из чата сначала ждут подтверждения. Изменения настроек памяти сохраняются сразу.</p>
           <p class="muted" id="mem-privacy"></p>
           <p class="label-sm">Где хранить портрет</p>
           <div class="choices" id="mem-where" role="group" aria-label="Где лежит портрет">
-            <button type="button" class="btn" data-mem-where="local">В папке на компьютере</button>
-            <button type="button" class="btn" data-mem-where="server">На kb-сервере</button>
+            <button type="button" class="btn" data-mem-where="local" data-tip="Хранить на этом компьютере" data-tip-b="Хранить файл портрета в выбранной локальной папке.">В папке на компьютере</button>
+            <button type="button" class="btn" data-mem-where="server" data-tip="Хранить на kb-сервере" data-tip-b="Выбрать один из настроенных kb-серверов для хранения портрета.">На kb-сервере</button>
           </div>
-          <div class="mem-path" id="mem-local"><code id="mem-dir"></code><button type="button" class="btn" id="mem-pick">Выбрать папку…</button></div>
+          <div class="mem-path" id="mem-local"><code id="mem-dir"></code><button type="button" class="btn" id="mem-pick" data-tip="Выбрать папку портрета" data-tip-b="Открыть выбор папки для локального файла портрета.">Выбрать папку…</button></div>
           <div class="choices" id="mem-servers" role="group" aria-label="kb-сервер портрета" hidden></div>
           <p class="muted" id="mem-dir-note"></p>
           <label class="mem-switch"><input type="checkbox" id="mem-suggest" data-tip="Подсказки в чате" data-tip-b="Если отключить, новые предложения остаются в портрете."> Предлагать запомнить прямо в чате</label>
@@ -1316,7 +1316,7 @@
     <!-- Портрет «Что DVK помнит обо мне» (#479, вариант A): ждущее одобрения
          сверху, ниже разделы списком; текст факта правится в строке. -->
     <div class="memory" id="memory" data-view="memory">
-      <button type="button" class="lnk" id="mem-back">← Чат и модель</button>
+      <button type="button" class="lnk" id="mem-back" data-tip="Вернуться к чату и модели" data-tip-b="Закрыть подробный список фактов и вернуться к настройкам памяти.">← Чат и модель</button>
       <div class="mem-queue" id="mem-queue"></div>
       <div class="mem-facts" id="mem-facts"></div>
       <p class="muted">Текст факта правится прямо в строке, Enter — сохранить, ✕ — забыть. Каждый факт помнит, откуда взялся.</p>
@@ -1326,45 +1326,45 @@
     <p class="settings-error" id="settings-error" role="alert" hidden></p>
     <div class="settings-foot" data-view="sources">
       <span class="muted" id="settings-note"></span>
-      <button class="btn primary" id="save-settings" disabled>Сохранить и переиндексировать</button>
+      <button class="btn primary" id="save-settings" disabled data-tip="Сохранить источники" data-tip-b="Применить изменения и обновить поисковый индекс. Поиск начнет учитывать новые папки и исключения.">Сохранить и переиндексировать</button>
     </div>
     </div>
   </aside>
   <dialog class="more-card chat-note-dialog" id="ci-profiles" data-esc-own aria-labelledby="ci-profiles-title">
     <div class="ci-profile-head">
       <h2 id="ci-profiles-title">Изображения в чате</h2>
-      <button type="button" class="btn ci-icon-only" id="ci-close" aria-label="Закрыть"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
+      <button type="button" class="btn ci-icon-only" id="ci-close" aria-label="Закрыть" data-tip="Закрыть настройки изображений" data-tip-b="Вернуться к предыдущему экрану. Выбранная ранее модель остается доступна."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 5l10 10M15 5L5 15"/></svg></button>
     </div>
     <p class="muted">Этот выбор не меняет настройки «Маркетов» и текстового чата.</p>
     <div id="ci-existing">
       <div class="ci-profile-row">
         <label for="ci-profile">Подключение</label>
-        <select id="ci-profile"></select>
-        <button type="button" class="btn ci-secondary" id="ci-add" aria-label="Добавить подключение"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12"/></svg>Добавить</button>
+        <select id="ci-profile" data-tip="Подключение для изображений" data-tip-b="Выберите учетную запись шлюза. DVK покажет модели, которые доступны через это подключение."></select>
+        <button type="button" class="btn ci-secondary" id="ci-add" aria-label="Добавить подключение" data-tip="Добавить подключение" data-tip-b="Открыть форму для имени, шлюза и ключа. Изображение на этом шаге не генерируется."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 4v12M4 10h12"/></svg>Добавить</button>
       </div>
       <label for="ci-choice">Модель</label>
-      <select id="ci-choice"></select>
+      <select id="ci-choice" data-tip="Модель изображений" data-tip-b="Выберите модель, которую чат будет использовать для следующих изображений."></select>
       <div id="ci-tools" class="ci-actions">
-        <button class="btn ci-secondary" type="button" id="ci-rotate"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M11 10a4.5 4.5 0 1 0-1-1L3 16v2h3v-2h2v-2h2zM14 6h.2"/></svg>Заменить ключ</button>
-        <button class="btn ci-secondary" type="button" id="ci-enable"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2v8M5.8 4.8a7 7 0 1 0 8.4 0"/></svg><span>Отключить</span></button>
+        <button class="btn ci-secondary" type="button" id="ci-rotate" data-tip="Заменить ключ" data-tip-b="Ввести новый ключ того же шлюза для текущего подключения."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M11 10a4.5 4.5 0 1 0-1-1L3 16v2h3v-2h2v-2h2zM14 6h.2"/></svg>Заменить ключ</button>
+        <button class="btn ci-secondary" type="button" id="ci-enable" data-tip="Доступность подключения" data-tip-b="Включить или выключить использование подключения в чате. Ключ сохраняется в системном хранилище."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M10 2v8M5.8 4.8a7 7 0 1 0 8.4 0"/></svg><span>Отключить</span></button>
       </div>
     </div>
     <form id="ci-credentials" autocomplete="off" hidden>
       <div id="ci-new-fields">
-        <label>Название<input id="ci-name" maxlength="48" placeholder="Например, Рабочее" autocomplete="off"></label>
-        <label>Шлюз<select id="ci-gateway" required><option value="" disabled selected>Выберите шлюз</option><option value="vercel">Vercel AI Gateway</option><option value="openrouter">OpenRouter</option></select></label>
+        <label>Название<input id="ci-name" maxlength="48" placeholder="Например, Рабочее" autocomplete="off" data-tip="Имя подключения" data-tip-b="Задайте имя, по которому сможете отличить это подключение от остальных."></label>
+        <label>Шлюз<select id="ci-gateway" required data-tip="Шлюз изображений" data-tip-b="Выберите сервис, который выдал ключ и будет выполнять генерацию."><option value="" disabled selected>Выберите шлюз</option><option value="vercel">Vercel AI Gateway</option><option value="openrouter">OpenRouter</option></select></label>
       </div>
-      <label><span id="ci-key-label">API-ключ</span><input type="password" autocomplete="new-password" id="ci-key" spellcheck="false" required></label>
+      <label><span id="ci-key-label">API-ключ</span><input type="password" autocomplete="new-password" id="ci-key" spellcheck="false" required data-tip="Ключ шлюза" data-tip-b="Вставьте ключ выбранного шлюза. DVK сохранит его в системном хранилище."></label>
       <small>Ключ сохраняется в системном хранилище. Добавление и выбор подключения не запускают генерацию.</small>
       <div class="ci-actions">
-        <button class="btn primary" id="ci-commit" type="submit">Добавить и выбрать</button>
-        <button class="btn" id="ci-cancel" type="button">Отмена</button>
+        <button class="btn primary" id="ci-commit" type="submit" data-tip="Сохранить подключение" data-tip-b="Применить введенный ключ для выбранного шлюза и вернуться к выбору модели.">Добавить и выбрать</button>
+        <button class="btn" id="ci-cancel" type="button" data-tip="Отмена" data-tip-b="Закрыть форму ключа без сохранения введенных значений.">Отмена</button>
       </div>
     </form>
     <p id="ci-profile-note" role="status"></p>
     <div class="ci-profile-footer">
-      <button class="btn ci-secondary" type="button" id="ci-market-settings" aria-label="Настройки модели «Маркетов»"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 6h4m4 0h6M3 14h7m4 0h3M9 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M12 12a2 2 0 1 0 0 4 2 2 0 1 0 0-4"/></svg>Модель «Маркетов»</button>
-      <button class="btn primary" type="button" id="ci-select"><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3.5 10l4.3 4.4L16.5 5.7"/></svg>Выбрать для чата</button>
+      <button class="btn ci-secondary" type="button" id="ci-market-settings" aria-label="Настройки модели «Маркетов»" data-tip="Настройки модели «Маркетов»" data-tip-b="Открыть модель инфографики в настройках. Ее ключ и выбор модели независимы от чата."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3 6h4m4 0h6M3 14h7m4 0h3M9 4a2 2 0 1 0 0 4 2 2 0 1 0 0-4M12 12a2 2 0 1 0 0 4 2 2 0 1 0 0-4"/></svg>Модель «Маркетов»</button>
+      <button class="btn primary" type="button" id="ci-select" data-tip="Выбрать для чата" data-tip-b="Использовать это подключение и модель для следующих задач с изображениями."><svg class="ci-icon" viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M3.5 10l4.3 4.4L16.5 5.7"/></svg>Выбрать для чата</button>
     </div>
   </dialog>
   <dialog class="more-card chat-note-dialog" id="chat-note-dialog" aria-labelledby="chat-note-heading">
@@ -1404,7 +1404,7 @@
   <dialog class="task-guide" id="task-guide" data-esc-own aria-labelledby="task-guide-title">
     <header class="task-guide-header">
       <h2 id="task-guide-title"></h2>
-      <form method="dialog"><button class="btn" type="submit" autofocus>Закрыть справку</button></form>
+      <form method="dialog"><button class="btn" type="submit" autofocus data-tip="Закрыть справку" data-tip-b="Вернуться к настройкам или разделу, из которого открыли подсказку.">Закрыть справку</button></form>
     </header>
     <div class="task-guide-content">
       <p id="task-guide-lead"></p>
@@ -1415,7 +1415,7 @@
   <dialog class="task-guide" id="file-actions" data-esc-own aria-labelledby="file-actions-title">
     <header class="task-guide-header">
       <h2 id="file-actions-title"></h2>
-      <button class="btn" id="file-actions-close" type="button" autofocus>Закрыть</button>
+      <button class="btn" id="file-actions-close" type="button" autofocus data-tip="Закрыть историю" data-tip-b="Вернуться к настройкам или разделу, из которого открыли историю.">Закрыть</button>
     </header>
     <div class="task-guide-content">
       <div id="file-actions-body"></div>
