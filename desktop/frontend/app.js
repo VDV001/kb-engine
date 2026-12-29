@@ -84,15 +84,19 @@ const esc = (s) => s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">"
 // около секунды. Одна подсказка на окно и делегирование на document: строку
 // источников и список в панели перерисовывает каждый ввод, подписка на каждый
 // элемент терялась бы. Текст — из data-tip (имя), data-tip-b (пояснение),
-// data-tip-k (клавиша), data-tip-bad (беда, красным). Только по наведению: Tab
-// в окне переключает вкладки выдачи и до кнопок не доходит. Блок стоит до
+// data-tip-k (клавиша), data-tip-bad (беда, красным). В настройках
+// при фокусе поля учитываем и подсказку на оборачивающей подписи. Блок стоит до
 // отрисовки, которая зовет dropStaleTip.
+const mkTip = (title, body) => ` data-tip="${esc(title)}" data-tip-b="${esc(body)}"`;
 const tip = Object.assign(document.createElement("div"), { id: "tip", className: "tip", hidden: true });
 tip.setAttribute("role", "tooltip");
 document.body.append(tip);
-let tipFor = null, tipTimer = 0;
-function showTip(el) {
+let tipFor = null, tipFocusFor = null, tipDescriptionFor = null, tipTimer = 0;
+function showTip(el, control = el) {
   const d = el.dataset;
+  // Native dialogs are above the document layer, including its fixed tooltip.
+  const layer = el.closest("dialog[open]") || document.body;
+  if (tip.parentElement !== layer) layer.append(tip);
   // --c у чипа и строки источника — его цвет; computed отдает уже готовый цвет.
   const c = "tipBad" in d ? "var(--z-bad)" : getComputedStyle(el).getPropertyValue("--c").trim() || "var(--z-accent)";
   tip.style.setProperty("--c", c);
@@ -106,15 +110,25 @@ function showTip(el) {
   tip.style.left = Math.max(8, Math.min(r.left, innerWidth - t.width - 8)) + "px";
   tip.style.top = (r.bottom + 8 + t.height <= innerHeight - 8 ? r.bottom + 8 : Math.max(8, r.top - 8 - t.height)) + "px";
   // Скрытый от VoiceOver элемент (ручка перетаскивания) описанием не снабжаем.
-  if (!el.closest('[aria-hidden="true"]') && !el.hasAttribute("aria-describedby")) el.setAttribute("aria-describedby", "tip");
+  if (!control.closest('[aria-hidden="true"]')) {
+    const existing = control.getAttribute("aria-describedby");
+    control.setAttribute("aria-describedby", existing ? `${existing} tip` : "tip");
+    tipDescriptionFor = control;
+  }
   tip.classList.remove("enter");
   void tip.offsetWidth; // перезапуск появления при переходе с одной подсказки на другую
   tip.classList.add("enter");
 }
 function hideTip() {
   clearTimeout(tipTimer);
-  if (tipFor?.getAttribute("aria-describedby") === "tip") tipFor.removeAttribute("aria-describedby");
+  if (tipDescriptionFor) {
+    const remaining = (tipDescriptionFor.getAttribute("aria-describedby") || "").split(/\s+/).filter(id => id && id !== "tip").join(" ");
+    if (remaining) tipDescriptionFor.setAttribute("aria-describedby", remaining);
+    else tipDescriptionFor.removeAttribute("aria-describedby");
+    tipDescriptionFor = null;
+  }
   tipFor = null;
+  tipFocusFor = null;
   tip.hidden = true;
 }
 // Перерисовка строки источников или панели заменила элемент под подсказкой:
@@ -139,17 +153,27 @@ function showAdsTip(event) {
 }
 document.addEventListener("focusin", showAdsTip);
 document.addEventListener("click", showAdsTip);
+const settingsTipScope = ":is(#settings, #update-dlg, #ci-profiles, #model-confirm, #task-guide, #file-actions)";
 document.addEventListener("focusin", e => {
-  if (!e.target.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible, #help-view [data-tip]:focus-visible')) return;
+  const control = e.target;
+  const anchor = control.matches(`${settingsTipScope} :focus-visible`) ? control.closest(`${settingsTipScope} [data-tip]`) : null;
+  if (!anchor && !control.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible, #help-view [data-tip]:focus-visible')) return;
   hideTip();
-  const el = e.target;
+  const el = anchor || control;
   tipFor = el;
-  tipTimer = setTimeout(() => { if (el.isConnected && document.activeElement === el) showTip(el); },400);
+  tipFocusFor = control;
+  tipTimer = setTimeout(() => { if (el.isConnected && document.activeElement === control) showTip(el, control); }, 400);
 });
-document.addEventListener("focusout", e => { if (e.target === tipFor) hideTip(); });
+document.addEventListener("focusout", e => { if (e.target === tipFocusFor || e.target === tipDescriptionFor) hideTip(); });
+document.addEventListener("close", e => { if (e.target === tip.parentElement) hideTip(); }, true);
 // Клик, клавиша, прокрутка и смена размера прячут: после них строка могла
 // перерисоваться или уехать, а место подсказки считается один раз.
-for (const ev of ["mousedown", "keydown", "wheel", "scroll"]) document.addEventListener(ev, hideTip, true);
+for (const ev of ["mousedown", "keydown", "wheel"]) document.addEventListener(ev, hideTip, true);
+document.addEventListener("scroll", () => {
+  // Tab scrolls the focused control into view before its delayed tip appears.
+  if (tip.hidden && tipFocusFor === document.activeElement) return;
+  hideTip();
+}, true);
 addEventListener("resize", hideTip);
 
 const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1401,7 +1425,10 @@ async function openSettings(view = "sources", returnFocus, connectionId) {
   }
   if (panel.dataset.view === "conn" && view !== "conn") invalidateOzonCheck();
   panel.dataset.view = view;
-  $("#settings-title").textContent = VIEWS[view].title;
+  const heading = $("#settings-title");
+  heading.textContent = VIEWS[view].title;
+  heading.dataset.tip = VIEWS[view].title;
+  heading.dataset.tipB = panel.querySelector(`[data-go="${view}"]`)?.dataset.tipB || "Здесь можно проверить, исправить и удалить факты, которые чат использует в ответах.";
   $("#settings-cmd").textContent = VIEWS[view].cmd;
   scrim.hidden = false;
   panel.classList.add("open");
@@ -1736,24 +1763,24 @@ async function renderStorage() {
   const total = rows.reduce((n, r) => n + r.bytes, 0);
   list.innerHTML = rows.map((r) => {
     const ask = storageConfirm === r.id ? `<span class="conn-confirm">${esc(r.loses)}
-      <button class="btn" data-st-yes="${esc(r.id)}">${r.danger ? "Стереть" : "Очистить"}</button><button class="btn" data-st-no>Отмена</button></span>` : "";
+      <button class="btn" data-st-yes="${esc(r.id)}"${mkTip("Подтвердить удаление", r.loses)}>${r.danger ? "Стереть" : "Очистить"}</button><button class="btn" data-st-no data-tip="Отмена" data-tip-b="Закрыть подтверждение и оставить данные на диске.">Отмена</button></span>` : "";
     const missingPriceCache = r.id === "prices" && r.openMode === "parent";
     const openLabel = r.openMode === "file" ? "Показать файл" : missingPriceCache ? "Открыть папку кэша" : "Открыть папку";
     const pending = r.path && (missingPriceCache
-      ? "Кэш цен ещё не создан. Файл появится после успешной загрузки цен моделей."
+      ? "Кэш цен еще не создан. Файл появится после успешной загрузки цен моделей."
       : r.openMode === "parent" ? "Данных по этому пути пока нет" : !r.openMode ? "Расположение пока недоступно" : "");
     const location = r.path ? `<code class="storage-path">${esc(r.path).replace(/[/\\]/g, "$&<wbr>")}</code>` : "";
     return `<li data-danger="${r.danger}">
-    <span class="n">${esc(r.name)}</span>
+    <span class="n"${mkTip(r.name, r.loses)}>${esc(r.name)}</span>
     <span class="st">${sizeText(r.bytes)}</span>
     <span class="d">${fmt(r.files)} ${plural(r.files, "файл", "файла", "файлов")}</span>
     ${location}
     ${pending ? `<span class="storage-location-note">${pending}</span>` : ""}
     <span class="conn-acts">
-      <button class="btn primary" data-st-open="${esc(r.id)}" aria-label="${openLabel} — ${esc(r.name)}" ${r.openMode && native().StorageOpen ? "" : "disabled"}>${openLabel}</button>
-      <button class="btn" data-st-ask="${esc(r.id)}" ${r.bytes ? "" : "disabled"}>${r.danger ? "Стереть…" : "Очистить…"}</button>
+      <button class="btn primary" data-st-open="${esc(r.id)}"${mkTip(openLabel, pending || "Показать расположение данных на этом компьютере.")} aria-label="${openLabel} — ${esc(r.name)}" ${r.openMode && native().StorageOpen ? "" : "disabled"}>${openLabel}</button>
+      <button class="btn" data-st-ask="${esc(r.id)}"${mkTip(r.danger ? "Стереть данные" : "Очистить хранилище", r.bytes ? r.loses + " Потребуется подтверждение." : "Здесь пока нет данных для удаления.")} ${r.bytes ? "" : "disabled"}>${r.danger ? "Стереть…" : "Очистить…"}</button>
     </span>${ask}</li>`;
-  }).join("") + `<li class="storage-total">Всего: ${sizeText(total)}</li>`;
+  }).join("") + `<li class="storage-total" data-tip="Занято на диске" data-tip-b="Суммарный размер данных из этого списка.">Всего: ${sizeText(total)}</li>`;
 }
 $("#storage-list").addEventListener("click", async (e) => {
   const open = e.target.closest("[data-st-open]");
@@ -1825,7 +1852,17 @@ let connConfirm = null;
 // «Маркетов» — что дает ключ (плашки), последний обмен, проверка, разрешение чату;
 // вкладка «Подключения» в «Маркетах» ведет сюда же.
 const CONN_HEAD = { wildberries: "Wildberries", "yandex-market": "Яндекс Маркет", ozon: "Ozon", "ozon-ads": "Ozon", mpstats: "MPStats" };
-const CONN_ABOUT = { wildberries: "Персональный токен Wildberries API, только чтение. Доступ к финансам проверяется при загрузке отчета.", ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
+const CONN_ABOUT = { wildberries: "Магазин и прогноз Wildberries. Для полной ленты заказов нужен персональный токен с категорией «Аналитика».", ozon: "Client-Id и API-ключ с ролью «Только чтение»: окно ничего не меняет в кабинете", mpstats: "Аналитика рынка Ozon по ключу API: каждый запрос тратит лимит тарифа" };
+const CONN_CHECK_HINT = {
+  ozon: "Проверить доступ к остаткам Ozon по сохраненному ключу.",
+  wildberries: "Проверить доступ к ленте заказов по сохраненному токену. WB учитывает запрос в лимите кабинета.",
+  "yandex-market": "Проверить чтение данных выбранной кампании Яндекс Маркета.",
+  mpstats: "Проверить ключ через запрос сведений об остатке лимита API.",
+  "ozon-ads": "Проверить рекламный секрет и доступ к списку кампаний Ozon.",
+  speech: "Проверить, отвечает ли сервер распознавания на запрос списка моделей.",
+  google: "Проверить доступ к документам по сохраненному разрешению Google.",
+  kbserver: "Проверить, отвечает ли kb-сервер и доступен ли поиск.",
+};
 const CONN_GIVES = { wildberries: ["заказы", "выкупы", "отмены", "возвраты", "финансовый отчет"], "yandex-market": ["заказы", "остатки"], "ozon-ads": ["кампании", "показы", "клики", "расходы", "заказы"], ozon: ["продажи", "заказы", "остатки", "начисления", "возвраты"], mpstats: ["ниши", "продажи по дням", "сезон по месяцам", "продавцы и топ-10", "карточки товаров"] };
 // connLast — последний обмен кабинетов: читается при открытии страницы, перерисовки после кнопок его не перечитывают (ревью #628).
 let connLast = {}, connSeq = 0;
@@ -1843,13 +1880,13 @@ function capabilityScope(op, row) {
   const id = row.connection_id || row.source_id;
   const name = row.name && !folderOperation(op) ? `<strong>${esc(row.name)}</strong>` : "";
   const locate = row.agent.status !== "unsupported" && row.source_id && op.id === "search_google_drive"
-    ? `<button class="btn" type="button" data-go-sec="sources" data-go-id="${esc(row.source_id)}">К папке</button>` : "";
+    ? `<button class="btn" type="button" data-go-sec="sources" data-go-id="${esc(row.source_id)}" data-tip="К папке" data-tip-b="Открыть права этой папки в источниках.">К папке</button>` : "";
   const human = row.offline ? "Папка недоступна" : capabilityStatus[row.human.status] || capabilityStatus.unsupported;
   const agent = row.offline && allowed ? "Разрешено, папка недоступна" : capabilityStatus[row.agent.status] || capabilityStatus.unsupported;
   const chat = row.chat ? ` <span class="capability-divider">|</span> Автопоиск чата · ${capabilityStatus[row.chat.status] || capabilityStatus.unsupported}` : "";
   const allow = op.action === "plan" ? ["Разрешить предлагать", "Запретить предлагать"] : ["Разрешить агенту", "Запретить агенту"];
-  const access = editable && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="${!allowed}">${allow[Number(allowed)]}</button>` : "";
-  const revokeChat = row.chat?.status === "available" && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="false">Запретить автопоиск чату</button>` : "";
+  const access = editable && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="${!allowed}"${mkTip(allow[Number(allowed)], (allowed ? "Запретить агенту операцию «" : "Разрешить агенту операцию «") + op.name + "» для этого источника.")}>${allow[Number(allowed)]}</button>` : "";
+  const revokeChat = row.chat?.status === "available" && id ? `<button class="btn" type="button" data-capability-access="${esc(op.id)}" data-scope="${esc(id)}" data-source="${esc(row.source_id || "")}" data-on="false" data-tip="Отключить автопоиск" data-tip-b="Чат перестанет автоматически искать здесь материалы для ответа.">Запретить автопоиск чату</button>` : "";
   const note = row.agent.next_action && !editable ? `<p class="d">${esc(row.agent.next_action)}</p>` : "";
   return `<li class="capability-scope"><div>${name}<p class="d">Вы · ${human} <span class="capability-divider">|</span> Агент${row.chat ? " MCP" : ""} · ${agent}${chat}</p>${note}</div>${access || revokeChat || locate ? `<div class="mk-cn-acts">${access}${revokeChat}${locate}</div>` : ""}</li>`;
 }
@@ -1860,10 +1897,10 @@ function capabilityProperties(schema) {
 function unsupportedCapabilityCard(operation) {
   const version = Number.isSafeInteger(operation?.version) ? fmt(operation.version) : "не указана";
   return `<section class="mk-cn-card capability-card">
-    <h4>${esc(operation?.name || "Возможность")}</h4>
+    <h4 data-tip="Версия операции" data-tip-b="Для управления доступом потребуется обновление DVK.">${esc(operation?.name || "Возможность")}</h4>
     <p class="d" role="status"><strong>Требуется обновление DVK</strong>. Описание и управление доступом станут доступны в совместимой версии.</p>
     <details class="capability-details">
-      <summary>Технические сведения</summary>
+      <summary data-tip="Технические сведения" data-tip-b="Показать идентификатор и версию операции.">Технические сведения</summary>
       <p class="d">Операция <code>${esc(operation?.id || "—")}</code> · версия ${version}</p>
     </details>
   </section>`;
@@ -1893,14 +1930,14 @@ function sourceRights(source, open = new Set()) {
       : "Агент может искать и читать записи. Если у него есть прямой доступ к каталогу, он сохранится и после выключения источника.";
     const searchStatus = source.enabled !== source._was || source._orig !== target(source)
       ? "изменится после сохранения" : source.enabled ? "включен" : "выключен";
-    return `<details class="source-rights"><summary>Права агента</summary>
+    return `<details class="source-rights"><summary data-tip="Права агента" data-tip-b="Разверните список, чтобы узнать, что агенту доступно в этом источнике.">Права агента</summary>
       <p>Поиск в DVK · ${searchStatus}</p><p class="muted">${text}</p></details>`;
   }
   if (source.kind === "gdrive") {
     const drive = folderCatalog.rows?.find(entry => entry.operation.id === "search_google_drive");
     const scope = drive?.scopes.find(row => row.source_id === source.id && row.connection_id === source.conn);
     const status = scope && drive.operation.version === 1 ? capabilityStatus[scope.agent.status] : "";
-    return `<details class="source-rights"><summary>Права агента</summary><p class="muted">${status ? "Поиск · " + status + ". " : ""}Право поиска действует на все подключенные папки аккаунта Google.</p></details>`;
+    return `<details class="source-rights"><summary data-tip="Права агента" data-tip-b="Разверните список, чтобы узнать, что агенту доступно в этом источнике.">Права агента</summary><p class="muted">${status ? "Поиск · " + status + ". " : ""}Право поиска действует на все подключенные папки аккаунта Google.</p></details>`;
   }
   if (source.kind !== "folder") return "";
   if (!source.id || source._orig !== target(source) || source.enabled !== source._was) {
@@ -1913,33 +1950,33 @@ function sourceRights(source, open = new Set()) {
     if (scope) rows.push({operation, scopes: [{...scope, name: label(source), offline: source.state === "missing"}]});
   }
   const cards = capabilityCards({rows, error: folderCatalog.error}, open, true);
-  return cards ? `<details class="source-rights"><summary>Права агента</summary>${cards}</details>` : "";
+  return cards ? `<details class="source-rights"><summary data-tip="Права агента" data-tip-b="Разверните список, чтобы узнать, что агенту доступно в этом источнике.">Права агента</summary>${cards}</details>` : "";
 }
 
 function capabilityCards(state, open, local = false) {
-  if (state.error) return `<section class="mk-cn-card capability-panel"><h4>Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry>Повторить</button></section>`;
+  if (state.error) return `<section class="mk-cn-card capability-panel"><h4 data-tip="Права доступа" data-tip-b="Повторите загрузку, чтобы увидеть доступные агенту действия.">Встроенные возможности</h4><p class="d" role="status">${esc(state.error)}</p><button class="btn" type="button" data-capability-retry data-tip="Повторить" data-tip-b="Заново запросить список операций и прав доступа.">Повторить</button></section>`;
   if (!state.rows?.length) return "";
-  const heading = local ? "" : '<div class="storage-actions capability-heading"><h4 id="capability-head">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities">Как настроить права</button></div>';
+  const heading = local ? "" : '<div class="storage-actions capability-heading"><h4 id="capability-head" data-tip="Встроенные возможности" data-tip-b="Сравните свои права с правами агента и чата для каждого источника.">Встроенные возможности</h4><button class="btn task-help" type="button" data-task-help="capabilities" data-tip="Как настроить права" data-tip-b="Открыть инструкцию по доступу агента и чата к данным.">Как настроить права</button></div>';
   return `<section class="capability-panel">${heading}<div class="capability-grid">${state.rows.map(({ operation: op, scopes }) => {
     if (op?.version !== 1) return unsupportedCapabilityCard(op);
     const network = op.action === "plan" ? "Агент может подготовить план для этой папки. Копирование запускаете вы в DVK." : op.network ? "В Google передается запрос. Разрешение действует для всех подключенных папок этого аккаунта." : "DVK читает файл на устройстве. Разрешение действует на эту папку.";
     const prerequisites = (op.prerequisites || []).map((step) => `<li>${esc(step)}</li>`).join("");
     const sourceButton = scopes.some((row) => row.human.status === "missing" && (row.connection_id || op.local_file)) ?
-      `<button class="btn" type="button" data-capability-sources>Открыть источники</button>` : "";
+      `<button class="btn" type="button" data-capability-sources data-tip="Источники" data-tip-b="Перейти к папкам и серверам, чтобы настроить доступ.">Открыть источники</button>` : "";
     const googleButton = scopes.some((row) => row.human.status === "missing" && !row.connection_id) && op.network ?
-      `<button class="btn" type="button" data-capability-google>Подключить Google Диск</button>` : "";
-    return `<section class="mk-cn-card capability-card"><h4>${esc(op.name)}</h4><p class="d">${network}</p>
+      `<button class="btn" type="button" data-capability-google data-tip="Google Диск" data-tip-b="Открыть форму входа в Google для поиска в папках Диска.">Подключить Google Диск</button>` : "";
+    return `<section class="mk-cn-card capability-card"><h4${mkTip(op.name, network)}>${esc(op.name)}</h4><p class="d">${network}</p>
       <ul class="capability-scopes">${scopes.map((row) => capabilityScope(op, row)).join("")}</ul>
       <div class="mk-cn-acts">${sourceButton}${googleButton}</div>
       <details class="capability-details" data-capability-details="${esc(op.id)}"${open.has(op.id) ? " open" : ""}>
-        <summary>Форматы и технические сведения</summary>
+        <summary data-tip="Форматы и технические сведения" data-tip-b="Показать форматы файлов, входные данные и требования к операции.">Форматы и технические сведения</summary>
         <p class="d">Операция <code>${esc(op.id)}</code> · версия ${fmt(op.version)} · ${op.action === "plan" ? "план с подтверждением" : "только чтение"}</p>
         ${op.tools?.length ? `<p class="d">Команды ${esc(op.tools.join(", "))}</p>` : ""}
         <p class="d">Форматы ${esc((op.formats || []).join(", "))}</p>
-        <h5>Что потребуется</h5><ul>${prerequisites}</ul>
-        <h5>Вход</h5><ul>${capabilityProperties(op.input)}</ul>
-        <h5>Результат</h5><ul>${capabilityProperties(op.output)}</ul>
-        <h5>Область доступа агента</h5><ul>${scopes.map((row) => `<li>${esc(row.name || "Без источника")} <code>${esc([row.source_id, row.connection_id, row.agent.status].filter(Boolean).join(" · "))}</code></li>`).join("")}</ul>
+        <h5 data-tip="Условия доступа" data-tip-b="Проверьте эти условия, если операция недоступна.">Что потребуется</h5><ul>${prerequisites}</ul>
+        <h5 data-tip="Входные данные" data-tip-b="Поля, которые агент передает при вызове операции.">Вход</h5><ul>${capabilityProperties(op.input)}</ul>
+        <h5 data-tip="Результат операции" data-tip-b="Данные, которые операция может вернуть агенту.">Результат</h5><ul>${capabilityProperties(op.output)}</ul>
+        <h5 data-tip="Область доступа агента" data-tip-b="Сверьте, для каких папок и подключений действует разрешение.">Область доступа агента</h5><ul>${scopes.map((row) => `<li>${esc(row.name || "Без источника")} <code>${esc([row.source_id, row.connection_id, row.agent.status].filter(Boolean).join(" · "))}</code></li>`).join("")}</ul>
       </details></section>`;
   }).join("")}</div></section>`;
 }
@@ -2023,52 +2060,54 @@ async function renderConnections(fresh) {
     const what = r.kind === "mpstats" ? "цифры ниш и рынка из MPStats"
       : r.kind === "yandex-market" ? "сводку заказов и остатки по SKU" : "цифры магазина";
     const share = CHAT_CONN[r.kind] ? `<button class="btn" data-conn-share="${esc(r.id)}" data-on="${!r.share}"${mkTip(r.share ? "Чату разрешено" : "Чату запрещено", r.share ? `модель чата видит ${what}, они уходят ее провайдеру; нажмите — запретить` : `модель чата не видит ${what}; нажмите — разрешить: ${r.kind === "mpstats" ? "категории и продажи рынка" : r.kind === "yandex-market" ? "сводка заказов и остатки по SKU" : "названия товаров, заказы и продажи"} уйдут провайдеру модели`)}>${r.share ? "Чату: запретить" : "Чату: разрешить"}</button>` : "";
-    const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${ck?.busy ? " disabled" : ""}${mkTip("Проверить", "живой запрос туда, куда ходит подключение: принят ли ключ или вход, отвечает ли сервер")}>Проверить</button>`;
+    const chk = `<button class="btn" data-conn-check="${esc(r.id)}"${ck?.busy ? " disabled" : ""}${mkTip("Проверить", CONN_CHECK_HINT[r.kind] || "Проверить, отвечает ли сервис и принимает ли сохраненный доступ.")}>Проверить</button>`;
     const go = r.kind === "yandex-market" && shop && r.enabled
-      ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}">Открыть магазин</button>`
+      ? `<button class="btn" data-conn-yandex-shop="${esc(r.id)}" data-tip="Открыть магазин" data-tip-b="Перейти в «Маркеты» с этим магазином Яндекс Маркета.">Открыть магазин</button>`
       : r.kind === "ozon" && shop && r.enabled ? `<button class="btn" data-conn-shop="${esc(r.id)}"${mkTip("Открыть «Магазин»", "«Маркеты» → «Магазин» с этим кабинетом")}>Открыть «Магазин»</button>` : "";
     const phones = r.kind === "kbserver" && r.ok ? `<button class="btn"${connPhones[r.id]?.busy ? " disabled" : ""} data-conn-phones="${esc(r.id)}"${mkTip("Телефоны", "чат DVK с телефона через ящик этого kb-сервера: привязать QR-кодом, посмотреть, отвязать")}>Телефоны</button>` : "";
     const sellerReplace = r.kind === "ozon" && native()?.ReplaceOzonSellerKey
       ? `<button class="btn" type="button" data-conn-ozon-replace="${esc(r.id)}" aria-haspopup="dialog" aria-controls="conn-ozon-key-dialog"${mkTip("Заменить ключ", "Проверим новый ключ того же кабинета. Если Ozon его примет, сохраним ключ, а история и настройки кабинета останутся на месте.")}>Заменить ключ</button>` : "";
-    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" aria-expanded="${adsCredentialEdit?.id === r.id}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
+    const adsReplace = r.kind === "ozon-ads" ? `<button class="btn" type="button" data-conn-ads-replace="${esc(r.id)}" data-tip="Заменить ключ" data-tip-b="Открыть форму замены ключа Ozon Рекламы. После сохранения кабинет будет использовать новый ключ." aria-expanded="${adsCredentialEdit?.id === r.id}" aria-controls="conn-ozon-ads">Заменить ключ</button>` : "";
     const acts = r.own
       ? `${chk}${share}${go}${sellerReplace}${adsReplace}`
       : `${chk}${phones}<button class="btn" data-go-sec="${esc(r.section)}" data-go-id="${esc(r.id)}"${mkTip("Изменить", "открыть раздел, где подключение правится")}>Изменить</button>`;
     const status = server
-      ? `<span class="mk-cn-st" data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
+      ? `<span class="mk-cn-st" data-tip="Проверка сервера" data-tip-b="DVK запрашивает состояние сервера и число записей для поиска." data-server-state="${esc(r.id)}" data-address="${esc(r.detail)}" role="status">проверяется</span>`
       : checkFailed
-      ? '<span class="mk-cn-st bad">ошибка проверки</span>'
+      ? '<span class="mk-cn-st bad" data-tip="Проверка не прошла" data-tip-b="Посмотрите причину под карточкой и проверьте доступ еще раз.">ошибка проверки</span>'
       : `<span class="mk-cn-st ${on ? "ok" : ""}"${mkTip(r.status, r.detail)}>${esc(on ? "подключен" : r.status)}</span>`;
     const access = server ? `<p class="d">Авторизация · ${esc(r.status)}</p>` : "";
     const ckLine = (ck?.busy ? '<p class="mk-cn-last" role="status">Проверяю…</p>' : "") +
       (ck?.note ? (ck.ok
         ? `<p class="mk-cn-last conn-check ok" role="status">✓ ${esc(ck.note)}</p>`
-        : `<div class="dvk-inline-error"><div class="dvk-inline-error-copy" role="status"><span class="dvk-inline-error-icon" aria-hidden="true">!</span><div><strong>Не удалось проверить подключение</strong><p>${esc(ck.note)}</p></div></div><button class="btn dvk-inline-error-dismiss" type="button" data-conn-dismiss-check="${esc(r.id)}">Скрыть ошибку</button></div>`) : "");
+        : `<div class="dvk-inline-error"><div class="dvk-inline-error-copy" role="status"><span class="dvk-inline-error-icon" aria-hidden="true">!</span><div><strong>Не удалось проверить подключение</strong><p>${esc(ck.note)}</p></div></div><button class="btn dvk-inline-error-dismiss" type="button" data-conn-dismiss-check="${esc(r.id)}" data-tip="Скрыть ошибку" data-tip-b="Убрать сообщение. Для повторного запроса нажмите «Проверить».">Скрыть ошибку</button></div>`) : "");
     const l = last[r.id];
     const ex = r.kind !== "ozon" || !l ? "" : `<p class="mk-cn-last">${l.loadedAt ? `Последний обмен: ${esc(l.loadedAt)} · ${fmt(l.products)} ${plural(l.products, "товар", "товара", "товаров")}${l.windowFrom ? " с " + esc(l.windowFrom.split("-").reverse().join(".")) : ""}` : "Еще не загружался: «Маркеты» → «Магазин» → «Загрузить из Ozon»"}</p>`;
     const confirm = connConfirm === r.id ? `<p class="conn-confirm">Удалить «${esc(r.name)}»? ${CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google}
-      <button class="btn" data-conn-del-yes="${esc(r.id)}">Удалить</button><button class="btn" data-conn-del-no>Отмена</button></p>` : "";
-    return `<div class="mk-cn-card${on && !checkFailed ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" data-conn-name="${esc(r.name)}" data-conn-id="${esc(r.id)}">
+      <button class="btn" ${mkTip("Удалить подключение", CONN_DEL_NOTE[r.kind] || CONN_DEL_NOTE.google)} data-conn-del-yes="${esc(r.id)}">Удалить</button><button class="btn" data-conn-del-no data-tip="Отмена" data-tip-b="Оставить подключение и сохраненный ключ.">Отмена</button></p>` : "";
+    return `<div class="mk-cn-card${on && !checkFailed ? " on" : ""}${r.own && !r.enabled ? " off" : ""}" tabindex="0"${mkTip(r.name, CONN_ABOUT[r.kind] || r.detail)} data-conn-name="${esc(r.name)}" data-conn-id="${esc(r.id)}">
     <h4><i class="dot ${checkFailed ? "bad" : on ? "ok" : ""}"></i>${CONN_HEAD[r.kind] ? `${CONN_HEAD[r.kind]} · ` : ""}${esc(r.name)}${CONN_HEAD[r.kind] ? "" : ` <small>${esc(CONN_KIND[r.kind] || r.kind)}</small>`} ${status}</h4>${access}
     <p class="d${CONN_ABOUT[r.kind] ? "" : " clip"}">${esc(CONN_ABOUT[r.kind] || r.detail)}</p>${chips(CONN_GIVES[r.kind] || [])}
     <p class="d conn-uses clip">${CONN_ABOUT[r.kind] && /Client-Id \S+/.test(r.detail) ? esc(r.detail.match(/Client-Id \S+/)[0]) + " · " : ""}использует: ${esc((r.usedBy || []).join(", ") || "—")}</p>${ex}${ckLine}
     <div class="mk-cn-acts">${acts}</div>${phonesPanel(r.id)}${!r.own ? "" : `<div class="conn-quiet"><button class="lnk" data-conn-toggle="${esc(r.id)}" data-on="${!r.enabled}"${mkTip(r.enabled ? "Выключить" : "Включить", r.enabled ? "окно перестанет ходить сюда; ключ останется в Связке ключей" : "окно снова будет пользоваться подключением")}>${r.enabled ? "Выключить" : "Включить"}</button><button class="lnk bad" data-conn-del="${esc(r.id)}"${mkTip("Удалить", "подключение и его ключ сотрутся из Связки ключей; спросим еще раз")}>Удалить</button></div>`}${confirm}</div>`;
   };
-  const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card"><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}<div class="mk-cn-acts">${add}</div></div>`;
+  const stub = (h, st, cls, d, xs, add) => `<div class="mk-cn-card" tabindex="0"${mkTip(h, d)}><h4><i class="dot ${cls === "file" ? "file" : ""}"></i>${h} ${pill(st, cls)}</h4><p class="d">${d}</p>${chips(xs, true)}<div class="mk-cn-acts">${add}</div></div>`;
   const openCaps = new Set(Array.from(list.querySelectorAll("details[open][data-capability-details]"), (el) => el.dataset.capabilityDetails));
-  const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников еще не применены. Здесь показаны сохраненные подключения. <button class="btn" data-capability-sources>К изменениям</button></p>' : "";
+  const pending = dirty() ? '<p class="capability-panel muted" role="status">Изменения источников еще не применены. Здесь показаны сохраненные подключения. <button class="btn" data-capability-sources data-tip="Источники" data-tip-b="Перейти к папкам и серверам, чтобы настроить доступ.">К изменениям</button></p>' : "";
   for (const card of $("#conn-list").querySelectorAll("[data-conn-service]")) {
     const kind = { wb: "wildberries", yandex: "yandex-market" }[card.dataset.connService] || card.dataset.connService;
     const count = rows.filter(r => r.kind === kind && r.own).length;
     card.querySelector("[data-draft-status]").textContent = count ? "добавлено: " + count : "не подключен";
-    card.querySelector("[aria-controls]").textContent = count ? "Добавить" : "Подключить";
+    const trigger = card.querySelector("[aria-controls]");
+    trigger.textContent = count ? "Добавить" : "Подключить";
+    trigger.dataset.tip = trigger.textContent + " · " + (card.dataset.tip || CONN_KIND[kind] || kind);
   }
   const adsFocus = adsCredentialForm.contains(document.activeElement) ? document.activeElement : null;
   const selection = adsFocus instanceof HTMLInputElement && adsFocus.selectionStart !== null
     ? [adsFocus.selectionStart, adsFocus.selectionEnd, adsFocus.selectionDirection] : null;
   if (adsCredentialEdit) adsCredentialAdd.closest(".conn-service").append(adsCredentialForm);
   list.innerHTML = pending + capabilityCards(capabilities, openCaps) + rows.map(card).join("") +
-    (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file>Открыть выгрузку…</button>`) : "");
+    (shop ? stub("Файлы аналитики", "вручную", "file", "Выгрузки MPStats и похожих сервисов (xlsx, csv): продажи ниши и конкурентов. Окно узнает колонки само и спросит, если не узнало.", [], `<button class="btn" type="button" data-conn-file data-tip="Открыть выгрузку" data-tip-b="Выбрать файл XLSX или CSV с продажами для анализа в «Маркетах».">Открыть выгрузку…</button>`) : "");
   if (adsCredentialEdit && !rows.some(r => r.id === adsCredentialEdit.id)) showOzonAdsForm(false);
   if (adsCredentialEdit) {
     placeAdsForm();
@@ -2107,11 +2146,11 @@ function phonesPanel(id) {
   }).join("");
   return `<div class="conn-phones">
     <p class="d">Телефон отправляет вопросы, а компьютер отвечает. Переписка зашифрована.</p>
-    <details class="conn-phone-help"><summary>Какие чаты видны на телефоне</summary><p class="d">На телефоне доступны 50 последних чатов окна. Старые чаты остаются на компьютере, в том числе начатые до появления синхронизации.</p></details>
+    <details class="conn-phone-help"><summary data-tip="Какие чаты видны на телефоне" data-tip-b="Разверните, чтобы узнать, какая часть истории доступна на телефоне.">Какие чаты видны на телефоне</summary><p class="d">На телефоне доступны 50 последних чатов окна. Старые чаты остаются на компьютере, в том числе начатые до появления синхронизации.</p></details>
     ${p.err ? `<p class="conn-check bad" role="status">✕ ${esc(p.err)}</p>` : ""}${p.done ? `<p class="conn-check${p.confirmed ? " ok" : ""}" role="status">${esc(p.done)}</p>` : ""}${p.busy ? `<p class="conn-check" role="status">${esc(p.busy)}</p>` : ""}
     ${p.list ? (rows ? `<ul class="conn-phone-list">${rows}</ul>` : `<p class="d">Привязанных телефонов нет.</p>`) : ""}
-    ${p.qr ? `<div class="conn-qr"><img src="${esc(p.qr)}" alt="QR-код привязки телефона"><p class="d">Отсканируйте QR. Для уведомлений на iPhone скопируйте ссылку и вставьте её в DVK с экрана «Домой».</p><div class="conn-phone-acts">${native()?.MailCopyPhoneLink && p.qrDevice ? `<button class="btn" type="button"${off} data-phone-link-copy="${esc(id)}">Скопировать ссылку привязки</button>` : ""}<button class="btn" type="button"${off} data-phone-qr-hide="${esc(id)}">Скрыть код</button></div></div>` : ""}
-    <div class="mk-cn-acts"><button class="btn primary" type="button"${off} data-phone-pair="${esc(id)}">Подключить телефон</button><button class="btn" type="button"${off} data-phones-close="${esc(id)}">Свернуть</button></div>
+    ${p.qr ? `<div class="conn-qr"><img src="${esc(p.qr)}" alt="QR-код привязки телефона"><p class="d">Отсканируйте QR. Для уведомлений на iPhone скопируйте ссылку и вставьте ее в DVK с экрана «Домой».</p><div class="conn-phone-acts">${native()?.MailCopyPhoneLink && p.qrDevice ? `<button class="btn" type="button"${off} data-phone-link-copy="${esc(id)}" data-tip="Скопировать ссылку" data-tip-b="Вставьте ссылку в DVK на телефоне, чтобы привязать его для уведомлений.">Скопировать ссылку привязки</button>` : ""}<button class="btn" type="button"${off} data-phone-qr-hide="${esc(id)}" data-tip="Скрыть код" data-tip-b="Убрать QR-код с экрана. Уже подключенные телефоны сохранят доступ.">Скрыть код</button></div></div>` : ""}
+    <div class="mk-cn-acts"><button class="btn primary" type="button"${off} data-phone-pair="${esc(id)}" data-tip="Подключить телефон" data-tip-b="Создать QR-код для доступа к чату с телефона.">Подключить телефон</button><button class="btn" type="button"${off} data-phones-close="${esc(id)}" data-tip="Свернуть" data-tip-b="Закрыть список телефонов и сохранить их доступ к чату.">Свернуть</button></div>
   </div>`;
 }
 // watchPairing: пока виден QR, раз в 3 с спрашивает список телефонов; новый
@@ -2651,6 +2690,10 @@ function showOzonAdsForm(open, replacement = null) {
   intro.hidden = !replacing;
   intro.textContent = replacing ? `Новый секрет для «${replacement.name}». Выберите тот же аккаунт Performance в Ozon. История и отчёты останутся в этом кабинете.` : "";
   adsCredentialSubmit.textContent = replacing ? "Сохранить" : "Добавить";
+  adsCredentialSubmit.dataset.tip = replacing ? "Заменить секрет Ozon" : "Добавить Ozon Рекламу";
+  adsCredentialSubmit.dataset.tipB = replacing
+    ? "Проверить новый секрет для того же кабинета и заменить сохраненный. История и отчеты сохранятся."
+    : "Проверить доступ к рекламному кабинету и сохранить подключение для загрузки отчетов.";
   draftStatus(adsCredentialForm, "");
   if (open) {
     focusSoon(replacing ? "#conn-ads-secret" : "#conn-ads-id");
@@ -2760,7 +2803,8 @@ async function loadServerStates(force = false) {
     badge.classList.toggle("ok", online);
     badge.textContent = online ? `на связи · ${fmt(row.count ?? 0)} ${plural(row.count ?? 0, "запись", "записи", "записей")}`
       : row?.state === "off" ? "выключен" : row ? "нет связи" : "статус неизвестен";
-    badge.title = [row?.note, "Проверено " + new Date(at).toLocaleTimeString("ru-RU")].filter(Boolean).join(" · ");
+    badge.dataset.tip = "Состояние сервера";
+    badge.dataset.tipB = [row?.note, "Проверено " + new Date(at).toLocaleTimeString("ru-RU")].filter(Boolean).join(" · ");
   }
   for (const s of draft.sources) {
     if (s.kind !== "server") continue;
@@ -2807,24 +2851,29 @@ function closeSettings() {
 const settingsOpen = () => panel.classList.contains("open");
 
 function stateOf(s) {
-  if (!s.enabled) return `<span class="state off">выключен</span>`;
+  if (!s.enabled) return `<span class="state off" data-tip="Источник выключен" data-tip-b="Включите источник и сохраните список, чтобы искать в нем.">выключен</span>`;
   // Новый, перенацеленный или только что включенный: состояние узнается после сохранения.
-  if (!s._orig || s._orig !== target(s) || !s._was) return `<span class="state new">после сохранения</span>`;
-  const note = s.note ? ` data-tip="${esc(label(s))}" data-tip-b="${esc(s.note)}"` : "";
+  if (!s._orig || s._orig !== target(s) || !s._was) return `<span class="state new" data-tip="Ожидает сохранения" data-tip-b="Сохраните список, чтобы проверить источник и обновить данные для поиска.">после сохранения</span>`;
+  const statusHelp = {
+    ok: s.kind === "server" ? "Сервер отвечает. Счетчик показывает, сколько записей в базе." : "Столько объектов из этого источника попало в индекс.",
+    indexing: "DVK обновляет индекс. После завершения новые файлы появятся в поиске.",
+    missing: "Проверьте адрес или доступ к папке, затем обновите состояние источников.",
+  };
+  const note = mkTip(label(s), s.note || statusHelp[s.state] || "Дождитесь проверки источника, чтобы узнать, доступен ли он для поиска.");
   switch (s.state) {
     case "ok":
       if (s.kind === "server")
         return `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
       return s.kind === "folder"
-        ? `<span class="state ok"><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "файл", "файла", "файлов")}</span>`
-        : `<span class="state ok"><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
+        ? `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "файл", "файла", "файлов")}</span>`
+        : `<span class="state ok"${note}><span class="sdot"></span>${fmt(s.count)} ${plural(s.count, "запись", "записи", "записей")}</span>`;
     case "indexing":
       return `<span class="state pending"${note}><span class="sdot"></span>индексируется</span>`;
     case "pending":
       if (s.kind === "server") return `<span class="state pending"${note}><span class="sdot"></span>статус неизвестен</span>`;
       return `<span class="state pending"${note}><span class="sdot"></span>ждет</span>`;
     case "checking":
-      return `<span class="state pending"><span class="sdot"></span>проверяется</span>`;
+      return `<span class="state pending" data-tip="Проверка источника" data-tip-b="DVK проверяет доступ. Когда проверка завершится, здесь появится результат."><span class="sdot"></span>проверяется</span>`;
     case "missing":
       return `<span class="state missing"${note}><span class="sdot"></span>нет связи</span>`;
     default:
@@ -2840,22 +2889,22 @@ function formOf(s, i) {
   // не заменить без удаления папки (ревью #467).
   const conns = googleConns.some((c) => c.id === s.conn) ? googleConns : [{ id: s.conn || "", name: "нет подключения — выберите" }, ...googleConns];
   const connField = s.kind === "gdrive"
-    ? `<div class="field"><label for="ec-${s._key}">подключение</label><select id="ec-${s._key}">${conns.map((c) => `<option value="${esc(c.id)}"${c.id === s.conn ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "";
-  const pick = s.kind === "folder" && native() ? `<button class="btn" data-pick="${s._key}">Выбрать…</button>` : "";
+    ? `<div class="field"><label for="ec-${s._key}">подключение</label><select id="ec-${s._key}" data-tip="Подключение Google" data-tip-b="Выберите аккаунт, у которого есть доступ к папке.">${conns.map((c) => `<option value="${esc(c.id)}"${c.id === s.conn ? " selected" : ""}>${esc(c.name)}</option>`).join("")}</select></div>` : "";
+  const pick = s.kind === "folder" && native() ? `<button class="btn" data-pick="${s._key}" data-tip="Выбрать папку" data-tip-b="Указать другую папку в системном окне выбора.">Выбрать…</button>` : "";
   if (ui.editing === s._key)
     return `<div class="form">
-      <div class="field"><label for="en-${s._key}">имя</label><input id="en-${s._key}" value="${esc(s.name || "")}" placeholder="${esc(label(s))}"></div>
-      <div class="field"><label for="ea-${s._key}">${what}</label><input id="ea-${s._key}" value="${esc(target(s))}" spellcheck="false">${pick}</div>
+      <div class="field"><label for="en-${s._key}">имя</label><input id="en-${s._key}" data-tip="Имя источника" data-tip-b="Меняет подпись в DVK. Имя папки на диске сохранится." value="${esc(s.name || "")}" placeholder="${esc(label(s))}"></div>
+      <div class="field"><label for="ea-${s._key}">${what}</label><input id="ea-${s._key}" data-tip="Адрес источника" data-tip-b="Укажите, где искать данные. После сохранения DVK будет обращаться по этому пути или адресу." value="${esc(target(s))}" spellcheck="false">${pick}</div>
       ${connField}${s.kind === "server" ? tokenField(`et-${s._key}`, s.hasToken || draft.tokens[s.id]) + checkBar(s._key) : ""}
-      <div class="formbar"><button class="btn primary" data-save="${s._key}" aria-keyshortcuts="Enter">Готово ${confirmIcon}</button><button class="btn" data-cancel>Отмена</button></div></div>`;
+      <div class="formbar"><button class="btn primary" data-save="${s._key}" data-tip="Готово" data-tip-b="Если вы изменили только имя и список уже сохранен, новое имя сохранится сразу. Для остальных правок нажмите «Сохранить и переиндексировать»." aria-keyshortcuts="Enter">Готово ${confirmIcon}</button><button class="btn" data-cancel data-tip="Отмена" data-tip-b="Закрыть форму и отменить правки этой строки.">Отмена</button></div></div>`;
   if (ui.replacing === s._key)
     return `<div class="form">
-      <div class="field"><label for="ra-${s._key}">новый ${what}</label><input id="ra-${s._key}" placeholder="${s.kind === "server" ? "https://…" : "/Volumes/…"}" spellcheck="false">${pick}</div>
-      <div class="formbar"><button class="btn primary" data-doreplace="${s._key}" aria-keyshortcuts="Enter">Заменить ${confirmIcon}</button><button class="btn" data-cancel>Отмена</button>
+      <div class="field"><label for="ra-${s._key}">новый ${what}</label><input id="ra-${s._key}"${mkTip("Новое расположение", s.kind === "server" ? "Если новый сервер требует вход, задайте его адрес и токен через «изменить» перед сохранением списка." : "Введите новый путь. Поиск будет использовать его после сохранения списка.")} placeholder="${s.kind === "server" ? "https://…" : "/Volumes/…"}" spellcheck="false">${pick}</div>
+      <div class="formbar"><button class="btn primary" data-doreplace="${s._key}" data-tip="Заменить источник" data-tip-b="Подставить новое расположение на то же место в списке. Файлы останутся на месте." aria-keyshortcuts="Enter">Заменить ${confirmIcon}</button><button class="btn" data-cancel data-tip="Отмена" data-tip-b="Закрыть форму и отменить правки этой строки.">Отмена</button>
       <span class="muted">место ${i + 1}, имя и включенность сохранятся · было <s>${esc(tilde(target(s)))}</s></span></div></div>`;
   if (ui.confirmDel === s._key)
     return `<div class="form"><div class="formbar"><span>Убрать «${esc(label(s))}» из источников? Файлы на диске не трогаются.</span>
-      <button class="btn danger" data-dodel="${s._key}">Убрать</button><button class="btn" data-cancel>Оставить</button></div></div>`;
+      <button class="btn danger" data-dodel="${s._key}" data-tip="Убрать из списка" data-tip-b="После сохранения DVK перестанет искать здесь. Файлы останутся на диске.">Убрать</button><button class="btn" data-cancel data-tip="Оставить источник" data-tip-b="Отменить удаление и сохранить источник в списке.">Оставить</button></div></div>`;
   return "";
 }
 
@@ -2867,12 +2916,12 @@ const EYE = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 
 // глаз ключей модели и подключений — та же иконка, что у токенов
 for (const b of document.querySelectorAll("button[data-eye]")) b.innerHTML = EYE;
 const tokenField = (id, saved) =>
-  `<div class="field"><label for="${id}">токен</label><input id="${id}" type="password" autocomplete="off" spellcheck="false"
-    placeholder="${saved ? "сохранен в Связке ключей — пусто, чтобы оставить" : "токен kbengine serve --token-file"}">
+  `<div class="field"><label for="${id}">токен</label><input id="${id}"${mkTip("Токен сервера", saved ? "При прежнем адресе пустое поле оставит сохраненный токен. При смене адреса введите токен нового сервера. Без него DVK удалит старый токен при сохранении." : "Для доступа к серверу DVK сохранит токен в Связке ключей.")} type="password" autocomplete="off" spellcheck="false"
+    placeholder="${saved ? "оставьте пустым, если адрес прежний" : "токен kbengine serve --token-file"}">
     <button type="button" class="reveal" data-eye="${id}" aria-pressed="false" aria-label="Показать набранный токен" data-tip="Показать токен" data-tip-b="Только то, что набрано в поле; сохраненный остается в Связке">${EYE}</button></div>`;
 const checkBar = (key) => {
   const v = ui.verdict && ui.verdict.key === key ? ui.verdict : null;
-  return `<div class="formbar"><button class="btn" data-check="${key}">Проверить</button>
+  return `<div class="formbar"><button class="btn" data-check="${key}" data-tip="Проверить сервер" data-tip-b="Отправить пробный запрос на указанный адрес с токеном до сохранения.">Проверить</button>
     <span class="check-verdict ${v ? v.state : ""}" role="status">${v ? esc(v.text) : "адрес и токен проверяются до сохранения"}</span></div>`;
 };
 
@@ -2883,50 +2932,56 @@ function renderSources() {
         const open = [ui.editing, ui.replacing, ui.confirmDel].includes(s._key);
         return `<li class="src-row${s.enabled ? "" : " off"}${open ? " editing" : ""}" style="--c:var(${hue.get(s._key)})" data-key="${s._key}">
           <span class="handle" draggable="true" aria-hidden="true" data-tip="Перетащите" data-tip-b="чтобы сменить приоритет источника">⠿</span>
-          <span class="prio">${i + 1}</span>
-          <div class="who"><div class="name"><i class="swatch"></i><strong>${esc(label(s))}</strong><span class="kind">${esc(KIND[s.kind] || s.kind)}</span></div>
+          <span class="prio" data-tip="Приоритет" data-tip-b="Чем выше источник в списке, тем выше его приоритет в поиске.">${i + 1}</span>
+          <div class="who"><div class="name"${mkTip(label(s), "Источник поиска. Приоритет в списке — " + (i + 1) + ".")}><i class="swatch"></i><strong>${esc(label(s))}</strong><span class="kind">${esc(KIND[s.kind] || s.kind)}</span></div>
             <div class="addr" data-tip="${esc(label(s))}" data-tip-b="${esc(target(s))}">${esc(tilde(target(s)))}</div></div>
           <div class="right">${stateOf(s)}
-            <button class="sw" role="switch" aria-checked="${s.enabled}" aria-label="${s.enabled ? "Выключить" : "Включить"} ${esc(label(s))}" data-toggle="${s._key}"></button></div>
+            <button class="sw" role="switch" aria-checked="${s.enabled}" aria-label="${s.enabled ? "Выключить" : "Включить"} ${esc(label(s))}" data-toggle="${s._key}"${mkTip(s.enabled ? "Выключить источник" : "Включить источник", s.enabled ? "После сохранения поиск пропустит этот источник. Он останется в списке." : "После сохранения поиск снова будет использовать этот источник.")}></button></div>
           <div class="acts">
-            <button data-up="${s._key}" aria-label="Выше по приоритету" ${i ? "" : "disabled"}>↑</button>
-            <button data-down="${s._key}" aria-label="Ниже по приоритету" ${i < n - 1 ? "" : "disabled"}>↓</button>
-            <button data-edit="${s._key}">изменить</button><button data-replace="${s._key}">заменить</button>
-            <button class="danger" data-del="${s._key}">убрать</button></div>
+            <button data-up="${s._key}" data-tip="Повысить приоритет" data-tip-b="Поднять источник на одну строку. Для поиска важен порядок сохраненного списка." aria-label="Выше по приоритету" ${i ? "" : "disabled"}>↑</button>
+            <button data-down="${s._key}" data-tip="Понизить приоритет" data-tip-b="Опустить источник на одну строку. Для поиска важен порядок сохраненного списка." aria-label="Ниже по приоритету" ${i < n - 1 ? "" : "disabled"}>↓</button>
+            <button data-edit="${s._key}" data-tip="Изменить источник" data-tip-b="Открыть поля имени, расположения и доступа для этого источника.">изменить</button><button data-replace="${s._key}" data-tip="Заменить источник" data-tip-b="Указать другое расположение с тем же именем и приоритетом.">заменить</button>
+            <button class="danger" data-del="${s._key}" data-tip="Убрать источник" data-tip-b="Показать подтверждение удаления из поиска. Файлы останутся на диске.">убрать</button></div>
           ${formOf(s, i)}
           ${open ? "" : sourceRights(s)}
-          ${!open && s.id && s._orig === target(s) && ["server", "gdrive"].includes(s.kind) ? `<button type="button" class="source-connection" data-source-connection="${esc(s.kind === "server" ? s.id : s.conn)}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg>Подключение</button>` : ""}</li>`;
+          ${!open && s.id && s._orig === target(s) && ["server", "gdrive"].includes(s.kind) ? `<button type="button" class="source-connection" data-tip="Подключение" data-tip-b="Перейти к сохраненному подключению этого источника и проверить доступ." data-source-connection="${esc(s.kind === "server" ? s.id : s.conn)}"><svg aria-hidden="true" viewBox="0 0 16 16"><path d="M1 8h13M10 4l4 4-4 4"/></svg>Подключение</button>` : ""}</li>`;
       }).join("")
     : `<li class="src-row"><span></span><span></span><span class="muted">Ни одного источника — добавьте папку ниже</span></li>`;
 
-  const kinds = Object.entries(KIND).map(([k, v]) => `<button data-kind="${k}" aria-pressed="${ui.addKind === k}">${v}</button>`).join("");
+  const kindTips = {
+    folder: "Искать файлы в папке компьютера или на сетевом диске.",
+    catalog: "Читать записи из первого включенного каталога в списке.",
+    server: "Искать на сервере по его адресу и токену.",
+    gdrive: "Искать через Google Диск только в выбранной папке.",
+  };
+  const kinds = Object.entries(KIND).map(([k, v]) => `<button data-kind="${k}"${mkTip(v, kindTips[k])} aria-pressed="${ui.addKind === k}">${v}</button>`).join("");
   let form = "";
   if (ui.addKind === "folder")
-    form = `<div class="row">${native() ? `<button class="btn primary" data-pick="new">Выбрать папку…</button>` : ""}
-      <input id="na" placeholder="или путь: ~/Documents, /Volumes/team" spellcheck="false"><button class="btn" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
-      <div class="row"><input id="ns" placeholder="или сетевая: smb://сервер/папка · Яндекс Диск: https://webdav.yandex.ru" spellcheck="false"><button class="btn" data-addshare aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button></div>
+    form = `<div class="row">${native() ? `<button class="btn primary" data-pick="new" data-tip="Выбрать папку" data-tip-b="Добавить выбранную папку в список источников для индексации.">Выбрать папку…</button>` : ""}
+      <input id="na" placeholder="или путь: ~/Documents, /Volumes/team" data-tip="Путь к папке" data-tip-b="Введите путь на компьютере или подключенном диске, чтобы включить папку в поиск." spellcheck="false"><button class="btn" data-addok${mkTip("Добавить источник", kindTips[ui.addKind] + " Сохраните список, чтобы применить изменения.")} aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
+      <div class="row"><input id="ns" data-tip="Сетевая папка" data-tip-b="Укажите адрес SMB или WebDAV. Система запросит пароль и запомнит его для повторного подключения." placeholder="или сетевая: smb://сервер/папка · Яндекс Диск: https://webdav.yandex.ru" spellcheck="false"><button class="btn" data-addshare data-tip="Подключить сетевую папку" data-tip-b="Подключить диск и добавить папку в список источников." aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button></div>
       <span class="hint">сетевая папка подключается сама после сна и перезагрузки; пароль спросит macOS и запомнит в Связке ключей (для Яндекс Диска — пароль приложения из Яндекс ID)</span>`;
   else if (ui.addKind === "catalog")
-    form = `<div class="row"><input id="na" placeholder="~/…/knowledge-base/_data/catalog.json" spellcheck="false"><button class="btn" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
+    form = `<div class="row"><input id="na" placeholder="~/…/knowledge-base/_data/catalog.json" data-tip="Файл каталога" data-tip-b="Укажите путь к catalog.json. DVK читает первый включенный каталог в списке." spellcheck="false"><button class="btn" data-addok${mkTip("Добавить источник", kindTips[ui.addKind] + " Сохраните список, чтобы применить изменения.")} aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
       <span class="hint">читается первый включенный каталог списка</span>`;
   else if (ui.addKind === "server")
-    form = `<div class="field"><label for="na">адрес</label><input id="na" placeholder="https://kb.example.ru" spellcheck="false"></div>
+    form = `<div class="field"><label for="na">адрес</label><input id="na" placeholder="https://kb.example.ru" data-tip="Адрес сервера" data-tip-b="На этот сервер уйдут запросы поиска. Для удаленного сервера укажите HTTPS." spellcheck="false"></div>
       ${tokenField("nt", false)}${checkBar("new")}
-      <div class="row"><button class="btn primary" data-addok aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button>
+      <div class="row"><button class="btn primary" data-addok${mkTip("Добавить источник", kindTips[ui.addKind] + " Сохраните список, чтобы применить изменения.")} aria-keyshortcuts="Enter">Подключить ${confirmIcon}</button>
       <span class="hint">http — только для этого Mac; токен уйдет в Связку ключей macOS, не в config.json</span></div>`;
   else if (ui.addKind === "gdrive")
     form = googleConns.length
-      ? `<div class="field"><label for="na">ссылка на папку</label><input id="na" placeholder="https://drive.google.com/drive/folders/…" spellcheck="false"></div>
-        <div class="row"><select id="nc" aria-label="Подключение Google">${googleConns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
-        <input id="nn" placeholder="название, например Тендеры" spellcheck="false"><button class="btn primary" data-addok aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
+      ? `<div class="field"><label for="na">ссылка на папку</label><input id="na" placeholder="https://drive.google.com/drive/folders/…" data-tip="Папка Google Диска" data-tip-b="Вставьте ссылку на папку. Google будет искать в ней без загрузки файлов на компьютер." spellcheck="false"></div>
+        <div class="row"><select id="nc" data-tip="Подключение Google" data-tip-b="Выберите аккаунт с доступом к этой папке." aria-label="Подключение Google">${googleConns.map((c) => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join("")}</select>
+        <input id="nn" data-tip="Название папки" data-tip-b="Эту подпись вы увидите в DVK. Имя папки в Google Диске сохранится." placeholder="название, например Тендеры" spellcheck="false"><button class="btn primary" data-addok${mkTip("Добавить источник", kindTips[ui.addKind] + " Сохраните список, чтобы применить изменения.")} aria-keyshortcuts="Enter">Добавить ${confirmIcon}</button></div>
         <span class="hint">ищет сам Google Диск, файлы на Мак не скачиваются; только файлы прямо в этой папке</span>`
-      : `<div class="row"><span class="muted">Сначала подключите Google — вход один на все папки Диска.</span><button class="btn" data-go-sec="conn">Подключения</button></div>`;
+      : `<div class="row"><span class="muted">Сначала подключите Google — вход один на все папки Диска.</span><button class="btn" data-go-sec="conn" data-tip="Подключения" data-tip-b="Перейти к входу в Google, чтобы добавить папку Диска.">Подключения</button></div>`;
   dropStaleTip();
-  $("#add").innerHTML = `<div class="row"><span class="muted">+ источник</span><span class="seg" role="group" aria-label="Вид источника">${kinds}</span></div>${form}`;
+  $("#add").innerHTML = `<div class="row"><span class="muted" data-tip="Добавить источник" data-tip-b="Выберите вид источника, заполните поля и сохраните список для обновления поиска.">+ источник</span><span class="seg" role="group" aria-label="Вид источника">${kinds}</span></div>${form}`;
 
   renderTabSettings();
   $("#excludes").innerHTML = draft.exclude.map((r, i) =>
-    `<li><span class="path">${esc(r)}</span><button data-unex="${i}" aria-label="Убрать ${esc(r)}">✕</button></li>`).join("");
+    `<li><span class="path"${mkTip(r, "Файлы, которые подходят под это правило, пропускаются при индексации.")}>${esc(r)}</span><button data-unex="${i}" data-tip="Убрать исключение" data-tip-b="После сохранения файлы по этому правилу снова смогут попасть в индекс." aria-label="Убрать ${esc(r)}">✕</button></li>`).join("");
 
   renderFooter();
 }
@@ -3548,15 +3603,15 @@ function renderTabSettings(force = false) {
     const src = sourceOf(t);
     return src ? `<span class="what">источник · ${esc(label(src))}</span>` : `<span class="what gone">источник убран</span>`;
   };
-  $("#tab-list").innerHTML = `<li class="fixed"><span></span><span>Все</span><span class="what">всегда первая</span><span></span></li>` +
+  $("#tab-list").innerHTML = `<li class="fixed" data-tip="Все" data-tip-b="Эта вкладка всегда идет первой и показывает результаты из всех включенных источников."><span></span><span>Все</span><span class="what">всегда первая</span><span></span></li>` +
     state.tabs.map((t, i) => `<li data-tab-i="${i}">
       <span class="handle" draggable="${editable}" aria-hidden="true" data-tip="Перетащите" data-tip-b="чтобы сменить порядок вкладок">⠿</span>
-      <input value="${esc(t.name)}" data-tab-name="${i}" aria-label="Имя вкладки" ${editable && visibleTab(t) ? "" : "disabled"}>
+      <input value="${esc(t.name)}" data-tab-name="${i}" data-tip="Имя вкладки" data-tip-b="Введите подпись и нажмите Enter. Содержимое вкладки сохранится." aria-label="Имя вкладки" ${editable && visibleTab(t) ? "" : "disabled"}>
       ${what(t)}
       <span class="tab-acts">
-        <button data-tab-up="${i}" aria-label="Выше" ${editable && i ? "" : "disabled"}>↑</button>
-        <button data-tab-down="${i}" aria-label="Ниже" ${editable && i < n - 1 ? "" : "disabled"}>↓</button>
-        <button class="del" data-tab-del="${i}" aria-label="Убрать вкладку ${esc(t.name)}" ${editable ? "" : "disabled"}>✕</button>
+        <button data-tab-up="${i}" data-tip="Поднять вкладку" data-tip-b="Переместить вкладку на одну позицию ближе к началу строки." aria-label="Выше" ${editable && i ? "" : "disabled"}>↑</button>
+        <button data-tab-down="${i}" data-tip="Опустить вкладку" data-tip-b="Переместить вкладку на одну позицию ближе к концу строки." aria-label="Ниже" ${editable && i < n - 1 ? "" : "disabled"}>↓</button>
+        <button class="del" data-tab-del="${i}" data-tip="Убрать вкладку" data-tip-b="Скрыть вкладку из строки поиска. Файлы и источник сохранятся." aria-label="Убрать вкладку ${esc(t.name)}" ${editable ? "" : "disabled"}>✕</button>
       </span></li>`).join("");
   // «По типу…» — и типы выдачи, и экраны («Артефакты» — экраном, ревью #596), которых нет в наборе.
   const types = [...Object.keys(TYPE_NAME).map((v) => ["type", v, TYPE_NAME[v]]), ...Object.keys(SCREEN_TABS).map((v) => ["view", v, "экран «" + DEFAULT_TABS.find((t) => t.kind === "view" && t.value === v).name + "»"])]
@@ -3851,8 +3906,8 @@ function renderAccentList() {
   const focus = list.contains(document.activeElement) ? document.activeElement.dataset.accent : null;
   list.innerHTML = matches.map(([id, t, w]) => {
     const on = !off.includes(id);
-    return `<li><span class="t">${esc(t)}</span><span class="w">${esc(w)}</span>
-      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(t)}" data-accent="${id}" ${editable ? "" : "disabled"}></button></li>`;
+    return `<li${mkTip(t, w)}><span class="t">${esc(t)}</span><span class="w">${esc(w)}</span>
+      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(t)}" data-accent="${id}"${mkTip(t, (on ? "Убрать акцент. " : "Показать акцент. ") + w)} ${editable ? "" : "disabled"}></button></li>`;
   }).join("");
   if (focus) list.querySelector(`[data-accent="${CSS.escape(focus)}"]`)?.focus({ preventScroll: true });
   $("#accent-filter-status").textContent = words.length
@@ -3983,18 +4038,23 @@ function mhApply(L = mhLook()) {
 function renderLookHealth() {
   const host = $("#look-health"); if (!host) return;
   const L = mhLook(), dis = native() ? "" : " disabled";
-  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-hl="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
+  const tips = {
+    "health-grad": "Изменить цвета счета, шкалы и ритма. При проблемах сигнал станет красным.",
+    "health-anim": "Включить или остановить перелив цветов на экране здоровья.",
+    "health-signal": "Выбрать, как показывать проблемы. Точка у кнопки «Память» останется видна.",
+  };
+  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-hl="${k}" data-v="${v}" aria-pressed="${on}"${mkTip(label, tips[k])}${dis}>${extra}${esc(label)}</button>`;
   const grads = Object.entries(MH_GRADS).map(([g, n]) => chip("health-grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
-  const colors = L.grad === "custom" ? `<label class="muted">от <input type="color" data-hc="health-c1" value="${L.c1}"${dis}></label> <label class="muted">до <input type="color" data-hc="health-c2" value="${L.c2}"${dis}></label>` : "";
-  const ranges = MH_RANGES.map(([k, lo, hi, step, unit, name, , tip]) => `<div class="row"><span>${name}</span><div class="opts look-range"><input type="range" data-hr="${k}" min="${lo}" max="${hi}" step="${step}" value="${L[k.slice(7)]}" aria-label="${name}"${dis}><output>${L[k.slice(7)]}${unit}</output><span class="muted">${tip}</span></div></div>`).join("");
+  const colors = L.grad === "custom" ? `<label class="muted" data-tip="Начало градиента" data-tip-b="Изменить первый цвет шкалы и счета здоровья.">от <input type="color" data-hc="health-c1" value="${L.c1}"${dis}></label> <label class="muted" data-tip="Конец градиента" data-tip-b="Изменить второй цвет шкалы и счета здоровья.">до <input type="color" data-hc="health-c2" value="${L.c2}"${dis}></label>` : "";
+  const ranges = MH_RANGES.map(([k, lo, hi, step, unit, name, , tip]) => `<div class="row"><span${mkTip(name, tip)}>${name}</span><div class="opts look-range"><input type="range" data-hr="${k}"${mkTip(name, tip)} min="${lo}" max="${hi}" step="${step}" value="${L[k.slice(7)]}" aria-label="${name}"${dis}><output>${L[k.slice(7)]}${unit}</output><span class="muted">${tip}</span></div></div>`).join("");
   host.innerHTML = `
-    <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}
+    <div class="row"><span data-tip="Градиент" data-tip-b="Выберите готовую палитру или задайте начальный и конечный цвета вручную.">Градиент</span><div class="opts">${grads}${colors}
       <span class="muted">цвета счета, шкалы, ритма и черты раздела; при проблемах сигнал краснеет сам</span></div></div>
-    <div class="row"><span>Анимация</span><div class="opts">${MH_ANIMS.map(([v, n]) => chip("health-anim", v, n, L.anim === v)).join("")}</div></div>
+    <div class="row"><span${mkTip("Анимация", tips["health-anim"])}>Анимация</span><div class="opts">${MH_ANIMS.map(([v, n]) => chip("health-anim", v, n, L.anim === v)).join("")}</div></div>
     ${ranges}
-    <div class="row"><span>Сигнал о проблемах</span><div class="opts">${MH_SIGNALS.map(([v, n]) => chip("health-signal", v, n, L.signal === v)).join("")}
+    <div class="row"><span${mkTip("Сигнал о проблемах", tips["health-signal"])}>Сигнал о проблемах</span><div class="opts">${MH_SIGNALS.map(([v, n]) => chip("health-signal", v, n, L.signal === v)).join("")}
       <span class="muted">точка у кнопки «Память» в шапке остается в любом случае</span></div></div>
-    <div class="row"><span></span><div class="opts"><button class="look-chip" data-hl-reset${dis}>Сбросить вид здоровья</button>
+    <div class="row"><span></span><div class="opts"><button class="look-chip" data-hl-reset${dis} data-tip="Сбросить вид здоровья" data-tip-b="Вернуть исходные цвета, анимацию, размеры и вид сигнала о проблемах.">Сбросить вид здоровья</button>
       <span class="muted">отдельные элементы включаются выше, в списке «Здоровье: …»</span></div></div>`;
 }
 const MH_KEYS = ["health-grad", "health-anim", "health-signal", "health-speed", "health-edge", "health-tint", "health-c1", "health-c2"];
@@ -4061,18 +4121,24 @@ function renderLookArtifacts() {
     active.dataset.al ? `[data-al="${active.dataset.al}"][data-v="${active.dataset.v}"]` :
     active.dataset.ac ? `[data-ac="${active.dataset.ac}"]` :
     active.hasAttribute("data-al-reset") ? "[data-al-reset]" : "";
-  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-al="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
+  const tips = {
+    "art-grad": "Изменить цвета рамки версии и отметки сравнения.",
+    "art-mode": "Выбрать, когда показывать рамку и заливку кнопки версии.",
+    "art-anim": "Включить или остановить перелив цвета при наведении на версию.",
+    "pdf-text-size": "Изменить размер встроенного и распознанного текста в карточке PDF.",
+  };
+  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" data-al="${k}" data-v="${v}" aria-pressed="${on}"${mkTip(label, tips[k])}${dis}>${extra}${esc(label)}</button>`;
   const grads = Object.entries(MH_GRADS).map(([g, n]) => chip("art-grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
-  const colors = L.grad === "custom" ? `<label class="muted">от <input type="color" data-ac="art-c1" value="${L.c1}"${dis}></label> <label class="muted">до <input type="color" data-ac="art-c2" value="${L.c2}"${dis}></label>` : "";
+  const colors = L.grad === "custom" ? `<label class="muted" data-tip="Начало градиента" data-tip-b="Изменить первый цвет рамки версии и отметки сравнения.">от <input type="color" data-ac="art-c1" value="${L.c1}"${dis}></label> <label class="muted" data-tip="Конец градиента" data-tip-b="Изменить второй цвет рамки версии и отметки сравнения.">до <input type="color" data-ac="art-c2" value="${L.c2}"${dis}></label>` : "";
   host.innerHTML = `
-    <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}
+    <div class="row"><span data-tip="Градиент" data-tip-b="Выберите готовую палитру или задайте начальный и конечный цвета вручную.">Градиент</span><div class="opts">${grads}${colors}
       <span class="muted">рамка кнопок версии и отметка «сравнить»</span></div></div>
-    <div class="row"><span>Рамка</span><div class="opts">${AG_MODES.map(([v, n]) => chip("art-mode", v, n, L.mode === v)).join("")}
+    <div class="row"><span${mkTip("Рамка", tips["art-mode"])}>Рамка</span><div class="opts">${AG_MODES.map(([v, n]) => chip("art-mode", v, n, L.mode === v)).join("")}
       <span class="muted">при наведении — спокойнее, когда версий много</span></div></div>
-    <div class="row"><span>Анимация</span><div class="opts">${AG_ANIMS.map(([v, n]) => chip("art-anim", v, n, L.anim === v)).join("")}</div></div>
-    <div class="row"><span>Текст PDF</span><div class="opts" role="group" aria-label="Размер текста PDF">${AG_PDF_TEXT.map(([value, label]) => chip("pdf-text-size", value, label, L.pdfText === value)).join("")}
+    <div class="row"><span${mkTip("Анимация", tips["art-anim"])}>Анимация</span><div class="opts">${AG_ANIMS.map(([v, n]) => chip("art-anim", v, n, L.anim === v)).join("")}</div></div>
+    <div class="row"><span${mkTip("Текст PDF", tips["pdf-text-size"])}>Текст PDF</span><div class="opts" role="group" aria-label="Размер текста PDF">${AG_PDF_TEXT.map(([value, label]) => chip("pdf-text-size", value, label, L.pdfText === value)).join("")}
       <span class="muted">размер распознанного и встроенного текста в карточке</span></div></div>
-    <div class="row"><span></span><div class="opts"><button class="look-chip" data-al-reset${dis}>Сбросить вид Артефактов</button>
+    <div class="row"><span></span><div class="opts"><button class="look-chip" data-al-reset${dis} data-tip="Сбросить вид Артефактов" data-tip-b="Вернуть исходную рамку, анимацию и размер текста PDF.">Сбросить вид Артефактов</button>
       <span class="muted">кнопки и «сравнить» выключаются выше, в списке «Артефакты: …»</span></div></div>`;
   if (focus) host.querySelector(focus)?.focus();
 }
@@ -4102,12 +4168,12 @@ $("#look-artifacts").addEventListener("change", (e) => { const c = e.target.clos
 function renderLookHeader() {
   const host = $("#look-header"); if (!host) return;
   const L = hdrLook(), dis = native() ? "" : " disabled";
-  const chip = (k, v, label, tip = "", pre = "") => `<button class="look-chip" data-hlook="${k}" data-v="${v}" aria-pressed="${L[k.slice(7)] === v}"${tip ? ` data-tip="${esc(label)}" data-tip-b="${esc(tip)}"` : ""}${dis}>${pre}${esc(label)}</button>`;
+  const chip = (k, v, label, tip = "", pre = "") => `<button class="look-chip" data-hlook="${k}" data-v="${v}" aria-pressed="${L[k.slice(7)] === v}"${mkTip(label, tip)}${dis}>${pre}${esc(label)}</button>`;
   host.innerHTML = `
-    <div class="row"><span>Вид</span><div class="opts">${HDR_MODES.map(([v, n, w]) => chip("header-mode", v, n, w)).join("")}</div></div>
-    <div class="row"><span>Подписи</span><div class="opts">${HDR_LABELS.map(([v, n]) => chip("header-labels", v, n)).join("")}
+    <div class="row"><span data-tip="Вид шапки" data-tip-b="Выберите, где будут кнопки модулей и вкладки поиска.">Вид</span><div class="opts">${HDR_MODES.map(([v, n, w]) => chip("header-mode", v, n, w)).join("")}</div></div>
+    <div class="row"><span data-tip="Подписи кнопок" data-tip-b="Показывать текст, значки или оба элемента, пока хватает места.">Подписи</span><div class="opts">${HDR_LABELS.map(([v, n]) => chip("header-labels", v, n, "Задать вид кнопок в шапке. Если места мало, останутся значки.")).join("")}
       <span class="muted">тесно — остаются значки: шапка не прокручивается</span></div></div>
-    <div class="row"><span>Подчеркивание</span><div class="opts">${HDR_INKS.map(([v, n]) => chip("header-ink", v, n, "", `<i class="gs ink-${v}"></i>`)).join("")}</div></div>`;
+    <div class="row"><span data-tip="Активная вкладка" data-tip-b="Цвет линии помогает найти выбранную вкладку в шапке.">Подчеркивание</span><div class="opts">${HDR_INKS.map(([v, n]) => chip("header-ink", v, n, "Выбрать цвет линии под активной вкладкой.", `<i class="gs ink-${v}"></i>`)).join("")}</div></div>`;
 }
 $("#look-header").addEventListener("click", (e) => {
   const b = e.target.closest("[data-hlook]"); if (!b || !native()) return;
@@ -4218,8 +4284,8 @@ function renderModules() {
   const editable = !!native();
   $("#module-list").innerHTML = Object.entries(MODULES).map(([id, m]) => {
     const on = state.modules.some((x) => x.id === id && x.enabled);
-    return `<li><span class="t">${esc(m.name)}</span><span class="w">${esc(m.what)}</span>
-      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(m.name)}" data-module="${id}" ${editable ? "" : "disabled"}></button></li>`;
+    return `<li${mkTip(m.name, m.what)}><span class="t">${esc(m.name)}</span><span class="w">${esc(m.what)}</span>
+      <button class="sw" role="switch" aria-checked="${on}" aria-label="${on ? "Выключить" : "Включить"}: ${esc(m.name)}" data-module="${id}"${mkTip(m.name, (on ? "Выключить модуль и скрыть его в окне. " : "Включить модуль в окне. ") + m.what)} ${editable ? "" : "disabled"}></button></li>`;
   }).join("");
   renderFinServer();
 }
@@ -4244,6 +4310,8 @@ function renderLocalFinanceControls() {
   $("#fin-local-options").disabled = busy;
   start.textContent = managed ? "Повторить" : "Начать учет на этом компьютере";
   settingsStart.textContent = managed ? "Открыть локальные финансы" : "Начать учет на этом компьютере";
+  settingsStart.dataset.tip = settingsStart.textContent;
+  settingsStart.dataset.tipB = managed ? "Перейти к журналу на этом компьютере." : "Создать локальный журнал и выбрать его источником данных для финансов.";
   $("#fin-local-status").textContent = localFinanceStatus;
   $("#fin-local-settings-status").textContent = localFinanceStatus;
 }
@@ -4568,19 +4636,19 @@ function renderProblems() {
   }
   const files = problems.filter((p) => p.path).length;
   const unnamed = total - problems.length; // файлы сверх первых 100
-  view.innerHTML = `<p class="muted">${fmt(total)} ${plural(total, "проблема", "проблемы", "проблем")}${unnamed > 0 ? ` · в списке ${fmt(files)} ${plural(files, "файл", "файла", "файлов")} из ${fmt(files + unnamed)}` : ""}${files ? ". Нажмите файл — исходная ошибка" : ""}.</p>` +
-    [...bySource.values()].map(({ name, reasons }) => `<section class="problem-source"><h3 class="problem-source-name">${esc(name)}</h3>` +
+  view.innerHTML = `<p class="muted" data-tip="Проблемы с источниками" data-tip-b="Сначала найдите источник и причину. Раскройте строку файла, чтобы увидеть текст ошибки.">${fmt(total)} ${plural(total, "проблема", "проблемы", "проблем")}${unnamed > 0 ? ` · в списке ${fmt(files)} ${plural(files, "файл", "файла", "файлов")} из ${fmt(files + unnamed)}` : ""}${files ? ". Нажмите файл — исходная ошибка" : ""}.</p>` +
+    [...bySource.values()].map(({ name, reasons }) => `<section class="problem-source"><h3 class="problem-source-name"${mkTip(name, "Ниже перечислены ошибки чтения этого источника и способы их исправить.")}>${esc(name)}</h3>` +
       [...reasons].map(([what, list]) => {
         const todo = list[0].todo;
-        const head = `<h4><span class="lvl" data-level="${esc(list[0].level)}"></span>${esc(what.charAt(0).toUpperCase() + what.slice(1))}${list[0].path ? ` · ${list.length}` : ""}</h4>${todo ? `<p class="problem-todo">Что сделать: ${esc(todo)}</p>` : ""}`;
+        const head = `<h4${mkTip(what, todo || "Откройте подробности ошибки чтения, чтобы узнать причину.")}><span class="lvl" data-level="${esc(list[0].level)}"></span>${esc(what.charAt(0).toUpperCase() + what.slice(1))}${list[0].path ? ` · ${list.length}` : ""}</h4>${todo ? `<p class="problem-todo">Что сделать: ${esc(todo)}</p>` : ""}`;
         // Беда источника целиком (сервер, каталог, папка, индекс): под советом
         // сразу исходная ошибка, без списка.
         if (!list[0].path) return `<div class="skip-group">${head}${list.map((p) => (p.detail ? `<code class="problem-detail">${esc(p.detail)}</code>` : "")).join("")}</div>`;
         return `<div class="skip-group">${head}<ul class="skip-list">${list.map((f) => {
           const fname = f.path.split("/").pop(), dir = f.path.slice(0, -fname.length - 1);
-          return `<li><details><summary><span class="skip-name" data-tip="${esc(fname)}" data-tip-b="${esc(tilde(f.path))}">${esc(midTrim(fname))}</span>
+          return `<li><details><summary${mkTip(fname, "Нажмите, чтобы показать или скрыть исходную ошибку чтения.")}><span class="skip-name" data-tip="${esc(fname)}" data-tip-b="${esc(tilde(f.path))}">${esc(midTrim(fname))}</span>
             <span class="skip-dir">${esc(tilde(dir))}</span>
-            <button class="btn" data-reveal="${esc(f.path)}" ${native() ? "" : "disabled"}>В Finder</button></summary>
+            <button class="btn" data-reveal="${esc(f.path)}"${mkTip("Показать в Finder", "Открыть папку с этим файлом. Список ошибок останется на месте.")} ${native() ? "" : "disabled"}>В Finder</button></summary>
             <code class="skip-detail">${esc(f.detail)}</code></details></li>`;
         }).join("")}</ul></div>`;
       }).join("") + `</section>`).join("");
@@ -4962,7 +5030,7 @@ function renderVoiceChoices() {
     const rows = all.filter(([v]) => voiceBrand(v) === brand);
     if (!rows.length) return "";
     const model = chatState.cloudVoices.find(v => v.id === rows[0][0]).model || "";
-    return `<div class="voice-group" role="group" aria-label="${brand}"><div class="voice-group-title">${brand} <small>${esc(model.split("/").pop())}</small></div><div class="choices">${buttons(rows)}</div></div>`;
+    return `<div class="voice-group" role="group" aria-label="${brand}"><div class="voice-group-title"${mkTip(brand, "Для озвучивания текст уйдет в облако. За пробную фразу и чтение ответа спишется плата.")}>${brand} <small>${esc(model.split("/").pop())}</small></div><div class="choices">${buttons(rows)}</div></div>`;
   }).join("") : buttons(all);
   $("#chat-voice-note").textContent = ENGINE_NOTE[cloud ? "cloud" : "mac"];
   if (cloud && (!chatState.settings?.hasKey || imageGatewayHost(chatState.settings.url) !== "ai-gateway.vercel.sh")) {
@@ -5285,7 +5353,6 @@ if (window.runtime) window.runtime.EventsOn("chat:step", (u) => {
 });
 // Вопрос с телефона (#646): окно показывает его сразу, с пометкой и тем же
 // индикатором хода, что у своих вопросов; в другом чате — строкой внизу.
-// Функция, а не константа: mkTip объявлен ниже, при загрузке его еще нет.
 // modelTag signs an answer with the model that wrote it (#678).
 const modelTag = (id) => `<span class="msg-from"${mkTip("Модель ответа", id)}>${esc(id.split("/").pop())}</span>`;
 function reasoningTags({ role, reasoningEffort, reasoningTokens }) {
@@ -5361,7 +5428,8 @@ function paintVersion(st) {
   const m = /-(\d+)-g([0-9a-f]+)$/.exec(st.build || ""), build = $("#ver-build");
   build.hidden = !m && !st.dev;
   build.textContent = st.dev ? "сборка разработчика" : m ? "сборка " + m[2] : "";
-  build.title = st.build || "";
+  build.dataset.tip = "Сборка приложения";
+  build.dataset.tipB = st.build || "Запущена версия для разработки.";
   const b = $("#settings-update");
   b.hidden = !st.available;
   $("#settings-update-v").textContent = st.version || "";
@@ -6683,7 +6751,7 @@ function renderRoutingRates(providers) {
   const fields = [
     ["Вход", "in", "Вопрос и контекст"],
     ["Выход", "out", "Ответ модели"],
-    ["Чтение кеша", "cacheRead", "Повторное использование сохранённых токенов"],
+    ["Чтение кеша", "cacheRead", "Повторное использование сохраненных токенов"],
     ["Запись кеша", "cacheWrite", "Сохранение токенов для следующих запросов"],
   ];
   routeRates.hidden = !providers.length;
@@ -6694,7 +6762,7 @@ function renderRoutingRates(providers) {
       const rate = p[field];
       return `<div><dt tabindex="0"${mkTip(label, hint + ". Ноль означает бесплатную ставку.")}>${label}</dt><dd>${rate == null || rate === "" ? '<span class="muted">нет данных</span>' : "$" + esc(String(rate))}</dd></div>`;
     }).join("");
-    return `<div class="routing-price-row" data-provider-rate="${esc(p.provider)}"><b>${esc(p.provider)}</b>${availability ? ` <span class="muted">· ${availability}</span>` : ""}<dl>${rates}</dl></div>`;
+    return `<div class="routing-price-row" data-provider-rate="${esc(p.provider)}"><b${mkTip(p.provider, availability || "Сравните ставки за запрос и ответ перед выбором поставщика.")}>${esc(p.provider)}</b>${availability ? ` <span class="muted">· ${availability}</span>` : ""}<dl>${rates}</dl></div>`;
   }).join("");
 }
 
@@ -6706,13 +6774,13 @@ function renderRouting() {
   const explanations = {
     "": "Шлюз сам выберет поставщика.",
     prefer: "Шлюз попробует этого поставщика первым и может выбрать другого.",
-    strict: "Запрос пойдёт только выбранному поставщику. Если он недоступен, запрос завершится ошибкой.",
+    strict: "Запрос пойдет только выбранному поставщику. Если он недоступен, запрос завершится ошибкой.",
   };
   $("#routing-hint").textContent = explanations[mode];
   routeMode.dataset.tip = "Маршрут";
   routeMode.dataset.tipB = explanations[mode];
   routeProvider.dataset.tip = "Поставщик";
-  routeProvider.dataset.tipB = "Кто выполнит запрос для сохранённой модели. Доступность и цены сообщает шлюз.";
+  routeProvider.dataset.tipB = "Кто выполнит запрос для сохраненной модели. Доступность и цены сообщает шлюз.";
   const unavailable = provider?.availability === "unavailable";
   routeSave.hidden = !mode && !session.mode;
   const valid = !mode || provider?.availability === "available";
@@ -7024,7 +7092,7 @@ function confirmModelOff(k) {
   dialog.id = "model-confirm";
   dialog.dataset.escOwn = "";
   dialog.setAttribute("aria-labelledby","model-confirm-title");
-  dialog.innerHTML = '<h2 id="model-confirm-title"></h2><b></b><p></p><div class="chat-note-actions"><button class="btn" type="button" autofocus>Отмена</button><button type="button" class="btn danger">Отключить</button></div>';
+  dialog.innerHTML = '<h2 id="model-confirm-title"></h2><b></b><p></p><div class="chat-note-actions"><button class="btn" type="button" autofocus data-tip="Отмена" data-tip-b="Вернуться к настройкам модели, не удаляя ключ.">Отмена</button><button type="button" class="btn danger" data-tip="Отключить модель" data-tip-b="Удалить ключ модели из системного хранилища этого компьютера. Для повторного подключения потребуется ключ провайдера.">Отключить</button></div>';
   dialog.querySelector("h2").textContent = chat ? "Отключить ключ чата?" : "Отключить модель изображений?";
   dialog.querySelector("b").textContent = saved.model;
   dialog.querySelector("p").textContent = (chat
@@ -7114,7 +7182,7 @@ function renderMemSettings() {
   $("#mem-dir").textContent = dir ? tilde(dir) + "/portrait.json" : "папка не выбрана";
   $("#mem-pick").textContent = dir ? "Другая папка…" : "Выбрать папку…";
   const servers = memServers();
-  $("#mem-servers").innerHTML = servers.map((x) => `<button type="button" class="btn" data-mem-server="${esc(x.id)}" aria-pressed="${x.id === srv}">${esc(label(x))}</button>`).join("");
+  $("#mem-servers").innerHTML = servers.map((x) => `<button type="button" class="btn" data-mem-server="${esc(x.id)}" data-tip="Сервер портрета" data-tip-b="Сохранить выбор сервера. Портрет будет общим для устройств с этим подключением." aria-pressed="${x.id === srv}">${esc(label(x))}</button>`).join("");
   const gone = srv && !servers.some((x) => x.id === srv);
   $("#mem-dir-note").textContent = memState.err || (where === "server"
     ? !servers.length ? "kb-серверов в «Источниках» нет — добавьте свой, и портрет будет на нем."
@@ -7155,11 +7223,11 @@ function renderMemCard() {
   if (el.hidden) return;
   const facts = approvedFacts(), queue = pendingFacts(), last = facts[facts.length - 1];
   const bySec = p.sections.map((sec) => ({ ...sec, n: facts.filter((f) => f.section === sec.id).length })).filter((x) => x.n);
-  el.innerHTML = `<p class="lbl">Что DVK помнит обо мне <b>${facts.length}</b></p>
+  el.innerHTML = `<p class="lbl" data-tip="Память чата" data-tip-b="Здесь видны одобренные факты. Откройте портрет, чтобы исправить или удалить их.">Что DVK помнит обо мне <b>${facts.length}</b></p>
     <p class="last">${last ? esc(last.text) : "Пока ничего"}</p>
-    ${bySec.length ? `<div class="mem-acts">${bySec.map((x) => `<button type="button" class="mem-soft" data-mem-open>${esc(x.title)} ${x.n}</button>`).join("")}</div>` : ""}
+    ${bySec.length ? `<div class="mem-acts">${bySec.map((x) => `<button type="button" class="mem-soft" data-mem-open${mkTip(x.title, "Открыть портрет со всеми разделами для просмотра и правки фактов.")}>${esc(x.title)} ${x.n}</button>`).join("")}</div>` : ""}
     ${queue.length ? `<p class="new"><b>новое:</b> ${esc(queue[0].text)}${queue.length > 1 ? ` и еще ${queue.length - 1}` : ""}</p>` : ""}
-    <button type="button" class="mem-go" data-mem-open>◎ Погрузиться →</button>`;
+    <button type="button" class="mem-go" data-mem-open data-tip="Открыть портрет" data-tip-b="Проверить новые факты, изменить или удалить сохраненные.">◎ Погрузиться →</button>`;
 }
 // renderPortrait — экран портрета: «Ждут одобрения», ниже разделы с правкой в строке.
 function renderPortrait() {
@@ -7171,14 +7239,14 @@ function renderPortrait() {
   }
   const queue = pendingFacts(), facts = approvedFacts();
   $("#mem-queue").innerHTML = queue.length
-    ? `<p class="label-sm mem-q-head">Ждут одобрения · ${queue.length}</p>` + queue.map((f) => `<div class="mem-q">
-        <div><span class="t" data-mem-qtext="${esc(f.id)}"${memState.qedit === f.id ? ' contenteditable="true"' : ""} spellcheck="false">${esc(f.text)}</span><span class="mem-meta">${esc(f.title)} · ${esc(f.source)}</span></div>
-        <div class="mem-acts"><button type="button" class="btn primary" data-mem-ok="${esc(f.id)}">Запомнить</button><button type="button" class="btn" data-mem-qedit="${esc(f.id)}">Изменить</button><button type="button" class="btn" data-mem-no="${esc(f.id)}">Не запоминать</button></div></div>`).join("")
+    ? `<p class="label-sm mem-q-head" data-tip="Новые факты" data-tip-b="Проверьте предложения из чатов. В портрет попадут только одобренные факты.">Ждут одобрения · ${queue.length}</p>` + queue.map((f) => `<div class="mem-q">
+        <div><span class="t" data-mem-qtext="${esc(f.id)}" data-tip="Предложенный факт" data-tip-b="Нажмите «Изменить», чтобы уточнить текст до сохранения в портрете."${memState.qedit === f.id ? ' contenteditable="true"' : ""} spellcheck="false">${esc(f.text)}</span><span class="mem-meta">${esc(f.title)} · ${esc(f.source)}</span></div>
+        <div class="mem-acts"><button type="button" class="btn primary" data-mem-ok="${esc(f.id)}" data-tip="Запомнить" data-tip-b="Добавить этот факт в портрет, чтобы учитывать его в следующих беседах.">Запомнить</button><button type="button" class="btn" data-mem-qedit="${esc(f.id)}" data-tip="Изменить факт" data-tip-b="Исправьте текст и нажмите Enter, чтобы запомнить новую формулировку.">Изменить</button><button type="button" class="btn" data-mem-no="${esc(f.id)}" data-tip="Отклонить" data-tip-b="Убрать предложение из очереди без добавления в портрет.">Не запоминать</button></div></div>`).join("")
     : `<p class="muted">Новых фактов нет. Все, что DVK узнает из чатов, сначала появится здесь.</p>`;
-  $("#mem-facts").innerHTML = p.sections.map((sec) => `<div class="mem-sec"><h4>${esc(sec.title)}</h4>
-    ${facts.filter((f) => f.section === sec.id).map((f) => `<div class="mem-fact"><div><span class="t" contenteditable="true" spellcheck="false" data-mem-edit="${esc(f.id)}">${esc(f.text)}</span><span class="mem-meta">${esc(f.source)}</span></div>
-      <button type="button" class="mem-x" data-mem-del="${esc(f.id)}" aria-label="Забыть: ${esc(f.text)}" data-tip="Забыть">✕</button></div>`).join("") || '<p class="muted">Пусто</p>'}
-    <form class="mem-add add" data-mem-add="${esc(sec.id)}"><input aria-label="Добавить в «${esc(sec.title)}»" placeholder="Добавить факт…" maxlength="300" autocomplete="off"><button class="btn">+</button></form></div>`).join("");
+  $("#mem-facts").innerHTML = p.sections.map((sec) => `<div class="mem-sec"><h4${mkTip(sec.title, "Факты из этого раздела помогают модели учитывать ваши предпочтения в ответах.")}>${esc(sec.title)}</h4>
+    ${facts.filter((f) => f.section === sec.id).map((f) => `<div class="mem-fact"><div><span class="t" contenteditable="true" spellcheck="false" data-mem-edit="${esc(f.id)}" data-tip="Изменить факт" data-tip-b="Enter или выход из строки сохраняет правки. Если стереть весь текст, DVK забудет факт.">${esc(f.text)}</span><span class="mem-meta">${esc(f.source)}</span></div>
+      <button type="button" class="mem-x" data-mem-del="${esc(f.id)}" aria-label="Забыть: ${esc(f.text)}" data-tip="Забыть" data-tip-b="Удалить факт из портрета. Его можно вернуть из уведомления.">✕</button></div>`).join("") || '<p class="muted">Пусто</p>'}
+    <form class="mem-add add" data-mem-add="${esc(sec.id)}"><input aria-label="Добавить в «${esc(sec.title)}»" data-tip="Новый факт" data-tip-b="Напишите до 300 знаков и нажмите Enter, чтобы добавить факт в этот раздел портрета." placeholder="Добавить факт…" maxlength="300" autocomplete="off"><button class="btn"${mkTip("Добавить факт", "Сохранить введенный текст в разделе «" + sec.title + "».")}>+</button></form></div>`).join("");
   if (memState.qedit) {
     const t = document.querySelector(`[data-mem-qtext="${CSS.escape(memState.qedit)}"]`);
     if (t) { t.focus(); getSelection().selectAllChildren(t); getSelection().collapseToEnd(); }
@@ -8754,18 +8822,25 @@ $("#access-view").addEventListener("submit", async (e) => {
 function renderLookAccess() {
   const host = $("#look-access"); if (!host) return;
   const L = acLook(), editable = !!native(), dis = editable ? "" : " disabled";
-  const chip = (k, v, label, pressed, extra = "") => `<button class="look-chip" data-look="${k}" data-v="${esc(v)}" aria-pressed="${pressed}"${dis}>${extra}${esc(label)}</button>`;
+  const hints = {
+    "vault-name": "Выбрать надпись на табличке закрытого экрана «Доступы».",
+    "vault-grad": "Выбрать цвет градиента на экране «Доступы».",
+    "vault-anim": "Выбрать, как выглядит и сколько длится открытие «Доступов».",
+    "login-color": "Выбрать цвет плашки с логином на карточках доступов.",
+    "vault-lock": "Через это время без действий DVK снова закроет доступы.",
+  };
+  const chip = (k, v, label, pressed, extra = "") => `<button class="look-chip" data-look="${k}" data-v="${esc(v)}" aria-pressed="${pressed}"${mkTip(label, hints[k])}${dis}>${extra}${esc(label)}</button>`;
   const customLock = !AC_LOCKS.some(([v]) => v === L.lock);
   host.innerHTML = `
-    <div class="row"><span>Название на табличке</span><div class="opts">${AC_NAMES.map((n) => chip("vault-name", n, n, L.name === n)).join("")}
-      <label class="muted">свое <input id="look-name" type="text" maxlength="40" value="${AC_NAMES.includes(L.name) ? "" : esc(L.name)}" style="width:140px"${dis}></label></div></div>
-    <div class="row"><span>Градиент сейфа</span><div class="opts">${Object.entries(AC_GRADS).map(([g, n]) => chip("vault-grad", g, n, L.grad === g, `<i class="gs ink-${g}"></i>`)).join("")}</div></div>
-    <div class="row"><span>Открытие</span><div class="opts">${[["full", "полное, 2 с"], ["short", "короткое, 0,8 с"], ["none", "без анимации"]].map(([v, n]) => chip("vault-anim", v, n, L.anim === v)).join("")}</div></div>
-    <div class="row"><span>Цвет плашки логина</span><div class="opts">${Object.entries(AC_LOGIN_COLORS).map(([id, [n, hex]]) => chip("login-color", id, n, acLoginColor().id === id, hex ? `<i class="gs" style="background:${hex}"></i>` : "")).join("")}
-      ${acLoginColor().id === "custom" ? `<label class="muted"><input type="color" id="look-login-hex" value="${acLoginColor().hex}"${dis}></label>` : ""}
+    <div class="row"><span${mkTip("Название на табличке", hints["vault-name"])}>Название на табличке</span><div class="opts">${AC_NAMES.map((n) => chip("vault-name", n, n, L.name === n)).join("")}
+      <label class="muted" data-tip="Текст на табличке" data-tip-b="Свой вариант заменит выбранное название на закрытом экране.">свое <input id="look-name" type="text" maxlength="40" value="${AC_NAMES.includes(L.name) ? "" : esc(L.name)}" style="width:140px" data-tip="Своя надпись" data-tip-b="Введите свой текст для таблички экрана «Доступы», до 40 знаков."${dis}></label></div></div>
+    <div class="row"><span${mkTip("Градиент сейфа", hints["vault-grad"])}>Градиент сейфа</span><div class="opts">${Object.entries(AC_GRADS).map(([g, n]) => chip("vault-grad", g, n, L.grad === g, `<i class="gs ink-${g}"></i>`)).join("")}</div></div>
+    <div class="row"><span${mkTip("Открытие", hints["vault-anim"])}>Открытие</span><div class="opts">${[["full", "полное, 2 с"], ["short", "короткое, 0,8 с"], ["none", "без анимации"]].map(([v, n]) => chip("vault-anim", v, n, L.anim === v)).join("")}</div></div>
+    <div class="row"><span${mkTip("Цвет плашки логина", hints["login-color"])}>Цвет плашки логина</span><div class="opts">${Object.entries(AC_LOGIN_COLORS).map(([id, [n, hex]]) => chip("login-color", id, n, acLoginColor().id === id, hex ? `<i class="gs" style="background:${hex}"></i>` : "")).join("")}
+      ${acLoginColor().id === "custom" ? `<label class="muted"><input type="color" id="look-login-hex" aria-label="Свой цвет логина" value="${acLoginColor().hex}" data-tip="Свой цвет логина" data-tip-b="Задайте цвет плашки с логином на карточках доступов."${dis}></label>` : ""}
       <span class="muted">плашка с логином на карточке доступа</span></div></div>
-    <div class="row"><span>Закрывать без дела через</span><div class="opts">${AC_LOCKS.map(([v, n]) => chip("vault-lock", v, n, L.lock === v)).join("")}
-      <label class="muted">свое, мин <input id="look-lock" type="number" min="1" max="1440" value="${customLock ? esc(L.lock) : ""}"${dis}></label></div></div>`;
+    <div class="row"><span${mkTip("Закрывать без дела через", hints["vault-lock"])}>Закрывать без дела через</span><div class="opts">${AC_LOCKS.map(([v, n]) => chip("vault-lock", v, n, L.lock === v)).join("")}
+      <label class="muted" data-tip="Своя задержка" data-tip-b="Задайте срок автоматической блокировки в минутах.">свое, мин <input id="look-lock" type="number" min="1" max="1440" value="${customLock ? esc(L.lock) : ""}" data-tip="Свое время блокировки" data-tip-b="Введите от 1 до 1440 минут без действий перед закрытием доступов."${dis}></label></div></div>`;
 }
 function saveLook(k, v) {
   const look = { ...(state.accents.look || {}), [k]: v };
@@ -9040,7 +9115,6 @@ const MK_TIP = {
 function mkSave() { try { localStorage.setItem(MK_KEY, JSON.stringify({ path: mk.tb.path, picks: mk.picks, mps: mk.mps })); } catch { /* без хранилища окно просто не вспомнит файл */ } }
 function mkLoad() { try { return JSON.parse(localStorage.getItem(MK_KEY) || "null"); } catch { return null; } }
 const mkLabel = (id) => (id === "name" ? "Ниша" : id === "season" ? "Сезон" : id === "score" ? "Оценка" : ((mk.tb.fields.find((f) => f.id === id) || {}).label || id));
-const mkTip = (title, body) => ` data-tip="${esc(title)}" data-tip-b="${esc(body)}"`;
 function mkVal(id, v) {
   if (v === undefined) return "—";
   if (id === "growth") return (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(Math.round(v * 100)) + " %";
@@ -12996,20 +13070,28 @@ function mkApply(L = mkLook()) {
 function renderLookMarkets() {
   const host = $("#look-markets"); if (!host) return;
   const L = mkLook(mkLookPlatform), dis = native() ? "" : " disabled";
-  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" type="button" data-ml="${k}" data-v="${v}" aria-pressed="${on}"${dis}>${extra}${esc(label)}</button>`;
+  const hints = {
+    platform: "Показать настройки оформления для этой площадки.",
+    grad: "Применить палитру к акцентам выбранной площадки.",
+    anim: "Настроить анимацию элементов в разделе площадки.",
+    chart: "Выбрать вид графика сезонности в «Маркетах».",
+    "ads-columns": "Выбрать набор столбцов таблицы Ozon Рекламы.",
+    dense: "Изменить высоту строк и объем данных, видимых в таблице одновременно.",
+  };
+  const chip = (k, v, label, on, extra = "") => `<button class="look-chip" type="button" data-ml="${k}" data-v="${v}" aria-pressed="${on}"${mkTip(label, hints[k])}${dis}>${extra}${esc(label)}</button>`;
   const platforms = Object.entries(MK_PLATFORMS).map(([id, name]) => chip("platform", id, name, id === mkLookPlatform)).join("");
   const grads = Object.entries(MK_PALETTES).map(([g, n]) => chip("grad", g, n, L.grad === g, g === "custom" ? `<i class="gs" style="background:linear-gradient(90deg,${L.c1},${L.c3},${L.c2})"></i>` : `<i class="gs ink-${g}"></i>`)).join("");
-  const colors = L.grad === "custom" ? `<label class="muted">Первый акцент <input type="color" data-mc="c1" value="${L.c1}"${dis}></label> <label class="muted">Дополнительный цвет <input type="color" data-mc="c3" value="${L.c3}"${dis}></label> <label class="muted">Второй акцент <input type="color" data-mc="c2" value="${L.c2}"${dis}></label>` : "";
-  const chart = mkLookPlatform === "ozon" ? `<div class="row"><span>График сезона</span><div class="opts">${MK_CHARTS.map(([v,n]) => chip("chart",v,n,L.chart === v)).join("")}</div></div>` : "";
-  const adsColumns = mkLookPlatform === "ozon" ? `<div class="row"><span>Колонки рекламы</span><div class="opts" role="group" aria-label="Колонки рекламы Ozon">${MK_ADS_COLUMNS.map(([value, label]) => chip("ads-columns", value, label, L.adsColumns === value)).join("")}</div></div>` : "";
+  const colors = L.grad === "custom" ? `<label class="muted" data-tip="Первый акцент" data-tip-b="Выберите начальный цвет градиента этой площадки.">Первый акцент <input type="color" data-mc="c1" value="${L.c1}" data-tip="Первый акцент" data-tip-b="Выберите начальный цвет градиента этой площадки."${dis}></label> <label class="muted" data-tip="Дополнительный цвет" data-tip-b="Выберите средний цвет градиента этой площадки.">Дополнительный цвет <input type="color" data-mc="c3" value="${L.c3}" data-tip="Дополнительный цвет" data-tip-b="Выберите цвет середины градиента этой площадки."${dis}></label> <label class="muted" data-tip="Второй акцент" data-tip-b="Выберите конечный цвет градиента этой площадки.">Второй акцент <input type="color" data-mc="c2" value="${L.c2}" data-tip="Второй акцент" data-tip-b="Выберите конечный цвет градиента этой площадки."${dis}></label>` : "";
+  const chart = mkLookPlatform === "ozon" ? `<div class="row"><span${mkTip("График сезона", hints["chart"])}>График сезона</span><div class="opts">${MK_CHARTS.map(([v,n]) => chip("chart",v,n,L.chart === v)).join("")}</div></div>` : "";
+  const adsColumns = mkLookPlatform === "ozon" ? `<div class="row"><span${mkTip("Колонки рекламы", hints["ads-columns"])}>Колонки рекламы</span><div class="opts" role="group" aria-label="Колонки рекламы Ozon">${MK_ADS_COLUMNS.map(([value, label]) => chip("ads-columns", value, label, L.adsColumns === value)).join("")}</div></div>` : "";
   host.innerHTML = `
-    <div class="row"><span>Площадка</span><div class="opts" role="group" aria-label="Оформление площадки">${platforms}</div></div>
-    <div class="row"><span>Градиент</span><div class="opts">${grads}${colors}</div></div>
-    <div class="row"><span>Анимация</span><div class="opts">${MK_ANIMS.map(([v, n]) => chip("anim", v, n, L.anim === v)).join("")}</div></div>
+    <div class="row"><span${mkTip("Площадка", hints["platform"])}>Площадка</span><div class="opts" role="group" aria-label="Оформление площадки">${platforms}</div></div>
+    <div class="row"><span data-tip="Градиент" data-tip-b="Выберите готовую палитру или задайте начальный и конечный цвета вручную.">Градиент</span><div class="opts">${grads}${colors}</div></div>
+    <div class="row"><span${mkTip("Анимация", hints["anim"])}>Анимация</span><div class="opts">${MK_ANIMS.map(([v, n]) => chip("anim", v, n, L.anim === v)).join("")}</div></div>
     ${chart}
     ${adsColumns}
-    <div class="row"><span>Строки таблицы</span><div class="opts">${MK_DENSE.map(([v, n]) => chip("dense", v, n, L.dense === v)).join("")}</div></div>
-    <div class="row"><span></span><div class="opts"><button class="look-chip" type="button" data-ml-reset${dis}>Сбросить вид площадки</button>
+    <div class="row"><span${mkTip("Строки таблицы", hints["dense"])}>Строки таблицы</span><div class="opts">${MK_DENSE.map(([v, n]) => chip("dense", v, n, L.dense === v)).join("")}</div></div>
+    <div class="row"><span></span><div class="opts"><button class="look-chip" type="button" data-ml-reset data-tip="Сбросить вид площадки" data-tip-b="Вернуть стандартные цвета и вид раздела для выбранной площадки."${dis}>Сбросить вид площадки</button>
       <span class="muted">Акценты отдельных элементов можно выключить в списке выше.</span></div></div>`;
 }
 $("#look-markets").addEventListener("click", (e) => {
