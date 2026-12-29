@@ -113,6 +113,7 @@ for (const [id, q, text] of [
   ["kb", "windows каталог", "повторит замену файла"],
   ["markets", "отказ при получении", "Низкая доля отказов и отмен"],
   ["markets", "не загружаются данные ozon", "проверяет чтение остатков"],
+  ["markets", "Seller деактивирован", "История и настройки кабинета сохранятся"],
 ]) {
   const section = HELP.find((s) => s.id === id);
   if (!section || !helpHits(section, helpTerms(q)).some((item) => item.d.includes(text))) {

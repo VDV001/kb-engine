@@ -2,6 +2,7 @@ package ozon_test
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -15,6 +16,30 @@ import (
 type transitTransport func(*http.Request) (*http.Response, error)
 
 func (f transitTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestSellerKeyForbidden(t *testing.T) {
+	for _, tc := range []struct {
+		name, body  string
+		deactivated bool
+	}{
+		{"deactivated", `{"message":"Api-Key is deactivated, use another one or generate a new one","detail":"private-detail"}`, true},
+		{"role", `{"message":"Api-Key is missing a required role for a method","detail":"private-detail"}`, false},
+		{"unknown", `{"message":"private-detail"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := ozon.Client{BaseURL: ozon.DefaultURL, HTTP: &http.Client{Transport: transitTransport(func(*http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusForbidden, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
+			})}}
+			_, err := client.Stocks(t.Context())
+			if !errors.Is(err, ozon.ErrForbidden) || errors.Is(err, ozon.ErrKeyDeactivated) != tc.deactivated {
+				t.Fatalf("unexpected refusal: %v", err)
+			}
+			if strings.Contains(err.Error(), "private-detail") || strings.Contains(err.Error(), "Api-Key") {
+				t.Fatal("provider response was exposed")
+			}
+		})
+	}
+}
 
 func TestStockTransitBatchesAndSumsBySKU(t *testing.T) {
 	var skus []string
@@ -114,6 +139,11 @@ func TestStockPageCompletion(t *testing.T) {
 	}{
 		{"normal", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","total":2,"items":[{"product_id":2,"stocks":[]}]}`}, true},
 		{"complete with cursor", []string{`{"cursor":"A","total":1,"items":[` + item + `]}`}, true},
+		{"total_items completes with cursor", []string{`{"cursor":"A","total_items":1,"items":[` + item + `]}`}, true},
+		{"total_items remains known on later pages", []string{`{"cursor":"A","total_items":2,"items":[` + item + `]}`, `{"cursor":"B","items":[{"product_id":2,"stocks":[]}]}`}, true},
+		{"total_items overrides legacy total on short page", []string{`{"cursor":"","total":1,"total_items":2,"items":[` + item + `]}`}, false},
+		{"total_items zero conflicts with items", []string{`{"cursor":"","total_items":0,"items":[` + item + `]}`}, false},
+		{"total_items is negative", []string{`{"cursor":"","total_items":-1,"items":[]}`}, false},
 		{"short final page", []string{`{"cursor":"","total":2,"items":[` + item + `]}`}, false},
 		{"short without repeated total", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"","items":[]}`}, false},
 		{"duplicate product", []string{`{"cursor":"A","total":2,"items":[` + item + `]}`, `{"cursor":"B","total":2,"items":[` + item + `]}`}, false},

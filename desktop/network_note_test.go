@@ -81,7 +81,7 @@ func TestServiceDiagnostics(t *testing.T) {
 			}
 			notes := map[string]string{
 				"saved model":    settings.checkModel(ctx, settings.cfg.Chat, client).Note,
-				"seller check":   checkOzon(ctx, seller, "test").Note,
+				"seller check":   checkOzon(ctx, seller, "test", errOzonSellerKeyDeactivated.Error()).Note,
 				"seller load":    loadErr.Error(),
 				"MPStats check":  checkMPStatsCredentials(ctx, checkEndpoints{MPStats: base, HTTP: client}, key).Note,
 				"MPStats action": spanErr.Error(),

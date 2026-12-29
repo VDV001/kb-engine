@@ -35,6 +35,9 @@ var (
 	ErrRedirect     = errors.New("перенаправление: ключ на другой адрес не уходит")
 )
 
+// ErrKeyDeactivated identifies Ozon's refusal for a disabled Seller API key.
+var ErrKeyDeactivated = fmt.Errorf("%w: ключ деактивирован на стороне Ozon", ErrForbidden)
+
 // pageLimit — страница отправлений: больше 100 Ozon не отдает.
 const pageLimit = 100
 
@@ -167,14 +170,25 @@ func sumKnownCounts(a, b *int) *int {
 type stockAcc struct {
 	products map[int64]bool
 	total    int
+	hasTotal bool
 	out      []markets.OzonStock
 	ids      []int64
 	at       map[string]int
 }
 
-// Total counts products, not individual stock positions. Some pages omit it.
+var errOzonStockPageCount = errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+
+// The total counts products, not stock positions. Ozon may omit it on later pages.
 func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
-	a.total = max(a.total, res.Total)
+	total := res.Total
+	if res.TotalItems != nil {
+		total = *res.TotalItems
+		if total < 0 {
+			return false, errors.New("остатки: Ozon вернул неверное количество товаров")
+		}
+		a.hasTotal = true
+	}
+	a.total = max(a.total, total)
 	for _, it := range res.Items {
 		if a.products[it.ProductID] {
 			return false, errors.New("остатки: Ozon повторил товар на странице. Повторите загрузку")
@@ -182,14 +196,18 @@ func (a *stockAcc) acceptPage(res stockPage) (bool, error) {
 		a.products[it.ProductID] = true
 	}
 	a.add(res)
-	if a.total > 0 && len(a.ids) == a.total {
+	if a.hasTotal || a.total > 0 {
+		switch {
+		case len(a.ids) == a.total:
+			return true, nil
+		case len(a.ids) > a.total:
+			return false, errOzonStockPageCount
+		}
+	} else if res.Cursor == "" {
 		return true, nil
 	}
-	if res.Cursor == "" && a.total == 0 {
-		return true, nil
-	}
-	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" || (a.total > 0 && len(a.ids) > a.total) {
-		return false, errors.New("остатки: не удалось сверить число товаров с ответом Ozon. Повторите загрузку")
+	if len(res.Items) == 0 || strings.TrimSpace(res.Cursor) == "" {
+		return false, errOzonStockPageCount
 	}
 	return false, nil
 }
@@ -483,9 +501,10 @@ func (p postingJSON) posting(scheme string) markets.OzonPosting {
 }
 
 type stockPage struct {
-	Total  int    `json:"total"`
-	Cursor string `json:"cursor"`
-	Items  []struct {
+	Total      int    `json:"total"`
+	TotalItems *int   `json:"total_items"`
+	Cursor     string `json:"cursor"`
+	Items      []struct {
 		ProductID int64  `json:"product_id"`
 		OfferID   string `json:"offer_id"`
 		Stocks    []struct {
@@ -552,6 +571,10 @@ func statusErr(status int, data []byte) error {
 	case http.StatusUnauthorized:
 		return ErrUnauthorized
 	case http.StatusForbidden:
+		reason, _, _ := strings.Cut(apiMessage(data), ",")
+		if strings.EqualFold(strings.TrimSpace(reason), "Api-Key is deactivated") {
+			return ErrKeyDeactivated
+		}
 		return ErrForbidden
 	}
 	return fmt.Errorf("ответ %d: %s", status, apiMessage(data))

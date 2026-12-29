@@ -67,7 +67,8 @@ func (a *App) checkOzonCredentials(ctx context.Context, ep checkEndpoints, clien
 	if err := validateOzonCredentials(clientID, key); err != nil {
 		return failed(err.Error())
 	}
-	return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: clientID, Key: key, HTTP: ep.HTTP}, "Ozon")
+	const deactivated = "ключ Ozon Seller деактивирован (403) — создайте новый ключ в кабинете Ozon, введите его в эту форму и повторите проверку"
+	return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: clientID, Key: key, HTTP: ep.HTTP}, "Ozon", deactivated)
 }
 
 // addOzonConnection is the native save path; no credentials are stored until
@@ -297,7 +298,7 @@ func (f *folderSettings) checkSavedConn(ctx context.Context, c desktopconfig.Con
 		}
 		return checkWildberries(ctx, client)
 	case desktopconfig.ConnOzon:
-		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name)
+		return checkOzon(ctx, ozon.Client{BaseURL: ep.Ozon, ClientID: c.Account, Key: key, HTTP: ep.HTTP}, c.Name, errOzonSellerKeyDeactivated.Error())
 	case desktopconfig.ConnOzonAds:
 		return checkOzonAds(ctx, adsClient(ep, c.Account, key))
 	case desktopconfig.ConnMPStats:
@@ -316,10 +317,12 @@ func checkOzonAds(ctx context.Context, cl ozonads.Client) connCheck {
 	return checked(fmt.Sprintf("ключ принят · кампаний с оплатой за клик: %d", len(campaigns)))
 }
 
-func checkOzon(ctx context.Context, cl ozon.Client, name string) connCheck {
+func checkOzon(ctx context.Context, cl ozon.Client, name, deactivated string) connCheck {
 	st, err := cl.Stocks(ctx)
 	if err != nil {
 		switch {
+		case errors.Is(err, ozon.ErrKeyDeactivated):
+			return failed(deactivated)
 		case errors.Is(err, ozon.ErrUnauthorized):
 			return failed("ключ кабинета «" + name + "» не принят: проверьте Client-Id и ключ в Ozon Seller → Настройки → Seller API")
 		case errors.Is(err, ozon.ErrForbidden), errors.Is(err, ozon.ErrTooMany), errors.Is(err, ozon.ErrTooBig):
@@ -433,7 +436,7 @@ func (g *googleDesk) check(ctx context.Context, id string) connCheck {
 func (f *folderSettings) connKey(c desktopconfig.Connection) (key, bad string) {
 	key, err := f.tokens.Get(connKeyAccount(c.ID))
 	switch {
-	case errors.Is(err, keychain.ErrNotFound) && c.Kind == desktopconfig.ConnOzonAds:
+	case errors.Is(err, keychain.ErrNotFound) && (c.Kind == desktopconfig.ConnOzonAds || c.Kind == desktopconfig.ConnOzon):
 		return "", "ключа нет в Связке ключей — в карточке кабинета нажмите «Заменить ключ»"
 	case errors.Is(err, keychain.ErrNotFound) && c.Kind != desktopconfig.ConnSpeech:
 		return "", "ключа нет в Связке ключей — удалите подключение и добавьте заново"
