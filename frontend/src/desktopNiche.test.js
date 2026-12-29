@@ -4,6 +4,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const app = readFileSync('../desktop/frontend/app.js', 'utf8')
 const html = readFileSync('../desktop/frontend/index.html', 'utf8')
+const tooltipMarkup = app.slice(app.indexOf('const mkTip = '), app.indexOf('\nconst tip = Object.assign'))
 const niche = app.slice(app.indexOf('const mk = { tb:'), app.indexOf('// --- Маркеты → Прогноз'))
 const navigation = app.slice(app.indexOf('$("#markets-view").addEventListener("click", (e) => {\n  const page'), app.indexOf('// «Маркеты → Реклама»'))
 const $ = selector => document.querySelector(selector)
@@ -33,7 +34,7 @@ function setup() {
   }
   const toast = vi.fn()
   const mount = new Function('$', 'native', 'fmt', 'esc', 'plural', 'isoDay', 'errText', 'toast', 'hideTip', 'srcTag', 'focusSoon',
-    niche + navigation + '\nreturn {mk, mkRead, mkReadMPS, mkLoad, openMarkets}')
+    [tooltipMarkup, niche, navigation, 'return {mk, mkRead, mkReadMPS, mkLoad, openMarkets}'].join('\n'))
   const view = mount($, () => api, String, String, () => 'ниши', d => d.toISOString().slice(0, 10), String, toast, vi.fn(), vi.fn(), vi.fn())
   return { ...view, api, files, remote, seasons, toast }
 }
