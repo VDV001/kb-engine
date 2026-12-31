@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -50,9 +51,17 @@ func TestShopExtra(t *testing.T) {
 	if x := shopExtras(s, "", nil, time.Now, nil); x != nil {
 		t.Fatalf("no cabinets, extras = %v", x)
 	}
+	var seenMu sync.Mutex
 	seen := map[string]int{}
+	requests := func(key string) int {
+		seenMu.Lock()
+		defer seenMu.Unlock()
+		return seen[key]
+	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seenMu.Lock()
 		seen[r.Header.Get("Api-Key")+" "+r.URL.Path]++
+		seenMu.Unlock()
 		switch r.URL.Path {
 		case "/v3/posting/fbo/list":
 			_, _ = w.Write([]byte(`{"has_next":false,"postings":[{"status":"delivered","created_at":"2026-11-10T10:00:00Z","products":[{"sku":11,"offer_id":"100_46","name":"Брюки тестовые","quantity":1,"price":{"amount":"3000","currency":"RUB"}}]}]}`))
@@ -60,6 +69,10 @@ func TestShopExtra(t *testing.T) {
 			_, _ = w.Write([]byte(`{"items":[]}`))
 		case "/v4/product/info/stocks":
 			_, _ = w.Write([]byte(`{"cursor":"","items":[]}`))
+		case "/v1/finance/accrual/by-day":
+			_, _ = w.Write([]byte(`{"accruals":[],"last_id":""}`))
+		case "/v1/returns/list":
+			_, _ = w.Write([]byte(`{"returns":[],"has_next":false}`))
 		default:
 			_, _ = w.Write([]byte(`{"has_next":false,"postings":[]}`))
 		}
@@ -105,22 +118,25 @@ func TestShopExtra(t *testing.T) {
 	if out := ask(`{"cabinet":"куртки"}`); !strings.Contains(out, "нет кабинета") {
 		t.Errorf("unknown cabinet: %q", out)
 	}
-	if n := seen["k-1 /v4/product/info/stocks"]; n != 1 {
+	if n := requests("k-1 /v4/product/info/stocks"); n != 1 {
 		t.Errorf("stocks read %d times in one turn, want once", n)
 	}
 	// Деньги и пропажи: начисления за 90 дней читаются один раз за ход, и только по просьбе модели.
-	if n := seen["k-1 /v1/finance/accrual/by-day"]; n != 0 {
+	if n := requests("k-1 /v1/finance/accrual/by-day"); n != 0 {
 		t.Errorf("accruals read %d times before shop_money was asked", n)
 	}
-	for _, tool := range []string{"shop_money", "shop_losses"} {
-		if out, ok := x[0].Exec(context.Background(), tool, []byte(`{}`)); !ok || !strings.Contains(out, "«Брюки и худи»") {
-			t.Errorf("%s: %q", tool, out)
+	for _, tool := range []struct{ name, want string }{
+		{"shop_money", "на счет"},
+		{"shop_losses", "возможные пропажи"},
+	} {
+		if out, ok := x[0].Exec(t.Context(), tool.name, []byte(`{}`)); !ok || !strings.Contains(out, "«Брюки и худи»") || !strings.Contains(out, tool.want) {
+			t.Errorf("%s: %q", tool.name, out)
 		}
 	}
-	if n := seen["k-1 /v1/finance/accrual/by-day"]; n != 90 {
+	if n := requests("k-1 /v1/finance/accrual/by-day"); n != 90 {
 		t.Errorf("accruals read %d days, want 90 once per turn", n)
 	}
-	if n := seen["k-1 /v1/returns/list"]; n != 1 {
+	if n := requests("k-1 /v1/returns/list"); n != 1 {
 		t.Errorf("returns read %d times, want once per turn", n)
 	}
 	if _, ok := x[0].Exec(context.Background(), "search", []byte(`{}`)); ok {

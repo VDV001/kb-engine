@@ -130,8 +130,9 @@ func TestTitleCheckView(t *testing.T) {
 // Свои запросы товара не прочитались — оценка по нише остается, окно говорит, чего нет.
 func TestTitleCheckView_ownQueriesFail(t *testing.T) {
 	s, srv := titleSettings(t, true, titleCard)
-	v, err := s.titleCheck(context.Background(), srv.Client(), "1234567", "Футболка женская", false)
-	if err != nil || v.Main != "футболка женская" || !strings.Contains(v.Note, "сервис занят") || !strings.Contains(v.Note, "бренд") {
+	v, err := s.titleCheck(t.Context(), srv.Client(), "1234567", "Футболка женская", false)
+	if err != nil || v.Main != "футболка женская" || !strings.Contains(v.Note, "запросы самого товара не прочитаны") ||
+		!strings.Contains(v.Note, "бренды ниши не прочитаны") || strings.Contains(v.Note, "сервис занят") {
 		t.Fatalf("view %+v, %v: the niche check stays, the note names the miss", v, err)
 	}
 }
