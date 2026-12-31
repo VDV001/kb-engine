@@ -157,7 +157,7 @@ const settingsTipScope = ":is(#settings, #update-dlg, #ci-profiles, #model-confi
 document.addEventListener("focusin", e => {
   const control = e.target;
   const anchor = control.matches(`${settingsTipScope} :focus-visible`) ? control.closest(`${settingsTipScope} [data-tip]`) : null;
-  if (!anchor && !control.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible, #help-view [data-tip]:focus-visible')) return;
+  if (!anchor && !control.matches('#chat-model [data-tip]:focus-visible, #chat-ask [data-tip]:focus-visible, #chat-log .msg-reasoning [data-tip]:focus-visible, #chat-log .chat-cost summary:focus-visible, #chat-modes [data-tip]:focus-visible, #ci-form [data-tip]:focus-visible, .st-spend-summary:focus-visible, [data-sh-crop]:focus-visible, #stats-view [data-tip]:focus-visible, #help-view [data-tip]:focus-visible, #mk-mps-crumbs [data-tip]:focus-visible')) return;
   hideTip();
   const el = anchor || control;
   tipFor = el;
@@ -9304,12 +9304,30 @@ async function mkSeasonLoad(seq, path, from, to) {
   if (seq !== mkSourceSeq) return;
   mk.seasonBusy = false; mkMpsRender(); mkRender();
 }
+function mkMpsRenderCrumbs(path) {
+  const nav = $("#mk-mps-crumbs");
+  if (nav.dataset.path === path) return;
+  const restoreFocus = nav.contains(document.activeElement);
+  const parts = path ? path.split("/") : [];
+  const labels = ["Все категории", ...parts];
+  nav.innerHTML = `<ol role="list">${labels.map((label, index) => {
+    const separator = index ? '<span aria-hidden="true">›</span>' : "";
+    if (index === parts.length) return `<li>${separator}<span aria-current="location" tabindex="-1">${esc(label)}</span></li>`;
+    const target = parts.slice(0, index).join("/");
+    const hint = index ? mkTip("К подкатегориям", "Открыть этот уровень за выбранный период.") :
+      mkTip("К списку категорий", "Показать верхние категории Ozon за выбранный период.");
+    return `<li>${separator}<button type="button" data-mk-crumb="${esc(target)}"${hint}>${esc(label)}</button></li>`;
+  }).join("")}</ol>`;
+  nav.dataset.path = path;
+  if (restoreFocus) nav.querySelector('[aria-current="location"]').focus();
+}
 function mkMpsRender() {
   const m = mk.pendingMps || mk.mps || { path: "", from: mkDaysBack(30), to: mkYesterday() };
   if (document.activeElement !== $("#mk-mps-path")) $("#mk-mps-path").value = m.path;
-  const parts = m.path ? m.path.split("/") : [];
-  $("#mk-mps-crumbs").innerHTML = `<button type="button" class="lnk" data-mk-crumb=""${mkTip("Все категории", "верхние категории Ozon с цифрами MPStats; дальше — «Внутрь» или поиск")}>Все категории</button>` + (parts.length ? " / " : "") + parts.map((p, i) => `<button type="button" class="lnk" data-mk-crumb="${esc(parts.slice(0, i + 1).join("/"))}"${mkTip("Подняться", "показать ниши этой категории")}>${esc(p)}</button>`).join(" / ") +
-    (mk.pendingMps ? ` <span class="muted">загружаю из MPStats…</span>` : mk.seasonBusy ? ` <span class="muted">· сезон по месяцам загружается из MPStats, до минуты</span>` : "");
+  mkMpsRenderCrumbs(m.path);
+  const status = $("#mk-mps-status");
+  const message = mk.pendingMps ? "Загружаем данные из MPStats…" : mk.seasonBusy ? "Загружаем сезонность по месяцам. Это может занять до минуты." : "";
+  if (status.textContent !== message) status.textContent = message;
   $("#mk-mps-presets").innerHTML = MK_MPS_PRESETS.map(([n, l]) => `<button type="button" data-mk-days="${n}" aria-pressed="${m.to === mkYesterday() && m.from === mkDaysBack(n)}"${mkTip(l, `последние ${n} дней до вчера`)}>${l}</button>`).join("");
   for (const [id, v] of [["#mk-mps-d1", m.from], ["#mk-mps-d2", m.to]]) { const i = $(id); i.max = mkYesterday(); if (document.activeElement !== i) i.value = v; }
   $("#mk-mps-go").disabled = !!mk.pendingMps;
