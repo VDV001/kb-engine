@@ -69,8 +69,9 @@ Built with TDD + DDD + Clean Architecture. Design notes:
   the current tab and filter while keeping the query.
   In **«Маркеты»**, a read-only Yandex Market connection shows orders by date
   and current stock by warehouse. Chat can use the store summary after you
-  enable access for that store. Wildberries has its own pages and palette.
-  Orders and stock will be available when the Wildberries integration ships.
+  enable access for that store. **Wildberries** has separate views for orders,
+  stock, and a sales funnel forecast. The available reports depend on the token
+  type and permissions. See the [Wildberries workflow](docs/dvk-user-workflows.md#открыть-отчеты-wildberries).
   In **Ozon → Магазин**, importing a cost table shows which prices changed and
   which rows need fixing. Use **«Последний отчет импорта»** or the report number
   to reopen the result after restarting DVK.
