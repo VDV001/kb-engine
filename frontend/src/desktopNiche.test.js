@@ -214,6 +214,53 @@ it('не восстанавливает временные строки всех
   expect(v.mkLoad().mps.path).toBe('A')
 })
 
+it('различает текущую категорию и переходы, сохраняет фокус при загрузке и откате', async () => {
+  const v = setup()
+  const calls = vi.spyOn(v.api, 'MarketsNichesMPStats')
+  const current = () => $('#mk-mps-crumbs [aria-current="location"]')
+  const initial = v.mkReadMPS('Одежда/Пижамы', '2026-02-01', '2026-02-28')
+  v.remote[0].resolve(table('mpstats:Одежда/Пижамы'))
+  await initial
+  expect(current().textContent).toBe('Пижамы')
+  expect(current().tagName).toBe('SPAN')
+  expect([...document.querySelectorAll('#mk-mps-crumbs button')].map(button => button.dataset.mkCrumb)).toEqual(['', 'Одежда'])
+
+  const parent = $('[data-mk-crumb="Одежда"]')
+  expect(parent.dataset.tipB).toContain('за выбранный период')
+  parent.focus()
+  parent.click()
+  expect(calls).toHaveBeenCalledTimes(2)
+  expect(calls).toHaveBeenLastCalledWith('Одежда', '2026-02-01', '2026-02-28')
+  expect(current().textContent).toBe('Одежда')
+  expect(document.activeElement).toBe(current())
+  expect($('#mk-mps-status').textContent).toContain('Загружаем данные')
+  expect($('#mk-mps-crumbs').textContent).not.toContain('Загружаем')
+
+  v.remote[1].reject(new Error('отказ'))
+  await tick()
+  expect(current().textContent).toBe('Пижамы')
+  expect(document.activeElement).toBe(current())
+  expect($('#mk-mps-status').textContent).toBe('')
+})
+
+it('показывает верхний уровень как текущий после перехода ко всем категориям', async () => {
+  const v = setup()
+  const calls = vi.spyOn(v.api, 'MarketsNichesMPStats')
+  const initial = v.mkReadMPS('Одежда', '2026-02-01', '2026-02-28')
+  v.remote[0].resolve(table('mpstats:Одежда'))
+  await initial
+  $('[data-mk-crumb=""]').click()
+  await tick()
+  expect(calls).toHaveBeenCalledTimes(2)
+  expect(calls).toHaveBeenLastCalledWith('', '2026-02-01', '2026-02-28')
+  const current = $('#mk-mps-crumbs [aria-current="location"]')
+  expect(current.textContent).toBe('Все категории')
+  expect($('#mk-mps-crumbs button')).toBeNull()
+  v.remote[1].resolve(table('mpstats:'))
+  await tick()
+  expect($('#mk-mps-crumbs [aria-current="location"]')).toBe(current)
+})
+
 it.each(['inside', 'crumb', 'search'])('переход %s в незавершённом запросе использует показанный период', async kind => {
   const v = setup()
   v.api.MarketsMPStatsCategories = async () => ['Зонты/Складные']
